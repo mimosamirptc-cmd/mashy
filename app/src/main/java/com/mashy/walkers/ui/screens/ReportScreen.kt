@@ -116,7 +116,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                         totalKm = report.totalKm,
                         totalKcal = report.totalKcal,
                         goalDays = report.goalDays,
-                        daysCount = report.days.size
+                        daysCount = report.days.size,
+                        arabic = arabic
                     )
                 }
             }
@@ -143,7 +144,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                         totalKm = report.totalKm,
                         totalKcal = report.totalKcal,
                         goalDays = report.goalDays,
-                        daysCount = report.days.size
+                        daysCount = report.days.size,
+                        arabic = arabic
                     )
                 }
             }
@@ -181,7 +183,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                         totalKm = report.months.sumOf { it.totalKm },
                         totalKcal = report.months.sumOf { it.totalKcal },
                         goalDays = report.months.sumOf { it.goalDays },
-                        daysCount = report.months.sumOf { it.days.size }
+                        daysCount = report.months.sumOf { it.days.size },
+                        arabic = arabic
                     )
                 }
             }
@@ -216,7 +219,8 @@ private fun TotalsBlock(
     totalKm: Double,
     totalKcal: Double,
     goalDays: Int,
-    daysCount: Int
+    daysCount: Int,
+    arabic: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(

@@ -363,6 +363,7 @@ fun ProfileScreen(navController: NavController) {
         for (walk in history) {
             HistoryRow(
                 walk = walk,
+                arabic = arabic,
                 onDelete = { deleteWalk = walk }
             )
             Spacer(Modifier.height(8.dp))
@@ -986,7 +987,7 @@ fun ProfileScreen(navController: NavController) {
 }
 
 @Composable
-private fun HistoryRow(walk: WalkEntity, onDelete: () -> Unit) {
+private fun HistoryRow(walk: WalkEntity, arabic: Boolean, onDelete: () -> Unit) {
     val dateText = remember(walk.startedAt) {
         SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(walk.startedAt))
     }

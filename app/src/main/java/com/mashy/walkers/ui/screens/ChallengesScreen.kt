@@ -362,7 +362,7 @@ fun ChallengesScreen(navController: NavController) {
             Text(stringResource(R.string.ch_no_joined))
         } else {
             for (ch in joined) {
-                ChallengeCard(ch = ch, onDelete = { deleteTarget = ch })
+                ChallengeCard(ch = ch, arabic = arabic, onDelete = { deleteTarget = ch })
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -407,7 +407,7 @@ private fun PresetRow(title: String, joined: Boolean, onJoin: () -> Unit) {
 }
 
 @Composable
-private fun ChallengeCard(ch: ChallengeEntity, onDelete: () -> Unit) {
+private fun ChallengeCard(ch: ChallengeEntity, arabic: Boolean, onDelete: () -> Unit) {
     val isSteps = ch.targetSteps > 0
     val done = if (isSteps) ch.progressSteps else ch.goalDaysDone
     val target = if (isSteps) ch.targetSteps else ch.targetGoalDays

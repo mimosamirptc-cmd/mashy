@@ -96,7 +96,7 @@ fun HistoryScreen(navController: NavController) {
             item { Text(stringResource(R.string.his_no_walks)) }
         }
         items(walks, key = { it.id }) { walk ->
-            WalkHistoryCard(walk = walk)
+            WalkHistoryCard(walk = walk, arabic = arabic)
             Spacer(Modifier.height(12.dp))
         }
         if (hasMore && loaded) {
@@ -115,7 +115,7 @@ fun HistoryScreen(navController: NavController) {
 }
 
 @Composable
-private fun WalkHistoryCard(walk: WalkEntity) {
+private fun WalkHistoryCard(walk: WalkEntity, arabic: Boolean) {
     val repository = AppContainer.repository
     val points = remember(walk.routeJson) { repository.decodePoints(walk.routeJson) }
     val dateText = remember(walk.startedAt) {

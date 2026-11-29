@@ -257,6 +257,7 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         items(posts, key = { it.id }) { post ->
             PostCard(
                 post = post,
+                arabic = arabic,
                 expanded = expanded[post.id] == true,
                 comments = comments[post.id] ?: emptyList(),
                 commentCount = commentCounts[post.id],
@@ -465,6 +466,7 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
 @Composable
 private fun PostCard(
     post: PostEntity,
+    arabic: Boolean,
     expanded: Boolean,
     comments: List<PostCommentEntity>,
     commentCount: Int?,
