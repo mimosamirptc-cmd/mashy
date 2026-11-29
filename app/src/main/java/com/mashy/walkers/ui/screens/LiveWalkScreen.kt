@@ -324,6 +324,7 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                     onDrill = {
                         drillResult = "done"
                     },
+                    onDrillResultChange = { drillResult = it },
                     onSendSos = {
                         scope.launch {
                             sosSending = true
@@ -424,6 +425,7 @@ private fun SosCard(
     sosError: String,
     drillResult: String,
     onDrill: () -> Unit,
+    onDrillResultChange: (String) -> Unit,
     onSendSos: () -> Unit,
     onAddContact: suspend (String, String) -> Result<Long>,
     onClose: () -> Unit
@@ -471,7 +473,7 @@ private fun SosCard(
                                 name = ""
                                 phone = ""
                             } else {
-                                drillResult = "contact-error"
+                                onDrillResultChange("contact-error")
                             }
                         }
                     },
