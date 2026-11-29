@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.mashy.walkers"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.mashy.walkers"
