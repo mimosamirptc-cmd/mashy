@@ -169,7 +169,6 @@
     <string name="prof_source_manual_note">أنت تضيف الخطوات بنفسك.</string>
     <string name="prof_health_app">تطبيق الصحة</string>
     <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_google_fit">Google Fit / Google Health</string>
     <string name="prof_app_health_connect">Health Connect</string>
     <string name="prof_app_other">تطبيق آخر</string>
     <string name="prof_connect_app_fmt">ربط %1$s</string>
@@ -188,7 +187,6 @@
     <string name="prof_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّت تطبيق Health Connect من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
     <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
-    <string name="prof_fit_unavailable">لا يمكن ربط Google Fit بعد الآن: أغلقت Google خدمة Fit أمام الاشتراكات الجديدة في عام 2024 وأوقفت واجهاتها البرمجية. إذا كانت خطوات Fit تُزامَن مع Health Connect، فاربط Health Connect أدناه بدلًا من ذلك.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
     <string name="prof_add_contact">إضافة جهة اتصال موثوقة</string>

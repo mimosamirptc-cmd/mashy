@@ -170,7 +170,6 @@ fun ProfileScreen(navController: NavController) {
     var lastAttemptKey by remember { mutableStateOf<String?>(null) }
     val healthApps = listOf(
         R.string.prof_app_samsung to "Samsung Health",
-        R.string.prof_app_google_fit to "Google Fit",
         R.string.prof_app_health_connect to "Health Connect",
         R.string.prof_app_other to "Other"
     )
@@ -215,14 +214,6 @@ fun ProfileScreen(navController: NavController) {
     }
 
     fun connectApp(appKey: String) {
-        // Google Fit has no linkable API any more: Google closed Fit to new
-        // sign-ups in 2024 and discontinued its APIs. Say so plainly instead
-        // of running a Health Connect sync and labelling it "Google Fit".
-        if (appKey == "Google Fit") {
-            lastAttemptKey = null
-            syncStatus = "fit_unavailable"
-            return
-        }
         lastAttemptKey = appKey
         syncBusy = true
         scope.launch {
@@ -741,7 +732,7 @@ fun ProfileScreen(navController: NavController) {
         syncStatus?.let { status ->
             Spacer(Modifier.height(8.dp))
             val isError = status == "failed" || status == "denied" ||
-                status == "hc_unavailable" || status == "fit_unavailable"
+                status == "hc_unavailable"
             Text(
                 when {
                     status.startsWith("added:") -> stringResource(
@@ -752,7 +743,6 @@ fun ProfileScreen(navController: NavController) {
                     status == "failed" -> stringResource(R.string.prof_sync_failed)
                     status == "denied" -> stringResource(R.string.prof_hc_denied)
                     status == "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
-                    status == "fit_unavailable" -> stringResource(R.string.prof_fit_unavailable)
                     else -> ""
                 },
                 color = if (isError) MaterialTheme.colorScheme.error

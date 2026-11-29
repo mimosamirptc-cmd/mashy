@@ -169,7 +169,6 @@
     <string name="prof_source_manual_note">You add steps yourself.</string>
     <string name="prof_health_app">Health app</string>
     <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_google_fit">Google Fit / Google Health</string>
     <string name="prof_app_health_connect">Health Connect</string>
     <string name="prof_app_other">Other app</string>
     <string name="prof_connect_app_fmt">Connect %1$s</string>
@@ -188,7 +187,6 @@
     <string name="prof_hc_unavailable">Health Connect is not available on this phone. Install the Health Connect app from the Play Store, then tap Connect again.</string>
     <string name="prof_hc_install">Install Health Connect</string>
     <string name="prof_hc_samsung_hint">If Samsung Health is not sharing steps yet, open Samsung Health → Settings → Health Connect, turn on step sharing, then sync again.</string>
-    <string name="prof_fit_unavailable">Google Fit can no longer be linked: Google closed Fit to new sign-ups in 2024 and discontinued its APIs. If your Fit steps sync to Health Connect, connect Health Connect below instead.</string>
     <string name="prof_contacts">Trusted contacts</string>
     <string name="prof_no_contacts">No trusted contacts yet. Add one so SOS can reach someone.</string>
     <string name="prof_add_contact">Add trusted contact</string>
