@@ -1,0 +1,26 @@
+# --- Local toolchain (downloaded in the dev workspace; CI installs its own) ---
+jdk/
+android-sdk/
+gradle-8.7/
+local.properties
+
+# --- Gradle / build outputs ---
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+
+# --- Android Studio / IntelliJ ---
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Editor / scratch ---
+*.swp
+*.swo

@@ -1,0 +1,333 @@
+package com.mashy.walkers.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM profile WHERE id = 1")
+    suspend fun get(): ProfileEntity?
+
+    @Query("SELECT * FROM profile WHERE id = 1")
+    fun observe(): Flow<ProfileEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: ProfileEntity)
+
+    @Update
+    suspend fun update(profile: ProfileEntity)
+}
+
+@Dao
+interface DailyStepDao {
+    @Query("SELECT * FROM daily_steps WHERE date = :date")
+    suspend fun get(date: String): DailyStepEntity?
+
+    @Query("SELECT * FROM daily_steps WHERE date = :date")
+    fun observe(date: String): Flow<DailyStepEntity?>
+
+    @Query("SELECT * FROM daily_steps WHERE date BETWEEN :from AND :to ORDER BY date ASC")
+    suspend fun range(from: String, to: String): List<DailyStepEntity>
+
+    @Query("SELECT COALESCE(SUM(steps),0) FROM daily_steps WHERE date BETWEEN :from AND :to")
+    suspend fun sumRange(from: String, to: String): Int
+
+    @Query("SELECT * FROM daily_steps ORDER BY date DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<DailyStepEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(day: DailyStepEntity)
+
+    @Query("DELETE FROM daily_steps")
+    suspend fun clearAll()
+}
+
+@Dao
+interface WalkDao {
+    @Insert
+    suspend fun insert(walk: WalkEntity): Long
+
+    @Update
+    suspend fun update(walk: WalkEntity)
+
+    @Query("SELECT * FROM walks WHERE id = :id")
+    suspend fun get(id: Long): WalkEntity?
+
+    @Query("SELECT * FROM walks ORDER BY startedAt DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<WalkEntity>
+
+    @Query("SELECT * FROM walks ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<WalkEntity>>
+
+    @Query("SELECT COUNT(*) FROM walks")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM walks WHERE status = 'RUNNING' LIMIT 1")
+    suspend fun runningWalk(): WalkEntity?
+
+    @Delete
+    suspend fun delete(walk: WalkEntity)
+
+    @Query("DELETE FROM walks")
+    suspend fun clearAll()
+}
+
+@Dao
+interface WalkRequestDao {
+    @Insert
+    suspend fun insert(req: WalkRequestEntity): Long
+
+    @Update
+    suspend fun update(req: WalkRequestEntity)
+
+    @Query("SELECT * FROM walk_requests WHERE id = :id")
+    suspend fun get(id: Long): WalkRequestEntity?
+
+    @Query("SELECT * FROM walk_requests ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<WalkRequestEntity>
+
+    @Query("SELECT * FROM walk_requests WHERE status = 'OPEN' ORDER BY createdAt ASC")
+    suspend fun openRequests(): List<WalkRequestEntity>
+
+    @Query("SELECT * FROM walk_requests WHERE status = 'ACCEPTED' AND kind = 'NOW' ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latestAcceptedNow(): WalkRequestEntity?
+
+    @Query("DELETE FROM walk_requests")
+    suspend fun clearAll()
+}
+
+@Dao
+interface MessageDao {
+    @Insert
+    suspend fun insert(msg: MessageEntity): Long
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND isGroup = :isGroup ORDER BY id DESC LIMIT :limit")
+    suspend fun latest(chatId: String, isGroup: Boolean, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND isGroup = :isGroup AND id < :beforeId ORDER BY id DESC LIMIT :limit")
+    suspend fun earlier(chatId: String, isGroup: Boolean, beforeId: Long, limit: Int): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND isGroup = :isGroup")
+    suspend fun count(chatId: String, isGroup: Boolean): Int
+
+    @Query("DELETE FROM messages")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PostDao {
+    @Insert
+    suspend fun insert(post: PostEntity): Long
+
+    @Update
+    suspend fun update(post: PostEntity)
+
+    @Query("SELECT * FROM posts ORDER BY time DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<PostEntity>
+
+    @Query("SELECT * FROM posts ORDER BY time DESC")
+    fun observeAll(): Flow<List<PostEntity>>
+
+    @Query("SELECT * FROM posts WHERE id = :id")
+    suspend fun get(id: Long): PostEntity?
+
+    @Delete
+    suspend fun delete(post: PostEntity)
+
+    @Query("DELETE FROM posts")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PostCommentDao {
+    @Insert
+    suspend fun insert(comment: PostCommentEntity): Long
+
+    @Query("SELECT * FROM post_comments WHERE postId = :postId ORDER BY id DESC LIMIT :limit")
+    suspend fun latest(postId: Long, limit: Int): List<PostCommentEntity>
+
+    @Query("SELECT * FROM post_comments WHERE postId = :postId AND id < :beforeId ORDER BY id DESC LIMIT :limit")
+    suspend fun earlier(postId: Long, beforeId: Long, limit: Int): List<PostCommentEntity>
+
+    @Query("SELECT COUNT(*) FROM post_comments WHERE postId = :postId")
+    suspend fun count(postId: Long): Int
+
+    @Delete
+    suspend fun delete(comment: PostCommentEntity)
+
+    @Query("DELETE FROM post_comments")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ChallengeDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(ch: ChallengeEntity): Long
+
+    @Update
+    suspend fun update(ch: ChallengeEntity)
+
+    @Query("SELECT * FROM challenges ORDER BY startDate DESC")
+    fun observeAll(): Flow<List<ChallengeEntity>>
+
+    @Query("SELECT * FROM challenges WHERE id = :id")
+    suspend fun get(id: Long): ChallengeEntity?
+
+    @Delete
+    suspend fun delete(ch: ChallengeEntity)
+
+    @Query("DELETE FROM challenges")
+    suspend fun clearAll()
+}
+
+@Dao
+interface WalkerDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(walker: WalkerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(walkers: List<WalkerEntity>)
+
+    @Query("SELECT * FROM walkers ORDER BY distanceKm ASC")
+    fun observeAll(): Flow<List<WalkerEntity>>
+
+    @Query("SELECT * FROM walkers")
+    suspend fun all(): List<WalkerEntity>
+
+    @Query("SELECT * FROM walkers WHERE id = :id")
+    suspend fun get(id: String): WalkerEntity?
+
+    @Query("DELETE FROM walkers")
+    suspend fun clearAll()
+}
+
+@Dao
+interface WalkerRatingDao {
+    @Insert
+    suspend fun insert(rating: WalkerRatingEntity): Long
+
+    @Query("SELECT * FROM walker_ratings WHERE walkerId = :walkerId")
+    suspend fun forWalker(walkerId: String): List<WalkerRatingEntity>
+
+    @Query("DELETE FROM walker_ratings")
+    suspend fun clearAll()
+}
+
+@Dao
+interface TrustedContactDao {
+    @Insert
+    suspend fun insert(contact: TrustedContactEntity): Long
+
+    @Query("SELECT * FROM trusted_contacts ORDER BY id ASC")
+    fun observeAll(): Flow<List<TrustedContactEntity>>
+
+    @Query("SELECT * FROM trusted_contacts ORDER BY id ASC")
+    suspend fun all(): List<TrustedContactEntity>
+
+    @Delete
+    suspend fun delete(contact: TrustedContactEntity)
+
+    @Query("DELETE FROM trusted_contacts")
+    suspend fun clearAll()
+}
+
+@Dao
+interface NotificationDao {
+    @Insert
+    suspend fun insert(n: NotificationEntity): Long
+
+    @Query("SELECT * FROM notifications ORDER BY time DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<NotificationEntity>
+
+    @Query("SELECT COUNT(*) FROM notifications WHERE isRead = 0")
+    suspend fun unreadCount(): Int
+
+    @Query("SELECT COUNT(*) FROM notifications")
+    suspend fun count(): Int
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE isRead = 0")
+    suspend fun markAllRead()
+
+    @Query("DELETE FROM notifications WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM notifications")
+    suspend fun clearAll()
+}
+
+@Dao
+interface GroupDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(group: GroupEntity)
+
+    @Query("SELECT * FROM groups ORDER BY name ASC")
+    fun observeAll(): Flow<List<GroupEntity>>
+
+    @Query("SELECT * FROM groups WHERE id = :id")
+    suspend fun get(id: String): GroupEntity?
+
+    @Query("DELETE FROM groups")
+    suspend fun clearAll()
+}
+
+@Dao
+interface RouteDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(route: RouteEntity): Long
+
+    @Query("SELECT * FROM routes ORDER BY name ASC")
+    fun observeAll(): Flow<List<RouteEntity>>
+
+    @Query("DELETE FROM routes")
+    suspend fun clearAll()
+}
+
+@Dao
+interface HealthDayStepDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: HealthDayStepEntity)
+
+    @Query("SELECT * FROM health_day_steps WHERE date = :date")
+    suspend fun get(date: String): HealthDayStepEntity?
+
+    @Query("SELECT * FROM health_day_steps ORDER BY date DESC LIMIT 31")
+    suspend fun recent(): List<HealthDayStepEntity>
+
+    @Query("DELETE FROM health_day_steps")
+    suspend fun clearAll()
+}
+
+@Dao
+interface BlockDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun block(block: BlockEntity)
+
+    @Query("DELETE FROM blocks WHERE walkerId = :walkerId")
+    suspend fun unblock(walkerId: String)
+
+    @Query("SELECT walkerId FROM blocks")
+    suspend fun allBlocked(): List<String>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM blocks WHERE walkerId = :walkerId)")
+    suspend fun isBlocked(walkerId: String): Boolean
+
+    @Query("DELETE FROM blocks")
+    suspend fun clearAll()
+}
+
+@Dao
+interface LiveWalkSessionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(session: LiveWalkSessionEntity)
+
+    @Query("SELECT * FROM live_walk_session WHERE id = 1")
+    suspend fun get(): LiveWalkSessionEntity?
+
+    @Query("DELETE FROM live_walk_session WHERE id = 1")
+    suspend fun clear()
+}

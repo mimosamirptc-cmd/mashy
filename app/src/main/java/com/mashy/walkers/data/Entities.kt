@@ -1,0 +1,228 @@
+package com.mashy.walkers.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "profile")
+data class ProfileEntity(
+    @PrimaryKey val id: Int = 1,
+    val name: String = "Mahmoud Samir",
+    val city: String = Constants.DEFAULT_CITY,
+    val goal: Int = Constants.DEFAULT_GOAL,
+    val weightKg: Int = Constants.DEFAULT_WEIGHT_KG,
+    /** "en" or "ar" */
+    val language: String = "en",
+    val stepSource: String = StepSource.BUILTIN.name,
+    val healthApp: String? = null,
+    val healthConnected: Boolean = false,
+    /** epoch ms of last Health Connect sync, 0 = never */
+    val healthLastSync: Long = 0L,
+    val streakFreezes: Int = 2,
+    /** yyyy-MM of the last monthly freeze grant */
+    val freezeMonth: String = "",
+    /** end-of-day reminder HH:mm */
+    val reminderTime: String = "20:00",
+    val muteFriendNotifications: Boolean = false,
+    val muteRequestNotifications: Boolean = false,
+    val authMethod: String = AuthMethod.NONE.name,
+    val authId: String = "",
+    val avatarUri: String? = null,
+    val onboardingDone: Boolean = false
+)
+
+/** One row per calendar day. THE single source of truth for steps/km/kcal. */
+@Entity(tableName = "daily_steps")
+data class DailyStepEntity(
+    @PrimaryKey val date: String, // yyyy-MM-dd (Africa/Cairo)
+    val steps: Int = 0,
+    val goal: Int = Constants.DEFAULT_GOAL,
+    val liveWalkSteps: Int = 0,
+    val healthSteps: Int = 0,
+    val manualSteps: Int = 0
+)
+
+@Entity(tableName = "walks")
+data class WalkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val durationSec: Int = 0,
+    val steps: Int = 0,
+    /** GPS distance in km, null when no GPS */
+    val gpsKm: Double? = null,
+    /** JSON array of [lat, lng] points */
+    val routeJson: String? = null,
+    val kind: String = WalkKind.SOLO.name,
+    val buddyId: String? = null,
+    /** yyyy-MM-dd of the walk start (Africa/Cairo) */
+    val date: String,
+    val status: String = WalkStatus.RUNNING.name
+)
+
+@Entity(tableName = "walk_requests")
+data class WalkRequestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String = RequestKind.NOW.name,
+    /** yyyy-MM-dd */
+    val date: String,
+    /** HH:mm */
+    val time: String,
+    val area: String = "",
+    val durationMin: Int = 45,
+    val rangeKm: Int = Constants.DEFAULT_WALK_NOW_RANGE_KM,
+    val status: String = RequestStatus.OPEN.name,
+    val acceptedBy: String? = null,
+    /** Quick fallback: if nobody is in range, schedule it */
+    val fallbackEnabled: Boolean = false,
+    val fallbackDate: String? = null,
+    val fallbackTime: String? = null,
+    val createdAt: Long = 0L
+)
+
+@Entity(tableName = "messages")
+data class MessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** walker id for 1:1 chat, group id for group chat */
+    val chatId: String,
+    val isGroup: Boolean = false,
+    val sender: String, // "me" or walker/group member name
+    val text: String,
+    val time: Long = 0L
+)
+
+@Entity(tableName = "posts")
+data class PostEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val author: String,
+    val authorId: String = "",
+    val text: String,
+    val steps: Int? = null,
+    val distanceKm: Double? = null,
+    val kcal: Double? = null,
+    val time: Long = 0L,
+    val isMine: Boolean = false
+)
+
+@Entity(tableName = "post_comments")
+data class PostCommentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val postId: Long,
+    val author: String,
+    val text: String,
+    val time: Long = 0L,
+    val isMine: Boolean = false
+)
+
+@Entity(tableName = "challenges")
+data class ChallengeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val type: String = ChallengeType.WEEKLY.name,
+    /** target total steps for the period, or goal-days for monthly */
+    val targetSteps: Int = 0,
+    val targetGoalDays: Int = 0,
+    val startDate: String,
+    val endDate: String,
+    val progressSteps: Int = 0,
+    val goalDaysDone: Int = 0,
+    val joined: Boolean = true
+)
+
+@Entity(tableName = "walkers")
+data class WalkerEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val city: String = Constants.DEFAULT_CITY,
+    val area: String = "",
+    val distanceKm: Double = 0.0,
+    val lifetimeSteps: Long = 0L,
+    val streak: Int = 0,
+    val rating: Double = 0.0,
+    val ratingCount: Int = 0,
+    /** JSON array of badge ids */
+    val badgesJson: String = "[]",
+    /** JSON array of achievement strings */
+    val achievementsJson: String = "[]",
+    /** typical weekly steps — drives the live leaderboard */
+    val weeklyPace: Int = 40_000,
+    /** epoch ms when this walker "joined" (drives lifetime growth) */
+    val joinedAt: Long = 0L,
+    val avatarIndex: Int = 0
+)
+
+@Entity(tableName = "walker_ratings")
+data class WalkerRatingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val walkerId: String,
+    val walkId: Long,
+    val stars: Int,
+    val time: Long = 0L
+)
+
+@Entity(tableName = "trusted_contacts")
+data class TrustedContactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** dialable phone number, digits only (Arabic-Indic normalised) */
+    val phone: String
+)
+
+@Entity(tableName = "notifications")
+data class NotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: String,
+    val title: String,
+    val body: String,
+    val time: Long = 0L,
+    val isRead: Boolean = false
+)
+
+@Entity(tableName = "groups")
+data class GroupEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val area: String = "",
+    val memberCount: Int = 0,
+    val joined: Boolean = false
+)
+
+@Entity(tableName = "routes")
+data class RouteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val area: String = "",
+    val distanceKm: Double = 0.0,
+    /** JSON array of [lat, lng] points */
+    val pointsJson: String? = null
+)
+
+@Entity(tableName = "health_day_steps")
+data class HealthDayStepEntity(
+    @PrimaryKey val date: String, // yyyy-MM-dd
+    val app: String = "",
+    /** total the Health app reported for the day */
+    val reportedSteps: Int = 0,
+    /** steps actually added to daily_steps (delta only) */
+    val countedSteps: Int = 0
+)
+
+@Entity(tableName = "blocks")
+data class BlockEntity(
+    @PrimaryKey val walkerId: String
+)
+
+/** Live-walk session persisted so a walk survives process death / refresh. */
+@Entity(tableName = "live_walk_session")
+data class LiveWalkSessionEntity(
+    @PrimaryKey val id: Int = 1,
+    val startedAt: Long,
+    val steps: Int = 0,
+    val kind: String = WalkKind.SOLO.name,
+    val buddyId: String? = null,
+    val requestId: Long? = null,
+    /** JSON array of [lat, lng] points */
+    val routeJson: String = "[]",
+    val gpsKm: Double = 0.0,
+    val paused: Boolean = false,
+    val lastStepAt: Long = 0L
+)

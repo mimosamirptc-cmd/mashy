@@ -1,0 +1,203 @@
+package com.mashy.walkers.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.mashy.walkers.R
+import com.mashy.walkers.ui.theme.MashyGreen
+import kotlinx.serialization.json.Json
+import java.text.NumberFormat
+import java.util.Locale
+
+private val ARABIC_INDIC = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+
+/** Convert Latin digits in [text] to Arabic-Indic digits. */
+fun toArabicDigits(text: String): String =
+    text.map { if (it in '0'..'9') ARABIC_INDIC[it - '0'] else it }.joinToString("")
+
+/**
+ * Format an integer with grouping, using Arabic-Indic digits when [arabic]
+ * is true (profile language "ar"), Latin digits otherwise.
+ */
+fun formatNum(n: Int, arabic: Boolean): String {
+    val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
+    return if (arabic) toArabicDigits(grouped) else grouped
+}
+
+/** Format a long the same way as [formatNum]. */
+fun formatNum(n: Long, arabic: Boolean): String {
+    val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
+    return if (arabic) toArabicDigits(grouped) else grouped
+}
+
+/** Format kilometres with one decimal, e.g. 6.2 km. */
+fun formatKm(km: Double, arabic: Boolean): String {
+    val text = "%.1f".format(Locale.US, km)
+    return if (arabic) toArabicDigits(text) else text
+}
+
+/** Format kilocalories as a whole number. */
+fun formatKcal(kcal: Double, arabic: Boolean): String = formatNum(kcal.toInt(), arabic)
+
+/** Format a duration in seconds as HH:MM:SS (or MM:SS under one hour). */
+fun formatDuration(totalSec: Long, arabic: Boolean): String {
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    val text = if (h > 0) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    return if (arabic) toArabicDigits(text) else text
+}
+
+/** Decode a JSON array of strings (walker badges / achievements). Never throws. */
+fun decodeStringList(json: String?): List<String> {
+    if (json.isNullOrBlank()) return emptyList()
+    return try {
+        Json.decodeFromString<List<String>>(json)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+/**
+ * Circular step progress ring. [progress] is 0..1 (clamped). The centre shows
+ * [centreTop] (steps) above [centreBottom] (goal label).
+ */
+@Composable
+fun StepRing(
+    progress: Float,
+    centreTop: String,
+    centreBottom: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 220.dp,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    progressColor: Color = MashyGreen
+) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(size)) {
+            val stroke = 18.dp.toPx()
+            val inset = stroke / 2f
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.toPx() - stroke, size.toPx() - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = progressColor,
+                startAngle = -90f,
+                sweepAngle = (360f * progress.coerceIn(0f, 1f)).coerceAtLeast(0.5f),
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.toPx() - stroke, size.toPx() - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = centreTop,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = centreBottom,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** Small red error line. */
+@Composable
+fun ErrorText(text: String, modifier: Modifier = Modifier) {
+    if (text.isNotBlank()) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Small green success line. */
+@Composable
+fun SuccessText(text: String, modifier: Modifier = Modifier) {
+    if (text.isNotBlank()) {
+        Text(
+            text = text,
+            color = MashyGreen,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = modifier.fillMaxWidth()
+        )
+    }
+}
+
+/**
+ * In-app bottom sheet asking the user to confirm a destructive action.
+ * Always has Back (dismiss, no action) and Confirm. Nothing is ever
+ * blocked / cancelled / deleted without the user tapping Confirm here.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConfirmSheet(
+    title: String,
+    message: String,
+    confirmLabel: String = stringResource(R.string.confirm),
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = message, style = MaterialTheme.typography.bodyMedium)
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(onClick = { onConfirm() }, modifier = Modifier.fillMaxWidth()) {
+                Text(confirmLabel)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.back))
+            }
+        }
+    }
+}

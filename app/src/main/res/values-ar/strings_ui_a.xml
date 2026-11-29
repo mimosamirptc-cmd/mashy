@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- عام -->
+    <string name="app_name">مشي – Keep Fit Walkers</string>
+    <string name="back">رجوع</string>
+    <string name="confirm">تأكيد</string>
+    <string name="send">إرسال</string>
+    <string name="close">إغلاق</string>
+    <string name="later">لاحقاً</string>
+    <string name="loading">جارٍ التحميل…</string>
+    <string name="retry">حاول مرة أخرى</string>
+
+    <!-- شريط التنقل السفلي -->
+    <string name="nav_today">اليوم</string>
+    <string name="nav_buddy">رفيق المشي</string>
+    <string name="nav_challenges">التحديات</string>
+    <string name="nav_community">المجتمع</string>
+    <string name="nav_profile">الملف الشخصي</string>
+
+    <!-- الرئيسية -->
+    <string name="greeting_morning">صباح الخير</string>
+    <string name="greeting_afternoon">مساء الخير</string>
+    <string name="greeting_evening">مساء الخير</string>
+    <string name="home_steps_of_goal">من %1$s خطوة</string>
+    <string name="home_km">كم مشيت</string>
+    <string name="home_kcal">سعرة حرارية حُرقت</string>
+    <string name="home_day_streak">سلسلة %1$s يوم</string>
+    <string name="home_streak_explained">السلسلة تحسب الأيام المتتالية التي تحقق فيها هدفك</string>
+    <string name="home_freezes_left">متبقٍّ %1$s تجميد للسلسلة</string>
+    <string name="home_start_walk">ابدأ المشي</string>
+    <string name="home_resume_walk">استئناف المشي</string>
+    <string name="home_walk_in_progress">يوجد مشي جارٍ الآن</string>
+    <string name="home_walk_in_progress_steps">%1$s خطوة حتى الآن</string>
+    <string name="home_quick_setup">إعداد سريع</string>
+    <string name="home_weekly_challenge">تحدي الأسبوع</string>
+    <string name="home_walks_this_week">مشيات هذا الأسبوع</string>
+    <string name="home_no_walks_week">لا توجد مشيات بعد هذا الأسبوع</string>
+    <string name="home_weekly_progress">%1$s من %2$s خطوة</string>
+
+    <!-- شريط الإعداد السريع -->
+    <string name="setup_trusted_contact">جهة اتصال موثوقة</string>
+    <string name="setup_trusted_contact_desc">شخص يمكننا تنبيهه إذا احتجت مساعدة أثناء المشي.</string>
+    <string name="setup_contact_name">الاسم</string>
+    <string name="setup_contact_phone">رقم الهاتف</string>
+    <string name="setup_add_contact">إضافة جهة اتصال</string>
+    <string name="setup_contact_added">تمت إضافة جهة الاتصال.</string>
+    <string name="setup_contact_error">أدخل اسماً ورقم هاتف صحيحاً (٧–١٥ رقماً).</string>
+    <string name="setup_health">Health Connect</string>
+    <string name="setup_health_desc">زامن خطواتك تلقائياً من تطبيق الصحة.</string>
+    <string name="setup_health_connect">ربط Health Connect</string>
+    <string name="setup_health_connected">متصل</string>
+    <string name="setup_health_not_connected">غير متصل بعد</string>
+    <string name="setup_health_source_set">أصبح Health Connect الآن مصدر خطواتك. افتح تطبيق الصحة للسماح لمشي بقراءة الخطوات.</string>
+    <string name="setup_health_never_synced">لا توجد مزامنة بعد</string>
+
+    <!-- المشي المباشر -->
+    <string name="live_title">مشي مباشر</string>
+    <string name="live_steps">خطوة</string>
+    <string name="live_gps_distance">مسافة GPS</string>
+    <string name="live_estimated_distance">مسافة تقديرية</string>
+    <string name="live_time">الوقت</string>
+    <string name="live_pause">إيقاف مؤقت</string>
+    <string name="live_resume">استئناف</string>
+    <string name="live_finish">إنهاء المشي</string>
+    <string name="live_finishing">جارٍ الإنهاء…</string>
+    <string name="live_finish_error">تعذّر إنهاء المشي. خطواتك محفوظة والمشي ما زال جارياً — اضغط «إنهاء المشي» مرة أخرى.</string>
+    <string name="live_finish_done">تم حفظ المشي.</string>
+    <string name="live_paused">متوقف مؤقتاً</string>
+    <string name="live_still_walking_title">ما زلت تمشي؟</string>
+    <string name="live_still_walking_body">توقف المشي لأنّه لم تُسجَّل خطوات منذ فترة. هل ما زلت تمشي؟</string>
+    <string name="live_still_walking_yes">نعم، أكمل المشي</string>
+    <string name="live_still_walking_no">لا، أنهِ المشي</string>
+    <string name="live_sos">طوارئ SOS</string>
+    <string name="live_sos_title">طوارئ SOS</string>
+    <string name="live_sos_no_contact">أضف جهة اتصال موثوقة أولاً، ليكون هناك من ننبّهه عند الطوارئ.</string>
+    <string name="live_sos_would_alert">سيتم تنبيه:</string>
+    <string name="live_sos_drill">تجربة SOS</string>
+    <string name="live_sos_drill_result">تجربة فقط — لم يتم تنبيه أحد. كان سيتم تنبيه: %1$s.</string>
+    <string name="live_sos_send">إرسال SOS</string>
+    <string name="live_sos_sent">تم إرسال SOS إلى جهات الاتصال الموثوقة.</string>
+    <string name="live_share_demo">المشاركة المباشرة تجريبية في هذه النسخة — هذا ليس رابطاً مباشراً حقيقياً.</string>
+    <string name="live_share_title">مشاركة مباشرة</string>
+    <string name="live_no_session">لا يوجد مشي جارٍ. ابدأ مشياً لرؤيته هنا.</string>
+    <string name="live_start">ابدأ</string>
+
+    <!-- رفيق المشي -->
+    <string name="buddy_title">رفيق المشي</string>
+    <string name="buddy_tab_quick">سريع</string>
+    <string name="buddy_tab_scheduled">مجدول</string>
+    <string name="buddy_walk_now">امشِ الآن</string>
+    <string name="buddy_range">نطاق البحث</string>
+    <string name="buddy_range_km">%1$s كم</string>
+    <string name="buddy_fallback">إذا لم يكن أحد في النطاق الآن، اجدوله</string>
+    <string name="buddy_fallback_date">تاريخ الجدولة</string>
+    <string name="buddy_fallback_time">وقت الجدولة</string>
+    <string name="buddy_send_request">إرسال طلب «امشِ الآن»</string>
+    <string name="buddy_sending">جارٍ الإرسال…</string>
+    <string name="buddy_sent_accepted">قبل %1$s مشيك!</string>
+    <string name="buddy_sent_scheduled">لم يكن أحد في النطاق، فتمت جدولة مشيك ليوم %1$s الساعة %2$s.</string>
+    <string name="buddy_sent_no_one">لا يوجد مشاة ضمن %1$s كم الآن. حاول لاحقاً.</string>
+    <string name="buddy_send_error">تعذّر إرسال الطلب. حاول مرة أخرى.</string>
+    <string name="buddy_near_you">مشاة قريبون منك</string>
+    <string name="buddy_no_walkers">لا يوجد مشاة قريبون بعد.</string>
+    <string name="buddy_distance_away">يبعد %1$s كم</string>
+    <string name="buddy_total_walked">إجمالي المشي: %1$s خطوة (%2$s كم)</string>
+    <string name="buddy_rating">التقييم %1$s (%2$s)</string>
+    <string name="buddy_message">مراسلة</string>
+    <string name="buddy_block">حظر</string>
+    <string name="buddy_block_title">حظر %1$s؟</string>
+    <string name="buddy_block_message">لن ترى %1$s بعد ذلك، وسيتم إلغاء أي مشي قبله. يمكنك إلغاء الحظر لاحقاً.</string>
+    <string name="buddy_blocked">تم حظر %1$s.</string>
+    <string name="buddy_accepted_by">قبل الطلب %1$s</string>
+    <string name="buddy_waiting">بانتظار قبول أحدهم…</string>
+    <string name="buddy_meeting_points">أماكن لقاء مقترحة</string>
+    <string name="buddy_start_with">ابدأ المشي مع %1$s</string>
+    <string name="buddy_cancel_request">إلغاء الطلب</string>
+    <string name="buddy_cancel_title">إلغاء طلب المشي هذا؟</string>
+    <string name="buddy_cancel_message">سيُنقل الطلب إلى طلباتك الملغاة. ولن يراه الطرف الآخر نشطاً بعد ذلك.</string>
+    <string name="buddy_cancelled_archive">الطلبات الملغاة</string>
+    <string name="buddy_schedule_title">جدولة مشي</string>
+    <string name="buddy_schedule_date">التاريخ</string>
+    <string name="buddy_schedule_time">الوقت</string>
+    <string name="buddy_schedule_area">المنطقة</string>
+    <string name="buddy_schedule_duration">المدة (بالدقائق)</string>
+    <string name="buddy_publish">نشر الطلب</string>
+    <string name="buddy_publishing">جارٍ النشر…</string>
+    <string name="buddy_published">تم نشر الطلب. سنخبرك عند قبول أحدهم.</string>
+    <string name="buddy_publish_error">تعذّر نشر الطلب. تحقق من التاريخ والوقت وحاول مرة أخرى.</string>
+    <string name="buddy_scheduled_list">مشياتي المجدولة</string>
+
+    <!-- المحادثة -->
+    <string name="chat_title">المحادثة</string>
+    <string name="chat_load_earlier">تحميل رسائل أقدم</string>
+    <string name="chat_no_messages">لا توجد رسائل بعد. قل مرحباً!</string>
+    <string name="chat_type_message">اكتب رسالة…</string>
+    <string name="chat_send_error">تعذّر إرسال الرسالة. حاول مرة أخرى.</string>
+</resources>

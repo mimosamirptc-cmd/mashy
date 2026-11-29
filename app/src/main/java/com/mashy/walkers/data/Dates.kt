@@ -1,0 +1,59 @@
+package com.mashy.walkers.data
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+import java.util.TimeZone
+
+/** All dates are Africa/Cairo calendar dates, yyyy-MM-dd. */
+object Dates {
+    val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
+    private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
+
+    fun today(): String = LocalDate.now(CAIRO).format(DATE_FMT)
+    fun todayLocalDate(): LocalDate = LocalDate.now(CAIRO)
+
+    fun format(date: LocalDate): String = date.format(DATE_FMT)
+    fun parse(date: String): LocalDate = LocalDate.parse(date, DATE_FMT)
+
+    fun monthOf(date: String): String = parse(date).format(MONTH_FMT)
+    fun monthOf(date: LocalDate): String = date.format(MONTH_FMT)
+
+    fun addDays(date: String, days: Long): String = parse(date).plusDays(days).format(DATE_FMT)
+
+    /** Saturday-start week containing [date], as in the web app. */
+    fun weekStart(date: LocalDate): LocalDate {
+        // DayOfWeek: MONDAY=1 .. SUNDAY=7; Saturday = 6
+        val dow = date.dayOfWeek.value // 1..7
+        val back = (dow + 1) % 7 // days since Saturday
+        return date.minusDays(back.toLong())
+    }
+
+    fun monthStart(date: LocalDate): LocalDate = date.withDayOfMonth(1)
+    fun yearStart(date: LocalDate): LocalDate = date.withDayOfYear(1)
+
+    fun monthDays(year: Int, month: Int): List<String> {
+        val first = LocalDate.of(year, month, 1)
+        return (0 until first.lengthOfMonth()).map { format(first.plusDays(it.toLong())) }
+    }
+
+    /** Epoch ms -> yyyy-MM-dd in Cairo. */
+    fun dateOf(epochMs: Long): String =
+        Instant.ofEpochMilli(epochMs).atZone(CAIRO).toLocalDate().format(DATE_FMT)
+
+    fun timeOfDay(epochMs: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone(CAIRO))
+        cal.timeInMillis = epochMs
+        return "%02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    }
+
+    /** "HH:mm" -> minutes since midnight. */
+    fun minutesOf(hhmm: String): Int {
+        val parts = hhmm.split(":")
+        return (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 60 +
+            (parts.getOrNull(1)?.toIntOrNull() ?: 0)
+    }
+}

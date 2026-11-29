@@ -1,0 +1,103 @@
+package com.mashy.walkers.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class StreakTest {
+
+    private fun day(date: String, met: Boolean) =
+        LocalDate.parse(date) to met
+
+    @Test
+    fun `perfect 30 days gives streak 30`() {
+        val days = (1..30).map { day("2026-11-%02d".format(it), true) }
+        val r = Streak.simulate(days, 1, "2026-11")
+        assertEquals(30, r.currentStreak)
+        assertEquals(30, r.longestStreak)
+    }
+
+    @Test
+    fun `one missed day per month is covered by the monthly freeze`() {
+        // 120 days Aug-Nov 2026, missed the 15th of each month.
+        val days = mutableListOf<Pair<LocalDate, Boolean>>()
+        var d = LocalDate.of(2026, 8, 1)
+        val end = LocalDate.of(2026, 11, 28)
+        while (!d.isAfter(end)) {
+            days += d to (d.dayOfMonth != 15)
+            d = d.plusDays(1)
+        }
+        val r = Streak.simulate(days, 1, "2026-08")
+        assertEquals(120, r.currentStreak)
+        assertEquals(120, r.longestStreak)
+        assertEquals(1, r.freezesLeft) // start 1 + 4 grants - 4 consumed
+    }
+
+    @Test
+    fun `missed day with no freeze breaks the streak`() {
+        // One freeze is granted for November (see the startMonth grant rule),
+        // so the first missed day is covered by it; the second missed day
+        // finds no freeze left and breaks the streak.
+        val days = (1..10).map { day("2026-11-%02d".format(it), it != 5 && it != 8) }
+        val r = Streak.simulate(days, 0, "2026-11")
+        // Days 1-5 streak 5 (day 5 freeze-covered), days 6-7 streak 7,
+        // day 8 missed with no freeze -> break, days 9-10 streak 2.
+        assertEquals(2, r.currentStreak)
+        assertEquals(7, r.longestStreak)
+    }
+
+    @Test
+    fun `missed days before any streak do not consume freezes`() {
+        val days = listOf(day("2026-11-01", false), day("2026-11-02", true), day("2026-11-03", true))
+        val r = Streak.simulate(days, 1, "2026-11")
+        assertEquals(2, r.currentStreak)
+        assertEquals(2, r.freezesLeft)
+    }
+}
+
+class LevelsTest {
+
+    @Test
+    fun `levels grow endlessly past 10000 km`() {
+        val l = Levels.levelFor(15_000.0)
+        assertEquals("Eternal walker +1", l.name)
+        val next = Levels.nextLevelFor(15_000.0)
+        assertEquals(22_500.0, next.thresholdKm, 0.001)
+    }
+
+    @Test
+    fun `badges generate endlessly past fixed tiers`() {
+        val badges = Levels.badgesFor(totalKm = 40_000.0, bestStreakDays = 1600, currentStreakDays = 1600, totalWalks = 800)
+        val ids = badges.map { it.id }
+        assertTrue(ids.contains("g-km-37500"))
+        assertTrue(ids.contains("g-streak-1500"))
+        assertTrue(ids.contains("g-walks-750"))
+    }
+
+    @Test
+    fun `golden legend at 2000 km`() {
+        assertEquals("Golden legend", Levels.levelFor(2_277.0).name)
+    }
+}
+
+class ConstantsTest {
+
+    @Test
+    fun `single source of truth factors`() {
+        assertEquals(0.7, Constants.kmForSteps(900), 0.05)
+        assertEquals(0.00078, Constants.KM_PER_STEP, 0.0)
+        assertEquals(0.044, Constants.KCAL_PER_STEP_AT_70KG, 0.0)
+        // 824 steps at 75 kg -> ~39 kcal (weight-adjusted)
+        assertEquals(39.0, Constants.kcalForSteps(824, 75), 1.0)
+        assertEquals(8000, Constants.GOAL_PRESETS[1])
+    }
+
+    @Test
+    fun `week starts on Saturday`() {
+        // 2026-11-28 is a Saturday
+        val sat = LocalDate.of(2026, 11, 28)
+        assertEquals(sat, Dates.weekStart(sat))
+        assertEquals(sat, Dates.weekStart(LocalDate.of(2026, 11, 30)))
+    }
+}

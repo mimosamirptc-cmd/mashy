@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common -->
+    <string name="app_name">Mashy – Keep Fit Walkers</string>
+    <string name="back">Back</string>
+    <string name="confirm">Confirm</string>
+    <string name="send">Send</string>
+    <string name="close">Close</string>
+    <string name="later">Later</string>
+    <string name="loading">Loading…</string>
+    <string name="retry">Try again</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_today">Today</string>
+    <string name="nav_buddy">Walking Buddy</string>
+    <string name="nav_challenges">Challenges</string>
+    <string name="nav_community">Community</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Home -->
+    <string name="greeting_morning">Good morning</string>
+    <string name="greeting_afternoon">Good afternoon</string>
+    <string name="greeting_evening">Good evening</string>
+    <string name="home_steps_of_goal">of %1$s steps</string>
+    <string name="home_km">km walked</string>
+    <string name="home_kcal">kcal burned</string>
+    <string name="home_day_streak">%1$s-day streak</string>
+    <string name="home_streak_explained">The streak counts the days in a row you reach your goal</string>
+    <string name="home_freezes_left">%1$s streak freezes left</string>
+    <string name="home_start_walk">Start walk</string>
+    <string name="home_resume_walk">Resume walk</string>
+    <string name="home_walk_in_progress">A walk is in progress</string>
+    <string name="home_walk_in_progress_steps">%1$s steps so far</string>
+    <string name="home_quick_setup">Quick setup</string>
+    <string name="home_weekly_challenge">Weekly challenge</string>
+    <string name="home_walks_this_week">Walks this week</string>
+    <string name="home_no_walks_week">No walks yet this week</string>
+    <string name="home_weekly_progress">%1$s of %2$s steps</string>
+
+    <!-- Quick setup strip -->
+    <string name="setup_trusted_contact">Trusted contact</string>
+    <string name="setup_trusted_contact_desc">Someone we can alert if you need help on a walk.</string>
+    <string name="setup_contact_name">Name</string>
+    <string name="setup_contact_phone">Phone number</string>
+    <string name="setup_add_contact">Add contact</string>
+    <string name="setup_contact_added">Contact added.</string>
+    <string name="setup_contact_error">Enter a name and a dialable phone number (7–15 digits).</string>
+    <string name="setup_health">Health Connect</string>
+    <string name="setup_health_desc">Sync your steps automatically from your health app.</string>
+    <string name="setup_health_connect">Connect Health Connect</string>
+    <string name="setup_health_connected">Connected</string>
+    <string name="setup_health_not_connected">Not connected yet</string>
+    <string name="setup_health_source_set">Health Connect is now your step source. Open your health app to allow Mashy to read steps.</string>
+    <string name="setup_health_never_synced">No sync yet</string>
+
+    <!-- Live walk -->
+    <string name="live_title">Live walk</string>
+    <string name="live_steps">steps</string>
+    <string name="live_gps_distance">GPS distance</string>
+    <string name="live_estimated_distance">Estimated distance</string>
+    <string name="live_time">Time</string>
+    <string name="live_pause">Pause</string>
+    <string name="live_resume">Resume</string>
+    <string name="live_finish">Finish walk</string>
+    <string name="live_finishing">Finishing…</string>
+    <string name="live_finish_error">Could not finish the walk. Your steps are safe and the walk is still running — tap Finish again.</string>
+    <string name="live_finish_done">Walk saved.</string>
+    <string name="live_paused">Paused</string>
+    <string name="live_still_walking_title">Still walking?</string>
+    <string name="live_still_walking_body">Your walk paused because no steps were counted for a while. Are you still walking?</string>
+    <string name="live_still_walking_yes">Yes, keep walking</string>
+    <string name="live_still_walking_no">No, finish the walk</string>
+    <string name="live_sos">SOS</string>
+    <string name="live_sos_title">SOS</string>
+    <string name="live_sos_no_contact">Add a trusted contact first, so SOS has someone to alert.</string>
+    <string name="live_sos_would_alert">SOS would alert:</string>
+    <string name="live_sos_drill">SOS drill</string>
+    <string name="live_sos_drill_result">Drill only — nobody was alerted. SOS would alert: %1$s.</string>
+    <string name="live_sos_send">Send SOS</string>
+    <string name="live_sos_sent">SOS sent to your trusted contacts.</string>
+    <string name="live_share_demo">Live share is a demo in this version — this is not a real live link.</string>
+    <string name="live_share_title">Live share</string>
+    <string name="live_no_session">No walk is running. Start a walk to see it here.</string>
+    <string name="live_start">Start</string>
+
+    <!-- Walking Buddy -->
+    <string name="buddy_title">Walking Buddy</string>
+    <string name="buddy_tab_quick">Quick</string>
+    <string name="buddy_tab_scheduled">Scheduled</string>
+    <string name="buddy_walk_now">Walk Now</string>
+    <string name="buddy_range">Search range</string>
+    <string name="buddy_range_km">%1$s km</string>
+    <string name="buddy_fallback">If no one is in range right now, schedule it</string>
+    <string name="buddy_fallback_date">Fallback date</string>
+    <string name="buddy_fallback_time">Fallback time</string>
+    <string name="buddy_send_request">Send Walk Now request</string>
+    <string name="buddy_sending">Sending…</string>
+    <string name="buddy_sent_accepted">%1$s accepted your walk!</string>
+    <string name="buddy_sent_scheduled">Nobody was in range, so your walk was scheduled for %1$s at %2$s.</string>
+    <string name="buddy_sent_no_one">No walkers are within %1$s km right now. Try again later.</string>
+    <string name="buddy_send_error">Could not send the request. Try again.</string>
+    <string name="buddy_near_you">Walkers near you</string>
+    <string name="buddy_no_walkers">No walkers nearby yet.</string>
+    <string name="buddy_distance_away">%1$s km away</string>
+    <string name="buddy_total_walked">Total walked: %1$s steps (%2$s km)</string>
+    <string name="buddy_rating">Rating %1$s (%2$s)</string>
+    <string name="buddy_message">Message</string>
+    <string name="buddy_block">Block</string>
+    <string name="buddy_block_title">Block %1$s?</string>
+    <string name="buddy_block_message">You will no longer see %1$s, and any walk they accepted will be cancelled. You can unblock them later.</string>
+    <string name="buddy_blocked">%1$s blocked.</string>
+    <string name="buddy_accepted_by">Accepted by %1$s</string>
+    <string name="buddy_waiting">Waiting for someone to accept…</string>
+    <string name="buddy_meeting_points">Suggested meeting points</string>
+    <string name="buddy_start_with">Start the walk with %1$s</string>
+    <string name="buddy_cancel_request">Cancel request</string>
+    <string name="buddy_cancel_title">Cancel this walk request?</string>
+    <string name="buddy_cancel_message">The request will be moved to your cancelled requests. The other walker will no longer see it as active.</string>
+    <string name="buddy_cancelled_archive">Cancelled requests</string>
+    <string name="buddy_schedule_title">Schedule a walk</string>
+    <string name="buddy_schedule_date">Date</string>
+    <string name="buddy_schedule_time">Time</string>
+    <string name="buddy_schedule_area">Area</string>
+    <string name="buddy_schedule_duration">Duration (minutes)</string>
+    <string name="buddy_publish">Publish request</string>
+    <string name="buddy_publishing">Publishing…</string>
+    <string name="buddy_published">Request published. We will let you know when someone accepts.</string>
+    <string name="buddy_publish_error">Could not publish the request. Check the date and time and try again.</string>
+    <string name="buddy_scheduled_list">My scheduled walks</string>
+
+    <!-- Chat -->
+    <string name="chat_title">Chat</string>
+    <string name="chat_load_earlier">Load earlier messages</string>
+    <string name="chat_no_messages">No messages yet. Say hello!</string>
+    <string name="chat_type_message">Type a message…</string>
+    <string name="chat_send_error">Could not send the message. Try again.</string>
+</resources>
