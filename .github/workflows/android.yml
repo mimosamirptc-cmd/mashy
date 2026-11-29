@@ -27,12 +27,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # NOTE: android-actions/setup-android@v3 is NOT used here — it runs
+      # `sdkmanager tools`, and the "tools" package no longer exists in the
+      # SDK repository, so the step fails. The runner already has the SDK
+      # and cmdline-tools preinstalled; install only packages that exist.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # Match the project's compileSdk / build-tools.
-          api-level: 34
-          build-tools: 34.0.0
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Accept SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
