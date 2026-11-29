@@ -1,6 +1,5 @@
 package com.mashy.walkers.ui.screens
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +46,7 @@ import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.navigation.navigateToChat
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,6 +154,8 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
     val commentCounts = remember { mutableStateMapOf<Long, Int>() }
     val commentDrafts = remember { mutableStateMapOf<Long, String>() }
     var deleteComment by remember { mutableStateOf<Pair<Long, PostCommentEntity>?>(null) }
+    var groupError by remember { mutableStateOf(false) }
+    var commentErrorId by remember { mutableStateOf<Long?>(null) }
 
     fun loadComments(postId: Long) {
         scope.launch {
@@ -221,6 +223,8 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                                     composerText = ""
                                     composerStatus = R.string.com_posted
                                     loadPosts(reset = true)
+                                } catch (e: Exception) {
+                                    composerStatus = R.string.dt2_com_post_error
                                 } finally {
                                     posting = false
                                 }
@@ -262,6 +266,7 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                 comments = comments[post.id] ?: emptyList(),
                 commentCount = commentCounts[post.id],
                 draft = commentDrafts[post.id] ?: "",
+                commentError = commentErrorId == post.id,
                 onDraftChange = { commentDrafts[post.id] = it },
                 onToggleComments = {
                     val now = expanded[post.id] != true
@@ -281,9 +286,14 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                     val text = commentDrafts[post.id] ?: ""
                     if (text.isBlank()) return@PostCard
                     scope.launch {
-                        features.addComment(post.id, text)
-                        commentDrafts[post.id] = ""
-                        loadComments(post.id)
+                        try {
+                            features.addComment(post.id, text)
+                            commentDrafts[post.id] = ""
+                            commentErrorId = null
+                            loadComments(post.id)
+                        } catch (e: Exception) {
+                            commentErrorId = post.id
+                        }
                     }
                 },
                 onDeleteComment = { comment ->
@@ -304,12 +314,22 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         }
 
         // ---- groups --------------------------------------------------------------
-        item {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.com_groups),
-                style = MaterialTheme.typography.titleMedium
-            )
+        // No empty-state text exists for groups: hide the header entirely when
+        // there is nothing to show, instead of a bare heading over blank space.
+        if (groups.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.com_groups),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (groupError) {
+                    Text(
+                        stringResource(R.string.dt2_com_group_error),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
         items(groups, key = { it.id }) { group ->
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -326,7 +346,12 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    features.joinGroup(group.id, !group.joined)
+                                    try {
+                                        features.joinGroup(group.id, !group.joined)
+                                        groupError = false
+                                    } catch (e: Exception) {
+                                        groupError = true
+                                    }
                                 }
                             }
                         ) {
@@ -338,9 +363,7 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                         if (group.joined) {
                             Button(
                                 onClick = {
-                                    navController.navigate(
-                                        "chat/${group.id}/true/${Uri.encode(group.name)}"
-                                    )
+                                    navController.navigateToChat(group.id, true, group.name)
                                 }
                             ) {
                                 Text(stringResource(R.string.com_open_chat))
@@ -352,11 +375,13 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         }
 
         // ---- routes ----------------------------------------------------------------
-        item {
-            Text(
-                text = stringResource(R.string.com_routes),
-                style = MaterialTheme.typography.titleMedium
-            )
+        if (routes.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.com_routes),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
         }
         items(routes, key = { it.id }) { route ->
             Row(
@@ -423,11 +448,13 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         }
 
         // ---- teams -------------------------------------------------------------------
-        item {
-            Text(
-                text = stringResource(R.string.com_teams),
-                style = MaterialTheme.typography.titleMedium
-            )
+        if (teams.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.com_teams),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
         }
         items(teams) { (teamName, total) ->
             Row(
@@ -471,6 +498,7 @@ private fun PostCard(
     comments: List<PostCommentEntity>,
     commentCount: Int?,
     draft: String,
+    commentError: Boolean,
     onDraftChange: (String) -> Unit,
     onToggleComments: () -> Unit,
     onLoadEarlier: () -> Unit,
@@ -478,7 +506,7 @@ private fun PostCard(
     onDeleteComment: (PostCommentEntity) -> Unit
 ) {
     val dateText = remember(post.time) {
-        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(post.time))
+        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).format(Date(post.time))
     }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -510,7 +538,7 @@ private fun PostCard(
                     else {
                         val count = commentCount ?: 0
                         stringResource(R.string.com_show_comments) + " (" +
-                            stringResource(R.string.com_comments_fmt, count) + ")"
+                            formatNum(count.toLong(), arabic) + ")"
                     }
                 )
             }
@@ -567,6 +595,13 @@ private fun PostCard(
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = onAddComment, enabled = draft.isNotBlank()) {
                     Text(stringResource(R.string.com_add_comment))
+                }
+                if (commentError) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.dt2_com_comment_error),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

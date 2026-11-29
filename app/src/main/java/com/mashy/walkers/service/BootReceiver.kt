@@ -12,9 +12,10 @@ import kotlinx.coroutines.launch
  * Re-arms everything a reboot would otherwise kill:
  * - the daily end-of-day reminder,
  * - the periodic Health Connect sync,
- * - and the tracking service itself when a live walk session survived
- *   the reboot (the session row is the only copy of that walk, so the
- *   sensor must keep counting it instead of silently dropping it).
+ * - and the tracking service itself — always, not only when a live walk
+ *   session survived the reboot. Background step counting runs all day,
+ *   not only during walks, so a reboot must never leave the counter off
+ *   until the user next opens the app.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,9 +26,7 @@ class BootReceiver : BroadcastReceiver() {
                 AppContainer.init(context)
                 ReminderScheduler.schedule(context)
                 HealthSyncWorker.enqueuePeriodic(context)
-                if (AppContainer.repository.getLiveSession() != null) {
-                    TrackingService.start(context)
-                }
+                TrackingService.start(context)
             } catch (_: Exception) {
             } finally {
                 pending.finish()

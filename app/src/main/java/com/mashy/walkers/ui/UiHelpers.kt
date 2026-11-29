@@ -31,6 +31,8 @@ import com.mashy.walkers.R
 import com.mashy.walkers.ui.theme.MashyGreen
 import kotlinx.serialization.json.Json
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.TextStyle
 import java.util.Locale
 
 private val ARABIC_INDIC = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
@@ -69,6 +71,26 @@ fun formatDuration(totalSec: Long, arabic: Boolean): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     val text = if (h > 0) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    return if (arabic) toArabicDigits(text) else text
+}
+
+/** Display an ISO date ("2026-11-30") in the profile locale, e.g. "30 Nov 2026". */
+fun formatDisplayDate(isoDate: String, arabic: Boolean): String {
+    return try {
+        val d = LocalDate.parse(isoDate)
+        val month = d.month.getDisplayName(TextStyle.FULL, Locale(if (arabic) "ar" else "en"))
+        "${formatNum(d.dayOfMonth, arabic)} $month ${formatNum(d.year, arabic)}"
+    } catch (_: Exception) {
+        isoDate
+    }
+}
+
+/** Display an "HH:mm" time in the profile locale (Arabic-Indic digits in AR). */
+fun formatDisplayTime(hhmm: String, arabic: Boolean): String {
+    val parts = hhmm.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: return hhmm
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: return hhmm
+    val text = "%02d:%02d".format(h, m)
     return if (arabic) toArabicDigits(text) else text
 }
 
@@ -196,7 +218,7 @@ fun ConfirmSheet(
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.back))
+                Text(stringResource(R.string.common_cancel))
             }
         }
     }

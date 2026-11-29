@@ -44,10 +44,12 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.LiveWalkSessionEntity
 import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDuration
+import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.delay
@@ -78,7 +80,9 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
     var sosOpen by remember { mutableStateOf(false) }
-    var sosSent by remember { mutableStateOf(false) }
+    var sosSentNames by remember { mutableStateOf("") }
+    var sosSending by remember { mutableStateOf(false) }
+    var sosError by remember { mutableStateOf("") }
     var drillResult by remember { mutableStateOf("") }
     var showStillWalking by remember { mutableStateOf(false) }
     var stillWalkingDismissedFor by remember { mutableStateOf<Long?>(null) }
@@ -148,6 +152,7 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
     val steps = s?.steps ?: 0
     val hasGps = (s?.gpsKm ?: 0.0) > 0.0
     val distanceKm = if (hasGps) s!!.gpsKm else Constants.kmForSteps(steps)
+    val kcal = Constants.kcalForSteps(steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
 
     Column(
         modifier = Modifier
@@ -221,7 +226,26 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = "${formatKm(distanceKm, arabic)} km",
+                        text = formatKm(distanceKm, arabic) + " " +
+                            stringResource(R.string.common_km),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Calories burned so far, at 0.044 kcal/step (weight-scaled).
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.live_calories),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = formatKcal(kcal, arabic) + " " +
+                            stringResource(R.string.common_kcal),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -282,7 +306,7 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 
             // SOS
             OutlinedButton(
-                onClick = { sosOpen = true; sosSent = false; drillResult = "" },
+                onClick = { sosOpen = true; sosSentNames = ""; sosError = ""; drillResult = "" },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = null)
@@ -293,29 +317,43 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                 Spacer(modifier = Modifier.height(12.dp))
                 SosCard(
                     contacts = contacts,
-                    sosSent = sosSent,
+                    sosSentNames = sosSentNames,
+                    sosSending = sosSending,
+                    sosError = sosError,
                     drillResult = drillResult,
                     onDrill = {
                         drillResult = "done"
                     },
                     onSendSos = {
                         scope.launch {
-                            val names = contacts.joinToString(", ") { it.name }
-                            features.notify(
-                                "sos",
-                                "SOS",
-                                "SOS sent to $names"
-                            )
-                            sosSent = true
+                            sosSending = true
+                            sosError = ""
+                            // Real SOS: an SMS to every trusted contact via
+                            // SosHelper — never just a local notification
+                            // claiming it was sent.
+                            when (val result = SosHelper.sendSos(context)) {
+                                is SosHelper.Result.Sent -> {
+                                    sosSentNames = result.names.joinToString(", ")
+                                }
+                                SosHelper.Result.NoContacts -> {
+                                    sosError = "no_contact"
+                                }
+                                SosHelper.Result.PermissionMissing -> {
+                                    sosError = "no_permission"
+                                }
+                                is SosHelper.Result.Failed -> {
+                                    sosError = if (result.sent.isNotEmpty()) {
+                                        "partial:${result.sent.joinToString(", ")}"
+                                    } else {
+                                        "failed"
+                                    }
+                                }
+                            }
+                            sosSending = false
                         }
                     },
                     onAddContact = { name, phone ->
-                        scope.launch {
-                            val result = features.addContact(name, phone)
-                            if (result.isFailure) {
-                                drillResult = "contact-error"
-                            }
-                        }
+                        features.addContact(name, phone)
                     },
                     onClose = { sosOpen = false }
                 )
@@ -381,11 +419,13 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 @Composable
 private fun SosCard(
     contacts: List<com.mashy.walkers.data.TrustedContactEntity>,
-    sosSent: Boolean,
+    sosSentNames: String,
+    sosSending: Boolean,
+    sosError: String,
     drillResult: String,
     onDrill: () -> Unit,
     onSendSos: () -> Unit,
-    onAddContact: (String, String) -> Unit,
+    onAddContact: suspend (String, String) -> Result<Long>,
     onClose: () -> Unit
 ) {
     var name by remember { mutableStateOf("") }
@@ -426,9 +466,13 @@ private fun SosCard(
                 Button(
                     onClick = {
                         scope.launch {
-                            onAddContact(name, phone)
-                            name = ""
-                            phone = ""
+                            val result = onAddContact(name, phone)
+                            if (result.isSuccess) {
+                                name = ""
+                                phone = ""
+                            } else {
+                                drillResult = "contact-error"
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -452,10 +496,35 @@ private fun SosCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = onSendSos, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.live_sos_send))
+                Button(
+                    onClick = onSendSos,
+                    enabled = !sosSending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (sosSending) stringResource(R.string.dt2_live_sos_sending)
+                        else stringResource(R.string.live_sos_send)
+                    )
                 }
-                if (sosSent) SuccessText(stringResource(R.string.live_sos_sent))
+                if (sosSentNames.isNotBlank()) {
+                    SuccessText(
+                        stringResource(R.string.dt2_live_sos_sent_fmt, sosSentNames)
+                    )
+                }
+                if (sosError.isNotBlank()) {
+                    ErrorText(
+                        when {
+                            sosError == "no_contact" -> stringResource(R.string.live_sos_no_contact)
+                            sosError == "no_permission" -> stringResource(R.string.dt2_live_sos_no_permission)
+                            sosError == "failed" -> stringResource(R.string.dt2_live_sos_failed)
+                            sosError.startsWith("partial:") -> stringResource(
+                                R.string.dt2_live_sos_partial_fmt,
+                                sosError.removePrefix("partial:")
+                            )
+                            else -> ""
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

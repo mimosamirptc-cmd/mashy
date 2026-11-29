@@ -11,7 +11,7 @@
     <string name="retry">Try again</string>
 
     <!-- Bottom navigation -->
-    <string name="nav_today">Today</string>
+    <string name="nav_today">Home</string>
     <string name="nav_buddy">Walking Buddy</string>
     <string name="nav_challenges">Challenges</string>
     <string name="nav_community">Community</string>
@@ -23,7 +23,8 @@
     <string name="greeting_evening">Good evening</string>
     <string name="home_steps_of_goal">of %1$s steps</string>
     <string name="home_km">km walked</string>
-    <string name="home_kcal">kcal burned</string>
+    <string name="home_kcal">Calories burned</string>
+    <string name="home_find_buddy">Find a Walking Buddy</string>
     <string name="home_day_streak">%1$s-day streak</string>
     <string name="home_streak_explained">The streak counts the days in a row you reach your goal</string>
     <string name="home_freezes_left">%1$s streak freezes left</string>
@@ -39,6 +40,7 @@
 
     <!-- Quick setup strip -->
     <string name="setup_trusted_contact">Trusted contact</string>
+    <string name="setup_contacts_added_fmt">Trusted contacts: %1$s</string>
     <string name="setup_trusted_contact_desc">Someone we can alert if you need help on a walk.</string>
     <string name="setup_contact_name">Name</string>
     <string name="setup_contact_phone">Phone number</string>
@@ -52,6 +54,11 @@
     <string name="setup_health_not_connected">Not connected yet</string>
     <string name="setup_health_source_set">Health Connect is now your step source. Open your health app to allow Mashy to read steps.</string>
     <string name="setup_health_never_synced">No sync yet</string>
+    <string name="setup_hc_connected">Connected — steps will sync from Health Connect.</string>
+    <string name="setup_hc_denied">Permission was not granted, so steps cannot be read. Tap Connect again to allow it.</string>
+    <string name="setup_hc_unavailable">Health Connect is not available on this phone. Install it from the Play Store, then tap Connect again.</string>
+    <string name="setup_hc_install">Install Health Connect</string>
+    <string name="setup_hc_failed">Could not connect. Please try again.</string>
 
     <!-- Live walk -->
     <string name="live_title">Live walk</string>
@@ -59,6 +66,7 @@
     <string name="live_gps_distance">GPS distance</string>
     <string name="live_estimated_distance">Estimated distance</string>
     <string name="live_time">Time</string>
+    <string name="live_calories">Calories burned</string>
     <string name="live_pause">Pause</string>
     <string name="live_resume">Resume</string>
     <string name="live_finish">Finish walk</string>
@@ -134,4 +142,15 @@
     <string name="chat_no_messages">No messages yet. Say hello!</string>
     <string name="chat_type_message">Type a message…</string>
     <string name="chat_send_error">Could not send the message. Try again.</string>
+
+    <!-- Dead-tap fixes (Defect 2) -->
+    <string name="dt2_buddy_start_error">Could not start the walk. Try again.</string>
+    <string name="dt2_buddy_action_error">We could not reach this walker. Try again.</string>
+    <string name="dt2_buddy_block_error">Could not block this walker. Try again.</string>
+    <string name="dt2_buddy_cancel_error">Could not cancel the request. Try again.</string>
+    <string name="dt2_live_sos_sending">Sending SOS…</string>
+    <string name="dt2_live_sos_sent_fmt">SOS sent by SMS to %1$s.</string>
+    <string name="dt2_live_sos_no_permission">SOS needs the SMS permission. Allow it in the app settings and try again.</string>
+    <string name="dt2_live_sos_failed">SOS could not be sent. Try again.</string>
+    <string name="dt2_live_sos_partial_fmt">SOS reached %1$s, but not everyone. Try again for the rest.</string>
 </resources>

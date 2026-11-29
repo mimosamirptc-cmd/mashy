@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -38,6 +42,9 @@ import com.mashy.walkers.data.MashyFeatures
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
  * Report for a period from the nav arg: "week" | "month" | "year".
@@ -129,8 +136,11 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     Text(
                         stringResource(
                             R.string.rep_month_title_fmt,
-                            report.month,
-                            report.year
+                            Month.of(report.month).getDisplayName(
+                                TextStyle.FULL,
+                                Locale(if (arabic) "ar" else "en")
+                            ),
+                            formatNum(report.year.toLong(), arabic)
                         )
                     )
                     Spacer(Modifier.height(12.dp))
@@ -158,7 +168,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     OutlinedButton(
                         enabled = year > 2000,
                         onClick = { year -= 1 }
-                    ) { Text("‹") }
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) }
                     Text(
                         text = stringResource(R.string.rep_year_label) + ": " +
                             formatNum(year.toLong(), arabic)
@@ -166,7 +176,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     OutlinedButton(
                         enabled = year < 2100,
                         onClick = { year += 1 }
-                    ) { Text("›") }
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) }
                 }
                 Spacer(Modifier.height(12.dp))
                 val report = yearReport
@@ -175,7 +185,12 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                 } else {
                     BarChart(
                         values = report.months.map { it.totalSteps.toFloat() },
-                        labels = report.months.map { it.month.toString() }
+                        labels = report.months.map {
+                            Month.of(it.month).getDisplayName(
+                                TextStyle.SHORT,
+                                Locale(if (arabic) "ar" else "en")
+                            )
+                        }
                     )
                     Spacer(Modifier.height(16.dp))
                     TotalsBlock(
@@ -237,7 +252,13 @@ private fun TotalsBlock(
                 formatKcal(totalKcal, arabic) + " " +
                 stringResource(R.string.common_kcal)
         )
-        Text(stringResource(R.string.rep_goal_days_fmt, goalDays, daysCount))
+        Text(
+            stringResource(
+                R.string.rep_goal_days_fmt,
+                formatNum(goalDays.toLong(), arabic),
+                formatNum(daysCount.toLong(), arabic)
+            )
+        )
     }
 }
 
@@ -265,19 +286,22 @@ private fun BarChart(values: List<Float>, labels: List<String>) {
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
+        // One label slot per bar, each the same width as a bar slot and
+        // centred under its bar. Previously the shown labels were spread
+        // with SpaceEvenly, so in the month view (every 5th label) the day
+        // numbers sat between bars instead of under them.
+        Row(modifier = Modifier.fillMaxWidth()) {
             // Show at most every label for a month; all 7 / 12 otherwise.
             val step = if (labels.size > 12) 5 else 1
             labels.forEachIndexed { index, label ->
-                if (index % step == 0) {
-                    Text(label, style = MaterialTheme.typography.bodySmall, color = labelColor)
-                }
-            }
-            if (labels.size > 12) {
-                Spacer(Modifier.width(0.dp))
+                Text(
+                    text = if (index % step == 0) label else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = labelColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

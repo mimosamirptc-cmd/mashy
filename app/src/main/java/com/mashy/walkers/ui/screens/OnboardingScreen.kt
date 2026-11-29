@@ -2,6 +2,8 @@ package com.mashy.walkers.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
  * CITY ONLY (name + city), goal presets, optional weight.
  * On finish the profile is saved with onboardingDone = true and we go "home".
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(navController: NavController) {
     val repository = AppContainer.repository
@@ -169,7 +173,9 @@ fun OnboardingScreen(navController: NavController) {
                     style = MaterialTheme.typography.titleLarge
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(
+                // 5 preset chips do not fit in one Row on a 360dp phone
+                // (~400dp needed vs ~312dp available) — wrap to a second row.
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -181,6 +187,20 @@ fun OnboardingScreen(navController: NavController) {
                         )
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                // Custom goal: presets alone can't pick e.g. 12,000.
+                Text(
+                    text = formatNum(goal.toLong(), arabic) + " " +
+                        stringResource(R.string.common_steps),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Slider(
+                    value = goal.toFloat(),
+                    onValueChange = { goal = (it / 1000).toInt() * 1000 },
+                    valueRange = 3000f..20000f,
+                    steps = 16,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(24.dp))
                 OutlinedTextField(
                     value = weightText,
@@ -191,7 +211,7 @@ fun OnboardingScreen(navController: NavController) {
                     label = {
                         Text(
                             stringResource(R.string.ob_weight_label) +
-                                " (" + stringResource(R.string.common_optional) + ")"
+                                " — " + stringResource(R.string.common_optional)
                         )
                     },
                     placeholder = { Text(stringResource(R.string.ob_weight_hint)) },
@@ -257,6 +277,8 @@ fun OnboardingScreen(navController: NavController) {
                                     navController.navigate("home") {
                                         popUpTo("onboarding") { inclusive = true }
                                     }
+                                } catch (e: Exception) {
+                                    errorRes = R.string.dt2_ob_save_error
                                 } finally {
                                     saving = false
                                 }

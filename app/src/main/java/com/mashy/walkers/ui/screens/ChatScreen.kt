@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +39,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.ui.ErrorText
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// latestMessages returns at most this many; "Load earlier" only makes sense
+// when a full page came back (otherwise there is nothing older to load).
+private const val CHAT_PAGE_SIZE = 200
 
 /**
  * Chat with one walker ([isGroup] false) or a group ([isGroup] true).
@@ -56,6 +65,8 @@ fun ChatScreen(
 ) {
     val features = AppContainer.features
     val scope = rememberCoroutineScope()
+    val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
+    val arabic = profile?.language == "ar"
 
     var messages by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
     var input by remember { mutableStateOf("") }
@@ -67,7 +78,7 @@ fun ChatScreen(
     fun reload() {
         scope.launch {
             messages = features.latestMessages(chatId, isGroup)
-            hasMore = messages.isNotEmpty()
+            hasMore = messages.size >= CHAT_PAGE_SIZE
         }
     }
 
@@ -150,6 +161,18 @@ fun ChatScreen(
                                     )
                                 }
                                 Text(text = msg.text, style = MaterialTheme.typography.bodyMedium)
+                                // Timestamps: HH:mm today, day + time otherwise,
+                                // in the profile locale.
+                                Text(
+                                    text = remember(msg.time, arabic) {
+                                        val fmt = if (Dates.dateOf(msg.time) == Dates.today()) "HH:mm"
+                                        else "d MMM, HH:mm"
+                                        SimpleDateFormat(fmt, Locale(if (arabic) "ar" else "en"))
+                                            .format(Date(msg.time))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }

@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,9 +52,13 @@ import com.mashy.walkers.data.Levels
 import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
+import com.mashy.walkers.service.HealthConnectManager
+import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,6 +73,7 @@ private const val HISTORY_PAGE = 20
  * trusted contacts (+ SOS drill), notification preferences, block list,
  * backup (export / import / undo), clear test walks, app version.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(navController: NavController) {
     val context = LocalContext.current
@@ -104,6 +111,7 @@ fun ProfileScreen(navController: NavController) {
     var historyLoading by remember { mutableStateOf(false) }
     var deleteWalk by remember { mutableStateOf<WalkEntity?>(null) }
     var historyStatus by remember { mutableStateOf<Int?>(null) }
+    var historyLoadError by remember { mutableStateOf(false) }
 
     fun loadHistory(reset: Boolean) {
         scope.launch {
@@ -114,6 +122,9 @@ fun ProfileScreen(navController: NavController) {
                 history = if (reset) page else history + page
                 historyOffset = offset + page.size
                 historyHasMore = page.size == HISTORY_PAGE
+                historyLoadError = false
+            } catch (e: Exception) {
+                historyLoadError = true
             } finally {
                 historyLoading = false
             }
@@ -128,6 +139,7 @@ fun ProfileScreen(navController: NavController) {
     var weightText by remember { mutableStateOf("") }
     var settingsSeeded by remember { mutableStateOf(false) }
     var settingsStatus by remember { mutableStateOf<String?>(null) }
+    var weightError by remember { mutableStateOf(false) }
     val currentProfile = profile
     if (currentProfile != null && !settingsSeeded) {
         settingsSeeded = true
@@ -140,9 +152,13 @@ fun ProfileScreen(navController: NavController) {
         goalState = newGoal
         goalSlider = newGoal.toFloat()
         scope.launch {
-            val p = repository.getProfile()
-            repository.updateProfile(p.copy(goal = newGoal))
-            settingsStatus = "saved"
+            try {
+                val p = repository.getProfile()
+                repository.updateProfile(p.copy(goal = newGoal))
+                settingsStatus = "saved"
+            } catch (e: Exception) {
+                settingsStatus = "error"
+            }
         }
     }
 
@@ -150,6 +166,8 @@ fun ProfileScreen(navController: NavController) {
     var selectedApp by remember { mutableStateOf<String?>(null) }
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
+    // App key of the last link attempt, so error states can offer a retry.
+    var lastAttemptKey by remember { mutableStateOf<String?>(null) }
     val healthApps = listOf(
         R.string.prof_app_samsung to "Samsung Health",
         R.string.prof_app_google_fit to "Google Fit",
@@ -157,20 +175,77 @@ fun ProfileScreen(navController: NavController) {
         R.string.prof_app_other to "Other"
     )
 
-    fun connectApp(appLabel: String, appKey: String) {
+    // Runs after the Steps permission is granted: record the source, then
+    // import today's total and report exactly what happened.
+    suspend fun finishConnect(appKey: String) {
+        syncBusy = true
+        try {
+            repository.setStepSource(StepSource.HEALTH, appKey)
+            syncStatus = when (val result = HealthConnectManager.syncTodayDetailed(context, appKey)) {
+                is SyncResult.Added -> "added:${result.steps}"
+                SyncResult.NoNewSteps -> "none"
+                SyncResult.Unavailable -> "hc_unavailable"
+                SyncResult.NoPermission -> "denied"
+                SyncResult.Failed -> "failed"
+            }
+        } catch (_: Exception) {
+            syncStatus = "failed"
+        } finally {
+            syncBusy = false
+        }
+    }
+
+    // Health Connect permission sheet. This is what the old code never did:
+    // it called syncToday() directly, which silently returns 0 without the
+    // permission — so every Connect tap looked dead.
+    val healthPermissionLauncher = rememberLauncherForActivityResult(
+        HealthConnectManager.permissionContract()
+    ) { granted ->
+        val attemptKey = lastAttemptKey
+        if (attemptKey == null) {
+            syncBusy = false
+            return@rememberLauncherForActivityResult
+        }
+        if (HealthConnectManager.hasStepsPermission(granted)) {
+            scope.launch { finishConnect(attemptKey) }
+        } else {
+            syncBusy = false
+            syncStatus = "denied"
+        }
+    }
+
+    fun connectApp(appKey: String) {
+        // Google Fit has no linkable API any more: Google closed Fit to new
+        // sign-ups in 2024 and discontinued its APIs. Say so plainly instead
+        // of running a Health Connect sync and labelling it "Google Fit".
+        if (appKey == "Google Fit") {
+            lastAttemptKey = null
+            syncStatus = "fit_unavailable"
+            return
+        }
+        lastAttemptKey = appKey
         syncBusy = true
         scope.launch {
+            var handedOff = false
             try {
-                repository.setStepSource(StepSource.HEALTH, appKey)
-                // HealthConnectManager is written by another agent; its sync
-                // imports the day total and returns the steps actually added.
-                val added = com.mashy.walkers.service.HealthConnectManager
-                    .syncToday(context, appKey)
-                syncStatus = if (added > 0) "added:$added" else "none"
+                if (!HealthConnectManager.isAvailable(context)) {
+                    syncStatus = "hc_unavailable"
+                    return@launch
+                }
+                if (HealthConnectManager.hasStepsPermission(context)) {
+                    finishConnect(appKey)
+                    return@launch
+                }
+                // No permission yet: ask the user through Health Connect.
+                // The launcher callback above finishes the link.
+                healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
+                handedOff = true
             } catch (_: Exception) {
                 syncStatus = "failed"
             } finally {
-                syncBusy = false
+                // finishConnect manages syncBusy itself; the launcher callback
+                // resolves it after the user answers the permission sheet.
+                if (!handedOff) syncBusy = false
             }
         }
     }
@@ -180,9 +255,20 @@ fun ProfileScreen(navController: NavController) {
         syncBusy = true
         scope.launch {
             try {
-                val added = com.mashy.walkers.service.HealthConnectManager
-                    .syncToday(context, app)
-                syncStatus = if (added > 0) "added:$added" else "none"
+                // A previously linked source can lose its permission (revoked
+                // in Health Connect). Report that instead of "no new steps".
+                if (!HealthConnectManager.hasStepsPermission(context)) {
+                    lastAttemptKey = app
+                    syncStatus = "denied"
+                    return@launch
+                }
+                syncStatus = when (val result = HealthConnectManager.syncTodayDetailed(context, app)) {
+                    is SyncResult.Added -> "added:${result.steps}"
+                    SyncResult.NoNewSteps -> "none"
+                    SyncResult.Unavailable -> "hc_unavailable"
+                    SyncResult.NoPermission -> "denied"
+                    SyncResult.Failed -> "failed"
+                }
             } catch (_: Exception) {
                 syncStatus = "failed"
             } finally {
@@ -197,10 +283,14 @@ fun ProfileScreen(navController: NavController) {
     var contactBusy by remember { mutableStateOf(false) }
     var contactStatus by remember { mutableStateOf<String?>(null) }
     var deleteContact by remember { mutableStateOf<TrustedContactEntity?>(null) }
+    var contactDeleteError by remember { mutableStateOf(false) }
     var drillStatus by remember { mutableStateOf<String?>(null) }
 
     // ---- blocked walkers -----------------------------------------------------------
     var blockedIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var blockError by remember { mutableStateOf(false) }
+    var unblockNotice by remember { mutableStateOf("") }
+    var notifError by remember { mutableStateOf(false) }
     LaunchedEffect(walkers) {
         blockedIds = walkers.filter { features.isBlocked(it.id) }.map { it.id }
     }
@@ -356,6 +446,13 @@ fun ProfileScreen(navController: NavController) {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(it))
         }
+        if (historyLoadError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_his_load_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Spacer(Modifier.height(8.dp))
         if (history.isEmpty() && !historyLoading) {
             Text(stringResource(R.string.prof_no_walks))
@@ -364,6 +461,7 @@ fun ProfileScreen(navController: NavController) {
             HistoryRow(
                 walk = walk,
                 arabic = arabic,
+                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
                 onDelete = { deleteWalk = walk }
             )
             Spacer(Modifier.height(8.dp))
@@ -375,6 +473,23 @@ fun ProfileScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.common_load_more))
+            }
+        }
+        // Full History and Report screens exist but had no entry point
+        // anywhere in the app — these buttons open them.
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { navController.navigate(Routes.HISTORY) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.prof_view_history))
+            }
+            OutlinedButton(
+                onClick = { navController.navigate(Routes.report("week")) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.prof_view_reports))
             }
         }
 
@@ -391,8 +506,12 @@ fun ProfileScreen(navController: NavController) {
                 selected = profile?.language == "en",
                 onClick = {
                     scope.launch {
-                        repository.updateProfile(repository.getProfile().copy(language = "en"))
-                        settingsStatus = "saved"
+                        try {
+                            repository.updateProfile(repository.getProfile().copy(language = "en"))
+                            settingsStatus = "saved"
+                        } catch (e: Exception) {
+                            settingsStatus = "error"
+                        }
                     }
                 },
                 label = { Text(stringResource(R.string.ob_lang_en)) }
@@ -401,8 +520,12 @@ fun ProfileScreen(navController: NavController) {
                 selected = profile?.language == "ar",
                 onClick = {
                     scope.launch {
-                        repository.updateProfile(repository.getProfile().copy(language = "ar"))
-                        settingsStatus = "saved"
+                        try {
+                            repository.updateProfile(repository.getProfile().copy(language = "ar"))
+                            settingsStatus = "saved"
+                        } catch (e: Exception) {
+                            settingsStatus = "error"
+                        }
                     }
                 },
                 label = { Text(stringResource(R.string.ob_lang_ar)) }
@@ -419,7 +542,9 @@ fun ProfileScreen(navController: NavController) {
                 formatNum(goalState.toLong(), arabic),
             style = MaterialTheme.typography.labelLarge
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Goal presets wrap like the Onboarding chips (FlowRow):
+        // five chips in one Row overflowed on narrow screens.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (preset in Constants.GOAL_PRESETS) {
                 FilterChip(
                     selected = goalState == preset,
@@ -442,7 +567,10 @@ fun ProfileScreen(navController: NavController) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = weightText,
-            onValueChange = { weightText = it.filter { c -> c.isDigit() } },
+            onValueChange = {
+                weightText = it.filter { c -> c.isDigit() }
+                weightError = false
+            },
             label = { Text(stringResource(R.string.prof_weight)) },
             placeholder = { Text(stringResource(R.string.prof_weight_hint)) },
             singleLine = true,
@@ -455,19 +583,41 @@ fun ProfileScreen(navController: NavController) {
                 val weight = weightText.toIntOrNull()
                 if (weight != null && weight in 30..300) {
                     scope.launch {
-                        repository.updateProfile(
-                            repository.getProfile().copy(weightKg = weight)
-                        )
-                        settingsStatus = "saved"
+                        try {
+                            repository.updateProfile(
+                                repository.getProfile().copy(weightKg = weight)
+                            )
+                            settingsStatus = "saved"
+                            weightError = false
+                        } catch (e: Exception) {
+                            settingsStatus = "error"
+                        }
                     }
+                } else {
+                    // Was a silent dead tap: invalid weight did nothing.
+                    weightError = true
                 }
             }
         ) {
             Text(stringResource(R.string.common_save))
         }
+        if (weightError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_weight_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         if (settingsStatus == "saved") {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.prof_saved))
+        }
+        if (settingsStatus == "error") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_save_error),
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         // ---- step source ------------------------------------------------------------------
@@ -539,7 +689,7 @@ fun ProfileScreen(navController: NavController) {
                                 enabled = !syncBusy,
                                 onClick = {
                                     selectedApp = appKey
-                                    connectApp(appLabel, appKey)
+                                    connectApp(appKey)
                                 }
                             ) {
                                 Text(stringResource(R.string.prof_connect_app_fmt, appLabel))
@@ -556,7 +706,7 @@ fun ProfileScreen(navController: NavController) {
                 stringResource(
                     R.string.prof_connected_fmt,
                     if (lastSync > 0) {
-                        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
+                        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en"))
                             .format(Date(lastSync))
                     } else "-"
                 )
@@ -582,7 +732,7 @@ fun ProfileScreen(navController: NavController) {
             Text(
                 stringResource(
                     R.string.prof_last_sync_fmt,
-                    SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
+                    SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en"))
                         .format(Date(profile!!.healthLastSync))
                 ),
                 style = MaterialTheme.typography.bodySmall
@@ -590,6 +740,8 @@ fun ProfileScreen(navController: NavController) {
         }
         syncStatus?.let { status ->
             Spacer(Modifier.height(8.dp))
+            val isError = status == "failed" || status == "denied" ||
+                status == "hc_unavailable" || status == "fit_unavailable"
             Text(
                 when {
                     status.startsWith("added:") -> stringResource(
@@ -598,9 +750,49 @@ fun ProfileScreen(navController: NavController) {
                     )
                     status == "none" -> stringResource(R.string.prof_sync_no_new)
                     status == "failed" -> stringResource(R.string.prof_sync_failed)
+                    status == "denied" -> stringResource(R.string.prof_hc_denied)
+                    status == "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
+                    status == "fit_unavailable" -> stringResource(R.string.prof_fit_unavailable)
                     else -> ""
-                }
+                },
+                color = if (isError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface
             )
+            // Linked but nothing new arrived from Samsung Health: the usual
+            // cause is that Samsung Health is not sharing with Health
+            // Connect yet — that switch lives inside Samsung Health.
+            if (status == "none" && lastAttemptKey == "Samsung Health") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_hc_samsung_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (status == "hc_unavailable") {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
+                    ) {
+                        Text(stringResource(R.string.prof_hc_install))
+                    }
+                    OutlinedButton(
+                        enabled = lastAttemptKey != null,
+                        onClick = { lastAttemptKey?.let { connectApp(it) } }
+                    ) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+            } else if (status == "denied" || status == "failed") {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    enabled = lastAttemptKey != null,
+                    onClick = { lastAttemptKey?.let { connectApp(it) } }
+                ) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -636,6 +828,13 @@ fun ProfileScreen(navController: NavController) {
                     Text(stringResource(R.string.common_delete))
                 }
             }
+        }
+        if (contactDeleteError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_delete_error),
+                color = MaterialTheme.colorScheme.error
+            )
         }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
@@ -733,9 +932,14 @@ fun ProfileScreen(navController: NavController) {
                 checked = profile?.muteFriendNotifications == true,
                 onCheckedChange = { checked ->
                     scope.launch {
-                        repository.updateProfile(
-                            repository.getProfile().copy(muteFriendNotifications = checked)
-                        )
+                        try {
+                            repository.updateProfile(
+                                repository.getProfile().copy(muteFriendNotifications = checked)
+                            )
+                            notifError = false
+                        } catch (e: Exception) {
+                            notifError = true
+                        }
                     }
                 }
             )
@@ -753,11 +957,23 @@ fun ProfileScreen(navController: NavController) {
                 checked = profile?.muteRequestNotifications == true,
                 onCheckedChange = { checked ->
                     scope.launch {
-                        repository.updateProfile(
-                            repository.getProfile().copy(muteRequestNotifications = checked)
-                        )
+                        try {
+                            repository.updateProfile(
+                                repository.getProfile().copy(muteRequestNotifications = checked)
+                            )
+                            notifError = false
+                        } catch (e: Exception) {
+                            notifError = true
+                        }
                     }
                 }
+            )
+        }
+        if (notifError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_save_error),
+                color = MaterialTheme.colorScheme.error
             )
         }
 
@@ -770,6 +986,15 @@ fun ProfileScreen(navController: NavController) {
         if (blockedIds.isEmpty()) {
             Text(stringResource(R.string.prof_no_blocks))
         }
+        if (blockError) {
+            Text(
+                stringResource(R.string.dt2_prof_unblock_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (unblockNotice.isNotBlank()) {
+            Text(stringResource(R.string.prof_unblocked_fmt, unblockNotice))
+        }
         for (walkerId in blockedIds) {
             val walker = walkers.firstOrNull { it.id == walkerId }
             Row(
@@ -781,8 +1006,14 @@ fun ProfileScreen(navController: NavController) {
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            features.unblockWalker(walkerId)
-                            blockedIds = blockedIds - walkerId
+                            try {
+                                features.unblockWalker(walkerId)
+                                blockedIds = blockedIds - walkerId
+                                blockError = false
+                                unblockNotice = walker?.name ?: walkerId
+                            } catch (e: Exception) {
+                                blockError = true
+                            }
                         }
                     }
                 ) {
@@ -814,6 +1045,8 @@ fun ProfileScreen(navController: NavController) {
                             context.startActivity(
                                 Intent.createChooser(intent, "mashy-backup.json")
                             )
+                        } catch (e: Exception) {
+                            backupStatus = "export_error"
                         } finally {
                             backupBusy = false
                         }
@@ -837,9 +1070,10 @@ fun ProfileScreen(navController: NavController) {
                     "import_done" -> stringResource(R.string.prof_import_done)
                     "undo_done" -> stringResource(R.string.prof_undo_done)
                     "undo_error" -> stringResource(R.string.prof_undo_error)
+                    "export_error" -> stringResource(R.string.dt2_prof_export_error)
                     else -> ""
                 },
-                color = if (it == "import_error" || it == "undo_error") {
+                color = if (it == "import_error" || it == "undo_error" || it == "export_error") {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -893,6 +1127,8 @@ fun ProfileScreen(navController: NavController) {
                             statsVersion += 1
                             loadHistory(reset = true)
                         }
+                    } catch (e: Exception) {
+                        clearStatus = "error"
                     } finally {
                         clearBusy = false
                     }
@@ -913,6 +1149,7 @@ fun ProfileScreen(navController: NavController) {
                         clearStatus!!.removePrefix("removed:").toIntOrNull() ?: 0
                     )
                     clearStatus == "none" -> stringResource(R.string.prof_clear_test_none)
+                    clearStatus == "error" -> stringResource(R.string.dt2_prof_clear_test_error)
                     else -> ""
                 }
             )
@@ -939,6 +1176,8 @@ fun ProfileScreen(navController: NavController) {
                         historyStatus = R.string.prof_walk_deleted
                         statsVersion += 1
                         loadHistory(reset = true)
+                    } else {
+                        historyStatus = R.string.dt2_prof_walk_delete_error
                     }
                 }
                 deleteWalk = null
@@ -952,7 +1191,14 @@ fun ProfileScreen(navController: NavController) {
             message = stringResource(R.string.prof_contact_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                scope.launch { features.deleteContact(contact) }
+                scope.launch {
+                    try {
+                        features.deleteContact(contact)
+                        contactDeleteError = false
+                    } catch (e: Exception) {
+                        contactDeleteError = true
+                    }
+                }
                 deleteContact = null
             },
             onDismiss = { deleteContact = null }
@@ -987,11 +1233,13 @@ fun ProfileScreen(navController: NavController) {
 }
 
 @Composable
-private fun HistoryRow(walk: WalkEntity, arabic: Boolean, onDelete: () -> Unit) {
+private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, onDelete: () -> Unit) {
     val dateText = remember(walk.startedAt) {
-        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(walk.startedAt))
+        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).format(Date(walk.startedAt))
     }
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
+    // A walk under a minute used to read "0 min" — show at least 1 min.
+    val mins = if (walk.durationSec > 0) (walk.durationSec / 60).coerceAtLeast(1) else 0
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(
@@ -1010,10 +1258,13 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, onDelete: () -> Unit) 
                     formatNum(walk.steps.toLong(), arabic)
                 ) + " · " + stringResource(
                     R.string.his_duration_fmt,
-                    walk.durationSec / 60
+                    mins
                 ) + " · " + stringResource(
                     R.string.his_distance_fmt,
                     formatKm(km, arabic)
+                ) + " · " + stringResource(
+                    R.string.his_kcal_fmt,
+                    formatKcal(Constants.kcalForSteps(walk.steps, weightKg), arabic)
                 ),
                 style = MaterialTheme.typography.bodySmall
             )

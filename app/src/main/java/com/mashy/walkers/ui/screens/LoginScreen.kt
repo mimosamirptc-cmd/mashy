@@ -194,6 +194,8 @@ fun LoginScreen(navController: NavController) {
                                     navController.navigate(if (done) "home" else "onboarding") {
                                         popUpTo("login") { inclusive = true }
                                     }
+                                } catch (e: Exception) {
+                                    errorRes = R.string.dt2_login_save_error
                                 } finally {
                                     saving = false
                                 }

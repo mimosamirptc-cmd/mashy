@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -65,6 +68,9 @@ fun ChallengesScreen(navController: NavController) {
     var formStatus by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var presetError by remember { mutableStateOf(false) }
+    var joiningPreset by remember { mutableStateOf<String?>(null) }
+    var refreshError by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ChallengeEntity?>(null) }
     var thisWeekSteps by remember { mutableStateOf<Int?>(null) }
     var lastWeekSteps by remember { mutableStateOf<Int?>(null) }
@@ -90,8 +96,18 @@ fun ChallengesScreen(navController: NavController) {
         )
     }
 
-    val weeklyPresets = listOf(56_000, 70_000, 35_000)
-    val monthlyPresets = listOf(20, 25, 15)
+    // Progress goes stale while the screen is open (steps walked after
+    // opening don't update it) — refresh whenever the screen resumes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            for (ch in challenges) {
+                if (ch.joined) features.refreshChallengeProgress(ch.id)
+            }
+        }
+    }
+
+    val weeklyPresets = listOf(35_000, 56_000, 70_000)
+    val monthlyPresets = listOf(15, 20, 25)
     val joined = challenges.filter { it.joined }
 
     Column(
@@ -148,6 +164,13 @@ fun ChallengesScreen(navController: NavController) {
             text = stringResource(R.string.ch_presets),
             style = MaterialTheme.typography.titleMedium
         )
+        if (presetError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_ch_join_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.ch_weekly),
@@ -165,16 +188,25 @@ fun ChallengesScreen(navController: NavController) {
             PresetRow(
                 title = title,
                 joined = already,
+                busy = joiningPreset == title,
                 onJoin = {
+                    joiningPreset = title
                     scope.launch {
-                        features.createChallenge(
-                            title = title,
-                            type = ChallengeType.WEEKLY,
-                            targetSteps = target,
-                            targetGoalDays = 0,
-                            startDate = Dates.format(weekStart),
-                            endDate = Dates.format(weekStart.plusDays(6))
-                        )
+                        try {
+                            features.createChallenge(
+                                title = title,
+                                type = ChallengeType.WEEKLY,
+                                targetSteps = target,
+                                targetGoalDays = 0,
+                                startDate = Dates.format(weekStart),
+                                endDate = Dates.format(weekStart.plusDays(6))
+                            )
+                            presetError = false
+                        } catch (e: Exception) {
+                            presetError = true
+                        } finally {
+                            joiningPreset = null
+                        }
                     }
                 }
             )
@@ -196,16 +228,25 @@ fun ChallengesScreen(navController: NavController) {
             PresetRow(
                 title = title,
                 joined = already,
+                busy = joiningPreset == title,
                 onJoin = {
+                    joiningPreset = title
                     scope.launch {
-                        features.createChallenge(
-                            title = title,
-                            type = ChallengeType.MONTHLY,
-                            targetSteps = 0,
-                            targetGoalDays = target,
-                            startDate = Dates.format(monthStart),
-                            endDate = Dates.format(monthEnd)
-                        )
+                        try {
+                            features.createChallenge(
+                                title = title,
+                                type = ChallengeType.MONTHLY,
+                                targetSteps = 0,
+                                targetGoalDays = target,
+                                startDate = Dates.format(monthStart),
+                                endDate = Dates.format(monthEnd)
+                            )
+                            presetError = false
+                        } catch (e: Exception) {
+                            presetError = true
+                        } finally {
+                            joiningPreset = null
+                        }
                     }
                 }
             )
@@ -305,6 +346,8 @@ fun ChallengesScreen(navController: NavController) {
                         customTitle = ""
                         customTarget = ""
                         formStatus = "created"
+                    } catch (e: Exception) {
+                        formStatus = "failed"
                     } finally {
                         creating = false
                     }
@@ -326,6 +369,13 @@ fun ChallengesScreen(navController: NavController) {
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.ch_create_success))
         }
+        if (formStatus == "failed") {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.dt2_ch_create_failed),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
 
         // ---- Joined challenges ----------------------------------------------
         Spacer(Modifier.height(24.dp))
@@ -345,6 +395,9 @@ fun ChallengesScreen(navController: NavController) {
                     scope.launch {
                         try {
                             for (ch in joined) features.refreshChallengeProgress(ch.id)
+                            refreshError = false
+                        } catch (e: Exception) {
+                            refreshError = true
                         } finally {
                             refreshing = false
                         }
@@ -356,6 +409,13 @@ fun ChallengesScreen(navController: NavController) {
                     else stringResource(R.string.ch_refresh)
                 )
             }
+        }
+        if (refreshError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_ch_refresh_error),
+                color = MaterialTheme.colorScheme.error
+            )
         }
         Spacer(Modifier.height(8.dp))
         if (joined.isEmpty()) {
@@ -384,7 +444,7 @@ fun ChallengesScreen(navController: NavController) {
 }
 
 @Composable
-private fun PresetRow(title: String, joined: Boolean, onJoin: () -> Unit) {
+private fun PresetRow(title: String, joined: Boolean, busy: Boolean = false, onJoin: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -399,7 +459,10 @@ private fun PresetRow(title: String, joined: Boolean, onJoin: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary
             )
         } else {
-            OutlinedButton(onClick = onJoin) {
+            // Disabled while the join is running: without this, a double-tap
+            // inserts the same challenge twice (createChallenge upserts
+            // with a generated id, so each tap is a new row).
+            OutlinedButton(onClick = onJoin, enabled = !busy) {
                 Text(stringResource(R.string.ch_join))
             }
         }
@@ -422,6 +485,8 @@ private fun ChallengeCard(ch: ChallengeEntity, arabic: Boolean, onDelete: () -> 
                 Text(
                     text = ch.title,
                     style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(onClick = onDelete) {

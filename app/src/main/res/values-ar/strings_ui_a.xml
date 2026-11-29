@@ -11,7 +11,7 @@
     <string name="retry">حاول مرة أخرى</string>
 
     <!-- شريط التنقل السفلي -->
-    <string name="nav_today">اليوم</string>
+    <string name="nav_today">الرئيسية</string>
     <string name="nav_buddy">رفيق المشي</string>
     <string name="nav_challenges">التحديات</string>
     <string name="nav_community">المجتمع</string>
@@ -23,7 +23,8 @@
     <string name="greeting_evening">مساء الخير</string>
     <string name="home_steps_of_goal">من %1$s خطوة</string>
     <string name="home_km">كم مشيت</string>
-    <string name="home_kcal">سعرة حرارية حُرقت</string>
+    <string name="home_kcal">السعرات الحرارية المحروقة</string>
+    <string name="home_find_buddy">ابحث عن رفيق مشي</string>
     <string name="home_day_streak">سلسلة %1$s يوم</string>
     <string name="home_streak_explained">السلسلة تحسب الأيام المتتالية التي تحقق فيها هدفك</string>
     <string name="home_freezes_left">متبقٍّ %1$s تجميد للسلسلة</string>
@@ -39,6 +40,7 @@
 
     <!-- شريط الإعداد السريع -->
     <string name="setup_trusted_contact">جهة اتصال موثوقة</string>
+    <string name="setup_contacts_added_fmt">جهات الاتصال الموثوقة: %1$s</string>
     <string name="setup_trusted_contact_desc">شخص يمكننا تنبيهه إذا احتجت مساعدة أثناء المشي.</string>
     <string name="setup_contact_name">الاسم</string>
     <string name="setup_contact_phone">رقم الهاتف</string>
@@ -52,6 +54,11 @@
     <string name="setup_health_not_connected">غير متصل بعد</string>
     <string name="setup_health_source_set">أصبح Health Connect الآن مصدر خطواتك. افتح تطبيق الصحة للسماح لمشي بقراءة الخطوات.</string>
     <string name="setup_health_never_synced">لا توجد مزامنة بعد</string>
+    <string name="setup_hc_connected">تم الاتصال — ستتم مزامنة الخطوات من Health Connect.</string>
+    <string name="setup_hc_denied">لم يتم منح الإذن، لذا لا يمكن قراءة الخطوات. اضغط «اتصال» مرة أخرى للسماح بذلك.</string>
+    <string name="setup_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="setup_hc_install">تثبيت Health Connect</string>
+    <string name="setup_hc_failed">تعذّر الاتصال. حاول مرة أخرى.</string>
 
     <!-- المشي المباشر -->
     <string name="live_title">مشي مباشر</string>
@@ -59,6 +66,7 @@
     <string name="live_gps_distance">مسافة GPS</string>
     <string name="live_estimated_distance">مسافة تقديرية</string>
     <string name="live_time">الوقت</string>
+    <string name="live_calories">السعرات الحرارية المحروقة</string>
     <string name="live_pause">إيقاف مؤقت</string>
     <string name="live_resume">استئناف</string>
     <string name="live_finish">إنهاء المشي</string>
@@ -134,4 +142,15 @@
     <string name="chat_no_messages">لا توجد رسائل بعد. قل مرحباً!</string>
     <string name="chat_type_message">اكتب رسالة…</string>
     <string name="chat_send_error">تعذّر إرسال الرسالة. حاول مرة أخرى.</string>
+
+    <!-- Dead-tap fixes (Defect 2) -->
+    <string name="dt2_buddy_start_error">تعذّر بدء المشية. حاول مرة أخرى.</string>
+    <string name="dt2_buddy_action_error">تعذّر الوصول إلى هذا الشخص. حاول مرة أخرى.</string>
+    <string name="dt2_buddy_block_error">تعذّر حظر هذا الشخص. حاول مرة أخرى.</string>
+    <string name="dt2_buddy_cancel_error">تعذّر إلغاء الطلب. حاول مرة أخرى.</string>
+    <string name="dt2_live_sos_sending">جارٍ إرسال SOS…</string>
+    <string name="dt2_live_sos_sent_fmt">تم إرسال SOS برسالة نصية إلى %1$s.</string>
+    <string name="dt2_live_sos_no_permission">يحتاج SOS إلى إذن الرسائل النصية. اسمح به من إعدادات التطبيق وحاول مرة أخرى.</string>
+    <string name="dt2_live_sos_failed">تعذّر إرسال SOS. حاول مرة أخرى.</string>
+    <string name="dt2_live_sos_partial_fmt">وصل SOS إلى %1$s، لكن ليس للجميع. حاول مرة أخرى للباقين.</string>
 </resources>

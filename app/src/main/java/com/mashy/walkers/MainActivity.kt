@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mashy.walkers.service.HealthSyncWorker
+import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.ReminderScheduler
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.navigation.MashyNavHost
@@ -32,7 +34,7 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* Results are best-effort: features degrade gracefully without them. */ }
+    ) { results -> onPermissionResult(results) }
 
     /** Current locale language applied to this activity, to detect changes. */
     private var appliedLanguage: String? = null
@@ -51,8 +53,10 @@ class MainActivity : ComponentActivity() {
 
         requestPermissions()
 
-        // Start the tracking service (step sensor / GPS owner). It no-ops
-        // when no live walk is running; LiveWalkScreen drives its actions.
+        // Start the tracking service (step sensor / GPS owner) at app start
+        // — no manual walk start required. When no live walk is running it
+        // counts steps in the background into the day total; LiveWalkScreen
+        // drives its walk actions.
         try {
             TrackingService.start(this)
         } catch (_: Exception) {
@@ -117,6 +121,51 @@ class MainActivity : ComponentActivity() {
         }
         if (missing.isNotEmpty()) {
             permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    /**
+     * ACTIVITY_RECOGNITION decides whether automatic counting works at all:
+     * without it the step sensor delivers nothing (Android 10+), and the
+     * service may already have started — and registered its listener —
+     * before the user answered the dialog, so a grant must re-start the
+     * service to register the listener now that it is allowed. A denial
+     * must be visible, never silent: otherwise the app shows "counting
+     * your steps" while counting nothing.
+     */
+    private fun onPermissionResult(results: Map<String, Boolean>) {
+        val granted = results[Manifest.permission.ACTIVITY_RECOGNITION] == true ||
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            try {
+                TrackingService.start(this)
+            } catch (_: Exception) {
+            }
+        } else {
+            showActivityRecognitionDenied()
+        }
+    }
+
+    /** Visible bilingual warning that automatic step counting is off. */
+    private fun showActivityRecognitionDenied() {
+        Toast.makeText(this, getString(R.string.perm_activity_toast), Toast.LENGTH_LONG).show()
+        // Also post it as a system notification and store it in the
+        // in-app notifications table, so the message survives the toast.
+        // (There is no in-app bell/inbox yet — see the UX audit — so the
+        // system notification is the way the user sees it again.)
+        lifecycleScope.launch {
+            try {
+                Notifications.showAndStore(
+                    this@MainActivity,
+                    Notifications.NOTIF_PERMISSION_ID,
+                    "permission",
+                    getString(R.string.perm_activity_title),
+                    getString(R.string.perm_activity_body)
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 

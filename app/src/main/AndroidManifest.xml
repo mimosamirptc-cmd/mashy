@@ -5,6 +5,9 @@
     <!-- Step counter + activity recognition -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <!-- Health Connect: read daily steps (declared here so the
+         permission request can actually be granted) -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
     <!-- Location for GPS walks -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -55,6 +58,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Health Connect: makes Mashy appear in Health Connect's app
+             list so the user can grant the Steps permission there too. -->
+        <activity-alias
+            android:name="HealthConnectPermissionsRationale"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- NOTE: WorkManager workers (end-of-day reminder, Health Connect
              sync, planned-request acceptance) are scheduled in code via

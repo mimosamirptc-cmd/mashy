@@ -77,7 +77,7 @@
     <string name="ch_create_title">Challenge title</string>
     <string name="ch_title_hint">e.g. Walk every morning</string>
     <string name="ch_type_weekly">Weekly · 7 days</string>
-    <string name="ch_type_monthly">Monthly · 30 days</string>
+    <string name="ch_type_monthly">Monthly</string>
     <string name="ch_target_steps_label">Target steps</string>
     <string name="ch_target_days_label">Target goal days</string>
     <string name="ch_target_hint">e.g. 70000</string>
@@ -155,7 +155,7 @@
     <string name="prof_walk_deleted">Walk deleted.</string>
     <string name="prof_settings">Settings</string>
     <string name="prof_language">Language</string>
-    <string name="prof_lang_note">The language applies after you restart the app.</string>
+    <string name="prof_lang_note">The language applies immediately.</string>
     <string name="prof_goal">Daily step goal</string>
     <string name="prof_weight">Weight (kg)</string>
     <string name="prof_weight_hint">e.g. 75</string>
@@ -181,9 +181,14 @@
     <string name="prof_sync_no_new">Sync finished — no new steps to add.</string>
     <string name="prof_sync_failed">Sync failed. Please try again.</string>
     <string name="prof_disconnect">Disconnect</string>
-    <string name="prof_connected_before">Connected before — last sync added 0 steps</string>
+    <string name="prof_connected_before">Connected before</string>
     <string name="prof_last_sync_fmt">Last sync: %1$s</string>
     <string name="prof_sync_note">In this build, sync is a manual day-total import: only the steps above what is already counted are added, so nothing is counted twice.</string>
+    <string name="prof_hc_denied">Health Connect permission was not granted, so Mashy cannot read your steps. Tap Connect again to allow it.</string>
+    <string name="prof_hc_unavailable">Health Connect is not available on this phone. Install the Health Connect app from the Play Store, then tap Connect again.</string>
+    <string name="prof_hc_install">Install Health Connect</string>
+    <string name="prof_hc_samsung_hint">If Samsung Health is not sharing steps yet, open Samsung Health → Settings → Health Connect, turn on step sharing, then sync again.</string>
+    <string name="prof_fit_unavailable">Google Fit can no longer be linked: Google closed Fit to new sign-ups in 2024 and discontinued its APIs. If your Fit steps sync to Health Connect, connect Health Connect below instead.</string>
     <string name="prof_contacts">Trusted contacts</string>
     <string name="prof_no_contacts">No trusted contacts yet. Add one so SOS can reach someone.</string>
     <string name="prof_add_contact">Add trusted contact</string>
@@ -205,6 +210,8 @@
     <string name="prof_no_blocks">Nobody is blocked.</string>
     <string name="prof_unblock">Unblock</string>
     <string name="prof_unblocked_fmt">%1$s unblocked.</string>
+    <string name="prof_view_history">View full history</string>
+    <string name="prof_view_reports">View reports</string>
     <string name="prof_backup">Backup</string>
     <string name="prof_export">Export backup</string>
     <string name="prof_exporting">Preparing backup…</string>
@@ -234,7 +241,7 @@
     <string name="rep_goal_days_fmt">%1$d of %2$d goal days</string>
     <string name="rep_streak_line_fmt">Streak: %1$d days now, %2$d days longest. You have %3$d streak freezes left — one missed day in a streak uses a freeze instead of breaking it.</string>
     <string name="rep_year_label">Year</string>
-    <string name="rep_month_title_fmt">%1$d / %2$d</string>
+    <string name="rep_month_title_fmt">%1$s %2$s</string>
     <string name="rep_no_data">No steps recorded in this period yet.</string>
     <string name="rep_week_of_fmt">Week of %1$s</string>
 
@@ -245,6 +252,9 @@
     <string name="his_duration_fmt">%1$d min</string>
     <string name="his_steps_fmt">%1$s steps</string>
     <string name="his_distance_fmt">%1$s km</string>
+    <string name="his_kcal_fmt">%1$s calories</string>
+    <string name="his_map_start">Start</string>
+    <string name="his_map_end">End</string>
 
     <!-- Foreground tracking-service notification -->
     <string name="notif_walk_title">Walking with Mashy</string>
@@ -255,4 +265,27 @@
     <string name="notif_pause">Pause</string>
     <string name="notif_resume">Resume</string>
     <string name="notif_stop">Stop</string>
+
+    <!-- Physical-activity permission denied: automatic counting cannot work -->
+    <string name="perm_activity_toast">Allow the Physical activity permission so Mashy can count your steps automatically</string>
+    <string name="perm_activity_title">Step counting is off</string>
+    <string name="perm_activity_body">Mashy needs the Physical activity permission to count your steps automatically. Turn it on in Settings → Apps → Mashy → Permissions.</string>
+
+    <!-- Dead-tap fixes (Defect 2) -->
+    <string name="dt2_ch_join_error">Could not join the challenge. Try again.</string>
+    <string name="dt2_ch_create_failed">Could not create the challenge. Try again.</string>
+    <string name="dt2_ch_refresh_error">Could not refresh progress. Try again.</string>
+    <string name="dt2_com_post_error">Could not share the post. Try again.</string>
+    <string name="dt2_com_group_error">Could not update the group. Try again.</string>
+    <string name="dt2_com_comment_error">Could not add the comment. Try again.</string>
+    <string name="dt2_his_load_error">Could not load more walks. Try again.</string>
+    <string name="dt2_login_save_error">Could not save your sign-in. Try again.</string>
+    <string name="dt2_ob_save_error">Could not save your profile. Try again.</string>
+    <string name="dt2_prof_save_error">Could not save. Try again.</string>
+    <string name="dt2_prof_weight_error">Enter a weight between 30 and 300 kg, or leave it empty.</string>
+    <string name="dt2_prof_unblock_error">Could not unblock. Try again.</string>
+    <string name="dt2_prof_delete_error">Could not remove it. Try again.</string>
+    <string name="dt2_prof_export_error">Could not export the backup. Try again.</string>
+    <string name="dt2_prof_clear_test_error">Could not clear test walks. Try again.</string>
+    <string name="dt2_prof_walk_delete_error">Could not delete the walk. Try again.</string>
 </resources>

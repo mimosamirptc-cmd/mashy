@@ -1,5 +1,6 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,8 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.StepSource
+import com.mashy.walkers.service.HealthConnectManager
+import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.StepRing
 import com.mashy.walkers.ui.SuccessText
@@ -95,7 +99,8 @@ fun HomeScreen(
                 liveSession = repository.getLiveSession()
                 loadError = ""
             } catch (e: Exception) {
-                loadError = e.message ?: ""
+                // Never show the raw exception text to the user.
+                loadError = "failed"
             }
         }
     }
@@ -171,8 +176,14 @@ fun HomeScreen(
                 Text(stringResource(R.string.home_km), style = MaterialTheme.typography.bodySmall)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    Icons.Filled.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary
+                )
                 Text(
-                    text = formatKcal(kcal, arabic),
+                    text = formatKcal(kcal, arabic) + " " +
+                        stringResource(R.string.common_kcal),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -182,33 +193,36 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Streak chip + explanation line (always visible, directly under it)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.LocalFireDepartment,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary
-            )
+        // Streak chip + explanation line — hidden until the streak loads,
+        // so it never flashes a "0-day streak".
+        streak?.let { current ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary
+                )
+                Text(
+                    text = stringResource(
+                        R.string.home_day_streak,
+                        formatNum(current.currentStreak, arabic)
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
-                text = stringResource(
-                    R.string.home_day_streak,
-                    formatNum(streak?.currentStreak ?: 0, arabic)
-                ),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Text(
-            text = stringResource(R.string.home_streak_explained),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        streak?.let {
-            Text(
-                text = stringResource(R.string.home_freezes_left, formatNum(it.freezesLeft, arabic)),
+                text = stringResource(R.string.home_streak_explained),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (current.freezesLeft > 0) {
+                Text(
+                    text = stringResource(R.string.home_freezes_left, formatNum(current.freezesLeft, arabic)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -241,16 +255,19 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Start walk
-        Button(
-            onClick = onStartWalk,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.DirectionsWalk, contentDescription = null)
-            Text(stringResource(R.string.home_start_walk))
+        // Start walk — hidden while a walk is running (the Resume banner
+        // above is the way back in, so the two buttons never compete).
+        if (liveSession == null) {
+            Button(
+                onClick = onStartWalk,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.DirectionsWalk, contentDescription = null)
+                Text(stringResource(R.string.home_start_walk))
+            }
         }
         TextButton(onClick = onOpenBuddy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.nav_buddy))
+            Text(stringResource(R.string.home_find_buddy))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -347,7 +364,7 @@ fun HomeScreen(
 
         if (loadError.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
-            ErrorText(loadError)
+            ErrorText(stringResource(R.string.common_error))
             TextButton(onClick = { refresh() }) { Text(stringResource(R.string.retry)) }
         }
 
@@ -371,6 +388,65 @@ private fun QuickSetupContent(
     var contactError by remember { mutableStateOf("") }
     var contactSuccess by remember { mutableStateOf("") }
     var healthMessage by remember { mutableStateOf("") }
+    var healthBusy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Runs after the Steps permission is granted: import today's total and
+    // report exactly what happened, then mark Health Connect as the source
+    // (which refreshes the profile shown on this screen).
+    suspend fun finishHomeConnect() {
+        val result = HealthConnectManager.syncTodayDetailed(context, "Health Connect")
+        onConnectHealth()
+        healthMessage = when (result) {
+            is SyncResult.Added -> "connected"
+            SyncResult.NoNewSteps -> "connected"
+            SyncResult.Unavailable -> "unavailable"
+            SyncResult.NoPermission -> "denied"
+            SyncResult.Failed -> "failed"
+        }
+    }
+
+    // Health Connect permission sheet. The old button only set the step
+    // source and showed a success message — no permission, no sync.
+    val healthPermissionLauncher = rememberLauncherForActivityResult(
+        HealthConnectManager.permissionContract()
+    ) { granted ->
+        scope.launch {
+            healthBusy = true
+            try {
+                if (HealthConnectManager.hasStepsPermission(granted)) {
+                    finishHomeConnect()
+                } else {
+                    healthMessage = "denied"
+                }
+            } finally {
+                healthBusy = false
+            }
+        }
+    }
+
+    fun connectHealth() {
+        scope.launch {
+            var handedOff = false
+            healthBusy = true
+            try {
+                if (!HealthConnectManager.isAvailable(context)) {
+                    healthMessage = "unavailable"
+                    return@launch
+                }
+                if (HealthConnectManager.hasStepsPermission(context)) {
+                    finishHomeConnect()
+                    return@launch
+                }
+                healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
+                handedOff = true
+            } catch (_: Exception) {
+                healthMessage = "failed"
+            } finally {
+                if (!handedOff) healthBusy = false
+            }
+        }
+    }
 
     // Trusted-contact add form
     Text(
@@ -385,7 +461,10 @@ private fun QuickSetupContent(
     )
     if (contactsCount > 0) {
         Text(
-            text = formatNum(contactsCount, arabic),
+            text = stringResource(
+                R.string.setup_contacts_added_fmt,
+                formatNum(contactsCount, arabic)
+            ),
             style = MaterialTheme.typography.bodySmall
         )
     }
@@ -458,12 +537,28 @@ private fun QuickSetupContent(
     }
     Spacer(modifier = Modifier.height(8.dp))
     if (!healthConnected) {
-        OutlinedButton(onClick = { onConnectHealth(); healthMessage = "set" }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            enabled = !healthBusy,
+            onClick = { connectHealth() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Text(stringResource(R.string.setup_health_connect))
         }
     }
-    if (healthMessage == "set") {
-        SuccessText(stringResource(R.string.setup_health_source_set))
+    when (healthMessage) {
+        "connected" -> SuccessText(stringResource(R.string.setup_hc_connected))
+        "denied" -> ErrorText(stringResource(R.string.setup_hc_denied))
+        "unavailable" -> {
+            ErrorText(stringResource(R.string.setup_hc_unavailable))
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.setup_hc_install))
+            }
+        }
+        "failed" -> ErrorText(stringResource(R.string.setup_hc_failed))
     }
 
     Spacer(modifier = Modifier.height(12.dp))

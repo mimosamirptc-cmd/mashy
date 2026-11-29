@@ -1,8 +1,10 @@
 package com.mashy.walkers.service
 
+import android.Manifest
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -37,6 +39,16 @@ import kotlinx.coroutines.launch
  *   paused, so standing still never grows the route.
  * - When no step-counter sensor exists on the device the service still
  *   runs for GPS; it never invents steps.
+ * - The service is NEVER stopped by a walk finishing: ACTION_STOP only
+ *   ends the live walk, the sensor stays registered and background
+ *   counting keeps going. (Previously STOP called stopSelf(), so every
+ *   finished walk killed background counting until the next app launch.)
+ * - The sensor listener is registered only when ACTIVITY_RECOGNITION is
+ *   granted. Without that permission (Android 10+) TYPE_STEP_COUNTER
+ *   delivers nothing and registerListener fails silently — so a failed
+ *   registration is retried every 30 s until it succeeds, instead of
+ *   running forever with a dead listener while the notification claims
+ *   steps are being counted.
  */
 class TrackingService : Service(), SensorEventListener {
 
@@ -45,6 +57,10 @@ class TrackingService : Service(), SensorEventListener {
     private var stepSensor: Sensor? = null
     private var gpsTracker: GpsTracker? = null
     private var autoPauseJob: Job? = null
+    private var sensorRetryJob: Job? = null
+
+    /** True once the step listener is actually registered and delivering. */
+    @Volatile private var listenerRegistered: Boolean = false
 
     @Volatile private var paused: Boolean = false
     @Volatile private var walking: Boolean = false
@@ -77,10 +93,9 @@ class TrackingService : Service(), SensorEventListener {
         )
         when (intent?.action) {
             ACTION_STOP -> {
-                stopTracking()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return START_NOT_STICKY
+                // End the live walk only — the service itself keeps running
+                // so background step counting never stops (see endLiveWalk).
+                endLiveWalk()
             }
             ACTION_PAUSE -> pauseSession()
             ACTION_RESUME -> resumeSession()
@@ -93,10 +108,12 @@ class TrackingService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         autoPauseJob?.cancel()
+        sensorRetryJob?.cancel()
         try {
             sensorManager?.unregisterListener(this)
         } catch (_: Exception) {
         }
+        listenerRegistered = false
         gpsTracker?.stop()
         gpsTracker = null
         scope.cancel()
@@ -106,14 +123,7 @@ class TrackingService : Service(), SensorEventListener {
     // ------------------------------------------------------------------ tracking
 
     private fun startTracking() {
-        stepSensor?.let { sensor ->
-            try {
-                sensorManager?.registerListener(
-                    this, sensor, SensorManager.SENSOR_DELAY_NORMAL
-                )
-            } catch (_: Exception) {
-            }
-        }
+        registerStepListener()
         scope.launch {
             val session = try { AppContainer.repository.getLiveSession() } catch (_: Exception) { null }
             walking = session != null
@@ -124,16 +134,67 @@ class TrackingService : Service(), SensorEventListener {
         }
     }
 
-    private fun stopTracking() {
-        autoPauseJob?.cancel()
-        try {
-            sensorManager?.unregisterListener(this)
-        } catch (_: Exception) {
+    /**
+     * Register the hardware step listener. Returns silently (and arms the
+     * retry loop) when the permission is missing or registration fails:
+     * on Android 10+ TYPE_STEP_COUNTER delivers nothing without
+     * ACTIVITY_RECOGNITION, and the old code ignored registerListener's
+     * return value, so the service could run forever with a dead listener.
+     */
+    private fun registerStepListener() {
+        val sensor = stepSensor ?: return
+        if (listenerRegistered) return
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACTIVITY_RECOGNITION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            startSensorRetry()
+            return
         }
+        listenerRegistered = try {
+            sensorManager?.registerListener(
+                this, sensor, SensorManager.SENSOR_DELAY_NORMAL
+            ) == true
+        } catch (_: Exception) {
+            false
+        }
+        if (!listenerRegistered) startSensorRetry()
+    }
+
+    /**
+     * Retry the sensor registration every 30 s until it succeeds. This
+     * covers the permission being granted after the service started (e.g.
+     * from the system dialog or from Settings while the app is closed):
+     * without it the listener would stay dead until the next manual walk.
+     * The loop does nothing while the permission is missing and stops
+     * itself the moment registration succeeds.
+     */
+    private fun startSensorRetry() {
+        if (sensorRetryJob?.isActive == true) return
+        sensorRetryJob = scope.launch {
+            while (isActive && !listenerRegistered) {
+                delay(30_000L)
+                registerStepListener()
+            }
+        }
+    }
+
+    /**
+     * Ends the live walk (saves it, stops GPS, resets the flags) but keeps
+     * the service — and the step listener — alive, so background counting
+     * continues. The notification drops back to the idle "counting your
+     * steps" state. This is what ACTION_STOP means now; it must never
+     * stopSelf() or unregister the sensor.
+     */
+    private fun endLiveWalk() {
         gpsTracker?.stop()
         gpsTracker = null
         walking = false
         paused = false
+        scope.launch {
+            try { AppContainer.repository.finishLiveWalk() } catch (_: Exception) { }
+            refreshNotification()
+        }
     }
 
     private fun pauseSession() {
@@ -180,9 +241,11 @@ class TrackingService : Service(), SensorEventListener {
         lastSensorValue = value
         lastStepAt = System.currentTimeMillis()
         prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+        var resumed = false
         if (paused) {
             // Steps prove the user is walking again — auto-resume.
             paused = false
+            resumed = true
             scope.launch {
                 try { AppContainer.repository.setLivePaused(false) } catch (_: Exception) { }
             }
@@ -192,7 +255,10 @@ class TrackingService : Service(), SensorEventListener {
                 val session = AppContainer.repository.getLiveSession()
                 if (session != null) {
                     walking = true
-                    if (!session.paused) AppContainer.repository.addLiveSteps(delta)
+                    // The steps that triggered the resume belong to the walk:
+                    // the session row was read before the resume, so its
+                    // stale paused flag must not drop this delta.
+                    if (!session.paused || resumed) AppContainer.repository.addLiveSteps(delta)
                 } else {
                     walking = false
                     AppContainer.repository.recordBackgroundSteps(delta)
@@ -328,7 +394,11 @@ class TrackingService : Service(), SensorEventListener {
             }
         }
 
-        /** Stop tracking entirely (called when a walk finishes / is discarded). */
+        /**
+         * End the live walk (ACTION_STOP). The service itself keeps running
+         * so background step counting continues — this no longer stops the
+         * service. Kept for the walk screens / notification Stop action.
+         */
         fun stop(context: Context) {
             val intent = Intent(context, TrackingService::class.java).setAction(ACTION_STOP)
             try { context.startService(intent) } catch (_: Exception) { }

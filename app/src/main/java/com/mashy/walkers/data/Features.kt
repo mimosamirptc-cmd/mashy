@@ -75,7 +75,12 @@ class MashyFeatures(
                 return planned.copy(id = plannedId)
             }
             notify("walk_request", "No walkers in range", "No walkers are within ${req.rangeKm} km right now. Try again later.")
-            return req
+            // Nobody in range and no fallback: close the NOW request instead
+            // of leaving it OPEN forever — nothing ever accepts a NOW request
+            // after send time, so it would sit as a "Waiting…" card that can
+            // never resolve, and repeated sends would stack such cards.
+            requestDao.update(req.copy(status = RequestStatus.CANCELLED.name))
+            return req.copy(status = RequestStatus.CANCELLED.name)
         }
         val accepter = pickAccepter(walkers)
         val accepted = req.copy(status = RequestStatus.ACCEPTED.name, acceptedBy = accepter.id)
@@ -153,6 +158,21 @@ class MashyFeatures(
         "Great route, let us walk it again.",
         "See you all at the meeting point."
     )
+    // Arabic variants — simulated replies must match the app language,
+    // otherwise the "walker" answers in English inside Arabic UI.
+    private val buddyRepliesAr = listOf(
+        "تمام! أشوفك هناك.",
+        "ممتاز، هكون هناك في المعاد.",
+        "جميل — نتقابل عند نقطة التجمع.",
+        "أنا جاي! هجيب ميّه.",
+        "يلا بينا، أشوفك قريب."
+    )
+    private val groupRepliesAr = listOf(
+        "أنا معاكم!",
+        "هشارك في المشية الجاية.",
+        "طريق جميل، نمشيه تاني.",
+        "أشوفكم كلكم عند نقطة التجمع."
+    )
     private val groupMembers = listOf("Sara", "Omar", "Tarek", "Huda")
 
     suspend fun sendMessage(chatId: String, isGroup: Boolean, text: String) {
@@ -161,12 +181,15 @@ class MashyFeatures(
         msgDao.insert(MessageEntity(chatId = chatId, isGroup = isGroup, sender = "me", text = text.trim(), time = now))
         // Simulated reply from the other side (demo walkers, as in the web app).
         val count = msgDao.count(chatId, isGroup)
+        val arabic = try { repo.getProfile().language == "ar" } catch (_: Exception) { false }
+        val buddyList = if (arabic) buddyRepliesAr else buddyReplies
+        val groupList = if (arabic) groupRepliesAr else groupReplies
         val reply = if (isGroup) {
             val member = groupMembers[(count % groupMembers.size)]
-            member to groupReplies[count % groupReplies.size]
+            member to groupList[count % groupList.size]
         } else {
             val walker = walkerDao.get(chatId)
-            (walker?.name ?: "Friend") to buddyReplies[count % buddyReplies.size]
+            (walker?.name ?: "Friend") to buddyList[count % buddyList.size]
         }
         msgDao.insert(MessageEntity(chatId = chatId, isGroup = isGroup, sender = reply.first, text = reply.second, time = now + 1000))
     }

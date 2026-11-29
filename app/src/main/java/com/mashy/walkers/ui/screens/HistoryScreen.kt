@@ -1,7 +1,9 @@
 package com.mashy.walkers.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -22,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -32,6 +39,8 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.WalkEntity
+import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.launch
@@ -59,6 +68,7 @@ fun HistoryScreen(navController: NavController) {
     var hasMore by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf(false) }
 
     fun load(reset: Boolean) {
         scope.launch {
@@ -70,6 +80,9 @@ fun HistoryScreen(navController: NavController) {
                 offset = at + page.size
                 hasMore = page.size == PAGE_SIZE
                 loaded = true
+                loadError = false
+            } catch (e: Exception) {
+                loadError = true
             } finally {
                 loading = false
             }
@@ -84,19 +97,39 @@ fun HistoryScreen(navController: NavController) {
             .padding(horizontal = 16.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.his_title),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
-            )
+            // Header with back — Report has one; History previously had no
+            // way back except the system gesture.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { navController.popBackStack() }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.his_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
         }
         if (!loaded) {
             item { Text(stringResource(R.string.common_loading)) }
         } else if (walks.isEmpty()) {
             item { Text(stringResource(R.string.his_no_walks)) }
         }
+        if (loadError) {
+            item { ErrorText(stringResource(R.string.dt2_his_load_error)) }
+        }
         items(walks, key = { it.id }) { walk ->
-            WalkHistoryCard(walk = walk, arabic = arabic)
+            WalkHistoryCard(
+                walk = walk,
+                arabic = arabic,
+                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
+            )
             Spacer(Modifier.height(12.dp))
         }
         if (hasMore && loaded) {
@@ -115,13 +148,16 @@ fun HistoryScreen(navController: NavController) {
 }
 
 @Composable
-private fun WalkHistoryCard(walk: WalkEntity, arabic: Boolean) {
+private fun WalkHistoryCard(walk: WalkEntity, arabic: Boolean, weightKg: Int) {
     val repository = AppContainer.repository
     val points = remember(walk.routeJson) { repository.decodePoints(walk.routeJson) }
     val dateText = remember(walk.startedAt) {
-        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(walk.startedAt))
+        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).format(Date(walk.startedAt))
     }
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
+    val kcal = Constants.kcalForSteps(walk.steps, weightKg)
+    // A walk under a minute used to read "0 min" — show at least 1 min.
+    val mins = if (walk.durationSec > 0) (walk.durationSec / 60).coerceAtLeast(1) else 0
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -133,10 +169,13 @@ private fun WalkHistoryCard(walk: WalkEntity, arabic: Boolean) {
                     formatNum(walk.steps.toLong(), arabic)
                 ) + " · " + stringResource(
                     R.string.his_duration_fmt,
-                    walk.durationSec / 60
+                    mins
                 ) + " · " + stringResource(
                     R.string.his_distance_fmt,
                     formatKm(km, arabic)
+                ) + " · " + stringResource(
+                    R.string.his_kcal_fmt,
+                    formatKcal(kcal, arabic)
                 ),
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -149,6 +188,18 @@ private fun WalkHistoryCard(walk: WalkEntity, arabic: Boolean) {
                 )
             } else {
                 RouteMiniMap(points = points)
+                Spacer(modifier = Modifier.height(4.dp))
+                // Legend for the green start / red end dots.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
     }

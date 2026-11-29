@@ -77,7 +77,7 @@
     <string name="ch_create_title">عنوان التحدي</string>
     <string name="ch_title_hint">مثال: المشي كل صباح</string>
     <string name="ch_type_weekly">أسبوعي · 7 أيام</string>
-    <string name="ch_type_monthly">شهري · 30 يوماً</string>
+    <string name="ch_type_monthly">شهري</string>
     <string name="ch_target_steps_label">الهدف من الخطوات</string>
     <string name="ch_target_days_label">الهدف من أيام الهدف</string>
     <string name="ch_target_hint">مثال: 70000</string>
@@ -155,7 +155,7 @@
     <string name="prof_walk_deleted">تم حذف المشية.</string>
     <string name="prof_settings">الإعدادات</string>
     <string name="prof_language">اللغة</string>
-    <string name="prof_lang_note">تُطبَّق اللغة بعد إعادة تشغيل التطبيق.</string>
+    <string name="prof_lang_note">تُطبَّق اللغة فوراً.</string>
     <string name="prof_goal">هدف الخطوات اليومي</string>
     <string name="prof_weight">الوزن (كجم)</string>
     <string name="prof_weight_hint">مثال: 75</string>
@@ -181,9 +181,14 @@
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
     <string name="prof_sync_failed">فشلت المزامنة. حاول مرة أخرى.</string>
     <string name="prof_disconnect">قطع الاتصال</string>
-    <string name="prof_connected_before">متصل من قبل — آخر مزامنة أضافت 0 خطوة</string>
+    <string name="prof_connected_before">متصل من قبل</string>
     <string name="prof_last_sync_fmt">آخر مزامنة: %1$s</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
+    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect، لذا لا يستطيع Mashy قراءة خطواتك. اضغط «اتصال» مرة أخرى للسماح بذلك.</string>
+    <string name="prof_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّت تطبيق Health Connect من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="prof_hc_install">تثبيت Health Connect</string>
+    <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
+    <string name="prof_fit_unavailable">لا يمكن ربط Google Fit بعد الآن: أغلقت Google خدمة Fit أمام الاشتراكات الجديدة في عام 2024 وأوقفت واجهاتها البرمجية. إذا كانت خطوات Fit تُزامَن مع Health Connect، فاربط Health Connect أدناه بدلًا من ذلك.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
     <string name="prof_add_contact">إضافة جهة اتصال موثوقة</string>
@@ -205,6 +210,8 @@
     <string name="prof_no_blocks">لا يوجد أحد محظور.</string>
     <string name="prof_unblock">إلغاء الحظر</string>
     <string name="prof_unblocked_fmt">تم إلغاء حظر %1$s.</string>
+    <string name="prof_view_history">عرض السجل الكامل</string>
+    <string name="prof_view_reports">عرض التقارير</string>
     <string name="prof_backup">النسخة الاحتياطية</string>
     <string name="prof_export">تصدير نسخة احتياطية</string>
     <string name="prof_exporting">جارٍ تجهيز النسخة الاحتياطية…</string>
@@ -234,7 +241,7 @@
     <string name="rep_goal_days_fmt">%1$d من %2$d يوم هدف</string>
     <string name="rep_streak_line_fmt">السلسلة: %1$d يوم حالياً، و%2$d يوم أطول سلسلة. لديك %3$d تجميد سلسلة متبقٍّ — يوم واحد فائت داخل سلسلة يستخدم تجميداً بدلاً من كسرها.</string>
     <string name="rep_year_label">السنة</string>
-    <string name="rep_month_title_fmt">%1$d / %2$d</string>
+    <string name="rep_month_title_fmt">%1$s %2$s</string>
     <string name="rep_no_data">لا توجد خطوات مسجلة في هذه الفترة بعد.</string>
     <string name="rep_week_of_fmt">أسبوع %1$s</string>
 
@@ -245,6 +252,9 @@
     <string name="his_duration_fmt">%1$d دقيقة</string>
     <string name="his_steps_fmt">%1$s خطوة</string>
     <string name="his_distance_fmt">%1$s كم</string>
+    <string name="his_kcal_fmt">%1$s سعرة حرارية</string>
+    <string name="his_map_start">البداية</string>
+    <string name="his_map_end">النهاية</string>
 
     <!-- إشعار خدمة التتبع في المقدمة -->
     <string name="notif_walk_title">بتمشي مع ماشي</string>
@@ -255,4 +265,27 @@
     <string name="notif_pause">إيقاف مؤقت</string>
     <string name="notif_resume">استئناف</string>
     <string name="notif_stop">إيقاف</string>
+
+    <!-- رفض إذن النشاط البدني: العد التلقائي لا يعمل بدونه -->
+    <string name="perm_activity_toast">اسمح بإذن النشاط البدني عشان ماشي يعد خطواتك تلقائيًا</string>
+    <string name="perm_activity_title">عدّ الخطوات متوقف</string>
+    <string name="perm_activity_body">ماشي محتاج إذن النشاط البدني عشان يعد خطواتك تلقائيًا. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+
+    <!-- Dead-tap fixes (Defect 2) -->
+    <string name="dt2_ch_join_error">تعذّر الانضمام إلى التحدي. حاول مرة أخرى.</string>
+    <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول مرة أخرى.</string>
+    <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول مرة أخرى.</string>
+    <string name="dt2_com_post_error">تعذّر نشر المنشور. حاول مرة أخرى.</string>
+    <string name="dt2_com_group_error">تعذّر تحديث المجموعة. حاول مرة أخرى.</string>
+    <string name="dt2_com_comment_error">تعذّر إضافة التعليق. حاول مرة أخرى.</string>
+    <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول مرة أخرى.</string>
+    <string name="dt2_login_save_error">تعذّر حفظ تسجيل الدخول. حاول مرة أخرى.</string>
+    <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول مرة أخرى.</string>
+    <string name="dt2_prof_save_error">تعذّر الحفظ. حاول مرة أخرى.</string>
+    <string name="dt2_prof_weight_error">اكتب وزناً بين 30 و300 كجم، أو اتركه فارغاً.</string>
+    <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول مرة أخرى.</string>
+    <string name="dt2_prof_delete_error">تعذّر الحذف. حاول مرة أخرى.</string>
+    <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول مرة أخرى.</string>
+    <string name="dt2_prof_clear_test_error">تعذّر مسح المشيات التجريبية. حاول مرة أخرى.</string>
+    <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول مرة أخرى.</string>
 </resources>

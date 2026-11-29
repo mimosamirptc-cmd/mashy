@@ -33,6 +33,7 @@ object Notifications {
     const val NOTIF_SOS_ID = 1004
     const val NOTIF_SYNC_ID = 1005
     const val NOTIF_STILL_WALKING_ID = 1006
+    const val NOTIF_PERMISSION_ID = 1007
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
