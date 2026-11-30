@@ -70,6 +70,7 @@ import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import kotlinx.coroutines.launch
@@ -433,11 +434,23 @@ fun OnboardingScreen(navController: NavController) {
                         // so this screen itself switches language now.
                         // Everything else stays local until Finish.
                         onClick = {
+                            // A persist failure must not leave the chip
+                            // showing the new language while the DB keeps
+                            // the old one (A4-N3): revert the local choice
+                            // and surface the error via errorRes (rendered
+                            // below the step content), so the user can retry
+                            // instead of the screen silently reverting on
+                            // recreation.
+                            val previous = language
                             language = "ar"; errorRes = null
                             scope.launch {
                                 try {
                                     repository.updateProfileAtomically { it.copy(language = "ar") }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Exception) {
+                                    language = previous
+                                    errorRes = R.string.dt2_ob_save_error
                                 }
                             }
                         },
@@ -446,11 +459,20 @@ fun OnboardingScreen(navController: NavController) {
                     FilterChip(
                         selected = language == "en",
                         onClick = {
+                            // Same A4-N3 handling as the Arabic chip: a
+                            // failed persist reverts the local choice and
+                            // shows the save error instead of silently
+                            // diverging from the stored language.
+                            val previous = language
                             language = "en"; errorRes = null
                             scope.launch {
                                 try {
                                     repository.updateProfileAtomically { it.copy(language = "en") }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Exception) {
+                                    language = previous
+                                    errorRes = R.string.dt2_ob_save_error
                                 }
                             }
                         },

@@ -37,6 +37,9 @@ interface DailyStepDao {
     @Query("SELECT COALESCE(SUM(steps),0) FROM daily_steps WHERE date BETWEEN :from AND :to")
     suspend fun sumRange(from: String, to: String): Int
 
+    @Query("SELECT MIN(date) FROM daily_steps")
+    suspend fun earliestDate(): String?
+
     @Query("SELECT * FROM daily_steps ORDER BY date DESC LIMIT :limit OFFSET :offset")
     suspend fun page(limit: Int, offset: Int): List<DailyStepEntity>
 
@@ -108,6 +111,13 @@ interface WalkRequestDao {
 
     @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'PLANNED' AND status IN ('OPEN', 'ACCEPTED') AND date = :date AND time = :time")
     suspend fun countOpenPlannedAt(date: String, time: String): Int
+
+    /** Live NOW duplicate guard for createWalkNow: an OPEN/ACCEPTED NOW
+     * row means a Walk Now send is already out (or accepted) — a second
+     * send must fail with ALREADY_OPEN instead of stacking a second row.
+     * EXPIRED/CANCELLED rows do not block a re-send. */
+    @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'NOW' AND status IN ('OPEN', 'ACCEPTED')")
+    suspend fun countOpenNow(): Int
 
     @Query("DELETE FROM walk_requests")
     suspend fun clearAll()

@@ -274,6 +274,15 @@ class MashyFeatures(
     }
 
     // ------------------------------------------------------------- walk requests
+    /**
+     * Throws IllegalArgumentException("PAST_DATE") for a past fallback
+     * date/time, ("DUPLICATE") when the fallback slot is already held,
+     * and ("ALREADY_OPEN") when an OPEN/ACCEPTED NOW row already exists
+     * — the DB-level duplicate guard, atomic with the insert (same
+     * pattern as createPlanned): the UI tap guard can be raced past by
+     * a rotation re-tap after the 8 s stale-clear, so the check must
+     * live here, not only in the UI.
+     */
     suspend fun createWalkNow(
         rangeKm: Int,
         fallbackEnabled: Boolean,
@@ -299,7 +308,10 @@ class MashyFeatures(
             fallbackTime = fallbackTime,
             createdAt = System.currentTimeMillis()
         )
-        val id = requestDao.insert(req)
+        val id = db.withTransaction {
+            if (requestDao.countOpenNow() > 0) throw IllegalArgumentException("ALREADY_OPEN")
+            requestDao.insert(req)
+        }
         return acceptWalkNow(req.copy(id = id), context)
     }
 
@@ -1070,7 +1082,7 @@ class MashyFeatures(
                 // Arabic UI. Same pattern as groupMembers() below.
                 val name = walker?.name
                     ?: context?.getString(R.string.chat_walker_fallback)
-                    ?: if (isArabic()) "رفيق المشي" else "Walking buddy"
+                    ?: if (arabic) "رفيق المشي" else "Walking buddy"
                 name to buddyList.random()
             }
             msgDao.insert(MessageEntity(chatId = chatId, isGroup = isGroup, sender = sender, text = text, time = System.currentTimeMillis()))

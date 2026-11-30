@@ -300,9 +300,22 @@ class MashyRepository(
     suspend fun rangeSteps(from: String, to: String): Int = dayDao.sumRange(from, to)
     suspend fun daysInRange(from: String, to: String): List<DailyStepEntity> = dayDao.range(from, to)
 
+    /**
+     * All daily-steps rows, bounded below by the earliest date that
+     * actually has data (MIN(date)) instead of the old 2000-01-01
+     * floor, so the read covers only real data, not 26 empty years.
+     * Empty table -> empty list, with no range read at all. Used by
+     * the lifetime stats load and [computeStreak], which used to each
+     * re-read the same full range per stats load.
+     */
+    suspend fun lifetimeDailySteps(): List<DailyStepEntity> {
+        val from = dayDao.earliestDate() ?: return emptyList()
+        return dayDao.range(from, Dates.today())
+    }
+
     // ------------------------------------------------------------------ streak
     suspend fun computeStreak(): Streak.Result {
-        val rows = dayDao.range("2000-01-01", Dates.today())
+        val rows = lifetimeDailySteps()
         val today = Dates.todayLocalDate()
         // Simulation always starts from the fixed initial grant (1); the
         // monthly grants inside the simulation reproduce the stored balance.

@@ -112,6 +112,10 @@ fun LiveWalkScreen(
     // Plain remember: a retry dies with the process, so a stuck-true
     // restore after process death must be impossible (see D2).
     var loadBusy by remember { mutableStateOf(false) }
+    // A1-N2: stall-guard key (Home's D4 pattern) — bumped synchronously
+    // on every load attempt, so each attempt gets a fresh 10 s window
+    // instead of the original one-shot LaunchedEffect(Unit).
+    var loadAttempt by remember { mutableStateOf(0) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     // D2: busy flags are plain remember, NOT rememberSaveable. The
     // operation dies with the process, so a flag restored true after
@@ -154,6 +158,9 @@ fun LiveWalkScreen(
     var sosSentNames by remember { mutableStateOf("") }
     var sosSkippedNames by remember { mutableStateOf("") }
     var sosUnknownNames by remember { mutableStateOf("") }
+    // A1-N1: contacts whose SMS definitively failed this SOS — shown
+    // as a named error line (never silently dropped from every branch).
+    var sosFailedNames by remember { mutableStateOf("") }
     // D1: names SosHelper already confirmed for this walk's SOS — passed
     // back into sendSos on retry so confirmed contacts are not texted
     // again. Cleared only by the startedAt effect (new walk), never by
@@ -195,6 +202,12 @@ fun LiveWalkScreen(
     // M3: once GPS is reliable (2+ points) the display latches to GPS and
     // never silently swaps back to the estimate mid-walk.
     var gpsReliable by remember { mutableStateOf(false) }
+    // A1-N3: synchronous guard for the GPS Retry button (see below) —
+    // TrackingService.start() fires an intent with no callback, so the
+    // guard self-clears after 2 s instead of waiting on a gpsState
+    // change that may never come (GPS still off stays GPS_ERROR).
+    // D2: see finishing — plain remember, not rememberSaveable.
+    var gpsRetryBusy by remember { mutableStateOf(false) }
     var buddyName by remember { mutableStateOf<String?>(null) }
     // M17: null until the check below has run, so no warning flashes first.
     var stepSensorAvailable by remember { mutableStateOf<Boolean?>(null) }
@@ -252,7 +265,27 @@ fun LiveWalkScreen(
         }
     }
 
-    LaunchedEffect(Unit) { loadInitial() }
+    LaunchedEffect(Unit) {
+        // A1-N2: re-arm the stall guard — bump the key synchronously,
+        // before the load, so the 10 s window starts with this attempt.
+        loadAttempt++
+        loadInitial()
+    }
+
+    // A1-N2: first-load stall guard (Home's D4 pattern) — if the
+    // initial load hangs, the spinner below gives way to the error +
+    // Retry after 10 s instead of spinning forever. Keyed on
+    // loadAttempt, bumped synchronously by every load attempt, so a
+    // Retry gets a fresh 10 s window instead of stranding the user on
+    // a spinner with no timeout. A load that eventually settles clears
+    // loadError itself (see loadInitial); while loaded the flag is
+    // ignored. Backstop: a hung load must never leave Retry disabled
+    // forever, so the same 10 s window re-enables it.
+    LaunchedEffect(loadAttempt) {
+        delay(10_000L)
+        if (!sessionLoaded) loadError = true
+        loadBusy = false
+    }
 
     // R8-5: re-check the step permission / sensor every time the screen
     // resumes — the user may have granted Activity Recognition in
@@ -377,6 +410,7 @@ fun LiveWalkScreen(
         sosSentNames = ""
         sosSkippedNames = ""
         sosUnknownNames = ""
+        sosFailedNames = ""
         // D1: the per-contact SOS latch resets with the walk, so the
         // next walk's SOS texts everyone again.
         sosConfirmedNames = emptySet()
@@ -483,6 +517,15 @@ fun LiveWalkScreen(
                         ?: buddyIdAtFinish?.let { features.getWalker(it)?.name }
                 }
                 val saved = repository.finishLiveWalk()
+                // A1-N4 / D3: the walk is finished either way — drop any
+                // stale auto-resume failure here, before the saved check,
+                // so a "no-session" finish failure does not leave the flag
+                // for the next walk's first pause (symmetry with
+                // discardWalk, which clears on its own end path). The
+                // service also clears it in endLiveWalk; this covers a
+                // STOP intent that never arrives. A throw above keeps the
+                // flag, correctly — the walk is still running then.
+                TrackingService.clearAutoResumeFailed()
                 if (saved != null) {
                     // R8-16: set the summary FIRST — the buddy completion
                     // below is best-effort, and if it throws
@@ -510,12 +553,6 @@ fun LiveWalkScreen(
                         sendServiceAction(context, "STOP")
                     }
                     session = null
-                    // D3: the walk is finished — drop any stale
-                    // auto-resume failure so the next walk's first pause
-                    // shows no "Automatic resume failed…" banner. (The
-                    // service also clears it in endLiveWalk; this covers
-                    // a STOP intent that never arrives.)
-                    TrackingService.clearAutoResumeFailed()
                     // Buddy completion trigger: the accepted request is
                     // done once its walk is finished. Fall back to the
                     // accepted request for the same buddy when the
@@ -671,6 +708,15 @@ fun LiveWalkScreen(
     // collected as state, so the GPS card and the "Still walking?"
     // dialog appear the moment they change instead of on the next tick.
     val gpsState by TrackingService.gpsState.collectAsState()
+    // A1-N3: self-clear for the GPS Retry guard — start() fires an
+    // intent with no callback, so a 2 s window is the "starting"
+    // feedback and the button can never stick disabled.
+    LaunchedEffect(gpsRetryBusy) {
+        if (gpsRetryBusy) {
+            delay(2_000L)
+            gpsRetryBusy = false
+        }
+    }
     // L-4: auto-resume DB failure — surfaced below as a warning instead
     // of a paused walk that silently gains steps.
     val autoResumeFailed by TrackingService.autoResumeFailed.collectAsState()
@@ -918,6 +964,8 @@ fun LiveWalkScreen(
                         loadBusy = true
                         loadError = false
                         sessionLoaded = false
+                        // A1-N2: re-arm the stall guard for this attempt.
+                        loadAttempt++
                         scope.launch {
                             try {
                                 loadInitial()
@@ -1118,7 +1166,18 @@ fun LiveWalkScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
-                            onClick = { TrackingService.start(context) },
+                            onClick = {
+                                // A1-N3: synchronous guard — start() fires
+                                // an intent with no callback, so a second
+                                // tap in the same frame used to re-enter
+                                // startTracking() (a fresh polling
+                                // coroutine each call). The guard clears
+                                // itself after 2 s (see the effect above).
+                                if (gpsRetryBusy) return@Button
+                                gpsRetryBusy = true
+                                TrackingService.start(context)
+                            },
+                            enabled = !gpsRetryBusy,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(stringResource(R.string.live_gps_retry)) }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1323,6 +1382,7 @@ fun LiveWalkScreen(
                         sosSentNames = ""
                         sosSkippedNames = ""
                         sosUnknownNames = ""
+                        sosFailedNames = ""
                         sosError = ""
                     }
                     drillResult = ""
@@ -1342,6 +1402,7 @@ fun LiveWalkScreen(
                     sosSentNames = sosSentNames,
                     sosSkippedNames = sosSkippedNames,
                     sosUnknownNames = sosUnknownNames,
+                    sosFailedNames = sosFailedNames,
                     sosSending = sosSending,
                     // M-1: latched after a confirmed send this walk.
                     sosSent = sosSent,
@@ -1408,6 +1469,7 @@ fun LiveWalkScreen(
                                     sosSentNames = joinNames(result.names, arabic)
                                     sosSkippedNames = joinNames(result.skipped, arabic)
                                     sosUnknownNames = ""
+                                    sosFailedNames = ""
                                     sosConfirmedNames = result.names.toSet()
                                     // M-1: confirmed send — latch the SOS
                                     // button for the rest of this walk
@@ -1431,6 +1493,10 @@ fun LiveWalkScreen(
                                     sosSentNames = joinNames(result.sent, arabic)
                                     sosSkippedNames = joinNames(result.skipped, arabic)
                                     sosUnknownNames = ""
+                                    // A1-N1: name who definitively failed
+                                    // — the pure-failure case previously
+                                    // never named the failed contact.
+                                    sosFailedNames = joinNames(result.failed, arabic)
                                     // D1: latch the contacts this SOS
                                     // already reached, so a retry skips them.
                                     sosConfirmedNames = result.sent.toSet()
@@ -1446,6 +1512,11 @@ fun LiveWalkScreen(
                                     sosSentNames = joinNames(result.confirmed, arabic)
                                     sosUnknownNames = joinNames(result.unknown, arabic)
                                     sosSkippedNames = joinNames(result.skipped, arabic)
+                                    // A1-N1: a mixed call can also carry
+                                    // definitive failures — name them here
+                                    // instead of leaving sosError = "" as
+                                    // the only signal (i.e. none at all).
+                                    sosFailedNames = joinNames(result.failed, arabic)
                                     // D1: latch the confirmed contacts, so
                                     // a retry skips them.
                                     sosConfirmedNames = result.confirmed.toSet()
@@ -1661,6 +1732,9 @@ private fun SosCard(
     sosSentNames: String,
     sosSkippedNames: String,
     sosUnknownNames: String,
+    // A1-N1: contacts whose SMS definitively failed — rendered as a
+    // named error line, never silently dropped.
+    sosFailedNames: String,
     sosSending: Boolean,
     // M-1: true after a confirmed SOS send this walk — Send stays
     // disabled until a new walk starts.
@@ -1924,6 +1998,17 @@ private fun SosCard(
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                if (sosFailedNames.isNotBlank()) {
+                    // A1-N1: definitively failed — name who, so a
+                    // "sent to A, unknown: B" line never hides C's
+                    // failed SMS, and a pure failure names the contact.
+                    ErrorText(
+                        stringResource(
+                            R.string.live_sos_failed_fmt,
+                            sosFailedNames
+                        )
                     )
                 }
                 if (sosSkippedNames.isNotBlank()) {

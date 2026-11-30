@@ -151,22 +151,20 @@ fun CommunityScreen(navController: NavController) {
             }
         }
     }
-    // Which comment's delete owns the current delete-comment error
-    // (null when no error is shown): a delete's success must clear the
-    // error only when it owns it (same shape as ChallengesScreen's
-    // deleteErrorChallengeId). Without this, deleting a comment on post
-    // B succeeding cleared post A's comment-delete failure although
-    // A's comment stayed in the list with no error shown. The owner is
-    // a (postId, commentId) pair so the error can be rendered under its
-    // own comment and pruned with its post.
-    var deleteCommentErrorOwner by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    // A3-D3: comments whose delete failed: a SET of (postId, commentId)
+    // pairs, not a single owner pair (same shape as postDeleteErrorIds
+    // and groupErrorIds) — with one owner, a second failed comment
+    // delete overwrote the first, hiding it, and a later success could
+    // clear an error it did not own. Each failed comment shows its own
+    // error + Retry (A3-D4) until its own delete succeeds. The pair
+    // keeps the error renderable under its own comment and prunable
+    // with its post.
+    val deleteCommentErrorOwners = remember { mutableStateSetOf<Pair<Long, Long>>() }
     fun setDeleteCommentError(postId: Long, commentId: Long) {
-        deleteCommentErrorOwner = postId to commentId
+        deleteCommentErrorOwners += postId to commentId
     }
     fun clearDeleteCommentErrorIfOwnedBy(postId: Long, commentId: Long) {
-        if (deleteCommentErrorOwner == (postId to commentId)) {
-            deleteCommentErrorOwner = null
-        }
+        deleteCommentErrorOwners -= postId to commentId
     }
     // Comments currently being deleted: a SET, not a single id — two
     // overlapping deletes must each hold their own indication (same
@@ -267,7 +265,7 @@ fun CommunityScreen(navController: NavController) {
     // N3: posts whose delete failed: a SET of post ids, not a single
     // boolean (same shape as groupErrorIds above, and the per-item
     // M-11/M-14 pattern — Challenges' deleteErrorChallengeId and this
-    // screen's deleteCommentErrorOwner): with one boolean, a failed
+    // screen's deleteCommentErrorOwners): with one boolean, a failed
     // delete on post A was cleared by a later successful delete on
     // post B, hiding A's failure, and the error rendered as a global
     // banner with no post attached. The error renders inside its own
@@ -374,12 +372,10 @@ fun CommunityScreen(navController: NavController) {
                         loadingComments.remove(id)
                         postDeleteErrorIds.remove(id)
                     }
-                    // The delete-comment error is owned by a (post,
-                    // comment) pair: prune it with its post, or it would
-                    // linger for a post no longer on the page.
-                    deleteCommentErrorOwner?.let { owner ->
-                        if (owner.first !in pageIds) deleteCommentErrorOwner = null
-                    }
+                    // The delete-comment errors are owned by (post,
+                    // comment) pairs: prune them with their post, or
+                    // they would linger for a post no longer on the page.
+                    deleteCommentErrorOwners.removeAll { it.first !in pageIds }
                 }
                 postsOffset = offset + page.size
                 postsHasMore = fetched.size > PAGE_SIZE
@@ -426,6 +422,91 @@ fun CommunityScreen(navController: NavController) {
                     loadPosts(reset = true, onComplete = { ok -> queued.forEach { it(ok) } })
                 }
                 onComplete?.invoke(succeeded)
+            }
+        }
+    }
+
+    // The comment-delete attempt, shared by the confirm sheet and the
+    // inline Retry on a failed comment (A3-D4): Retry re-runs exactly
+    // this, so it needs no second Delete tap + confirm — the user
+    // already confirmed this comment's delete once.
+    fun deleteCommentNow(postId: Long, comment: PostCommentEntity) {
+        scope.launch {
+            // Guarded: a failed or not-found delete shows a visible
+            // error instead of silently leaving the comment in
+            // place. deleteComment now deletes by id directly, so
+            // comments older than the latest 500 are covered too.
+            // The per-comment deleting indicator is added BEFORE
+            // the delete call, so the row shows "Deleting…"
+            // while the delete is in flight; the finally below
+            // clears it on every path.
+            deletingCommentIds += comment.id
+            try {
+                val deleted = features.deleteComment(comment.id, postId)
+                if (deleted) {
+                    clearDeleteCommentErrorIfOwnedBy(postId, comment.id)
+                    loadComments(postId)
+                } else {
+                    setDeleteCommentError(postId, comment.id)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                setDeleteCommentError(postId, comment.id)
+            } finally {
+                deletingCommentIds -= comment.id
+            }
+        }
+    }
+
+    // The post-delete attempt, shared by the confirm sheet and the
+    // inline Retry on a failed post (A3-D4): Retry re-runs exactly
+    // this, so it needs no second Delete tap + confirm.
+    fun deletePostNow(post: PostEntity) {
+        scope.launch {
+            try {
+                // Added BEFORE the delete call (M-13): adding it
+                // after deletePost() returned left the row with
+                // no "Deleting…" indication while the delete
+                // was in flight.
+                deletingPostIds += post.id
+                features.deletePost(post.id)
+                // Clear the delete error only once the refresh
+                // below has actually succeeded: clearing it
+                // before left the deleted post visible (refresh
+                // failed) with only the generic posts error.
+                loadPosts(reset = true) { ok ->
+                    if (ok) {
+                        // Prune ALL per-post state for the
+                        // deleted post, only now that the refresh
+                        // confirms it is gone: pruning before the
+                        // refresh succeeded collapsed the thread
+                        // and lost the user's typed comment draft
+                        // on a failed delete.
+                        commentErrorRes.remove(post.id)
+                        comments.remove(post.id)
+                        expanded.remove(post.id)
+                        commentDrafts.remove(post.id)
+                        commentCounts.remove(post.id)
+                        countsFailed.remove(post.id)
+                        loadingEarlier.remove(post.id)
+                        postingComment.remove(post.id)
+                        commentLoadSeq.remove(post.id)
+                        loadingComments.remove(post.id)
+                        // N3: clear only this post's error, only
+                        // once the refresh confirms it is gone —
+                        // another post's delete error survives.
+                        postDeleteErrorIds -= post.id
+                    }
+                    deletingPostIds -= post.id
+                }
+            } catch (e: CancellationException) {
+                deletingPostIds -= post.id
+                throw e
+            } catch (_: Exception) {
+                deletingPostIds -= post.id
+                // N3: attach the failure to this post only.
+                postDeleteErrorIds += post.id
             }
         }
     }
@@ -639,10 +720,12 @@ fun CommunityScreen(navController: NavController) {
                 // under its own post, and another post's success cannot
                 // clear it.
                 deleteError = post.id in postDeleteErrorIds,
-                // This post's own comment-delete error (M-14): the owner
-                // pair's comment id, only when the owner is this post.
-                deleteCommentErrorCommentId = deleteCommentErrorOwner
-                    ?.takeIf { it.first == post.id }?.second,
+                // A3-D3: this post's comment-delete errors — the
+                // (post, comment) pairs owned by this post. PostCard
+                // checks pair membership per comment, so several
+                // failed comment deletes on different posts (or the
+                // same post) each keep their own error.
+                deleteCommentErrorOwners = deleteCommentErrorOwners,
                 deletingCommentIds = deletingCommentIds,
                 onDraftChange = { commentDrafts[post.id] = it },
                 onToggleComments = {
@@ -761,7 +844,12 @@ fun CommunityScreen(navController: NavController) {
                 onDeleteComment = { comment ->
                     deleteComment = post.id to comment
                 },
-                onDeletePost = { deletePost = post }
+                // A3-D4: inline retries — re-attempt the delete for
+                // that post / comment without Delete + confirm again
+                // (already confirmed once).
+                onRetryDeleteComment = { comment -> deleteCommentNow(post.id, comment) },
+                onDeletePost = { deletePost = post },
+                onRetryDeletePost = { deletePostNow(post) }
             )
         }
         if (postsHasMore && postsLoaded && !postsError) {
@@ -982,32 +1070,7 @@ fun CommunityScreen(navController: NavController) {
             message = stringResource(R.string.com_delete_comment_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                scope.launch {
-                    // Guarded: a failed or not-found delete shows a visible
-                    // error instead of silently leaving the comment in
-                    // place. deleteComment now deletes by id directly, so
-                    // comments older than the latest 500 are covered too.
-                    // The per-comment deleting indicator is added BEFORE
-                    // the delete call, so the row shows "Deleting…"
-                    // while the delete is in flight; the finally below
-                    // clears it on every path.
-                    deletingCommentIds += comment.id
-                    try {
-                        val deleted = features.deleteComment(comment.id, postId)
-                        if (deleted) {
-                            clearDeleteCommentErrorIfOwnedBy(postId, comment.id)
-                            loadComments(postId)
-                        } else {
-                            setDeleteCommentError(postId, comment.id)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        setDeleteCommentError(postId, comment.id)
-                    } finally {
-                        deletingCommentIds -= comment.id
-                    }
-                }
+                deleteCommentNow(postId, comment)
                 deleteComment = null
             },
             onDismiss = { deleteComment = null }
@@ -1020,52 +1083,7 @@ fun CommunityScreen(navController: NavController) {
             message = stringResource(R.string.com_delete_post_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                scope.launch {
-                    try {
-                        // Added BEFORE the delete call (M-13): adding it
-                        // after deletePost() returned left the row with
-                        // no "Deleting…" indication while the delete
-                        // was in flight.
-                        deletingPostIds += post.id
-                        features.deletePost(post.id)
-                        // Clear the delete error only once the refresh
-                        // below has actually succeeded: clearing it
-                        // before left the deleted post visible (refresh
-                        // failed) with only the generic posts error.
-                        loadPosts(reset = true) { ok ->
-                            if (ok) {
-                                // Prune ALL per-post state for the
-                                // deleted post, only now that the refresh
-                                // confirms it is gone: pruning before the
-                                // refresh succeeded collapsed the thread
-                                // and lost the user's typed comment draft
-                                // on a failed delete.
-                                commentErrorRes.remove(post.id)
-                                comments.remove(post.id)
-                                expanded.remove(post.id)
-                                commentDrafts.remove(post.id)
-                                commentCounts.remove(post.id)
-                                countsFailed.remove(post.id)
-                                loadingEarlier.remove(post.id)
-                                postingComment.remove(post.id)
-                                commentLoadSeq.remove(post.id)
-                                loadingComments.remove(post.id)
-                                // N3: clear only this post's error, only
-                                // once the refresh confirms it is gone —
-                                // another post's delete error survives.
-                                postDeleteErrorIds -= post.id
-                            }
-                            deletingPostIds -= post.id
-                        }
-                    } catch (e: CancellationException) {
-                        deletingPostIds -= post.id
-                        throw e
-                    } catch (_: Exception) {
-                        deletingPostIds -= post.id
-                        // N3: attach the failure to this post only.
-                        postDeleteErrorIds += post.id
-                    }
-                }
+                deletePostNow(post)
                 deletePost = null
             },
             onDismiss = { deletePost = null }
@@ -1090,17 +1108,23 @@ private fun PostCard(
     // N3: this post's own delete error (M-11/M-14 pattern) — true
     // only when this post's delete failed; rendered inside the card.
     deleteError: Boolean = false,
-    // This post's comment-delete error owner (M-14): the comment id the
-    // error belongs to, or null. The deleting set holds the per-comment
-    // "Deleting…" indicators.
-    deleteCommentErrorCommentId: Long? = null,
+    // A3-D3: this post's comment-delete errors, as (postId, commentId)
+    // pairs (a SET upstream): PostCard checks pair membership per
+    // comment, so several failed comment deletes each keep their own
+    // error. The deleting set holds the per-comment "Deleting…"
+    // indicators.
+    deleteCommentErrorOwners: Set<Pair<Long, Long>> = emptySet(),
     deletingCommentIds: Set<Long> = emptySet(),
     onDraftChange: (String) -> Unit,
     onToggleComments: () -> Unit,
     onLoadEarlier: () -> Unit,
     onAddComment: () -> Unit,
     onDeleteComment: (PostCommentEntity) -> Unit,
-    onDeletePost: () -> Unit
+    onDeletePost: () -> Unit,
+    // A3-D4: inline retries — re-attempt the delete for that comment /
+    // post without Delete + confirm again.
+    onRetryDeleteComment: (PostCommentEntity) -> Unit = {},
+    onRetryDeletePost: () -> Unit = {}
 ) {
     // Locale digits for dates (L6): SimpleDateFormat with an "ar" locale
     // does not guarantee Arabic-Indic digits, so convert explicitly.
@@ -1153,6 +1177,10 @@ private fun PostCard(
             // global banner is gone, so a failed delete is shown here,
             // on the post that failed, visible without expanding its
             // comments, and nowhere else.
+            // A3-D4: with an inline Retry that re-attempts the delete
+            // for this post (no Delete + confirm again). The error
+            // text alone used to say "Try again" with no way to do so
+            // except re-tapping Delete and re-confirming.
             if (deleteError) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -1160,6 +1188,12 @@ private fun PostCard(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
+                TextButton(
+                    onClick = onRetryDeletePost,
+                    enabled = !deleting
+                ) {
+                    Text(stringResource(R.string.common_retry))
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(post.text)
@@ -1269,16 +1303,27 @@ private fun PostCard(
                                     )
                                 }
                             }
-                            // This comment's own delete error (M-14): the
-                            // global banner is gone, so a failed delete is
-                            // shown here, on the comment that failed, and
-                            // another post's success cannot clear it.
-                            if (comment.id == deleteCommentErrorCommentId) {
+                            // This comment's own delete error (M-14 /
+                            // A3-D3): the global banner is gone, so a
+                            // failed delete is shown here, on the comment
+                            // that failed, and another comment's success
+                            // cannot clear it (pair membership in the
+                            // error set, not a single owner).
+                            // A3-D4: with an inline Retry that re-attempts
+                            // the delete for this comment (no Delete +
+                            // confirm again).
+                            if ((post.id to comment.id) in deleteCommentErrorOwners) {
                                 Text(
                                     text = stringResource(R.string.dt2_com_comment_delete_error),
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall
                                 )
+                                TextButton(
+                                    onClick = { onRetryDeleteComment(comment) },
+                                    enabled = comment.id !in deletingCommentIds
+                                ) {
+                                    Text(stringResource(R.string.common_retry))
+                                }
                             }
                             // Comment timestamp (L6), pinned to Cairo like
                             // the post timestamp above.

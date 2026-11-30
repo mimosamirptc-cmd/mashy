@@ -101,27 +101,21 @@ fun ChallengesScreen(navController: NavController) {
     val busyPresetKeys = remember { mutableStateSetOf<String>() }
     var refreshError by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ChallengeEntity?>(null) }
-    var deleteError by remember { mutableStateOf(false) }
-    // Which challenge's delete owns the current deleteError (null when
-    // no error is shown): a delete's success must clear the error only
-    // when it owns it (HistoryScreen's deleteErrorWalkId pattern).
-    // Without this, delete B succeeding cleared delete A's failure
-    // although A's challenge stayed in the list with no error shown.
-    var deleteErrorChallengeId by remember { mutableStateOf<Long?>(null) }
-    fun setDeleteError(challengeId: Long) {
-        deleteError = true
-        deleteErrorChallengeId = challengeId
-    }
-    fun clearDeleteErrorIfOwnedBy(challengeId: Long) {
-        if (deleteErrorChallengeId == challengeId) {
-            deleteError = false
-            deleteErrorChallengeId = null
-        }
-    }
+    // Challenges whose delete failed: a SET of ids (A3-D3, same shape
+    // as CommunityScreen's postDeleteErrorIds) — with a single bool +
+    // owner id, a second failure overwrote the first, so the first
+    // challenge stayed in the list with its error hidden. Each error
+    // renders under its own card below, and one challenge's delete
+    // success clears only its own entry.
+    val deleteErrorChallengeIds = remember { mutableStateSetOf<Long>() }
     // Challenges currently being deleted: a SET, not a single id — two
     // overlapping deletes must each hold their own indication (same
     // shape as CommunityScreen's deletingPostIds).
     val deletingChallengeIds = remember { mutableStateSetOf<Long>() }
+    // Goal days already banked this month (A3-D2): days from month-start
+    // up to yesterday on which the daily goal was met. Null while not
+    // yet loaded — the impossible gate below counts it as 0 until then.
+    var bankedGoalDays by remember { mutableStateOf<Int?>(null) }
     var thisWeekSteps by remember { mutableStateOf<Int?>(null) }
     var lastWeekSteps by remember { mutableStateOf<Int?>(null) }
     // Week-over-week comparison failed (a rangeSteps failure): the
@@ -152,6 +146,58 @@ fun ChallengesScreen(navController: NavController) {
             throw e
         } catch (_: Exception) {
             false
+        }
+    }
+
+    // Goal days banked so far this month (A3-D2): days from month-start
+    // up to yesterday with steps >= that day's goal — the same
+    // per-day test Features.refreshChallengeProgress uses, so a monthly
+    // preset joined today credits them retroactively. Today is NOT
+    // counted here: it is already inside daysRemainingInMonth, and
+    // counting it twice would understate the gate. Dates are computed
+    // inside (refreshWeekComparison's pattern) so a resume across
+    // midnight lands in the right month. On the 1st there is no earlier
+    // day in the month, so banked is 0. A load failure keeps the
+    // previous value (null = 0 in the gate), so the gate falls back to
+    // the old days-remaining-only check instead of hiding Join.
+    suspend fun refreshBankedGoalDays() {
+        val now = Dates.todayLocalDate()
+        val start = Dates.monthStart(now)
+        if (now == start) {
+            bankedGoalDays = 0
+            return
+        }
+        try {
+            val rows = repository.daysInRange(
+                Dates.format(start),
+                Dates.format(now.minusDays(1))
+            )
+            bankedGoalDays = rows.count { it.steps >= it.goal }
+        } catch (_: Exception) {
+            // Keep the previous value (null on first load = 0 in gate).
+        }
+    }
+
+    // Delete one challenge (A3-D4): shared by the Delete-confirm sheet
+    // and the inline Retry on a failed card, so retry re-attempts the
+    // delete directly without Delete + confirm again. The synchronous
+    // add() guard (M-10 shape) makes a same-frame second tap return
+    // before launching a second delete for the same challenge. Success
+    // clears only this challenge's error entry (A3-D3); failure adds
+    // only this challenge's id, so other cards' errors survive.
+    fun deleteChallengeNow(id: Long) {
+        if (!deletingChallengeIds.add(id)) return
+        scope.launch {
+            try {
+                features.deleteChallenge(id)
+                deleteErrorChallengeIds -= id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                deleteErrorChallengeIds += id
+            } finally {
+                deletingChallengeIds -= id
+            }
         }
     }
 
@@ -203,6 +249,7 @@ fun ChallengesScreen(navController: NavController) {
         }
         refreshError = anyFailed
         refreshWeekComparison()
+        refreshBankedGoalDays()
     }
 
     // Progress goes stale while the screen is open (steps walked after
@@ -223,6 +270,11 @@ fun ChallengesScreen(navController: NavController) {
             // recompute it here too, or it stays frozen at the values
             // from when the screen first loaded.
             refreshWeekComparison()
+            // Banked goal days change as days pass / steps land, and the
+            // month can roll over while the screen is open: recompute
+            // them on resume too, or the impossible gate below goes
+            // stale.
+            refreshBankedGoalDays()
         }
     }
 
@@ -377,10 +429,18 @@ fun ChallengesScreen(navController: NavController) {
                 it.type == ChallengeType.MONTHLY.name && it.targetGoalDays == target &&
                     it.startDate == Dates.format(monthStart)
             }
-            // A monthly preset is impossible when fewer days remain in the
-            // month than the target (H4): show why instead of a Join
-            // button that could never be completed.
-            val impossible = !already && target > daysRemainingInMonth
+            // A monthly preset is impossible only when the goal days
+            // already banked this month plus the days still remaining
+            // cannot reach the target (H4, A3-D2): presets start at
+            // month-start and count goal days banked BEFORE joining, so
+            // days-remaining alone wrongly hid Join — e.g. on 30 Nov a
+            // 15-day preset with 14 banked days needs just 1 more day.
+            // While the banked count is still loading (null) it counts
+            // as 0, i.e. the old gate. The custom-monthly gate below is
+            // NOT changed: custom challenges start today, so they bank
+            // nothing.
+            val banked = bankedGoalDays ?: 0
+            val impossible = !already && target > banked + daysRemainingInMonth
             PresetRow(
                 title = title,
                 joined = already,
@@ -497,7 +557,13 @@ fun ChallengesScreen(navController: NavController) {
                 // creating is set synchronously further below, so the
                 // second tap sees it here and returns.
                 if (creating) return@Button
-                val target = customTarget.toIntOrNull() ?: 0
+                // A3-D1: normalise Arabic-Indic / Extended Arabic-Indic
+                // digits first — the field's filter keeps them
+                // (Char.isDigit() is true for ٠-٩) but toIntOrNull()
+                // only parses ASCII, so an Arabic-keyboard target parsed
+                // as 0 and always hit ch_create_error. Same helper as
+                // OnboardingScreen / ProfileScreen.
+                val target = normaliseDigits(customTarget).toIntOrNull() ?: 0
                 if (customTitle.isBlank() || target <= 0) {
                     formErrorRes = R.string.ch_create_error
                     formErrorArg = ""
@@ -732,8 +798,9 @@ fun ChallengesScreen(navController: NavController) {
                         // The delete error belongs to this card (M-11):
                         // the global banner is gone, so a failed delete
                         // shows under its own challenge instead.
-                        showDeleteError = deleteError && deleteErrorChallengeId == ch.id,
-                        onDelete = { deleteTarget = ch }
+                        showDeleteError = ch.id in deleteErrorChallengeIds,
+                        onDelete = { deleteTarget = ch },
+                        onRetryDelete = { deleteChallengeNow(ch.id) }
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -748,25 +815,14 @@ fun ChallengesScreen(navController: NavController) {
             message = stringResource(R.string.ch_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                scope.launch {
-                    // Guarded: a failed delete shows a visible error
-                    // instead of silently leaving the challenge in place.
-                    // The row dims + shows "Deleting…" until the delete
-                    // lands (or fails), and its Delete button disables,
-                    // so a second delete cannot start concurrently on
-                    // the same row.
-                    deletingChallengeIds += target.id
-                    try {
-                        features.deleteChallenge(target.id)
-                        clearDeleteErrorIfOwnedBy(target.id)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        setDeleteError(target.id)
-                    } finally {
-                        deletingChallengeIds -= target.id
-                    }
-                }
+                // Guarded: a failed delete shows a visible error
+                // instead of silently leaving the challenge in place.
+                // The row dims + shows "Deleting…" until the delete
+                // lands (or fails), and its Delete button disables,
+                // so a second delete cannot start concurrently on
+                // the same row. deleteChallengeNow is also the inline
+                // Retry path (A3-D4) — same per-item error handling.
+                deleteChallengeNow(target.id)
                 deleteTarget = null
             },
             onDismiss = { deleteTarget = null }
@@ -858,7 +914,10 @@ private fun ChallengeCard(
     todayStr: String,
     deleting: Boolean = false,
     showDeleteError: Boolean = false,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    // A3-D4: inline retry for a failed delete, re-attempting it without
+    // Delete + confirm again. Null keeps the old text-only error.
+    onRetryDelete: (() -> Unit)? = null
 ) {
     val isSteps = ch.targetSteps > 0
     val done = if (isSteps) ch.progressSteps else ch.goalDaysDone
@@ -945,11 +1004,44 @@ private fun ChallengeCard(
             // that failed to delete, and nowhere else.
             if (showDeleteError) {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.dt2_ch_delete_error),
-                    color = MaterialTheme.colorScheme.error
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.dt2_ch_delete_error),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // A3-D4: inline Retry — re-attempts the delete for
+                    // this challenge without going through Delete +
+                    // confirm again. Reuses the existing common_retry
+                    // string (both locales); disabled while a delete
+                    // for this card is in flight.
+                    if (onRetryDelete != null) {
+                        OutlinedButton(
+                            onClick = onRetryDelete,
+                            enabled = !deleting
+                        ) {
+                            Text(stringResource(R.string.common_retry))
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
+private fun normaliseDigits(text: String): String {
+    val sb = StringBuilder()
+    for (c in text) {
+        when (c) {
+            in '٠'..'٩' -> sb.append('0' + (c - '٠'))
+            in '۰'..'۹' -> sb.append('0' + (c - '۰'))
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
 }

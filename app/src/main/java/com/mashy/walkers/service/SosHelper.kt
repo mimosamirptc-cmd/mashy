@@ -59,13 +59,17 @@ object SosHelper {
         object NoContacts : Result
         /** SEND_SMS permission not granted — nothing was sent. */
         object PermissionMissing : Result
-        /** Sending failed part-way; [sent] names the contacts reached. */
-        data class Failed(val sent: List<String>, val reason: String, val skipped: List<String> = emptyList()) : Result
+        /** Sending failed part-way; [sent] names the contacts reached,
+         * [failed] names the contacts whose SMS definitively failed
+         * (radio refused or send threw) — never silently dropped. */
+        data class Failed(val sent: List<String>, val reason: String, val skipped: List<String> = emptyList(), val failed: List<String> = emptyList()) : Result
         /**
          * Sent to the radio but never confirmed (no sent-callback in time).
          * [confirmed] were confirmed sent; [unknown] were not confirmed.
+         * [failed] names any contacts whose SMS definitively failed in
+         * the same call — a mixed call reports both, not one or the other.
          */
-        data class Unknown(val confirmed: List<String>, val unknown: List<String>, val skipped: List<String> = emptyList()) : Result
+        data class Unknown(val confirmed: List<String>, val unknown: List<String>, val skipped: List<String> = emptyList(), val failed: List<String> = emptyList()) : Result
         /** The SOS status receiver could not be registered — nothing was
          * sent, because without it every SMS would report Unknown and the
          * user would never know why. */
@@ -132,10 +136,13 @@ object SosHelper {
      * broadcast is only ever delivered to a MANIFEST-declared receiver,
      * and SosStatusReceiver is not declared in AndroidManifest.xml, so
      * the sent callbacks never arrived and every SOS reported
-     * "Unknown" instead of "Sent". A plain implicit intent would be
-     * rejected for a PendingIntent on Android 12+; setPackage() keeps it
-     * explicit enough for the platform while still matching the dynamic
-     * receiver in this package. (If the app process dies during the
+     * "Unknown" instead of "Sent". The hard Android 12+ requirement
+     * for a PendingIntent is the mutability flag — FLAG_IMMUTABLE is
+     * set below; setPackage() does not make an implicit intent
+     * "explicit enough for the platform", it only scopes the intent
+     * to this package so it still matches this app's dynamic receiver
+     * and no other app can intercept it. (If the app process dies
+     * during the
      * 2.5 s wait the dynamic receiver dies with it and the outcome stays
      * Unknown — a manifest declaration would survive that; see the
      * report. This fix makes callbacks work without any manifest change.)
@@ -224,6 +231,10 @@ object SosHelper {
         val newlySent = mutableListOf<String>()
         val unknown = mutableListOf<String>()
         val skipped = mutableListOf<String>()
+        // A1-N1: names whose SMS definitively failed (radio refused or
+        // send threw) — carried on the result so the UI can name them
+        // instead of silently dropping them from every branch.
+        val failed = mutableListOf<String>()
         var failure: String? = null
         for (contact in pending) {
             // R8-3: stop between contacts when cancelled (screen popped,
@@ -280,6 +291,7 @@ object SosHelper {
                         newlySent += contact.name
                     }
                     reported.any { it != null && it != Activity.RESULT_OK } -> {
+                        failed += contact.name
                         failure = "send failed"
                     }
                     else -> unknown += contact.name
@@ -291,6 +303,10 @@ object SosHelper {
                 // on to the next contact with a returned Result.
                 throw e
             } catch (e: Exception) {
+                // A1-N1: a thrown send is a definitive failure for this
+                // contact — name them, so they are neither "sent" nor
+                // "unknown" nor silently missing from the result.
+                failed += contact.name
                 failure = e.message ?: "send failed"
             }
         }
@@ -312,9 +328,13 @@ object SosHelper {
             } catch (_: Exception) {
             }
         }
+        // A1-N1: a definitively-failed contact is named on the result —
+        // Unknown carries it alongside the unconfirmed names (a mixed
+        // call reports both), and Failed carries it so the pure-failure
+        // case names who failed instead of only a generic error.
         return when {
-            unknown.isNotEmpty() -> Result.Unknown(sent, unknown, skipped)
-            failure != null -> Result.Failed(sent, failure, skipped)
+            unknown.isNotEmpty() -> Result.Unknown(sent, unknown, skipped, failed)
+            failure != null -> Result.Failed(sent, failure, skipped, failed)
             sent.isEmpty() -> Result.Failed(emptyList(), "skipped", skipped)
             else -> Result.Sent(sent, skipped)
         }

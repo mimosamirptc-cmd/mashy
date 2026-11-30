@@ -813,7 +813,7 @@ fun ChatScreen(
                                             features.notify(
                                                 "report",
                                                 context.getString(R.string.chat_report),
-                                                context.getString(R.string.chat_reported) + " " + member.name
+                                                context.getString(R.string.chat_reported, member.name)
                                             )
                                             reportedIdList = reportedIdList + member.id
                                         }
@@ -840,7 +840,10 @@ fun ChatScreen(
                                     R.string.chat_member_blocked,
                                     memberNotice.removePrefix("block:")
                                 )
-                                memberNotice.startsWith("report:") -> stringResource(R.string.chat_reported)
+                                memberNotice.startsWith("report:") -> stringResource(
+                                    R.string.chat_reported,
+                                    memberNotice.removePrefix("report:")
+                                )
                                 else -> memberNotice
                             },
                             style = MaterialTheme.typography.bodySmall,

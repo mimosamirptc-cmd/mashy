@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -94,21 +95,18 @@ fun HistoryScreen(navController: NavController) {
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf(false) }
     var deleteWalk by remember { mutableStateOf<WalkEntity?>(null) }
-    var deleteError by remember { mutableStateOf(false) }
-    // Which walk's delete owns the current deleteError (null when no
-    // error is shown): a delete's success must clear the error only
-    // when it owns it. Without this, delete A succeeding cleared
-    // delete B's timeout error although B never ran.
-    var deleteErrorWalkId by remember { mutableStateOf<Long?>(null) }
+    // A3-D3: walks whose delete failed: a SET of walk ids, not a
+    // single boolean + owner id (same shape as deletingWalkIds and
+    // CommunityScreen's postDeleteErrorIds) — with one owner, a second
+    // failed delete overwrote the first, hiding it, and a later success
+    // could clear an error it did not own. Each failed row shows its
+    // own error + Retry (A3-D4) until its own delete succeeds.
+    val deleteErrorWalkIds = remember { mutableStateSetOf<Long>() }
     fun setDeleteError(walkId: Long) {
-        deleteError = true
-        deleteErrorWalkId = walkId
+        deleteErrorWalkIds += walkId
     }
     fun clearDeleteErrorIfOwnedBy(walkId: Long) {
-        if (deleteErrorWalkId == walkId) {
-            deleteError = false
-            deleteErrorWalkId = null
-        }
+        deleteErrorWalkIds -= walkId
     }
     // Deletes have their own in-flight flag, separate from `loading`:
     // a delete holds `loading` too (so no load starts mid-delete), so
@@ -171,6 +169,103 @@ fun HistoryScreen(navController: NavController) {
                 // stale load's finally must not clear `loading` while a
                 // newer load (started after the timeout) is running.
                 if (loadGen == gen) loading = false
+            }
+        }
+    }
+
+    // The delete attempt, shared by the confirm sheet and the inline
+    // Retry on a failed row (A3-D4): Retry re-runs exactly this, so it
+    // needs no second Delete tap + confirm — the user already confirmed
+    // this walk's delete once.
+    fun deleteWalkNow(walk: WalkEntity) {
+        // L-19: mark this row deleting synchronously, before the
+        // launch — the row dims and its Delete disables at once.
+        deletingWalkIds += walk.id
+        scope.launch {
+            try {
+                // Serialised against other deletes FIRST: a delete
+                // holds `loading` too (see below), so waiting on
+                // `loading` here would mistake a slow first delete
+                // for a hung load. Wait on the delete flag instead.
+                // A3-D7: UNBOUNDED, and it sets no error on timeout —
+                // there is no timeout. The old ~5 s bound called
+                // setDeleteError for a delete that had never run: if
+                // the first delete was merely slow (>5 s) the user
+                // saw a failure for a delete never attempted. This
+                // wait now just keeps waiting silently until the
+                // first delete finishes (its finally always clears
+                // the flag; delay is cancellable, so a cancelled
+                // scope still ends the wait). "Never ran" is not a
+                // failure — only a delete that actually ran and
+                // failed (below) shows an error.
+                while (deleteInFlight) {
+                    delay(50)
+                }
+                // Serialised against loads: wait for any in-flight
+                // load to finish, then hold `loading` for the delete
+                // itself so load()'s busy guard blocks a new load
+                // starting mid-delete. Without this, a load's offset
+                // write could overwrite the delete's offset update
+                // and the next page would skip one row.
+                // Bounded wait (~5 s): a load that never finishes
+                // must not hang the delete silently with the confirm
+                // sheet already dismissed. On timeout the hung load
+                // is unstuck (loadGen bump, loading reset — its
+                // writes are discarded by the generation guard) and
+                // the delete then RUNS: the old code showed a delete
+                // error here for a delete that had never run, same
+                // A3-D7 fault as the delete wait above.
+                var waitedMs = 0
+                while (loading && waitedMs < 5000) {
+                    delay(50)
+                    waitedMs += 50
+                }
+                if (loading) {
+                    // The list itself is loaded — only the load hung
+                    // — so mark it loaded: otherwise the screen keeps
+                    // reading "Loading" with nothing in flight until
+                    // the user hits Retry.
+                    loaded = true
+                    // Bump the generation before resetting the load
+                    // guard: the hung load is still in flight, and
+                    // without the bump its writes (and its finally
+                    // clearing `loading`) would land on top of the
+                    // next load or delete. A load that genuinely
+                    // never finishes would otherwise also leave
+                    // loading true forever and Load-more / Retry
+                    // disabled.
+                    loadGen++
+                    loading = false
+                }
+                loading = true
+                deleteInFlight = true
+                try {
+                    if (repository.deleteWalk(walk.id)) {
+                        walks = walks.filterNot { it.id == walk.id }
+                        // Recompute the offset from the list on
+                        // screen: the row below the deleted one slides
+                        // into its position, and the next Load-more
+                        // must fetch it, not skip it.
+                        offset = walks.size
+                        // Scoped clear: only this delete's own error
+                        // is cleared — another walk's delete error
+                        // survives (A3-D3 set).
+                        clearDeleteErrorIfOwnedBy(walk.id)
+                    } else {
+                        setDeleteError(walk.id)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    setDeleteError(walk.id)
+                } finally {
+                    loading = false
+                    deleteInFlight = false
+                }
+            } finally {
+                // L-19: clear only this walk's entry on every path —
+                // another walk's delete is untouched.
+                deletingWalkIds -= walk.id
             }
         }
     }
@@ -238,8 +333,12 @@ fun HistoryScreen(navController: NavController) {
                 arabic = arabic,
                 weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
                 isDeleting = walk.id in deletingWalkIds,
-                deleteError = deleteError && deleteErrorWalkId == walk.id,
-                onDelete = { deleteWalk = walk }
+                deleteError = walk.id in deleteErrorWalkIds,
+                onDelete = { deleteWalk = walk },
+                // A3-D4: re-attempts this walk's delete directly — no
+                // Delete + confirm again (the user already confirmed
+                // once). Disabled while the row is deleting.
+                onRetryDelete = { deleteWalkNow(walk) }
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -275,96 +374,7 @@ fun HistoryScreen(navController: NavController) {
             message = stringResource(R.string.prof_delete_walk_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                // L-19: mark this row deleting synchronously, before the
-                // launch — the row dims and its Delete disables at once.
-                deletingWalkIds += walk.id
-                scope.launch {
-                    try {
-                    // Serialised against other deletes FIRST: a delete
-                    // holds `loading` too (see below), so waiting on
-                    // `loading` here would mistake a slow first delete
-                    // for a hung load. Wait on the delete flag instead.
-                    // Bounded (~5 s), like the load wait: a delete that
-                    // never finishes must not hang this one silently.
-                    // On timeout this delete simply did not run — show
-                    // the error so the user can retry. It touches
-                    // neither loadGen nor `loading`, so a first delete
-                    // that then succeeds is not reported as a failure.
-                    var waitedDeleteMs = 0
-                    while (deleteInFlight && waitedDeleteMs < 5000) {
-                        delay(50)
-                        waitedDeleteMs += 50
-                    }
-                    if (deleteInFlight) {
-                        setDeleteError(walk.id)
-                        return@launch
-                    }
-                    // Serialised against loads: wait for any in-flight
-                    // load to finish, then hold `loading` for the delete
-                    // itself so load()'s busy guard blocks a new load
-                    // starting mid-delete. Without this, a load's offset
-                    // write could overwrite the delete's offset update
-                    // and the next page would skip one row.
-                    // Bounded wait (~5 s): a load that never finishes
-                    // must not hang the delete silently with the confirm
-                    // sheet already dismissed — show the delete error
-                    // instead so the user can retry.
-                    var waitedMs = 0
-                    while (loading && waitedMs < 5000) {
-                        delay(50)
-                        waitedMs += 50
-                    }
-                    if (loading) {
-                        setDeleteError(walk.id)
-                        // The list itself is loaded — only the delete
-                        // failed — so mark it loaded: otherwise the
-                        // screen keeps reading "Loading" with nothing
-                        // in flight until the user hits Retry.
-                        loaded = true
-                        // Bump the generation before resetting the load
-                        // guard: the hung load is still in flight, and
-                        // without the bump its writes (and its finally
-                        // clearing `loading`) would land on top of the
-                        // next load or delete. A load that genuinely
-                        // never finishes would otherwise also leave
-                        // loading true forever and Load-more / Retry
-                        // disabled.
-                        loadGen++
-                        loading = false
-                    } else {
-                        loading = true
-                        deleteInFlight = true
-                        try {
-                            if (repository.deleteWalk(walk.id)) {
-                                walks = walks.filterNot { it.id == walk.id }
-                                // Recompute the offset from the list on
-                                // screen: the row below the deleted one slides
-                                // into its position, and the next Load-more
-                                // must fetch it, not skip it.
-                                offset = walks.size
-                                // Scoped clear: only this delete's own
-                                // error is cleared — a timeout error owned
-                                // by another delete that never ran survives.
-                                clearDeleteErrorIfOwnedBy(walk.id)
-                            } else {
-                                setDeleteError(walk.id)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            setDeleteError(walk.id)
-                        } finally {
-                            loading = false
-                            deleteInFlight = false
-                        }
-                    }
-                    } finally {
-                        // L-19: clear only this walk's entry on every
-                        // path, including the timeout early-returns
-                        // above — another walk's delete is untouched.
-                        deletingWalkIds -= walk.id
-                    }
-                }
+                deleteWalkNow(walk)
                 deleteWalk = null
             },
             onDismiss = { deleteWalk = null }
@@ -380,7 +390,10 @@ private fun WalkHistoryCard(
     // L-19: per-row deleting state and row-owned delete error.
     isDeleting: Boolean = false,
     deleteError: Boolean = false,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    // A3-D4: inline retry for a failed delete — re-attempts the delete
+    // for this walk without Delete + confirm again.
+    onRetryDelete: () -> Unit = {}
 ) {
     val repository = AppContainer.repository
     val context = LocalContext.current
@@ -510,9 +523,19 @@ private fun WalkHistoryCard(
             }
             // L-19: the delete error is attached to this row, not a
             // global banner — it says which walk failed to delete.
+            // A3-D4: with an inline Retry that re-attempts the delete
+            // for this walk (no Delete + confirm again). The error
+            // text alone used to say "Try again" with no way to do so
+            // except re-tapping Delete and re-confirming.
             if (deleteError) {
                 Spacer(modifier = Modifier.height(8.dp))
                 ErrorText(stringResource(R.string.dt2_prof_walk_delete_error))
+                TextButton(
+                    onClick = onRetryDelete,
+                    enabled = !isDeleting
+                ) {
+                    Text(stringResource(R.string.common_retry))
+                }
             }
         }
     }

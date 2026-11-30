@@ -64,8 +64,8 @@
     <string name="ch_type_monthly">شهري</string>
     <string name="ch_target_steps_label">الهدف من الخطوات</string>
     <string name="ch_target_days_label">الهدف من أيام الهدف</string>
-    <string name="ch_target_hint">مثال: 70000</string>
-    <string name="ch_target_hint_days">مثال: 20</string>
+    <string name="ch_target_hint">مثال: ٧٠٠٠٠</string>
+    <string name="ch_target_hint_days">مثال: ٢٠</string>
     <string name="ch_create">إنشاء التحدي</string>
     <string name="ch_creating">جارٍ الإنشاء…</string>
     <string name="ch_create_success">تم إنشاء التحدي.</string>

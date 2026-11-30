@@ -136,7 +136,7 @@ fun ProfileScreen(navController: NavController) {
     var statsVersion by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(statsVersion) {
-        val rows = repository.daysInRange("2000-01-01", Dates.today())
+        val rows = repository.lifetimeDailySteps()
         lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
         totalWalks = repository.totalWalks()
         val streak = repository.computeStreak()
@@ -2014,10 +2014,6 @@ fun ProfileScreen(navController: NavController) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        clearStatus?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(it)
-        }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
             // Disabled while an import, an undo, an export or a walk

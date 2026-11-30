@@ -197,6 +197,7 @@
     <string name="live_sos_location_just_now">just now</string>
     <string name="live_sos_skipped_fmt">Skipped (no usable number): %1$s</string>
     <string name="live_sos_unknown_fmt">SMS status unknown for %1$s — it was sent, but the phone did not confirm it.</string>
+    <string name="live_sos_failed_fmt">SMS failed for %1$s — try again for them.</string>
     <string name="live_pause_error">Could not pause the walk. Try again.</string>
     <string name="live_resume_error">Could not resume the walk. Try again.</string>
     <string name="live_autoresume_failed">Automatic resume failed. Tap Resume to try again.</string>
@@ -249,7 +250,7 @@
     <string name="chat_demo_note">Replies from walkers here are simulated demo replies.</string>
     <string name="chat_walker_fallback">Walking buddy</string>
     <string name="chat_members_title">Group members</string>
-    <string name="chat_reported">Report recorded. Thanks for letting us know.</string>
+    <string name="chat_reported">Report recorded for %1$s. Thanks for letting us know.</string>
     <string name="chat_member_blocked">Blocked %1$s.</string>
     <string name="chat_member_you">You (%1$s)</string>
     <string name="chat_report">Report</string>

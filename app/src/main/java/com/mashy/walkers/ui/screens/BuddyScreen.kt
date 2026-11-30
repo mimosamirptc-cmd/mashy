@@ -362,17 +362,22 @@ private fun QuickTab(
     // coroutine (its finally): the 8 s stale-clear below clears
     // `sending` while the coroutine may still be running, so `sending`
     // alone cannot stop a re-tap from inserting a second NOW row.
-    // Plain remember, not saveable: after a rotation the old coroutine
-    // is dead, so the flag must reset — the live-list guard in the
-    // tap handler covers a row the dead send already inserted.
-    var sendInFlight by remember { mutableStateOf(false) }
+    // Saveable, so a rotation mid-send keeps the button disabled until
+    // the stale-clear below reconciles it — the old coroutine's finally
+    // writes to the detached pre-rotation state, so a restored true is
+    // cleared by that effect (and by the backstop effect below it) after
+    // the grace period. A re-tap in the meantime cannot insert a second
+    // row anyway: createWalkNow now has a DB-level duplicate guard.
+    var sendInFlight by rememberSaveable { mutableStateOf(false) }
     // Start time of the current send, for the stale-clear
     // reconciliation below: a row created at/after this time proves the
     // send landed even though its callback belonged to a dead
     // composition.
     var sendStartedAt by rememberSaveable { mutableStateOf(0L) }
     var sendResult by rememberSaveable { mutableStateOf("") }
-    var sendError by remember { mutableStateOf("") }
+    // Saveable: an error set before a rotation must survive it — a
+    // plain remember used to drop the banner on rotation.
+    var sendError by rememberSaveable { mutableStateOf("") }
     // Saveable ids (not the entities): rotation must not silently dismiss
     // an open confirm sheet. Resolved against the live lists below.
     var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -382,7 +387,9 @@ private fun QuickTab(
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by remember { mutableStateOf("") }
     var blockError by remember { mutableStateOf(false) }
-    var cancelError by remember { mutableStateOf("") }
+    // Saveable, like sendError above: a cancel error set before a
+    // rotation must survive it instead of vanishing with the banner.
+    var cancelError by rememberSaveable { mutableStateOf("") }
     // Banner nonce: see BuddyScreen — same value twice must restart the
     // 8 s auto-clear timer.
     var bannerNonce by remember { mutableStateOf(0L) }
@@ -408,45 +415,99 @@ private fun QuickTab(
     // Rotation kills this tab's scope, so a send in flight at rotation
     // never completes its callback in this composition — but the live
     // requests Flow still shows the inserted row (or its absence). The
-    // restored flag is therefore only ever stale: clear it after a grace
-    // period so the button does not stay disabled forever. The callback
-    // clears it first in the normal path, and a successful accept also
-    // disables the button via acceptedNow.
-    // The clear is NOT silent: first re-read the live requests — a NOW
-    // row (or its fallback PLANNED row) created since this send started
-    // proves the send landed, so the flag just clears and the row
-    // speaks for itself. No such row means the send never resolved:
-    // show the send error instead of leaving the user wondering why
-    // nothing happened. The re-read must be live
-    // (features.requestsFlow().first()): the `requests` parameter is a
-    // snapshot captured when this effect launched, so reading it after
-    // the delay would always see the pre-send list. A failed re-read
-    // counts as not landed — the send is unconfirmed, so the error is
-    // the honest state. (If this composition's own send is somehow
-    // still running past 8 s, sendInFlight keeps the button disabled
-    // until that coroutine really finishes, and a late success clears
-    // the error below — so no second row can be inserted.)
+    // restored flags are therefore only ever stale: clear them after a
+    // grace period so the button does not stay disabled forever. The
+    // callback clears them first in the normal path, and a successful
+    // accept also disables the button via acceptedNow.
+    // The clear is NOT silent: first re-read the live requests — the
+    // re-read must be live (features.requestsFlow().first()): the
+    // `requests` parameter is a snapshot captured when this effect
+    // launched, so reading it after the delay would always see the
+    // pre-send list. A failed re-read counts as not landed — the send
+    // is unconfirmed, so the error is the honest state. Classification,
+    // in order (the send's own rows are the ones created at/after
+    // sendStartedAt):
+    // - OPEN/ACCEPTED NOW or PLANNED row since the send started: the
+    //   send landed. A new PLANNED row is the fallback, so the result
+    //   is "scheduled" (that row never shows in this tab, so the banner
+    //   is the only trace); an accepted NOW row needs no banner — its
+    //   card is right below.
+    // - an OPEN/ACCEPTED NOW row from BEFORE the send started: the send
+    //   hit the DB duplicate guard (ALREADY_OPEN) and its catch never
+    //   ran — the honest outcome is "already_open", not "failed".
+    // - an EXPIRED NOW row since the send started: acceptWalkNow
+    //   expires the NOW row immediately when nobody is in range, and
+    //   on a fallback DUPLICATE — so an expired row IS a landed send,
+    //   not a failure. "none" when nobody was in range; "duplicate"
+    //   when the fallback slot was already held (an OPEN/ACCEPTED
+    //   PLANNED row already exists at the fallback date/time).
+    // - none of the above: the send never resolved — "failed".
+    // Clearing sendInFlight here too is safe now that createWalkNow
+    // has a DB-level duplicate guard: a re-tap while this
+    // composition's own send is still running past 8 s cannot insert
+    // a second NOW row, and a late success clears the error below.
     LaunchedEffect(sending) {
         if (sending) {
             delay(8000)
             if (!sending) return@LaunchedEffect
-            val landed = try {
-                sendStartedAt > 0L && features.requestsFlow().first().any {
-                    it.createdAt >= sendStartedAt &&
-                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
-                        (it.kind == RequestKind.NOW.name || it.kind == RequestKind.PLANNED.name)
-                }
+            val live = try {
+                if (sendStartedAt > 0L) features.requestsFlow().first() else emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                false
+                emptyList()
             }
-            if (!landed) {
-                sendError = "failed"
-                touchBanners()
+            val sinceSend = live.filter { it.createdAt >= sendStartedAt }
+            val isOpenOrAccepted: (WalkRequestEntity) -> Boolean = {
+                it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name
+            }
+            val landedNow = sinceSend.any {
+                it.kind == RequestKind.NOW.name && isOpenOrAccepted(it)
+            }
+            val landedPlanned = sinceSend.any {
+                it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it)
+            }
+            when {
+                landedNow -> { /* Row speaks for itself; no banner needed. */ }
+                landedPlanned -> {
+                    sendResult = "scheduled"
+                    touchBanners()
+                }
+                live.any { it.kind == RequestKind.NOW.name && isOpenOrAccepted(it) } -> {
+                    // An OPEN/ACCEPTED NOW row older than this send: the
+                    // send was refused as ALREADY_OPEN.
+                    sendError = "already_open"
+                    touchBanners()
+                }
+                sinceSend.any { it.kind == RequestKind.NOW.name && it.status == RequestStatus.EXPIRED.name } -> {
+                    val duplicate = fallbackOn && live.any {
+                        it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
+                            it.date == fallbackDate && it.time == fallbackTime
+                    }
+                    if (duplicate) {
+                        sendError = "duplicate"
+                    } else {
+                        sendResult = "none"
+                    }
+                    touchBanners()
+                }
+                else -> {
+                    sendError = "failed"
+                    touchBanners()
+                }
             }
             sending = false
+            sendInFlight = false
         }
+    }
+    // Backstop for a restored sendInFlight whose `sending` twin was
+    // already cleared before rotation (so no effect keyed on `sending`
+    // will ever fire for it): clear it after the same grace period so
+    // the button does not stay disabled forever. Safe for the same
+    // reason as above — the DB duplicate guard, not this flag, is what
+    // stops a second NOW row.
+    LaunchedEffect(sendInFlight, sending) {
+        if (sendInFlight && !sending) { delay(8000); sendInFlight = false }
     }
 
     val myNowRequests = requests.filter { it.kind == RequestKind.NOW.name }
@@ -564,20 +625,21 @@ private fun QuickTab(
                             // Synchronous guards, before launching: the
                             // check-and-set used to happen inside the
                             // coroutine, so two taps in the same frame
-                            // both passed before either set the flag —
-                            // and a second launch inserts a second NOW
-                            // row (createWalkNow has no duplicate check
-                            // for NOW rows). `sending` alone is not
-                            // enough: the 8 s stale-clear above clears
-                            // it while this coroutine may still be
-                            // running, so sendInFlight — cleared only
-                            // by the coroutine's finally — is the real
-                            // in-flight guard. A live OPEN NOW row (or
-                            // an accepted one) is the duplicate guard
-                            // after a rotation, when the old coroutine
-                            // is dead but its row survived: block with
-                            // an honest error instead of stacking a
-                            // second "Waiting…" card.
+                            // both passed before either set the flag.
+                            // `sending` alone is not enough: the 8 s
+                            // stale-clear above clears it while this
+                            // coroutine may still be running, so
+                            // sendInFlight — cleared only by the
+                            // coroutine's finally (or the stale-clear)
+                            // — is the real in-flight guard. A live OPEN
+                            // NOW row (or an accepted one) is the
+                            // duplicate guard after a rotation, when the
+                            // old coroutine is dead but its row survived:
+                            // block with an honest error instead of
+                            // stacking a second "Waiting…" card. The
+                            // durable backstop is createWalkNow's
+                            // DB-level guard (ALREADY_OPEN) — these UI
+                            // guards only decide the message sooner.
                             if (sending || sendInFlight) return@Button
                             if (acceptedNow != null || openNow.isNotEmpty()) {
                                 sendError = "already_open"
@@ -630,6 +692,12 @@ private fun QuickTab(
                                         // already holds that slot, so say
                                         // so instead of a generic failure.
                                         "DUPLICATE" -> "duplicate"
+                                        // DB-level NOW duplicate guard
+                                        // (see createWalkNow): a Walk Now
+                                        // request is already out — same
+                                        // honest message as the tap
+                                        // handler's live-list guard.
+                                        "ALREADY_OPEN" -> "already_open"
                                         else -> "failed"
                                     }
                                 } catch (e: CancellationException) {
@@ -650,7 +718,7 @@ private fun QuickTab(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (sending) stringResource(R.string.buddy_sending)
+                            if (sending || sendInFlight) stringResource(R.string.buddy_sending)
                             else stringResource(R.string.buddy_send_request)
                         )
                     }
@@ -1390,6 +1458,14 @@ private fun ScheduledTab(
     var durationMin by rememberSaveable { mutableStateOf(45) }
     var rangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
     var publishing by rememberSaveable { mutableStateOf(false) }
+    // In-flight publish flag, same treatment as QuickTab's
+    // sendInFlight: cleared ONLY by this composition's publish coroutine
+    // (its finally), so a re-tap while the stale-clear below has already
+    // cleared `publishing` cannot launch a second publish while the
+    // first is still running. Saveable, so a rotation mid-publish keeps
+    // the button disabled until the stale-clear reconciles it; the
+    // durable backstop is createPlanned's DB-level DUPLICATE check.
+    var publishInFlight by rememberSaveable { mutableStateOf(false) }
     // Start time of the current publish, for the stale-clear
     // reconciliation below — same story as QuickTab's sendStartedAt.
     var publishStartedAt by rememberSaveable { mutableStateOf(0L) }
@@ -1398,7 +1474,9 @@ private fun ScheduledTab(
     // open confirm sheet. Resolved against the live list below.
     var cancelTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
     val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
-    var cancelError by remember { mutableStateOf("") }
+    // Saveable: a cancel error set before a rotation must survive it —
+    // a plain remember used to drop the banner on rotation.
+    var cancelError by rememberSaveable { mutableStateOf("") }
     // Banner nonce: see BuddyScreen — same value twice must restart the
     // 8 s auto-clear timer.
     var bannerNonce by remember { mutableStateOf(0L) }
@@ -1413,40 +1491,63 @@ private fun ScheduledTab(
     // Same rotation story as the Quick tab's `sending`: this tab's scope
     // dies on rotation, so a publish in flight never completes its
     // callback here — the live requests Flow still shows the inserted
-    // row. The restored flag is only ever stale: clear it after a grace
-    // period so the button does not stay disabled forever. The callback
-    // clears it first in the normal path.
+    // row. The restored flags are only ever stale: clear them after a
+    // grace period so the button does not stay disabled forever. The
+    // callback clears them first in the normal path.
     // The clear is NOT silent: first re-read the live requests — a
     // PLANNED row created since this publish started proves it landed,
-    // so the flag just clears and the row speaks for itself. No such
-    // row means the publish never resolved: show the publish error
-    // instead of leaving the user wondering why nothing happened. The
-    // re-read must be live (features.requestsFlow().first()): the
-    // `requests` parameter is a snapshot captured when this effect
-    // launched. A failed re-read counts as not landed. (A re-tap after
-    // the clear is caught by createPlanned's DUPLICATE check, so no
-    // second booking can be inserted.)
+    // so the flags just clear and the row speaks for itself. No such
+    // row means the publish never resolved in this composition, so say
+    // what the re-read proves instead of a generic failure: an
+    // OPEN/ACCEPTED PLANNED row already held at this date/time means
+    // the publish was refused as DUPLICATE and its catch never ran.
+    // The duplicate mapping is guarded by isPastSlot: createPlanned
+    // checks PAST_DATE before DUPLICATE, so a past slot could never
+    // have thrown DUPLICATE — an OPEN row at a past slot is a stale
+    // leftover, not proof of a duplicate refusal. The re-read must be
+    // live (features.requestsFlow().first()): the `requests` parameter
+    // is a snapshot captured when this effect launched. A failed
+    // re-read counts as not landed. (A re-tap after the clear is caught
+    // by createPlanned's DUPLICATE check, so no second booking can be
+    // inserted — and publishInFlight, cleared here too, keeps the
+    // button disabled while this composition's own publish is still
+    // running past 8 s.)
     LaunchedEffect(publishing) {
         if (publishing) {
             delay(8000)
             if (!publishing) return@LaunchedEffect
-            val landed = try {
-                publishStartedAt > 0L && features.requestsFlow().first().any {
-                    it.kind == RequestKind.PLANNED.name &&
-                        it.createdAt >= publishStartedAt &&
-                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name)
-                }
+            val live = try {
+                if (publishStartedAt > 0L) features.requestsFlow().first() else emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                false
+                emptyList()
+            }
+            val isOpenOrAccepted: (WalkRequestEntity) -> Boolean = {
+                it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name
+            }
+            val landed = live.any {
+                it.kind == RequestKind.PLANNED.name &&
+                    it.createdAt >= publishStartedAt && isOpenOrAccepted(it)
             }
             if (!landed) {
-                publishResult = "failed"
+                val duplicate = !isPastSlot(date, time) && live.any {
+                    it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
+                        it.date == date && it.time == time
+                }
+                publishResult = if (duplicate) "duplicate" else "failed"
                 touchBanners()
             }
             publishing = false
+            publishInFlight = false
         }
+    }
+    // Backstop for a restored publishInFlight whose `publishing` twin
+    // was already cleared before rotation (so no effect keyed on
+    // `publishing` will ever fire for it): same story as QuickTab's
+    // sendInFlight backstop — clear it after the grace period.
+    LaunchedEffect(publishInFlight, publishing) {
+        if (publishInFlight && !publishing) { delay(8000); publishInFlight = false }
     }
 
     val openPlanned = requests.filter { it.status == RequestStatus.OPEN.name }
@@ -1518,11 +1619,19 @@ private fun ScheduledTab(
                         onClick = {
                             // Synchronous check-and-set, before launching:
                             // setting the flag inside the coroutine let
-                            // two taps in the same frame both launch. A
-                            // re-tap after the 8 s stale-clear is caught
-                            // by createPlanned's DUPLICATE check.
-                            if (publishing) return@Button
+                            // two taps in the same frame both launch.
+                            // `publishing` alone is not enough: the 8 s
+                            // stale-clear above clears it while this
+                            // coroutine may still be running, so
+                            // publishInFlight — cleared only by the
+                            // coroutine's finally (or the stale-clear)
+                            // — is the real in-flight guard, same as
+                            // QuickTab's sendInFlight. A re-tap after
+                            // both flags clear is caught by
+                            // createPlanned's DUPLICATE check.
+                            if (publishing || publishInFlight) return@Button
                             publishing = true
+                            publishInFlight = true
                             publishStartedAt = System.currentTimeMillis()
                             publishResult = ""
                             scope.launch {
@@ -1542,15 +1651,16 @@ private fun ScheduledTab(
                                     publishResult = "failed"
                                 } finally {
                                     publishing = false
+                                    publishInFlight = false
                                     touchBanners()
                                 }
                             }
                         },
-                        enabled = !publishing,
+                        enabled = !publishing && !publishInFlight,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (publishing) stringResource(R.string.buddy_publishing)
+                            if (publishing || publishInFlight) stringResource(R.string.buddy_publishing)
                             else stringResource(R.string.buddy_publish)
                         )
                     }
@@ -1711,6 +1821,24 @@ private fun cityForDistrict(area: String): String = when (area.trim().lowercase(
     "القاهرة الجديدة", "شبرا", "المقطم", "التجمع", "التجمع الخامس",
     "العبور", "مدينة العبور", "الشروق", "مدينة الشروق", "مدينتي", "الرحاب" -> "Cairo"
     else -> area.trim().lowercase(Locale.ROOT)
+}
+
+/** Mirrors Features.isPast (private there): a slot is past when its date
+ * is before today, or today with a time at/before now. Used by the
+ * Scheduled tab's stale-clear so a past slot is never misread as a
+ * DUPLICATE — createPlanned checks PAST_DATE before DUPLICATE. */
+private fun isPastSlot(date: String, time: String): Boolean {
+    return try {
+        val d = Dates.parse(date)
+        val today = Dates.todayLocalDate()
+        when {
+            d.isBefore(today) -> true
+            d.isAfter(today) -> false
+            else -> Dates.minutesOf(time) <= Dates.minutesOf(Dates.timeOfDay(System.currentTimeMillis()))
+        }
+    } catch (_: Exception) {
+        false
+    }
 }
 
 private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {

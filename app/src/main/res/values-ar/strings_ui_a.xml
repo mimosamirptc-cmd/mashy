@@ -197,6 +197,7 @@
     <string name="live_sos_location_just_now">الآن</string>
     <string name="live_sos_skipped_fmt">تم التخطي (لا يوجد رقم صالح): %1$s</string>
     <string name="live_sos_unknown_fmt">حالة الرسالة غير معروفة لـ %1$s — تم الإرسال لكن الهاتف لم يؤكد ذلك.</string>
+    <string name="live_sos_failed_fmt">فشل إرسال الرسالة النصية إلى %1$s — حاول مرة أخرى لهم.</string>
     <string name="live_pause_error">تعذّر إيقاف المشي مؤقتاً. حاول مرة أخرى.</string>
     <string name="live_resume_error">تعذّر استئناف المشي. حاول مرة أخرى.</string>
     <string name="live_autoresume_failed">فشل الاستئناف التلقائي. اضغط «استئناف» لإعادة المحاولة.</string>
@@ -249,7 +250,7 @@
     <string name="chat_demo_note">ردود المشاة هنا تجريبية.</string>
     <string name="chat_walker_fallback">رفيق المشي</string>
     <string name="chat_members_title">أعضاء المجموعة</string>
-    <string name="chat_reported">تم تسجيل الإبلاغ. شكرًا لإخبارنا.</string>
+    <string name="chat_reported">تم تسجيل الإبلاغ عن %1$s. شكرًا لإخبارنا.</string>
     <string name="chat_member_blocked">تم حظر %1$s.</string>
     <string name="chat_member_you">أنت (%1$s)</string>
     <string name="chat_report">إبلاغ</string>

@@ -1,6 +1,7 @@
 package com.mashy.walkers.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -395,8 +396,12 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                 else -> {
                     // Year selector, clamped to 2020–current year, ±1 and
                     // ±10 (L10): future years have no data and must not be
-                    // selectable.
+                    // selectable. Horizontally scrollable (A3-D5): five
+                    // children in a plain Row are ~378 dp vs ~412 dp on
+                    // the M51, so at an enlarged font/display size the
+                    // row clipped instead of reaching the +10 button.
                     Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -406,7 +411,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                             // "-10" could never reach 2020 in one tap
                             // despite the 2020-current clamp.
                             onClick = { year = (year - 10).coerceAtLeast(2020) }
-                        ) { Text("−10") }
+                        ) { Text("−" + formatNum(10, arabic)) }
                         OutlinedButton(
                             enabled = year > 2020,
                             // L-17: clamp the step itself, not just the
@@ -435,7 +440,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                             // enabled whenever an earlier year exists.
                             enabled = year < today.year,
                             onClick = { year = minOf(year + 10, today.year) }
-                        ) { Text("+10") }
+                        ) { Text("+" + formatNum(10, arabic)) }
                     }
                     Spacer(Modifier.height(12.dp))
                     val report = yearReport
