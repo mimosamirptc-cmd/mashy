@@ -47,8 +47,8 @@ object Backup {
         val avatarIndex: Int = -1
     )
     @Serializable data class DailyStepJson(val date: String, val steps: Int, val goal: Int, val liveWalkSteps: Int, val healthSteps: Int, val manualSteps: Int, val backgroundSteps: Int = 0)
-    @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null)
-    @Serializable data class WalkRequestJson(val kind: String, val date: String, val time: String, val area: String, val durationMin: Int, val rangeKm: Int, val status: String, val acceptedBy: String?, val fallbackEnabled: Boolean, val fallbackDate: String?, val fallbackTime: String?, val createdAt: Long)
+    @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null, val id: Long = 0)
+    @Serializable data class WalkRequestJson(val kind: String, val date: String, val time: String, val area: String, val durationMin: Int, val rangeKm: Int, val status: String, val acceptedBy: String?, val fallbackEnabled: Boolean, val fallbackDate: String?, val fallbackTime: String?, val createdAt: Long, val id: Long = 0, val lookupFailed: Boolean = false)
     @Serializable data class MessageJson(val chatId: String, val isGroup: Boolean, val sender: String, val text: String, val time: Long)
     @Serializable data class PostJson(val author: String, val authorId: String, val text: String, val steps: Int?, val distanceKm: Double?, val kcal: Double?, val time: Long, val isMine: Boolean, val id: Long = 0)
     @Serializable data class PostCommentJson(val postId: Long, val author: String, val text: String, val time: Long, val isMine: Boolean)

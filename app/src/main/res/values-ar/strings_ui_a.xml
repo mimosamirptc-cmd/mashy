@@ -32,16 +32,39 @@
     <string name="home_km">كم مشيت</string>
     <string name="home_kcal">السعرات الحرارية المحروقة</string>
     <string name="home_find_buddy">ابحث عن رفيق مشي</string>
-    <string name="home_day_streak">سلسلة %1$s يوم</string>
+    <!-- R15 H-1: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
+    <plurals name="home_day_streak">
+        <item quantity="one">سلسلة %1$s يوم</item>
+        <item quantity="two">سلسلة %1$s يومان</item>
+        <item quantity="few">سلسلة %1$s أيام</item>
+        <item quantity="many">سلسلة %1$s يومًا</item>
+        <item quantity="other">سلسلة %1$s يومًا</item>
+    </plurals>
     <string name="home_streak_explained">السلسلة تحسب الأيام المتتالية التي تحقق فيها هدفك</string>
-    <string name="home_freezes_left">متبقٍّ %1$s تجميد للسلسلة</string>
+    <!-- R15 H-2: صيغ الجمع — عدد التجميدات المتبقية (0–3) يحدد الصيغة. -->
+    <plurals name="home_freezes_left">
+        <item quantity="one">متبقٍّ %1$s تجميد للسلسلة</item>
+        <item quantity="two">متبقٍّ %1$s تجميدان للسلسلة</item>
+        <item quantity="few">متبقٍّ %1$s تجميدات للسلسلة</item>
+        <item quantity="many">متبقٍّ %1$s تجميدًا للسلسلة</item>
+        <item quantity="other">متبقٍّ %1$s تجميد للسلسلة</item>
+    </plurals>
     <string name="home_start_walk">ابدأ المشي</string>
     <string name="home_resume_walk">استئناف المشي</string>
     <string name="home_quick_setup">إعداد سريع</string>
     <string name="home_weekly_challenge">تحدي الأسبوع</string>
     <string name="home_walks_this_week">مشيات هذا الأسبوع</string>
     <string name="home_no_walks_week">لا توجد مشيات بعد هذا الأسبوع</string>
-    <string name="home_weekly_progress">%1$s من %2$s خطوة</string>
+    <!-- R15 H-3: صيغ الجمع — العدد الحاكم هو الخطوات المقطوعة (%1$s)،
+         فأُعيدت صياغة الجملة إلى "%1$s خطوة من أصل %2$s" بدلاً من
+         "%1$s من %2$s خطوة". -->
+    <plurals name="home_weekly_progress">
+        <item quantity="one">%1$s خطوة من أصل %2$s</item>
+        <item quantity="two">%1$s خطوتان من أصل %2$s</item>
+        <item quantity="few">%1$s خطوات من أصل %2$s</item>
+        <item quantity="many">%1$s خطوة من أصل %2$s</item>
+        <item quantity="other">%1$s خطوة من أصل %2$s</item>
+    </plurals>
 
     <!-- شريط الإعداد السريع -->
     <string name="setup_trusted_contact">جهة اتصال موثوقة</string>
@@ -110,7 +133,14 @@
     <string name="buddy_send_error">تعذّر إرسال الطلب. حاول مرة أخرى.</string>
     <string name="buddy_near_you">مشاة قريبون منك</string>
     <string name="buddy_no_walkers">لا يوجد مشاة قريبون بعد.</string>
-    <string name="buddy_total_walked">إجمالي المشي: %1$s خطوة (%2$s كم)</string>
+    <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
+    <plurals name="buddy_total_walked">
+        <item quantity="one">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
+        <item quantity="two">إجمالي المشي: %1$s خطوتان (%2$s كم)</item>
+        <item quantity="few">إجمالي المشي: %1$s خطوات (%2$s كم)</item>
+        <item quantity="many">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
+        <item quantity="other">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
+    </plurals>
     <string name="buddy_rating">التقييم %1$s (%2$s)</string>
     <string name="buddy_message">مراسلة</string>
     <string name="buddy_block">حظر</string>
@@ -153,6 +183,7 @@
     <string name="dt2_buddy_cancel_error">تعذّر إلغاء الطلب. حاول مرة أخرى.</string>
     <string name="dt2_live_sos_sending">جارٍ إرسال SOS…</string>
     <string name="dt2_live_sos_sent_fmt">تم إرسال SOS برسالة نصية إلى %1$s.</string>
+    <string name="dt2_live_sos_already_sent">تم إرسال SOS بالفعل في هذه المشية.</string>
     <string name="dt2_live_sos_no_permission">يحتاج SOS إلى إذن الرسائل النصية. اسمح به من إعدادات التطبيق وحاول مرة أخرى.</string>
     <string name="dt2_live_sos_failed">تعذّر إرسال SOS. حاول مرة أخرى.</string>
     <string name="live_sos_registration_failed">تعذّر إعداد SOS على هذا الهاتف. حاول مرة أخرى.</string>
@@ -164,7 +195,14 @@
     <string name="live_summary_rated">شكراً — تم حفظ تقييمك.</string>
     <string name="live_summary_rate_error">تعذّر حفظ التقييم. حاول مرة أخرى.</string>
     <string name="live_summary_share">مشاركة المشي</string>
-    <string name="live_share_text_fmt">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</string>
+    <!-- R15 H-7: صيغ الجمع — عدد الخطوات (%1$s) يحدد الصيغة. -->
+    <plurals name="live_share_text_fmt">
+        <item quantity="one">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+        <item quantity="two">مشيت %1$s خطوتين (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+        <item quantity="few">مشيت %1$s خطوات (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+        <item quantity="many">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+        <item quantity="other">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+    </plurals>
     <string name="live_share_estimated">(المسافة تقديرية)</string>
     <string name="live_share_body">شارك إحصاءات مشيك المباشر مع أي شخص.</string>
     <string name="live_share_error">تعذّر فتح المشاركة. لا يوجد تطبيق على هذا الهاتف يمكنه المشاركة.</string>
@@ -198,8 +236,30 @@
     <string name="live_sos_request_sms">السماح بإذن الرسائل النصية</string>
     <string name="live_sos_location_fmt">الموقع: %1$s</string>
     <string name="live_sos_location_unavailable">الموقع غير متاح</string>
-    <string name="live_sos_location_fresh_fmt">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</string>
-    <string name="live_sos_location_fresh_noacc_fmt">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</string>
+    <!-- R15 sweep: صيغ الجمع — عمر الإشارة بالدقائق (%1$s) يحدد الصيغة. -->
+    <plurals name="live_sos_location_fresh_fmt">
+        <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
+        <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (±%2$s م)</item>
+        <item quantity="few">إشارة حديثة، منذ %1$s دقائق (±%2$s م)</item>
+        <item quantity="many">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
+        <item quantity="other">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
+    </plurals>
+    <plurals name="live_sos_location_fresh_noacc_fmt">
+        <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
+        <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (الدقة غير معروفة)</item>
+        <item quantity="few">إشارة حديثة، منذ %1$s دقائق (الدقة غير معروفة)</item>
+        <item quantity="many">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
+        <item quantity="other">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
+    </plurals>
+    <!-- A1-1: مقطع عمر الإشارة للرسالة النصية فقط — بدون بادئة
+         «إشارة حديثة»، الرسالة نفسها تغلّف هذا السطر. -->
+    <plurals name="sos_location_age_fmt">
+        <item quantity="one">منذ %1$s دقيقة</item>
+        <item quantity="two">منذ %1$s دقيقتين</item>
+        <item quantity="few">منذ %1$s دقائق</item>
+        <item quantity="many">منذ %1$s دقيقة</item>
+        <item quantity="other">منذ %1$s دقيقة</item>
+    </plurals>
     <string name="live_sos_location_fresh_just_now_fmt">إشارة حديثة، الآن (±%1$s م)</string>
     <string name="live_sos_location_fresh_just_now_noacc">إشارة حديثة، الآن</string>
     <string name="live_sos_location_just_now">الآن</string>
@@ -240,7 +300,14 @@
     <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول مرة أخرى.</string>
     <string name="buddy_refresh">تحديث</string>
     <string name="buddy_no_meeting_points">لا توجد أماكن لقاء في هذه المنطقة بعد.</string>
-    <string name="buddy_duration_min">%1$s دقيقة</string>
+    <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
+    <plurals name="buddy_duration_min">
+        <item quantity="one">%1$s دقيقة</item>
+        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="few">%1$s دقائق</item>
+        <item quantity="many">%1$s دقيقة</item>
+        <item quantity="other">%1$s دقيقة</item>
+    </plurals>
     <string name="buddy_cancel_not_found">هذا الطلب غير موجود.</string>
     <string name="buddy_cancel_already_terminal">هذا الطلب أُلغي أو انتهت صلاحيته بالفعل.</string>
     <string name="buddy_cancel_already_completed">هذا المشي مكتمل بالفعل.</string>
@@ -251,7 +318,15 @@
     <string name="buddy_rated">شكرًا \u2014 تم حفظ تقييمك.</string>
     <string name="buddy_rate_error">تعذّر حفظ التقييم. التقييم يحتاج مشي رفيق منتهي.</string>
     <string name="buddy_done_list">مشيات منتهية</string>
-    <string name="buddy_archive_more">يتم عرض أحدث %1$s طلبات ملغاة.</string>
+    <!-- R15 sweep: صيغ الجمع — العدد ثابت (50) عند موضعي الاستدعاء،
+         لكن الصيغة المفردة السابقة كانت خاطئة عنده (50 = many). -->
+    <plurals name="buddy_archive_more">
+        <item quantity="one">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>
+        <item quantity="two">يتم عرض أحدث %1$s طلبان ملغيان أو منتهيان.</item>
+        <item quantity="few">يتم عرض أحدث %1$s طلبات ملغاة أو منتهية.</item>
+        <item quantity="many">يتم عرض أحدث %1$s طلبًا ملغيًا أو منتهيًا.</item>
+        <item quantity="other">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>
+    </plurals>
     <string name="tag_30_day_streak">سلسلة ٣٠ يومًا</string>
     <string name="tag_14_day_streak">سلسلة ١٤ يومًا</string>
     <string name="tag_7_day_streak">سلسلة ٧ أيام</string>
@@ -271,4 +346,6 @@
     <string name="chat_member_you">أنت (%1$s)</string>
     <string name="chat_report">إبلاغ</string>
     <string name="chat_no_members">لا يوجد أعضاء بعد.</string>
+    <string name="chat_blocked_notice">لقد حظرت رفيق المشي هذا. لا يمكنك إرسال رسائل في هذه المحادثة.</string>
+    <string name="chat_blocked_walker">تم حظر رفيق المشي هذا. يمكنك إلغاء الحظر من الملف الشخصي.</string>
 </resources>

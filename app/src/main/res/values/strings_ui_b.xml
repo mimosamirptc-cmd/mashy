@@ -12,7 +12,15 @@
     <string name="common_retry">Try again</string>
     <string name="common_error">Something went wrong. Please try again.</string>
     <string name="main_seed_error">Mashy could not be set up. Please try again.</string>
+    <string name="main_seed_partial_error">Some setup data may be missing. Try again to complete setup.</string>
+    <string name="main_seed_warning_chip">Setup warning — tap to show</string>
     <string name="common_steps">steps</string>
+    <!-- R16: plurals — a bare step count ("N steps") at any value incl.
+         0/1/2, so the noun inflects with the count. -->
+    <plurals name="common_steps_fmt">
+        <item quantity="one">%1$s step</item>
+        <item quantity="other">%1$s steps</item>
+    </plurals>
     <string name="common_km">km</string>
     <string name="common_kcal">kcal</string>
     <string name="common_you">You</string>
@@ -45,7 +53,7 @@
     <string name="ob_saving">Saving…</string>
     <string name="ob_name_required">Please enter your name.</string>
     <string name="ob_city_required">Please enter your city.</string>
-    <string name="ob_weight_invalid">Please enter a weight between 30 and 300 kg, or leave it empty.</string>
+    <string name="ob_weight_invalid">Please enter a whole number between 30 and 300 kg, or leave it empty.</string>
 
 
     <!-- Challenges -->
@@ -53,9 +61,21 @@
     <string name="ch_weekly">Weekly</string>
     <string name="ch_monthly">Monthly</string>
     <string name="ch_presets">Challenge presets</string>
-    <string name="ch_preset_weekly_fmt">%1$s steps this week</string>
-    <string name="ch_preset_monthly_fmt">%1$s goal days this month</string>
-    <string name="ch_preset_impossible_fmt">Only %1$s days left this month — this target is no longer reachable.</string>
+    <!-- R15 sweep: plurals — the step target governs. -->
+    <plurals name="ch_preset_weekly_fmt">
+        <item quantity="one">%1$s step this week</item>
+        <item quantity="other">%1$s steps this week</item>
+    </plurals>
+    <!-- R15 sweep: plurals — the goal-days target governs. -->
+    <plurals name="ch_preset_monthly_fmt">
+        <item quantity="one">%1$s goal day this month</item>
+        <item quantity="other">%1$s goal days this month</item>
+    </plurals>
+    <!-- R15 sweep: plurals — the days remaining govern. -->
+    <plurals name="ch_preset_impossible_fmt">
+        <item quantity="one">Only %1$s day left this month — this target is no longer reachable.</item>
+        <item quantity="other">Only %1$s days left this month — this target is no longer reachable.</item>
+    </plurals>
     <string name="ch_joined">Joined</string>
     <string name="ch_join">Join</string>
     <string name="ch_custom">Create your own challenge</string>
@@ -71,16 +91,33 @@
     <string name="ch_creating">Creating…</string>
     <string name="ch_create_success">Challenge created.</string>
     <string name="ch_create_error">Please enter a title and a target above 0.</string>
-    <string name="ch_create_too_many_days_fmt">Only %1$s days are left in this month.</string>
-    <string name="ch_create_too_many_steps_fmt">That weekly target is too high — enter %1$s steps or fewer.</string>
+    <!-- R15 sweep: plurals — the days remaining govern. -->
+    <plurals name="ch_create_too_many_days_fmt">
+        <item quantity="one">Only %1$s day is left in this month.</item>
+        <item quantity="other">Only %1$s days are left in this month.</item>
+    </plurals>
+    <!-- R15 sweep: plurals — the step cap governs. -->
+    <plurals name="ch_create_too_many_steps_fmt">
+        <item quantity="one">That weekly target is too high — enter %1$s step or fewer.</item>
+        <item quantity="other">That weekly target is too high — enter %1$s steps or fewer.</item>
+    </plurals>
     <string name="ch_create_duplicate">A challenge with this title or target already exists.</string>
     <string name="ch_my_challenges">My challenges</string>
     <string name="ch_no_joined">You have not joined any challenges yet.</string>
     <string name="ch_group_custom">Custom challenges</string>
     <string name="ch_completed">Completed</string>
     <string name="ch_expired">Expired</string>
-    <string name="ch_progress_steps_fmt">%1$s of %2$s steps</string>
-    <string name="ch_progress_days_fmt">%1$s of %2$s goal days</string>
+    <!-- R15 K-1: plurals — the walked/actual count (%1$s) selects the
+         form, and the noun sits next to it ("N steps out of M"), so
+         "1 step out of 10,000" is never rendered as "1 of 10,000 steps". -->
+    <plurals name="ch_progress_steps_fmt">
+        <item quantity="one">%1$s step out of %2$s</item>
+        <item quantity="other">%1$s steps out of %2$s</item>
+    </plurals>
+    <plurals name="ch_progress_days_fmt">
+        <item quantity="one">%1$s goal day out of %2$s</item>
+        <item quantity="other">%1$s goal days out of %2$s</item>
+    </plurals>
     <string name="ch_period_fmt">%1$s – %2$s</string>
     <string name="ch_delete_title">Delete challenge?</string>
     <string name="ch_delete_msg">This challenge will be removed. This cannot be undone.</string>
@@ -88,8 +125,15 @@
     <string name="ch_compare_title">Week over week</string>
     <string name="ch_compare_this_week">This week</string>
     <string name="ch_compare_last_week">Last week</string>
-    <string name="ch_compare_more_fmt">You walked %1$s steps more than last week.</string>
-    <string name="ch_compare_less_fmt">You walked %1$s steps fewer than last week.</string>
+    <!-- R15 sweep: plurals — the step difference governs. -->
+    <plurals name="ch_compare_more_fmt">
+        <item quantity="one">You walked %1$s step more than last week.</item>
+        <item quantity="other">You walked %1$s steps more than last week.</item>
+    </plurals>
+    <plurals name="ch_compare_less_fmt">
+        <item quantity="one">You walked %1$s step fewer than last week.</item>
+        <item quantity="other">You walked %1$s steps fewer than last week.</item>
+    </plurals>
     <string name="ch_compare_same">Same as last week.</string>
     <string name="ch_refresh">Refresh progress</string>
     <string name="ch_refreshing">Refreshing…</string>
@@ -103,12 +147,24 @@
     <string name="com_post_empty">Write something before posting.</string>
     <string name="com_posts">Posts</string>
     <string name="com_no_posts">No posts yet.</string>
-    <string name="com_walk_stats_fmt">%1$s steps · %2$s km · %3$s kcal</string>
+    <string name="com_no_visible_posts">No visible posts — all posts are from walkers you blocked.</string>
+    <!-- R15 sweep: split — one plurals quantity cannot govern both the
+         steps (%1$s) and the calories (%3$s) in the old single string.
+         The two new plurals compose to the same rendered line. -->
+    <plurals name="com_walk_stats_steps_fmt">
+        <item quantity="one">%1$s step</item>
+        <item quantity="other">%1$s steps</item>
+    </plurals>
+    <plurals name="com_walk_stats_kcal_fmt">
+        <item quantity="one">%1$s kcal</item>
+        <item quantity="other">%1$s kcal</item>
+    </plurals>
     <string name="com_show_comments">Show comments</string>
     <string name="com_hide_comments">Hide comments</string>
     <string name="com_comment_hint">Write a comment…</string>
     <string name="com_add_comment">Comment</string>
     <string name="com_no_comments">No comments yet.</string>
+    <string name="com_no_visible_comments">No visible comments — all comments are from walkers you blocked.</string>
     <string name="com_load_earlier">Load earlier comments</string>
     <string name="com_reply_by_author">Author’s reply</string>
     <string name="com_delete_comment_title">Delete comment?</string>
@@ -117,7 +173,11 @@
     <string name="com_join">Join</string>
     <string name="com_leave">Leave</string>
     <string name="com_open_chat">Open group chat</string>
-    <string name="com_members_fmt">%1$s members</string>
+    <!-- R15 sweep: plurals — the member count governs. -->
+    <plurals name="com_members_fmt">
+        <item quantity="one">%1$s member</item>
+        <item quantity="other">%1$s members</item>
+    </plurals>
     <string name="com_routes">Walking routes</string>
     <string name="com_route_km_fmt">%1$s km</string>
     <string name="com_leaderboard">Leaderboard</string>
@@ -139,10 +199,26 @@
     <string name="prof_level_fmt">Level %1$d · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s km of %2$s km to %3$s</string>
     <string name="prof_total_km_fmt">%1$s km in total</string>
-    <string name="prof_total_walks_fmt">%1$d walks</string>
-    <string name="prof_streak_fmt">%1$d-day streak</string>
+    <!-- R15 sweep: plurals — the walk count governs. -->
+    <plurals name="prof_total_walks_fmt">
+        <item quantity="one">%1$d walk</item>
+        <item quantity="other">%1$d walks</item>
+    </plurals>
+    <!-- R15 sweep: plurals — the streak count governs; the wording is
+         identical in both EN items, the plural form is required so the
+         call site can use pluralStringResource (AR needs it). -->
+    <plurals name="prof_streak_fmt">
+        <item quantity="one">%1$d-day streak</item>
+        <item quantity="other">%1$d-day streak</item>
+    </plurals>
     <string name="prof_badges">Badges</string>
-    <string name="prof_badges_earned_fmt">%1$d of %2$d badges earned</string>
+    <!-- R15 sweep: plurals — the earned-badge count (%1$d) governs, so
+         the "badges" noun belongs to the total (%2$d): both EN items
+         keep "badges", exactly as the plain string read before. -->
+    <plurals name="prof_badges_earned_fmt">
+        <item quantity="one">%1$d of %2$d badges earned</item>
+        <item quantity="other">%1$d of %2$d badges earned</item>
+    </plurals>
     <string name="prof_locked">Locked</string>
     <string name="prof_history">Walk history</string>
     <string name="prof_no_walks">No walks yet.</string>
@@ -171,7 +247,11 @@
     <string name="prof_connected_short">Connected</string>
     <string name="prof_sync_now">Sync now</string>
     <string name="prof_syncing">Syncing…</string>
-    <string name="prof_synced_fmt">Sync added %1$s steps.</string>
+    <!-- R15 sweep: plurals — the added-steps count (%1$s) governs. -->
+    <plurals name="prof_synced_fmt">
+        <item quantity="one">Sync added %1$s step.</item>
+        <item quantity="other">Sync added %1$s steps.</item>
+    </plurals>
     <string name="prof_sync_no_new">Sync finished — no new steps to add.</string>
     <string name="prof_sync_failed">Sync failed. Please try again.</string>
     <string name="prof_disconnect">Disconnect</string>
@@ -219,7 +299,11 @@
     <string name="prof_clear_test">Clear test walks</string>
     <string name="prof_clear_test_note">Removes walks of 30 seconds or less with 100 steps or fewer. A backup is made first.</string>
     <string name="prof_clear_test_armed">Tap again to confirm clearing test walks.</string>
-    <string name="prof_clear_test_done_fmt">Removed %1$d test walks.</string>
+    <!-- R15 sweep: plurals — the removed-walk count governs. -->
+    <plurals name="prof_clear_test_done_fmt">
+        <item quantity="one">Removed %1$d test walk.</item>
+        <item quantity="other">Removed %1$d test walks.</item>
+    </plurals>
     <string name="prof_clear_test_none">No test walks found.</string>
     <string name="prof_version">Version 1.0.0 (native)</string>
 
@@ -236,12 +320,26 @@
     <string name="lvl_name_9">Marathon soul</string>
     <string name="lvl_name_10">Eternal walker</string>
     <string name="lvl_eternal_fmt">Eternal walker +%1$s</string>
-    <string name="lvl_badge_streak_fmt">%1$s-day streak</string>
-    <string name="lvl_badge_streak_desc_fmt">Reach a %1$s-day streak</string>
+    <!-- R16: plurals — the tier number governs (streak days / walk count).
+         The km badge stays a plain string: "km" is invariant. -->
+    <plurals name="lvl_badge_streak_fmt">
+        <item quantity="one">%1$s-day streak</item>
+        <item quantity="other">%1$s-day streak</item>
+    </plurals>
+    <plurals name="lvl_badge_streak_desc_fmt">
+        <item quantity="one">Reach a %1$s-day streak</item>
+        <item quantity="other">Reach a %1$s-day streak</item>
+    </plurals>
     <string name="lvl_badge_km_fmt">%1$s km walked</string>
     <string name="lvl_badge_km_desc_fmt">Walk %1$s km in total</string>
-    <string name="lvl_badge_walks_fmt">%1$s walks</string>
-    <string name="lvl_badge_walks_desc_fmt">Finish %1$s walks</string>
+    <plurals name="lvl_badge_walks_fmt">
+        <item quantity="one">%1$s walk</item>
+        <item quantity="other">%1$s walks</item>
+    </plurals>
+    <plurals name="lvl_badge_walks_desc_fmt">
+        <item quantity="one">Finish %1$s walk</item>
+        <item quantity="other">Finish %1$s walks</item>
+    </plurals>
     <!-- Report -->
     <string name="rep_title_week">Weekly report</string>
     <string name="rep_title_month">Monthly report</string>
@@ -249,8 +347,37 @@
     <string name="rep_total_steps">Total steps</string>
     <string name="rep_total_km">Total distance</string>
     <string name="rep_total_kcal">Total calories</string>
-    <string name="rep_goal_days_fmt">%1$s of %2$s goal days</string>
-    <string name="rep_streak_line_fmt">Streak: %1$s days now, %2$s days longest. You have %3$s streak freezes left — one missed day in a streak uses a freeze instead of breaking it.</string>
+    <!-- R15 sweep: plurals — the achieved goal-days count (%1$s)
+         governs, so the "goal days" noun belongs to the total (%2$s):
+         both EN items keep "goal days", exactly as before. -->
+    <plurals name="rep_goal_days_fmt">
+        <item quantity="one">%1$s of %2$s goal days</item>
+        <item quantity="other">%1$s of %2$s goal days</item>
+    </plurals>
+    <!-- R16: plurals — the viewed period's streak, split so each quantity
+         governs its own noun (one count cannot select three forms). -->
+    <plurals name="rep_streak_now_fmt">
+        <item quantity="one">Current streak: %1$s day</item>
+        <item quantity="other">Current streak: %1$s days</item>
+    </plurals>
+    <!-- A3-2 (R17): the streak as of the end of a past viewed period —
+         periodStreak is simulated with today = periodEnd, so it is not
+         the user's live current streak. Same plural shapes as
+         rep_streak_now_fmt. -->
+    <plurals name="rep_streak_period_end_fmt">
+        <item quantity="one">Streak at period end: %1$s day</item>
+        <item quantity="other">Streak at period end: %1$s days</item>
+    </plurals>
+    <plurals name="rep_streak_longest_fmt">
+        <item quantity="one">Longest streak: %1$s day</item>
+        <item quantity="other">Longest streak: %1$s days</item>
+    </plurals>
+    <!-- Freezes count reuses home_freezes_left. -->
+    <string name="rep_streak_freeze_explainer">One missed day in a streak uses a freeze instead of breaking it.</string>
+    <!-- The freezes figure is the viewed period's own simulation (see
+         ReportScreen): it starts at 1 and gains one per month in the
+         period, capped at 3, so it is not the user's current balance. -->
+    <string name="rep_streak_freezes_note">Freezes are counted for this period only — starting at 1, plus one per month in the period, up to 3 — not your current balance.</string>
     <string name="rep_year_label">Year</string>
     <string name="rep_year_prev">Previous year</string>
     <string name="rep_year_next">Next year</string>
@@ -263,30 +390,57 @@
     <string name="rep_period_month">Month</string>
     <string name="rep_period_year">Year</string>
     <string name="rep_load_error">Could not load this report. Try again.</string>
-    <string name="rep_max_fmt">Most in one day: %1$s steps</string>
+    <!-- R15 sweep: plurals — the max-steps count governs. -->
+    <plurals name="rep_max_fmt">
+        <item quantity="one">Most in one day: %1$s step</item>
+        <item quantity="other">Most in one day: %1$s steps</item>
+    </plurals>
 
     <!-- History -->
     <string name="his_title">Walk history</string>
     <string name="his_no_walks">No walks yet.</string>
     <string name="his_no_gps">No GPS track for this walk</string>
-    <string name="his_steps_fmt">%1$s steps</string>
+    <!-- R15 sweep: plurals — the step count governs. -->
+    <plurals name="his_steps_fmt">
+        <item quantity="one">%1$s step</item>
+        <item quantity="other">%1$s steps</item>
+    </plurals>
     <string name="his_distance_fmt">%1$s km</string>
-    <string name="his_kcal_fmt">%1$s calories</string>
+    <!-- R15 sweep: plurals — the calorie count governs. A3-3 (R17):
+         unit is "kcal" to match com_walk_stats_kcal_fmt, common_kcal
+         and the Report totals — History used to say "calories". -->
+    <plurals name="his_kcal_fmt">
+        <item quantity="one">%1$s kcal</item>
+        <item quantity="other">%1$s kcal</item>
+    </plurals>
     <string name="his_map_start">Start</string>
     <string name="his_map_end">End</string>
     <string name="his_share">Share</string>
     <string name="his_share_title">Share walk</string>
     <string name="his_share_error">Sharing failed. Try again.</string>
-    <string name="his_kcal_note">Calories are calculated at your current weight.</string>
+    <string name="his_kcal_note">Calories are calculated at 0.044 kcal per step.</string>
     <string name="his_no_gps_single">All recorded points are in the same place, so there is no route to draw.</string>
-    <string name="his_duration_min_fmt">%1$s min</string>
+    <!-- R15 sweep: plurals — the minute count governs; "min" is
+         invariant in EN, so both items read the same. -->
+    <plurals name="his_duration_min_fmt">
+        <item quantity="one">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
 
     <!-- Foreground tracking-service notification -->
     <string name="notif_walk_title">Walking with Mashy</string>
     <string name="notif_walk_paused">Walk paused</string>
-    <string name="notif_walk_body">%1$d steps · %2$.1f km</string>
+    <!-- R15 H-7: plurals — the step count (%1$d) governs. -->
+    <plurals name="notif_walk_body">
+        <item quantity="one">%1$d step · %2$.1f km</item>
+        <item quantity="other">%1$d steps · %2$.1f km</item>
+    </plurals>
     <string name="notif_idle_title">Mashy is counting your steps</string>
-    <string name="notif_idle_body">%1$d steps today</string>
+    <!-- R15 H-7: plurals — the step count (%1$d) governs. -->
+    <plurals name="notif_idle_body">
+        <item quantity="one">%1$d step today</item>
+        <item quantity="other">%1$d steps today</item>
+    </plurals>
     <string name="notif_pause">Pause</string>
     <string name="notif_resume">Resume</string>
     <string name="notif_stop">Stop</string>
@@ -320,7 +474,7 @@
     <string name="dt2_his_load_error">Could not load more walks. Try again.</string>
     <string name="dt2_ob_save_error">Could not save your profile. Try again.</string>
     <string name="dt2_prof_save_error">Could not save. Try again.</string>
-    <string name="dt2_prof_weight_error">Enter a weight between 30 and 300 kg, or leave it empty.</string>
+    <string name="dt2_prof_weight_error">Enter a whole number between 30 and 300 kg, or leave it empty.</string>
     <string name="dt2_prof_unblock_error">Could not unblock. Try again.</string>
     <string name="dt2_prof_delete_error">Could not remove it. Try again.</string>
     <string name="dt2_prof_export_error">Could not export the backup. Try again.</string>
@@ -338,7 +492,11 @@
     <string name="prof_manual_date_hint">e.g. 2026-11-29</string>
     <string name="prof_manual_steps">Steps</string>
     <string name="prof_manual_add">Add steps</string>
-    <string name="prof_manual_added_fmt">Added %1$s steps for %2$s.</string>
+    <!-- R15 sweep: plurals — the added-steps count (%1$s) governs. -->
+    <plurals name="prof_manual_added_fmt">
+        <item quantity="one">Added %1$s step for %2$s.</item>
+        <item quantity="other">Added %1$s steps for %2$s.</item>
+    </plurals>
     <string name="prof_manual_error">Enter a valid date (not in the future) and more than 0 steps.</string>
     <string name="prof_breakdown_title">Today’s steps</string>
     <string name="prof_breakdown_fmt">Live walks: %1$s · Background: %2$s · Health Connect: %3$s · Manual: %4$s</string>
@@ -380,11 +538,26 @@
     <string name="notif_planned_expired_body">Your walk on %1$s at %2$s was not accepted in time, so the request expired.</string>
     <string name="notif_walk_expired_title">Walk expired</string>
     <string name="notif_walk_expired_body">Your walk on %1$s at %2$s expired because its time passed.</string>
+    <string name="notif_walk_expired_lookup_failed_body">Your walk on %1$s at %2$s could not be completed because the walker could not be reached.</string>
     <string name="notif_walk_cancelled_title">Walk request cancelled</string>
     <string name="notif_walk_cancelled_body">Your walk request for %1$s at %2$s was cancelled.</string>
-    <string name="notif_reminder_title">Still %1$s steps to go</string>
-    <string name="notif_reminder_body">You are at %1$s of your %2$s-step goal today \u2014 a short walk finishes the day.</string>
+    <!-- R15 sweep: plurals — the steps-remaining count (%1$s) governs. -->
+    <plurals name="notif_reminder_title">
+        <item quantity="one">Still %1$s step to go</item>
+        <item quantity="other">Still %1$s steps to go</item>
+    </plurals>
+    <!-- R15 H-7: plurals — the walked-steps count (%1$s) governs, so
+         the goal noun stays "%2$s-step" in both items, exactly as the
+         plain string read before. -->
+    <plurals name="notif_reminder_body">
+        <item quantity="one">You are at %1$s of your %2$s-step goal today \u2014 a short walk finishes the day.</item>
+        <item quantity="other">You are at %1$s of your %2$s-step goal today \u2014 a short walk finishes the day.</item>
+    </plurals>
     <string name="notif_health_sync_title">Steps synced</string>
-    <string name="notif_health_sync_body">Sync added %1$s steps from %2$s.</string>
+    <!-- R15 sweep: plurals — the synced-steps count (%1$s) governs. -->
+    <plurals name="notif_health_sync_body">
+        <item quantity="one">Sync added %1$s step from %2$s.</item>
+        <item quantity="other">Sync added %1$s steps from %2$s.</item>
+    </plurals>
     <string name="notif_health_app_fallback">Health Connect</string>
 </resources>

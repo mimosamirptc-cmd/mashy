@@ -48,8 +48,12 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) :
                 // call above keeps its own literal: that value is the
                 // stored link key, not user-visible text.)
                 val appName = profile.healthApp ?: ctx.getString(R.string.notif_health_app_fallback)
-                val body = ctx.getString(
-                    R.string.notif_health_sync_body,
+                // R15 sweep: plurals — the worker has no Composable
+                // receiver, so getQuantityString on the locale-wrapped
+                // context; the raw added-steps count is the quantity.
+                val body = ctx.resources.getQuantityString(
+                    R.plurals.notif_health_sync_body,
+                    added,
                     formatNum(added, arabic),
                     appName
                 )
@@ -61,9 +65,11 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) :
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Capped retries, like the other workers: a sync that keeps
-            // failing must fail visibly instead of retrying forever.
-            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+            // Capped retries — at most 3 executions total: runAttemptCount
+            // is 0-based, so the 3rd execution (count 2) fails instead of
+            // retrying. A sync that keeps failing must fail visibly instead
+            // of retrying forever.
+            if (runAttemptCount >= MAX_ATTEMPTS - 1) Result.failure() else Result.retry()
         }
     }
 

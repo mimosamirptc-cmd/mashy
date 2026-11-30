@@ -40,19 +40,33 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) :
             repository.refreshStreakFreezes()
             val profile = repository.getProfile()
             val today = repository.today()
-            if (today.steps < today.goal) {
+            // A legacy row can carry goal <= 0 (pre-round-24 hand-edited
+            // backup; no backfill) — 0 >= 0 must not count as goal-met,
+            // so fall back to the clamped profile goal for the reminder
+            // test and the remaining count. Normal rows already carry
+            // the clamped profile goal, so this is a no-op for them.
+            val goal = if (today.goal > 0) today.goal else profile.goal.coerceIn(3000, 20000)
+            if (today.steps < goal) {
                 val arabic = profile.language == "ar"
-                val remaining = today.goal - today.steps
+                val remaining = goal - today.steps
                 // Profile locale, not the device locale: this worker has
                 // no activity, so the Activity-only locale never reaches
                 // it — resolve the strings from a locale-wrapped context.
                 val ctx = Notifications.localizedContext(applicationContext, profile.language)
-                val title = ctx.getString(
-                    R.string.notif_reminder_title, formatNum(remaining, arabic)
+                // R15 sweep: plurals — the worker has no Composable
+                // receiver, so getQuantityString on the locale-wrapped
+                // context; the raw counts are the quantities and the
+                // formatted numbers stay the display args.
+                val title = ctx.resources.getQuantityString(
+                    R.plurals.notif_reminder_title,
+                    remaining, formatNum(remaining, arabic)
                 )
-                val body = ctx.getString(
-                    R.string.notif_reminder_body,
-                    formatNum(today.steps, arabic), formatNum(today.goal, arabic)
+                // R15 H-7: plurals — the walked-steps count governs
+                // (the goal is the second arg).
+                val body = ctx.resources.getQuantityString(
+                    R.plurals.notif_reminder_body,
+                    today.steps,
+                    formatNum(today.steps, arabic), formatNum(goal, arabic)
                 )
                 // showAndStore stores the in-app row first, then posts the
                 // system notification unless muted (mute switches are read
@@ -67,9 +81,11 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) :
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Capped retries: an end-of-day reminder that keeps failing
-            // must fail visibly instead of retrying forever.
-            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+            // Capped retries — at most 3 executions total: runAttemptCount
+            // is 0-based, so the 3rd execution (count 2) fails instead of
+            // retrying. An end-of-day reminder that keeps failing must fail
+            // visibly instead of retrying forever.
+            if (runAttemptCount >= MAX_ATTEMPTS - 1) Result.failure() else Result.retry()
         }
     }
 

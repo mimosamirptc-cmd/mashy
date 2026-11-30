@@ -1,13 +1,16 @@
 package com.mashy.walkers.data
 
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 
 /**
  * Streak engine (web parity): walks history chronologically, grants one
  * freeze per month (max [Constants.MAX_STREAK_FREEZES]), and actually
  * CONSUMES a freeze on a missed day inside a running streak.
  *
- * A day counts as "goal met" when steps >= that day's goal.
+ * A day counts as "goal met" when steps >= that day's goal and the
+ * goal is positive (a legacy row with goal <= 0 never counts as met).
  */
 object Streak {
 
@@ -92,9 +95,28 @@ object Streak {
         today: LocalDate,
         periodStart: LocalDate? = null
     ): Result {
-        val map = rows.associate { Dates.parse(it.date) to (it.steps >= it.goal) }
-        val firstRow = rows.minOfOrNull { Dates.parse(it.date) }
-        val first = listOfNotNull(periodStart, firstRow).minOrNull() ?: today
+        // Round 24 LOW-4: a DB restored from a pre-round-22 backup can
+        // still hold a daily_steps row whose date does not parse — the
+        // import guard only stops NEW bad rows. Dates.parse throws on
+        // such a row, which used to fail every streak computation:
+        // ReminderWorker.doWork only catches it in its outer try, so
+        // the reminder + freeze refresh silently never ran. Skip
+        // unparseable rows here, mirroring Repository.isValidBackupDate,
+        // so every consumer benefits. No caller depends on the throw
+        // (Repository.computeStreak and ReportScreen both treat the
+        // result as data; ReportScreen catches exceptions itself).
+        val validRows = rows.filter { isStrictDate(it.date) }
+        // A legacy row can carry goal <= 0 (pre-round-24 hand-edited
+        // backup; import clamps now, no backfill) — 0 >= 0 must not
+        // count as goal-met, so require a positive goal.
+        val map = validRows.associate { Dates.parse(it.date) to (it.goal > 0 && it.steps >= it.goal) }
+        val firstRow = validRows.minOfOrNull { Dates.parse(it.date) }
+        // Round 44: [periodStart], when given, IS the first simulated
+        // day (see KDoc) — never start before it, even if a row
+        // predates it. Behaviourally identical for both current
+        // callers: ReportScreen passes rows already range-filtered
+        // to [periodStart, periodEnd], and computeStreak passes none.
+        val first = periodStart ?: firstRow ?: today
         val days = mutableListOf<Pair<LocalDate, Boolean>>()
         var d = first
         while (!d.isAfter(today)) {
@@ -102,5 +124,22 @@ object Streak {
             d = d.plusDays(1)
         }
         return simulate(days, startingFreezes)
+    }
+
+    /**
+     * Strict yyyy-MM-dd check, mirroring
+     * Repository.isValidBackupDate: exact shape plus ISO_LOCAL_DATE,
+     * which rejects a day-of-month the month does not have (unlike
+     * Dates.parse's SMART resolve, which would collapse "2026-02-30"
+     * onto 2026-02-28 instead of throwing).
+     */
+    private fun isStrictDate(date: String): Boolean {
+        if (!Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(date)) return false
+        return try {
+            LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

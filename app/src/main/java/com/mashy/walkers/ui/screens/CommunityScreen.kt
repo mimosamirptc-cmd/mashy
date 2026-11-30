@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -59,6 +59,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 private const val PAGE_SIZE = 20
 
@@ -114,7 +115,16 @@ fun CommunityScreen(navController: NavController) {
     // stale entry is dropped (see loadPosts) and the UI renders no count
     // for these posts instead of a stale or zero count as fact. Cleared
     // by the next successful count load for that post.
-    val countsFailed = remember { mutableStateSetOf<Long>() }
+    val countsFailed = remember { mutableStateOf(setOf<Long>()) }
+    // Per-post "no earlier comments can exist" flag (D2, R18): set when
+    // a comment load proves the window is complete — a latest page
+    // shorter than LATEST_COMMENTS_LIMIT, or an earlier page shorter
+    // than the same limit, means no rows older than the loaded ones
+    // exist. Without it, a stale-high stored total kept "Load earlier"
+    // visible after every visible comment was already loaded. A full
+    // page clears it (older rows may still exist). Pruned with its post
+    // on a reset refresh, like the other per-post state below.
+    val commentsFullyLoaded = remember { mutableStateOf(setOf<Long>()) }
     val commentDrafts = remember { mutableStateMapOf<Long, String>() }
     var deleteComment by remember { mutableStateOf<Pair<Long, PostCommentEntity>?>(null) }
     // Groups whose last join/leave failed: a SET of group ids, not a
@@ -122,13 +132,13 @@ fun CommunityScreen(navController: NavController) {
     // failed join on group A was cleared by a later successful join or
     // leave on group B, hiding A's failure. The error renders under its
     // own group's card below.
-    val groupErrorIds = remember { mutableStateSetOf<String>() }
+    val groupErrorIds = remember { mutableStateOf(setOf<String>()) }
     // Groups currently joining/leaving: a SET, not a single id (same
     // shape as deletingPostIds) — with one id, tapping Join on group B
     // overwrote group A's busy flag, and A's finally re-enabled A's
     // button while B's join was still in flight, while concurrent
     // joinGroup calls used stale group.joined snapshots.
-    val busyGroupIds = remember { mutableStateSetOf<String>() }
+    val busyGroupIds = remember { mutableStateOf(setOf<String>()) }
     // Group headcounts matching the members actually listed (L-27):
     // the stored GroupEntity.memberCount is the unfiltered roster
     // headcount and can exceed the listed members when someone is
@@ -159,17 +169,17 @@ fun CommunityScreen(navController: NavController) {
     // error + Retry (A3-D4) until its own delete succeeds. The pair
     // keeps the error renderable under its own comment and prunable
     // with its post.
-    val deleteCommentErrorOwners = remember { mutableStateSetOf<Pair<Long, Long>>() }
+    val deleteCommentErrorOwners = remember { mutableStateOf(setOf<Pair<Long, Long>>()) }
     fun setDeleteCommentError(postId: Long, commentId: Long) {
-        deleteCommentErrorOwners += postId to commentId
+        deleteCommentErrorOwners.value += postId to commentId
     }
     fun clearDeleteCommentErrorIfOwnedBy(postId: Long, commentId: Long) {
-        deleteCommentErrorOwners -= postId to commentId
+        deleteCommentErrorOwners.value -= postId to commentId
     }
     // Comments currently being deleted: a SET, not a single id — two
     // overlapping deletes must each hold their own indication (same
     // shape as deletingPostIds).
-    val deletingCommentIds = remember { mutableStateSetOf<Long>() }
+    val deletingCommentIds = remember { mutableStateOf(setOf<Long>()) }
     // Per-post comment errors: post id -> string res of the error to show.
     // A Set<Long> alone would lose WHICH error (load vs add), and a single
     // Long? lost every other post's error when a second post failed — so
@@ -198,6 +208,54 @@ fun CommunityScreen(navController: NavController) {
     // can guard against writing state for a post that is no longer in
     // the loaded list — the same drop-check onLoadEarlier uses.
     var posts by remember { mutableStateOf<List<PostEntity>>(emptyList()) }
+
+    // Blocked walkers for the feed filter (A2-1, R17): ids + display
+    // names, loaded like ProfileScreen's blockedIds (one
+    // allBlockedIds() read, not one isBlocked query per walker).
+    // Names are needed too: seeded posts carry authorId "" (the seed
+    // inserts PostEntity without it, discarding Seed.POSTS' id) and
+    // comments carry no author id at all (PostCommentEntity has only
+    // `author`), so name matching is the only route for those rows.
+    // Seed walker names are unique, and own rows (isMine) are never
+    // filtered, so a name match only hides another walker's rows.
+    var blockedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var blockedAuthorNames by remember { mutableStateOf<Set<String>>(emptySet()) }
+    suspend fun loadBlocked() {
+        try {
+            val ids = features.allBlockedIds().toSet()
+            // Resolve the names into a LOCAL first: publishing the ids
+            // and then failing on the names used to reset
+            // blockedAuthorNames to emptySet(), unhiding every
+            // name-matched (seeded) blocked post/comment until the next
+            // successful load. On a names failure keep the last-known
+            // names — the ids above still publish, because that read
+            // succeeded and id matching stays fresh.
+            val names = try {
+                features.allWalkers().filter { it.id in ids }.map { it.name }.toSet()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                blockedAuthorNames
+            }
+            // Publish both together, after both reads have resolved.
+            blockedIds = ids
+            blockedAuthorNames = names
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the last-known set: a failed load must not clear
+            // the filter and unhide blocked walkers.
+        }
+    }
+    // A post is hidden when its author is blocked — by id when present
+    // (restored / own posts), by display name when the id is blank
+    // (seeded posts). Own posts are never hidden.
+    fun isPostHidden(post: PostEntity) =
+        !post.isMine && (post.authorId in blockedIds || post.author in blockedAuthorNames)
+    // A comment is hidden when its author name belongs to a blocked
+    // walker (comments carry no author id). Own comments are never hidden.
+    fun isCommentHidden(comment: PostCommentEntity) =
+        !comment.isMine && comment.author in blockedAuthorNames
 
     // Suspend (not fire-and-forget): callers that must see the fresh
     // thread — the add-comment flow — await the reload inside their own
@@ -230,7 +288,15 @@ fun CommunityScreen(navController: NavController) {
                 else count
             comments[postId] = latest
             commentCounts[postId] = effectiveCount
-            countsFailed.remove(postId)
+            // D2: a short latest page proves no older rows exist, so no
+            // further *visible* comment can exist either — the thread is
+            // fully loaded. A full page may still have older rows, so it
+            // clears the flag (same short-page reasoning as the
+            // effectiveCount reconcile above).
+            commentsFullyLoaded.value =
+                if (latest.size < LATEST_COMMENTS_LIMIT) commentsFullyLoaded.value + postId
+                else commentsFullyLoaded.value - postId
+            countsFailed.value -= postId
             // A successful load clears a previous load error for this
             // post (not only an add-comment success).
             commentErrorRes.remove(postId)
@@ -245,7 +311,7 @@ fun CommunityScreen(navController: NavController) {
                 // though earlier comments still exist. countsFailed
                 // alone marks it stale, so the collapsed label shows no
                 // count until the next successful reload.
-                countsFailed.add(postId)
+                countsFailed.value += postId
             }
         } finally {
             // Only the current load may clear the flag: a stale load
@@ -262,6 +328,14 @@ fun CommunityScreen(navController: NavController) {
     var postsHasMore by remember { mutableStateOf(true) }
     var postsLoaded by remember { mutableStateOf(false) }
     var postsError by remember { mutableStateOf(false) }
+    // R21-1: whether the last load actually started was a reset, so
+    // the error-branch Retry below re-runs the same kind of load:
+    // a failed reset refresh (post-delete / composer refresh) must
+    // Retry as a reset, while a failed Load-more must Retry as the
+    // next page at the same offset, keeping already-loaded pages.
+    // Updated on every load that starts (see loadPosts); a queued or
+    // dropped attempt does not update it until it actually runs.
+    var lastLoadWasReset by remember { mutableStateOf(true) }
     // N3: posts whose delete failed: a SET of post ids, not a single
     // boolean (same shape as groupErrorIds above, and the per-item
     // M-11/M-14 pattern — Challenges' deleteErrorChallengeId and this
@@ -270,7 +344,7 @@ fun CommunityScreen(navController: NavController) {
     // post B, hiding A's failure, and the error rendered as a global
     // banner with no post attached. The error renders inside its own
     // post's card below.
-    val postDeleteErrorIds = remember { mutableStateSetOf<Long>() }
+    val postDeleteErrorIds = remember { mutableStateOf(setOf<Long>()) }
     var deletePost by remember { mutableStateOf<PostEntity?>(null) }
     // Posts currently being deleted: each row dims + shows a spinner
     // until its post-delete refresh lands (or fails), so the post does
@@ -280,7 +354,7 @@ fun CommunityScreen(navController: NavController) {
     // the first, and the first refresh's callback cleared the flag
     // while the second delete was still running, undimming its row
     // and re-enabling its Delete button mid-delete.
-    val deletingPostIds = remember { mutableStateSetOf<Long>() }
+    val deletingPostIds = remember { mutableStateOf(setOf<Long>()) }
     // A refresh requested while a page load is in flight (composer post
     // / post delete): the load's busy guard used to drop it silently,
     // so the new post never appeared / the deleted post stayed visible
@@ -319,6 +393,13 @@ fun CommunityScreen(navController: NavController) {
             }
             return
         }
+        // R21-1: record the kind of load that is actually starting,
+        // so the error-branch Retry re-runs this same kind. Recorded
+        // here — after the busy guard — not at entry: a queued reset
+        // or a dropped Load-more is not a load yet, and recording it
+        // would make Retry repeat the wrong kind after the in-flight
+        // load fails. The queued load records itself when it runs.
+        lastLoadWasReset = reset
         postsLoading = true
         scope.launch {
             var succeeded = false
@@ -356,26 +437,29 @@ fun CommunityScreen(navController: NavController) {
                     val pageIds = page.map { it.id }.toSet()
                     val staleIds = (expanded.keys + comments.keys + commentCounts.keys +
                         commentDrafts.keys + commentErrorRes.keys + loadingEarlier.keys +
-                        postingComment.keys + commentLoadSeq.keys + countsFailed +
-                        loadingComments.keys + postDeleteErrorIds)
+                        postingComment.keys + commentLoadSeq.keys + countsFailed.value +
+                        commentsFullyLoaded.value +
+                        loadingComments.keys + postDeleteErrorIds.value)
                         .filter { it !in pageIds }
                     for (id in staleIds) {
                         expanded.remove(id)
                         comments.remove(id)
                         commentCounts.remove(id)
-                        countsFailed.remove(id)
+                        countsFailed.value -= id
+                        commentsFullyLoaded.value -= id
                         commentDrafts.remove(id)
                         commentErrorRes.remove(id)
                         loadingEarlier.remove(id)
                         postingComment.remove(id)
                         commentLoadSeq.remove(id)
                         loadingComments.remove(id)
-                        postDeleteErrorIds.remove(id)
+                        postDeleteErrorIds.value -= id
                     }
                     // The delete-comment errors are owned by (post,
                     // comment) pairs: prune them with their post, or
                     // they would linger for a post no longer on the page.
-                    deleteCommentErrorOwners.removeAll { it.first !in pageIds }
+                    deleteCommentErrorOwners.value =
+                        deleteCommentErrorOwners.value.filterNot { it.first !in pageIds }.toSet()
                 }
                 postsOffset = offset + page.size
                 postsHasMore = fetched.size > PAGE_SIZE
@@ -388,7 +472,7 @@ fun CommunityScreen(navController: NavController) {
                 // 0 as fact.
                 for ((id, count) in countsForPage) {
                     commentCounts[id] = count
-                    countsFailed.remove(id)
+                    countsFailed.value -= id
                 }
                 for (id in countsFailedForPage) {
                     // Keep the last-known count (M-12): dropping it hid
@@ -398,7 +482,7 @@ fun CommunityScreen(navController: NavController) {
                     // countsFailed alone marks it stale, so the collapsed
                     // label shows no count until the next successful
                     // reload (same as loadComments' failure path).
-                    countsFailed.add(id)
+                    countsFailed.value += id
                 }
                 // Post success is separate from count success: a refresh
                 // that loaded the posts confirms the deleted post is
@@ -432,13 +516,15 @@ fun CommunityScreen(navController: NavController) {
     // already confirmed this comment's delete once.
     fun deleteCommentNow(postId: Long, comment: PostCommentEntity) {
         // Synchronous guard (M-10 shape, mirroring Challenges'
-        // deleteChallengeNow): the add() runs BEFORE the launch, so a
-        // same-frame second tap — e.g. a double-tap on the inline
-        // Retry — returns before launching a second delete for the
-        // same comment. Adding inside the launch was too late: both
-        // launches ran, the second deleteComment returned false for
-        // an already-deleted comment, and set a spurious error.
-        if (!deletingCommentIds.add(comment.id)) return
+        // deleteChallengeNow): the contains check + synchronous add
+        // run BEFORE the launch, so a same-frame second tap — e.g. a
+        // double-tap on the inline Retry — returns before launching a
+        // second delete for the same comment. Adding inside the launch
+        // was too late: both launches ran, the second deleteComment
+        // returned false for an already-deleted comment, and set a
+        // spurious error.
+        if (comment.id in deletingCommentIds.value) return
+        deletingCommentIds.value += comment.id
         scope.launch {
             // Guarded: a failed or not-found delete shows a visible
             // error instead of silently leaving the comment in
@@ -461,7 +547,7 @@ fun CommunityScreen(navController: NavController) {
             } catch (_: Exception) {
                 setDeleteCommentError(postId, comment.id)
             } finally {
-                deletingCommentIds -= comment.id
+                deletingCommentIds.value -= comment.id
             }
         }
     }
@@ -471,11 +557,13 @@ fun CommunityScreen(navController: NavController) {
     // this, so it needs no second Delete tap + confirm.
     fun deletePostNow(post: PostEntity) {
         // Synchronous guard (M-10 shape, mirroring Challenges'
-        // deleteChallengeNow): the add() runs BEFORE the launch, so a
-        // same-frame second tap — e.g. a double-tap on the inline
-        // Retry — returns before launching a second delete for the
-        // same post. Adding inside the launch was too late.
-        if (!deletingPostIds.add(post.id)) return
+        // deleteChallengeNow): the contains check + synchronous add
+        // run BEFORE the launch, so a same-frame second tap — e.g. a
+        // double-tap on the inline Retry — returns before launching a
+        // second delete for the same post. Adding inside the launch
+        // was too late.
+        if (post.id in deletingPostIds.value) return
+        deletingPostIds.value += post.id
         scope.launch {
             try {
                 features.deletePost(post.id)
@@ -496,7 +584,7 @@ fun CommunityScreen(navController: NavController) {
                         expanded.remove(post.id)
                         commentDrafts.remove(post.id)
                         commentCounts.remove(post.id)
-                        countsFailed.remove(post.id)
+                        countsFailed.value -= post.id
                         loadingEarlier.remove(post.id)
                         postingComment.remove(post.id)
                         commentLoadSeq.remove(post.id)
@@ -504,7 +592,7 @@ fun CommunityScreen(navController: NavController) {
                         // N3: clear only this post's error, only
                         // once the refresh confirms it is gone —
                         // another post's delete error survives.
-                        postDeleteErrorIds -= post.id
+                        postDeleteErrorIds.value -= post.id
                     } else {
                         // A3-17: the delete itself succeeded but the
                         // refresh failed, so the deleted post is
@@ -514,22 +602,25 @@ fun CommunityScreen(navController: NavController) {
                         // shows its own delete error + inline Retry
                         // (PostCard, deleteError), and the generic
                         // posts-error Retry still self-heals the list.
-                        postDeleteErrorIds += post.id
+                        postDeleteErrorIds.value += post.id
                     }
-                    deletingPostIds -= post.id
+                    deletingPostIds.value -= post.id
                 }
             } catch (e: CancellationException) {
-                deletingPostIds -= post.id
+                deletingPostIds.value -= post.id
                 throw e
             } catch (_: Exception) {
-                deletingPostIds -= post.id
+                deletingPostIds.value -= post.id
                 // N3: attach the failure to this post only.
-                postDeleteErrorIds += post.id
+                postDeleteErrorIds.value += post.id
             }
         }
     }
 
-    LaunchedEffect(Unit) { loadPosts(reset = true) }
+    LaunchedEffect(Unit) {
+        loadBlocked()
+        loadPosts(reset = true)
+    }
 
     // (L-27) Load the listed-member headcounts whenever the group list
     // changes — a join/leave emits a new list (and flips whether "You"
@@ -547,7 +638,10 @@ fun CommunityScreen(navController: NavController) {
     // challengesRef).
     val groupsRef = rememberUpdatedState(groups)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        scope.launch { loadMemberCounts(groupsRef.value.map { it.id }) }
+        scope.launch {
+            loadBlocked()
+            loadMemberCounts(groupsRef.value.map { it.id })
+        }
     }
 
     // ---- leaderboard ---------------------------------------------------------
@@ -584,6 +678,12 @@ fun CommunityScreen(navController: NavController) {
             if (boardMonthly == requestedMonthly) boardLoading = false
         }
     }
+
+    // A2-1 (R17): the feed renders only unblocked authors' posts.
+    // The underlying `posts` list stays unfiltered, so loadPosts'
+    // paging / prune logic (and the per-post state keyed on it) is
+    // untouched — the filter applies at render only.
+    val visiblePosts = posts.filter { !isPostHidden(it) }
 
     LazyColumn(
         modifier = Modifier
@@ -695,15 +795,27 @@ fun CommunityScreen(navController: NavController) {
                     }
                 }
             } else {
-                item { Text(stringResource(R.string.common_loading)) }
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                        Text(stringResource(R.string.common_loading))
+                    }
+                }
             }
-        } else if (posts.isEmpty()) {
-            item { Text(stringResource(R.string.com_no_posts)) }
         } else if (postsError) {
-            // A later page failed: keep the loaded posts, show the error
-            // with its OWN Retry — the Load-more button below is hidden
-            // while the error stands, so Retry is the only path and is
-            // never mislabelled as "Load more".
+            // A3-R19-1: error BEFORE the empty branch (mirrors
+            // HistoryScreen) — a later page failed while nothing is
+            // visible (all-blocked page 1 + failed page 2, failed
+            // delete/composer refresh) used to show the filtered-empty
+            // message instead of the error, with Load-more hidden by
+            // the !postsError gate and no in-screen recovery. Keep the
+            // loaded posts when there are any, show the error with its
+            // OWN Retry — the Load-more button below is hidden while
+            // the error stands, so Retry is the only path and is never
+            // mislabelled as "Load more".
             item {
                 Text(
                     stringResource(R.string.com_posts_error),
@@ -713,38 +825,84 @@ fun CommunityScreen(navController: NavController) {
             item {
                 OutlinedButton(
                     enabled = !postsLoading,
-                    onClick = { loadPosts(reset = false) }
+                    // R21-1: Retry re-runs the same kind of load that
+                    // failed (lastLoadWasReset), not always reset =
+                    // false: after a failed reset refresh Retry must
+                    // re-run the reset (deleted post disappears / new
+                    // post appears); after a failed Load-more it must
+                    // fetch the next page at the same offset, keeping
+                    // already-loaded pages. Always reset = true would
+                    // drop those pages on a Load-more retry.
+                    onClick = { loadPosts(reset = lastLoadWasReset) }
                 ) {
                     Text(stringResource(R.string.common_retry))
                 }
             }
+        } else if (visiblePosts.isEmpty()) {
+            // D3 (R18): distinguish "no posts at all" from "posts exist
+            // but every loaded one is from a blocked walker" — the old
+            // com_no_posts here claimed the feed was empty while posts
+            // were only filtered out. Reached only when there is no
+            // error (the postsError branch above wins first).
+            item {
+                Text(
+                    stringResource(
+                        if (posts.isEmpty()) R.string.com_no_posts
+                        else R.string.com_no_visible_posts
+                    )
+                )
+            }
         }
-        items(posts, key = { it.id }) { post ->
+        items(visiblePosts, key = { it.id }) { post ->
             PostCard(
                 post = post,
                 arabic = arabic,
                 expanded = expanded[post.id] == true,
-                comments = comments[post.id] ?: emptyList(),
-                commentCount = commentCounts[post.id],
-                countUnknown = post.id in countsFailed,
+                // A2-1: blocked walkers' comments are hidden; the
+                // unfiltered thread stays in `comments` so the
+                // Load-earlier paging (oldest-id read) is unaffected.
+                comments = (comments[post.id] ?: emptyList()).filter { !isCommentHidden(it) },
+                // The count is the VISIBLE total: the stored total
+                // minus blocked comments among the loaded ones. It is
+                // only an upper bound while the window is incomplete —
+                // blocked comments beyond the latest-200 window are not
+                // subtracted yet — so it drives the "Load earlier"
+                // check only, never the collapsed label once the thread
+                // has loaded: PostCard shows the visible comments
+                // actually in hand then (comments.size), so the
+                // collapsed count matches the expanded thread (D2, R18).
+                commentCount = commentCounts[post.id]?.let { total ->
+                    total - (comments[post.id] ?: emptyList()).count { isCommentHidden(it) }
+                },
+                countUnknown = post.id in countsFailed.value,
+                // D2: whether this thread has loaded at all (its
+                // collapsed label then shows the loaded visible count)
+                // and whether its window is proven complete (no further
+                // *visible* comment can exist, so "Load earlier" hides).
+                commentsLoaded = comments[post.id] != null,
+                commentsFullyLoaded = post.id in commentsFullyLoaded.value,
+                // D3 (R19): from the unfiltered loaded thread, so
+                // PostCard can tell a genuinely empty thread from one
+                // whose loaded comments are all from blocked walkers.
+                hasBlockedComments = (comments[post.id] ?: emptyList()).any { isCommentHidden(it) },
                 draft = commentDrafts[post.id] ?: "",
                 commentErrorRes = commentErrorRes[post.id],
                 loadingEarlier = loadingEarlier[post.id] == true,
                 commentsLoading = loadingComments[post.id] == true,
                 postingComment = postingComment[post.id] == true,
-                deleting = post.id in deletingPostIds,
+                deleting = post.id in deletingPostIds.value,
                 // N3: this post's own delete error (M-11/M-14 pattern):
                 // the global banner is gone, so a failed delete shows
                 // under its own post, and another post's success cannot
                 // clear it.
-                deleteError = post.id in postDeleteErrorIds,
+                deleteError = post.id in postDeleteErrorIds.value,
                 // A3-D3: this post's comment-delete errors — the
                 // (post, comment) pairs owned by this post. PostCard
                 // checks pair membership per comment, so several
                 // failed comment deletes on different posts (or the
                 // same post) each keep their own error.
-                deleteCommentErrorOwners = deleteCommentErrorOwners,
-                deletingCommentIds = deletingCommentIds,
+                deleteCommentErrorOwners = deleteCommentErrorOwners.value,
+                deletingCommentIds = deletingCommentIds.value,
                 onDraftChange = { commentDrafts[post.id] = it },
                 onToggleComments = {
                     val now = expanded[post.id] != true
@@ -802,6 +960,16 @@ fun CommunityScreen(navController: NavController) {
                             // writing it would recreate pruned state.
                             if (commentLoadSeq[post.id] != token) return@launch
                             if (posts.none { it.id == post.id }) return@launch
+                            // D2: a short earlier page (including an empty
+                            // one) proves no rows older than this batch
+                            // exist, so no further *visible* comment can
+                            // exist either — "Load earlier" hides even
+                            // when the stored total is stale-high. A full
+                            // page may still have older rows, so it
+                            // clears the flag.
+                            commentsFullyLoaded.value =
+                                if (earlier.size < LATEST_COMMENTS_LIMIT) commentsFullyLoaded.value + post.id
+                                else commentsFullyLoaded.value - post.id
                             if (earlier.isNotEmpty()) {
                                 // Dedupe by id (defense in depth): a
                                 // second tap that slipped past the busy
@@ -871,6 +1039,14 @@ fun CommunityScreen(navController: NavController) {
             )
         }
         if (postsHasMore && postsLoaded && !postsError) {
+            // D3 (R19): Load-more stays visible while more pages exist
+            // even when nothing is visible yet — it is the only way to
+            // page past a page 1 that is all-blocked (no pull-to-refresh
+            // on this screen, and re-entry reloads page 1 only). It
+            // hides only once the feed is fully loaded (postsHasMore
+            // false): then the filtered-empty message above stands
+            // alone, with no end-of-list footer under it either (that
+            // branch still requires visiblePosts.isNotEmpty()).
             item {
                 OutlinedButton(
                     enabled = !postsLoading,
@@ -880,7 +1056,7 @@ fun CommunityScreen(navController: NavController) {
                     Text(stringResource(R.string.common_load_more))
                 }
             }
-        } else if (postsLoaded && posts.isNotEmpty() && !postsError) {
+        } else if (postsLoaded && visiblePosts.isNotEmpty() && !postsError) {
             // End of list (L7): no wasted "Load more" tap on a short page.
             // Gated on !postsError (mirrors HistoryScreen): when a later
             // page fails, the error + Retry above renders instead of a
@@ -904,7 +1080,13 @@ fun CommunityScreen(navController: NavController) {
                 style = MaterialTheme.typography.titleMedium
             )
             if (!groupsLoaded) {
-                Text(stringResource(R.string.common_loading))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.common_loading))
+                }
             } else if (groups.isEmpty()) {
                 Text(stringResource(R.string.com_no_groups))
             }
@@ -924,8 +1106,11 @@ fun CommunityScreen(navController: NavController) {
                     Text(
                         text = if (listedCount != null) {
                             group.area + " · " +
-                                stringResource(
-                                    R.string.com_members_fmt,
+                                // R15 sweep: plurals — the member
+                                // count governs.
+                                pluralStringResource(
+                                    R.plurals.com_members_fmt,
+                                    listedCount,
                                     formatNum(listedCount.toLong(), arabic)
                                 )
                         } else {
@@ -941,7 +1126,7 @@ fun CommunityScreen(navController: NavController) {
                             // join/leave coroutine runs, so a double-tap
                             // cannot fire it twice. The member-count update
                             // itself is Features-side (another agent).
-                            enabled = group.id !in busyGroupIds,
+                            enabled = group.id !in busyGroupIds.value,
                             onClick = {
                                 // Synchronous guard: enabled = ... only
                                 // takes effect after recomposition, so a
@@ -949,20 +1134,21 @@ fun CommunityScreen(navController: NavController) {
                                 // button disabled and launched a second
                                 // coroutine whose finally removed the id
                                 // while the first join was still in
-                                // flight. add() returns false when the
-                                // id is already present, so the second
+                                // flight. The contains check + synchronous
+                                // add run before the launch, so the second
                                 // tap returns here.
-                                if (!busyGroupIds.add(group.id)) return@OutlinedButton
+                                if (group.id in busyGroupIds.value) return@OutlinedButton
+                                busyGroupIds.value += group.id
                                 scope.launch {
                                     try {
                                         features.joinGroup(group.id, !group.joined)
-                                        groupErrorIds -= group.id
+                                        groupErrorIds.value -= group.id
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        groupErrorIds += group.id
+                                        groupErrorIds.value += group.id
                                     } finally {
-                                        busyGroupIds -= group.id
+                                        busyGroupIds.value -= group.id
                                     }
                                 }
                             }
@@ -984,7 +1170,7 @@ fun CommunityScreen(navController: NavController) {
                     }
                     // This group's own join/leave error (per-group set):
                     // another group's success must not hide it.
-                    if (group.id in groupErrorIds) {
+                    if (group.id in groupErrorIds.value) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             stringResource(R.string.dt2_com_group_error),
@@ -1004,7 +1190,13 @@ fun CommunityScreen(navController: NavController) {
                 style = MaterialTheme.typography.titleMedium
             )
             if (!routesLoaded) {
-                Text(stringResource(R.string.common_loading))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.common_loading))
+                }
             } else if (routes.isEmpty()) {
                 Text(stringResource(R.string.com_no_routes))
             }
@@ -1082,8 +1274,13 @@ fun CommunityScreen(navController: NavController) {
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    formatNum(entry.steps, arabic) + " " +
-                        stringResource(R.string.common_steps)
+                    // R16: plurals — the leaderboard step total governs
+                    // (any value incl. 0/1/2); BoardEntry.steps is a Long.
+                    pluralStringResource(
+                        R.plurals.common_steps_fmt,
+                        entry.steps.toInt(),
+                        formatNum(entry.steps, arabic)
+                    )
                 )
             }
         }
@@ -1126,6 +1323,23 @@ private fun PostCard(
     comments: List<PostCommentEntity>,
     commentCount: Int?,
     countUnknown: Boolean = false,
+    // D2 (R18): commentsLoaded — this thread has loaded at least once,
+    // so its collapsed label shows the visible comments actually in
+    // hand (comments.size) instead of the stored total, which still
+    // counts blocked comments beyond the loaded window. Before the
+    // first load nothing is in hand and commentCount is shown as
+    // before. commentsFullyLoaded — a short page proved no older rows
+    // exist, so no further *visible* comment can exist and "Load
+    // earlier" hides even when the stored total is stale-high.
+    commentsLoaded: Boolean = false,
+    commentsFullyLoaded: Boolean = false,
+    // D3 (R19): true when the thread's loaded (unfiltered) comments
+    // include at least one from a blocked walker. PostCard receives
+    // only the filtered list, so without this it cannot tell a
+    // genuinely empty thread from one whose comments are all filtered
+    // out — commentCount is the visible total and is 0 in both cases
+    // once the window is complete.
+    hasBlockedComments: Boolean = false,
     draft: String,
     commentErrorRes: Int?,
     loadingEarlier: Boolean,
@@ -1227,10 +1441,19 @@ private fun PostCard(
             if (post.steps != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = stringResource(
-                        R.string.com_walk_stats_fmt,
-                        formatNum(post.steps!!.toLong(), arabic),
-                        formatKm(post.distanceKm ?: 0.0, arabic),
+                    // R15 sweep: steps and calories each govern their
+                    // own plural — one quantity cannot govern both.
+                    // The km sits between them with its unit, like
+                    // ReportScreen's totals (never a bare number).
+                    text = pluralStringResource(
+                        R.plurals.com_walk_stats_steps_fmt,
+                        post.steps!!,
+                        formatNum(post.steps!!.toLong(), arabic)
+                    ) + " · " + formatKm(post.distanceKm ?: 0.0, arabic) + " " +
+                        stringResource(R.string.common_km) +
+                        " · " + pluralStringResource(
+                        R.plurals.com_walk_stats_kcal_fmt,
+                        (post.kcal ?: 0.0).roundToInt(),
                         formatKcal(post.kcal ?: 0.0, arabic)
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -1248,7 +1471,15 @@ private fun PostCard(
                         // fresh post list) restores the number.
                         stringResource(R.string.com_show_comments)
                     } else {
-                        val count = commentCount ?: 0
+                        // D2 (R18): once loaded, the collapsed count is
+                        // the visible comments actually in hand
+                        // (comments.size — the filtered list), so it
+                        // matches the thread that expands instead of the
+                        // stored total, which still counts blocked
+                        // comments beyond the loaded window and dropped
+                        // after expanding. Before the first load the
+                        // stored total is the only number available.
+                        val count = if (commentsLoaded) comments.size else commentCount ?: 0
                         stringResource(R.string.com_show_comments) + " (" +
                             formatNum(count.toLong(), arabic) + ")"
                     },
@@ -1268,7 +1499,13 @@ private fun PostCard(
                     // Loading, not empty: without this the first expand
                     // flashed "No comments" until the load landed, even
                     // when comments existed.
-                    Text(stringResource(R.string.common_loading))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                        Text(stringResource(R.string.common_loading))
+                    }
                 } else if (commentErrorRes != null && comments.isEmpty()) {
                     // Failure, not empty: the error shows here, in place
                     // of the false empty state, instead of buried after
@@ -1278,9 +1515,47 @@ private fun PostCard(
                         color = MaterialTheme.colorScheme.error
                     )
                 } else if (comments.isEmpty()) {
-                    Text(stringResource(R.string.com_no_comments))
+                    // D3 (R19, comment-level analogue of the feed's
+                    // com_no_visible_posts): a thread whose loaded
+                    // comments are all from blocked walkers must not
+                    // claim it has no comments at all. hasBlockedComments
+                    // is true only when the unfiltered loaded list is
+                    // non-empty — the filtered list alone cannot tell
+                    // the two apart, and neither can commentCount (the
+                    // visible total, 0 in both cases once the window is
+                    // complete). Before the first load the loading branch
+                    // above wins; on a load failure the error branch
+                    // above wins, so this branch only runs on a loaded
+                    // thread.
+                    Text(
+                        stringResource(
+                            if (hasBlockedComments) R.string.com_no_visible_comments
+                            else R.string.com_no_comments
+                        )
+                    )
+                    // Escape hatch (same D3 reasoning as the feed's
+                    // Load-more, R19): when the window is incomplete,
+                    // older visible comments may still exist below the
+                    // blocked latest page, so "Load earlier" stays
+                    // reachable even with no visible comment on screen —
+                    // same condition as in the non-empty branch below.
+                    // With a complete window there is nothing older to
+                    // load, so the message stands alone.
+                    if (hasBlockedComments && !commentsFullyLoaded &&
+                        (commentCount ?: 0) > comments.size
+                    ) {
+                        TextButton(onClick = onLoadEarlier, enabled = !loadingEarlier) {
+                            Text(stringResource(R.string.com_load_earlier))
+                        }
+                    }
                 } else {
-                    if ((commentCount ?: 0) > comments.size) {
+                    // D2 (R18): "Load earlier" hides once no further
+                    // *visible* comment can exist — proven by a short
+                    // page (commentsFullyLoaded), not only by the stored
+                    // total dropping to the loaded size, which a
+                    // stale-high total or blocked rows beyond the window
+                    // could keep true with nothing visible left to load.
+                    if (!commentsFullyLoaded && (commentCount ?: 0) > comments.size) {
                         TextButton(onClick = onLoadEarlier, enabled = !loadingEarlier) {
                             Text(stringResource(R.string.com_load_earlier))
                         }

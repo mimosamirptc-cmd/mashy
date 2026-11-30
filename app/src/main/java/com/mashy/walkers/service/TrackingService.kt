@@ -33,9 +33,10 @@ import kotlinx.coroutines.sync.withLock
  * Foreground service that owns the hardware step sensor and GPS while the
  * user walks — the heart of the native app.
  *
- * - Steps come from TYPE_STEP_COUNTER (cumulative since boot). The baseline
- *   is stored in SharedPreferences so a service restart never recounts
- *   old steps, and a sensor reboot (value drops) is detected and handled.
+ * - Steps come from TYPE_STEP_COUNTER (cumulative since boot). The last
+ *   sensor value is stored in SharedPreferences so a service restart
+ *   never recounts old steps, and a sensor reboot (value drops) is
+ *   detected and handled.
  * - Steps are added to the live walk session while one is running, and to
  *   the day total as background steps otherwise — so the count keeps going
  *   all day and stops when the user stops walking.
@@ -82,8 +83,7 @@ class TrackingService : Service(), SensorEventListener {
      * SAME walk must not reset lastStepAt or clear a pending Still-Walking
      * prompt — only a genuinely new walk (different startedAt) does. */
     @Volatile private var lastSeenSessionStartedAt: Long = 0L
-    private var baseline: Long? = null
-    private var lastSensorValue: Long = 0L
+    @Volatile private var lastSensorValue: Long = 0L
 
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
@@ -125,7 +125,6 @@ class TrackingService : Service(), SensorEventListener {
         Notifications.createChannels(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        baseline = prefs.getLong(KEY_BASELINE, -1L).takeIf { it >= 0 }
         lastSensorValue = prefs.getLong(KEY_LAST_VALUE, 0L)
         lastStepAt = System.currentTimeMillis()
     }
@@ -432,18 +431,20 @@ class TrackingService : Service(), SensorEventListener {
                 // lastSensorValue untouched for the next event to
                 // recompute (including the failed delta).
                 sensorMutex.withLock {
-                    if (baseline == null) {
+                    // No persisted last value yet: this is the counter's
+                    // origin, not steps. (The last value is persisted on
+                    // the very first reading, so its absence is exactly
+                    // the old first-reading case.)
+                    if (!prefs.contains(KEY_LAST_VALUE)) {
                         // First reading ever: this is the counter's origin, not steps.
-                        baseline = value
                         lastSensorValue = value
-                        prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
+                        prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
                         return@withLock
                     }
                     if (value < lastSensorValue) {
-                        // Sensor rebooted (counter reset) — re-baseline, count nothing.
-                        baseline = value
+                        // Sensor rebooted (counter reset) — re-sync, count nothing.
                         lastSensorValue = value
-                        prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
+                        prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
                         return@withLock
                     }
                     val delta = (value - lastSensorValue).toInt()
@@ -947,7 +948,6 @@ class TrackingService : Service(), SensorEventListener {
         }
 
         private const val PREFS_NAME = "mashy_tracking"
-        private const val KEY_BASELINE = "step_baseline"
         private const val KEY_LAST_VALUE = "step_last_value"
         private const val KEY_CACHED_STEPS = "cached_steps"
         private const val KEY_CACHED_KM = "cached_km"

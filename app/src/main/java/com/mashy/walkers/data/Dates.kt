@@ -5,13 +5,14 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** All dates are Africa/Cairo calendar dates, yyyy-MM-dd. */
 object Dates {
     val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
-    private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    private val MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
+    private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+    private val MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
 
     fun today(): String = LocalDate.now(CAIRO).format(DATE_FMT)
     fun todayLocalDate(): LocalDate = LocalDate.now(CAIRO)
@@ -47,7 +48,10 @@ object Dates {
     fun timeOfDay(epochMs: Long): String {
         val cal = Calendar.getInstance(TimeZone.getTimeZone(CAIRO))
         cal.timeInMillis = epochMs
-        return "%02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        // ND-1 (round 18): machine-readable "HH:mm" fed to
+        // Dates.minutesOf (ASCII-only) — Locale.US so an
+        // Arabic-default-locale device cannot emit Arabic-Indic digits.
+        return "%02d:%02d".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     }
 
     /** "HH:mm" -> minutes since midnight. */

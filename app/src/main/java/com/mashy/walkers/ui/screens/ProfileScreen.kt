@@ -64,12 +64,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.health.connect.client.HealthConnectClient
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
@@ -91,12 +94,14 @@ import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.parseStrictIsoDate
 import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.Calendar
 import java.time.Instant
@@ -123,12 +128,44 @@ fun ProfileScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
 
     val profile by repository.profileFlow().collectAsState(initial = null)
-    val todayRow by repository.todayFlow().collectAsState(initial = null)
-    val arabic = profile?.language == "ar"
+    // Round 31 item 4 (mirrors HomeScreen L-3): the observed date is
+    // state, not a value captured once at composition —
+    // repository.todayFlow() observes Dates.today() as called, so
+    // re-creating the flow when the date changes (resume across
+    // midnight, or the ticker below) switches the row observed, and
+    // the per-source breakdown below stops showing yesterday's row.
+    var todayDate by remember { mutableStateOf(Dates.today()) }
+    val todayRow by remember(todayDate) { repository.todayFlow() }.collectAsState(initial = null)
+
+    // Re-derive today on resume — a screen left open across midnight
+    // must switch to the new day's row, not yesterday's.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val resumedDate = Dates.today()
+        if (resumedDate != todayDate) todayDate = resumedDate
+    }
+
+    // Midnight rollover while Profile stays in the foreground (no
+    // resume fires): re-check the date once a minute.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            val nowDate = Dates.today()
+            if (nowDate != todayDate) todayDate = nowDate
+        }
+    }
+    // Round 27: normalise the stored language exactly like the round-24
+    // import clamp (Repository restoreProfile): a pre-round-24
+    // hand-edited backup can hold something other than "en"/"ar", which
+    // left neither language chip selected. Null (profile flow not yet
+    // emitted) stays null, so no chip is pre-selected before load.
+    // Display-only: the stored value is not rewritten on view; tapping
+    // a chip persists a valid value through the existing live path.
+    val language = profile?.language?.let { if (it == "en" || it == "ar") it else "en" }
+    val arabic = language == "ar"
     val contacts by features.contactsFlow().collectAsState(initial = emptyList())
     val walkers by features.walkersFlow().collectAsState(initial = emptyList())
 
-    // ---- lifetime stats (loaded once, reloaded after a walk is deleted) -------
+    // ---- lifetime stats (loaded once, reloaded after a walk is deleted, and on date rollover) -------
     var lifetimeKm by remember { mutableStateOf(0.0) }
     var totalWalks by remember { mutableIntStateOf(0) }
     var streakNow by remember { mutableIntStateOf(0) }
@@ -136,14 +173,44 @@ fun ProfileScreen(navController: NavController) {
     var statsLoaded by remember { mutableStateOf(false) }
     var statsVersion by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(statsVersion) {
-        val rows = repository.lifetimeDailySteps()
-        lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
-        totalWalks = repository.totalWalks()
-        val streak = repository.computeStreak(rows)
-        streakNow = streak.currentStreak
-        streakLongest = streak.longestStreak
-        statsLoaded = true
+    // Round 31 residual (item 4): key on todayDate as well — the
+    // ticker / ON_RESUME date change above already switches the
+    // observed today row, and this reloads streakNow/streakLongest
+    // (with lifetimeKm/totalWalks in the same load) for the new day
+    // instead of showing yesterday's streak until a walk is deleted.
+    // Bumping statsVersion from the date-change sites instead would
+    // need its declaration moved above them; the key achieves the
+    // identical reload with no other effect. Ticker interval unchanged.
+    LaunchedEffect(statsVersion, todayDate) {
+        try {
+            // Round 25 LOW-4 residual: a bad-date row from a
+            // pre-round-22 backup (e.g. "2026-02-30") sorts inside
+            // the lifetime range and would inflate lifetime km.
+            // computeStreak filters bad dates itself via
+            // Streak.fromDailySteps, but the km sum below does not, so
+            // filter once here for both uses.
+            val rows = repository.lifetimeDailySteps()
+                .filter { parseStrictIsoDate(it.date) != null }
+            lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
+            totalWalks = repository.totalWalks()
+            val streak = repository.computeStreak(rows)
+            streakNow = streak.currentStreak
+            streakLongest = streak.longestStreak
+            statsLoaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A malformed date in a hand-edited/corrupt restored backup
+            // is skipped by the strict filter in Streak.fromDailySteps,
+            // so computeStreak no longer throws on it; this catch
+            // remains as a safety net — fall back to empty stats instead
+            // of crashing on opening Profile.
+            lifetimeKm = 0.0
+            totalWalks = 0
+            streakNow = 0
+            streakLongest = 0
+            statsLoaded = true
+        }
     }
 
     // ---- walk history (paginated) ---------------------------------------------
@@ -296,6 +363,13 @@ fun ProfileScreen(navController: NavController) {
     // with the stored profile values.
     var settingsSeeded by rememberSaveable { mutableStateOf(false) }
     var settingsStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    // Double-tap guard for the language chips (P-4): same shape as
+    // Onboarding's languageSaving (A4-23) — set synchronously on tap,
+    // checked synchronously, cleared in finally. Two rapid taps used to
+    // launch two concurrent updateProfileAtomically calls and the last
+    // write to land — not necessarily the last tap — won, with both
+    // reporting "Saved". Plain remember: a save in flight is transient.
+    var languageSaving by remember { mutableStateOf(false) }
     // Per-section save status: the name/city Save and the weight Save
     // used to share settingsStatus, so editing both and tapping one
     // Save reported "Saved" while the other edit was still unsaved.
@@ -313,8 +387,12 @@ fun ProfileScreen(navController: NavController) {
         settingsSeeded = true
         nameText = p.name
         cityText = p.city
-        goalState = p.goal
-        goalSlider = p.goal.toFloat()
+        // Round 27: clamp exactly like the round-24 import clamp —
+        // a pre-round-24 hand-edited backup can hold an out-of-range
+        // goal; live paths only ever write presets/slider values.
+        val clampedGoal = p.goal.coerceIn(3000, 20000)
+        goalState = clampedGoal
+        goalSlider = clampedGoal.toFloat()
         weightText = p.weightKg.toString()
     }
     // Clear ALL save banners at once: the name/city, weight and shared
@@ -346,8 +424,11 @@ fun ProfileScreen(navController: NavController) {
             if (nameText.isEmpty()) nameText = p.name
             if (cityText.isEmpty()) cityText = p.city
             if (weightText.isEmpty()) weightText = p.weightKg.toString()
-            goalState = p.goal
-            goalSlider = p.goal.toFloat()
+            // Round 27: same clamp as seedSettings above (round-24
+            // import clamp) — see the comment there.
+            val clampedGoal = p.goal.coerceIn(3000, 20000)
+            goalState = clampedGoal
+            goalSlider = clampedGoal.toFloat()
         }
     }
 
@@ -719,10 +800,18 @@ fun ProfileScreen(navController: NavController) {
     var unblockNotice by rememberSaveable { mutableStateOf("") }
     var notifError by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(walkers) {
-        // One allBlocked() read (A4-26), not one isBlocked query per
-        // walker. Blocked ids with no walker row (e.g. restored backup)
-        // are kept — they render with the generic label below (A4-25).
-        blockedIds = features.allBlockedIds()
+        try {
+            // One allBlocked() read (A4-26), not one isBlocked query per
+            // walker. Blocked ids with no walker row (e.g. restored backup)
+            // are kept — they render with the generic label below (A4-25).
+            blockedIds = features.allBlockedIds()
+            blockError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            blockedIds = emptyList()
+            blockError = true
+        }
     }
 
     // ---- backup ----------------------------------------------------------------------
@@ -735,11 +824,16 @@ fun ProfileScreen(navController: NavController) {
     // launch a second read whose result silently discards the first file.
     // Set synchronously in the picker callback, cleared when the read ends.
     var importReading by remember { mutableStateOf(false) }
-    // Undo runs its own import (with its own pre-import auto-backup), so
-    // it needs its own busy guard: two rapid taps used to run two
-    // concurrent undo imports, and the second one's auto-backup could
-    // capture the first import's already-replaced data.
+    // Undo runs its own import, so it needs its own busy guard: two
+    // rapid taps used to run two concurrent undo imports, and the second
+    // one's auto-backup could capture the first import's already-replaced
+    // data. Round 29 LOW-3: the undo import now skips the pre-import
+    // auto-backup snapshot (isUndo), so the file keeps the pre-import
+    // state after an undo — and the button disables after a successful
+    // undo (undoDone) until the next successful import re-enables it,
+    // so a second tap cannot re-apply the import.
     var undoBusy by remember { mutableStateOf(false) }
+    var undoDone by rememberSaveable { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -750,8 +844,11 @@ fun ProfileScreen(navController: NavController) {
             try {
                 // File I/O off Main: the read runs on Dispatchers.IO.
                 val text = withContext(Dispatchers.IO) {
+                    // Round 46: .use closes the stream (and the reader)
+                    // on every path, including a read failure — readText()
+                    // alone does not close.
                     context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader()?.readText()
+                        ?.bufferedReader()?.use { it.readText() }
                 }
                 if (text == null) {
                     // The file was never read (e.g. the provider
@@ -815,7 +912,13 @@ fun ProfileScreen(navController: NavController) {
         // ---- header ------------------------------------------------------------------
         val p = profile
         if (p == null) {
-            Text(stringResource(R.string.common_loading))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.common_loading))
+            }
         } else {
             AvatarView(
                 uri = p.avatarUri,
@@ -853,8 +956,13 @@ fun ProfileScreen(navController: NavController) {
                 text = stringResource(
                     R.string.prof_total_km_fmt,
                     formatKm(lifetimeKm, arabic)
-                ) + " · " + stringResource(R.string.prof_total_walks_fmt, totalWalks) +
-                    " · " + stringResource(R.string.prof_streak_fmt, streakNow),
+                ) + " · " + pluralStringResource(
+                    // R15 sweep: the walk count governs.
+                    R.plurals.prof_total_walks_fmt, totalWalks, totalWalks
+                ) + " · " + pluralStringResource(
+                    // R15 sweep: the streak count governs.
+                    R.plurals.prof_streak_fmt, streakNow, streakNow
+                ),
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -866,8 +974,11 @@ fun ProfileScreen(navController: NavController) {
             style = MaterialTheme.typography.titleMedium
         )
         Text(
-            stringResource(
-                R.string.prof_badges_earned_fmt,
+            // R15 sweep: plurals — the earned-badge count governs
+            // (the total is the second arg).
+            pluralStringResource(
+                R.plurals.prof_badges_earned_fmt,
+                earnedFixedCount,
                 earnedFixedCount,
                 allBadges.size
             ),
@@ -888,14 +999,29 @@ fun ProfileScreen(navController: NavController) {
                     ) {
                         Column(Modifier.padding(8.dp)) {
                             Text(
-                                if (badge.nameResId != 0) stringResource(badge.nameResId, badge.arg) else badge.name,
+                                // R16: streak/walks badges are <plurals>
+                                // (qty != 0 selects the form, arg is the
+                                // locale-formatted number); the km badge
+                                // is a plain string (qty == 0) — a
+                                // pluralStringResource call on it would
+                                // crash, so the two paths stay distinct.
+                                if (badge.nameResId != 0) {
+                                    if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
+                                    else stringResource(badge.nameResId, badge.arg)
+                                } else badge.name,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (earned) MaterialTheme.colorScheme.onSurface
                                 else Color.Gray
                             )
                             Text(
                                 if (earned) {
-                                    if (badge.descResId != 0) stringResource(badge.descResId, badge.arg) else badge.description
+                                    // R16: see the badge-name Text above —
+                                    // plurals for streak/walks (qty != 0),
+                                    // plain string for the km badge.
+                                    if (badge.descResId != 0) {
+                                        if (badge.qty != 0) pluralStringResource(badge.descResId, badge.qty, badge.arg)
+                                        else stringResource(badge.descResId, badge.arg)
+                                    } else badge.description
                                 } else stringResource(R.string.prof_locked),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.Gray
@@ -1044,6 +1170,7 @@ fun ProfileScreen(navController: NavController) {
         AvatarPicker(
             avatarUri = profile?.avatarUri,
             avatarIndex = profile?.avatarIndex ?: -1,
+            name = profile?.name ?: "",
             onPickPhoto = { photoPickerLauncher.launch("image/*") },
             onRemovePhoto = {
                 // Invalidate any photo copy still in flight: the
@@ -1079,8 +1206,21 @@ fun ProfileScreen(navController: NavController) {
         Text(stringResource(R.string.prof_language), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = profile?.language == "en",
+                selected = language == "en",
+                enabled = !languageSaving,
                 onClick = {
+                    // P-4: synchronous check-and-set — enabled alone
+                    // does not stop a second tap landing before
+                    // recomposition. A failed persist needs no revert
+                    // here (unlike Onboarding): the language comes
+                    // from the profile flow, so the chip shows the
+                    // stored language — except for a legacy unknown
+                    // value, which the normalised `language` val
+                    // above displays as "en" (display only; the DB
+                    // still holds the unknown value until a chip
+                    // is tapped).
+                    if (languageSaving) return@FilterChip
+                    languageSaving = true
                     scope.launch {
                         try {
                             repository.updateProfileAtomically { it.copy(language = "en") }
@@ -1091,14 +1231,19 @@ fun ProfileScreen(navController: NavController) {
                         } catch (e: Exception) {
                             clearSaveStatuses()
                             settingsStatus = "error"
+                        } finally {
+                            languageSaving = false
                         }
                     }
                 },
                 label = { Text(stringResource(R.string.ob_lang_en)) }
             )
             FilterChip(
-                selected = profile?.language == "ar",
+                selected = language == "ar",
+                enabled = !languageSaving,
                 onClick = {
+                    if (languageSaving) return@FilterChip
+                    languageSaving = true
                     scope.launch {
                         try {
                             repository.updateProfileAtomically { it.copy(language = "ar") }
@@ -1109,6 +1254,8 @@ fun ProfileScreen(navController: NavController) {
                         } catch (e: Exception) {
                             clearSaveStatuses()
                             settingsStatus = "error"
+                        } finally {
+                            languageSaving = false
                         }
                     }
                 },
@@ -1152,7 +1299,7 @@ fun ProfileScreen(navController: NavController) {
         OutlinedTextField(
             value = weightText,
             onValueChange = {
-                weightText = it.filter { c -> isNormalisableDigit(c) }
+                weightText = it.filter { c -> isNormalisableDigit(c) || c == '.' || c == '٫' }
                 weightError = false
                 weightStatus = null
             },
@@ -1171,14 +1318,36 @@ fun ProfileScreen(navController: NavController) {
                 // goal / language saves do) — see the name/city Save
                 // above for why a synchronous clear shows two "Saved"
                 // banners at once.
-                val weight = normaliseDigits(weightText).toIntOrNull()
+                // Round 42: a blank field means "keep the stored
+                // weight", as the error string promises ("or leave
+                // it empty") and as Onboarding's Finish does
+                // (`?: p.weightKg`). Only a non-blank value is
+                // validated — a decimal, non-numeric or out-of-range
+                // entry still errors and saves nothing.
+                val normalised = normaliseDigits(weightText)
+                val weight = normalised.toIntOrNull()
+                    ?: if (normalised.isBlank()) profile?.weightKg else null
                 if (weight != null && weight in 30..300) {
+                    // Round 44: snapshot the field text at tap time —
+                    // the save below suspends on the DB write, and the
+                    // resumed coroutine must only re-display the kept
+                    // weight if the user has not typed since the tap.
+                    val textAtTap = weightText
                     scope.launch {
                         try {
                             repository.updateProfileAtomically { it.copy(weightKg = weight) }
                             clearSaveStatuses()
                             weightStatus = "saved"
                             weightError = false
+                            // Round 43: re-display the kept weight —
+                            // a blank save keeps the stored value, so
+                            // the field must show it (e.g. "75"), not
+                            // stay empty under "Saved". A typed value
+                            // is unchanged by this (same string back).
+                            // Round 44: only if the field is unchanged
+                            // since the tap — text typed during the
+                            // save must survive, never be overwritten.
+                            if (weightText == textAtTap) weightText = weight.toString()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -1255,7 +1424,12 @@ fun ProfileScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
             }
         }
-        val source = profile?.stepSource ?: StepSource.BUILTIN.name
+        // Round 27: mirror the round-24 import clamp verbatim — an
+        // unknown stored stepSource left no step-source chip selected;
+        // fall back to BUILTIN (null also falls back, as before).
+        val source = runCatching {
+            StepSource.valueOf(profile?.stepSource ?: StepSource.BUILTIN.name)
+        }.getOrDefault(StepSource.BUILTIN).name
         for ((labelRes, noteRes, value) in listOf(
             Triple(
                 R.string.prof_source_builtin,
@@ -1377,7 +1551,15 @@ fun ProfileScreen(navController: NavController) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = manualDate,
-                onValueChange = { manualDate = it; manualStatus = null },
+                onValueChange = {
+                    // A4-1: same door filter as the steps field below —
+                    // Devanagari digits are not normalisable (see
+                    // isNormalisableDigit), so reject them — and anything
+                    // but the '-' separator — at input instead of
+                    // surfacing the generic manual error at parse.
+                    manualDate = it.filter { c -> isNormalisableDigit(c) || c == '-' }
+                    manualStatus = null
+                },
                 label = { Text(stringResource(R.string.prof_manual_date)) },
                 placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
                 singleLine = true,
@@ -1414,13 +1596,15 @@ fun ProfileScreen(navController: NavController) {
                     // stop a second tap landing before recomposition.
                     if (manualBusy) return@Button
                     val steps = normaliseDigits(manualStepsText).toIntOrNull()
-                    val parsed = try {
-                        // Arabic-Indic digits in the date field normalise
-                        // just like steps/weight (previously only those did).
-                        Dates.parse(normaliseDigits(manualDate.trim()))
-                    } catch (_: Exception) {
-                        null
-                    }
+                    // LOW-3 (round 24): strict parse — Dates.parse is
+                    // SMART and silently resolves "2026-02-30" to
+                    // 2026-02-28, crediting the steps to a different
+                    // date than typed. parseStrictIsoDate returns null
+                    // for an impossible date, so the existing check
+                    // below reports manualStatus = "error".
+                    // Arabic-Indic digits in the date field normalise
+                    // just like steps/weight (previously only those did).
+                    val parsed = parseStrictIsoDate(normaliseDigits(manualDate.trim()))
                     // 0 steps is not a successful entry: it used to report
                     // "added" while adding nothing.
                     if (steps == null || steps <= 0 || parsed == null ||
@@ -1453,9 +1637,14 @@ fun ProfileScreen(navController: NavController) {
                     when {
                         it.startsWith("added:") -> {
                             val parts = it.removePrefix("added:").split(":")
-                            stringResource(
-                                R.string.prof_manual_added_fmt,
-                                formatNum(parts.getOrNull(0)?.toIntOrNull() ?: 0, arabic),
+                            // R15 sweep: plurals — the added-steps
+                            // count governs.
+                            val addedSteps =
+                                parts.getOrNull(0)?.toIntOrNull() ?: 0
+                            pluralStringResource(
+                                R.plurals.prof_manual_added_fmt,
+                                addedSteps,
+                                formatNum(addedSteps, arabic),
                                 formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
                             )
                         }
@@ -1569,10 +1758,17 @@ fun ProfileScreen(navController: NavController) {
             // The retry blocks below only match known statuses, so they
             // are unaffected.
             val syncText = when {
-                    status.startsWith("added:") -> stringResource(
-                        R.string.prof_synced_fmt,
-                        formatNum(status.removePrefix("added:").toLongOrNull() ?: 0L, arabic)
-                    )
+                    status.startsWith("added:") -> {
+                        // R15 sweep: plurals — the added-steps count
+                        // governs.
+                        val addedSteps =
+                            status.removePrefix("added:").toLongOrNull() ?: 0L
+                        pluralStringResource(
+                            R.plurals.prof_synced_fmt,
+                            addedSteps.toInt(),
+                            formatNum(addedSteps, arabic)
+                        )
+                    }
                     status == "none" -> stringResource(R.string.prof_sync_no_new)
                     status == "failed" -> stringResource(R.string.prof_sync_failed)
                     status == "denied" -> stringResource(R.string.prof_hc_denied)
@@ -1696,6 +1892,10 @@ fun ProfileScreen(navController: NavController) {
                         } else {
                             contactStatus = "error"
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        contactStatus = "error"
                     } finally {
                         contactBusy = false
                     }
@@ -2001,13 +2201,16 @@ fun ProfileScreen(navController: NavController) {
             // an undo launched while an import, an export, a clear or
             // a walk delete runs would have its pre-import auto-backup
             // capture already-replaced data, silently destroying the
-            // undo chain (or export/delete torn data).
-            enabled = !undoBusy && !importBusy && !backupBusy && !clearBusy && !deleteWalkBusy,
+            // undo chain (or export/delete torn data). Round 29 LOW-3:
+            // also disabled after a successful undo (undoDone) until
+            // the next successful import — a second Undo would
+            // otherwise re-apply the import and still report success.
+            enabled = !undoBusy && !importBusy && !backupBusy && !clearBusy && !deleteWalkBusy && !undoDone,
             onClick = {
                 // Synchronous guard: the enabled flag alone does not stop
                 // a second tap landing before recomposition. It checks
-                // all five flags (see enabled above).
-                if (undoBusy || importBusy || backupBusy || clearBusy || deleteWalkBusy) return@OutlinedButton
+                // all five flags (see enabled above), plus undoDone.
+                if (undoBusy || importBusy || backupBusy || clearBusy || deleteWalkBusy || undoDone) return@OutlinedButton
                 undoBusy = true
                 scope.launch {
                     try {
@@ -2026,6 +2229,9 @@ fun ProfileScreen(navController: NavController) {
                             else -> "undo_failed"
                         }
                         if (result.isSuccess) {
+                            // Round 29 LOW-3: a successful undo consumes
+                            // the one undo — disable until the next import.
+                            undoDone = true
                             statsVersion += 1
                             loadHistory(reset = true)
                             // Seed from the restored profile directly —
@@ -2139,10 +2345,17 @@ fun ProfileScreen(navController: NavController) {
             // Unknown / empty status renders nothing at all (no Spacer,
             // no empty Text): the old else -> "" still emitted both.
             val clearText = when {
-                    clearStatus!!.startsWith("removed:") -> stringResource(
-                        R.string.prof_clear_test_done_fmt,
-                        clearStatus!!.removePrefix("removed:").toIntOrNull() ?: 0
-                    )
+                    clearStatus!!.startsWith("removed:") -> {
+                        // R15 sweep: plurals — the removed-walk
+                        // count governs.
+                        val removedCount =
+                            clearStatus!!.removePrefix("removed:").toIntOrNull() ?: 0
+                        pluralStringResource(
+                            R.plurals.prof_clear_test_done_fmt,
+                            removedCount,
+                            removedCount
+                        )
+                    }
                     clearStatus == "none" -> stringResource(R.string.prof_clear_test_none)
                     clearStatus == "error" -> stringResource(R.string.dt2_prof_clear_test_error)
                     else -> null
@@ -2195,7 +2408,19 @@ fun ProfileScreen(navController: NavController) {
             title = stringResource(R.string.prof_replace_title),
             message = stringResource(
                 R.string.prof_replace_msg_fmt,
-                profile?.healthApp ?: "",
+                // Round 29 LOW-4: never an empty app name. A hand-edited
+                // backup can carry healthConnected=true with
+                // healthApp=null, and the old `?: ""` rendered "Replace
+                //  with …?". Mirrors Onboarding's equivalent sheet: a
+                // Samsung Health link shows its label, anything else
+                // (null or unknown) falls back to the Health Connect
+                // label — the same fallback HealthSyncWorker uses
+                // (notif_health_app_fallback, "Health Connect").
+                if (profile?.healthApp == "Samsung Health") {
+                    stringResource(R.string.prof_app_samsung)
+                } else {
+                    stringResource(R.string.prof_app_health_connect)
+                },
                 if (appKey == "Samsung Health") {
                     stringResource(R.string.prof_app_samsung)
                 } else {
@@ -2271,6 +2496,10 @@ fun ProfileScreen(navController: NavController) {
                         } else {
                             setHistoryStatus(R.string.dt2_prof_walk_delete_error)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        setHistoryStatus(R.string.dt2_prof_walk_delete_error)
                     } finally {
                         deleteWalkBusy = false
                     }
@@ -2347,6 +2576,9 @@ fun ProfileScreen(navController: NavController) {
                             else -> "import_failed"
                         }
                         if (result.isSuccess) {
+                            // Round 29 LOW-3: a new successful import
+                            // creates a fresh undo — re-enable the button.
+                            undoDone = false
                             statsVersion += 1
                             loadHistory(reset = true)
                             // Seed from the restored profile directly —
@@ -2394,17 +2626,26 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
                 }
             }
             Text(
-                text = stringResource(
-                    R.string.his_steps_fmt,
+                // R15 sweep: plurals — the step count, the minute
+                // count and the calorie count each govern their own
+                // noun. kcal is a Double, so its quantity is the
+                // ROUNDED whole number, matching formatKcal (which
+                // rounds, not truncates) — a .toInt() floor here
+                // picked the wrong plural at .5+ (R16 L-9).
+                text = pluralStringResource(
+                    R.plurals.his_steps_fmt,
+                    walk.steps,
                     formatNum(walk.steps.toLong(), arabic)
-                ) + " · " + stringResource(
-                    R.string.his_duration_min_fmt,
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_duration_min_fmt,
+                    mins,
                     formatNum(mins.toLong(), arabic)
                 ) + " · " + stringResource(
                     R.string.his_distance_fmt,
                     formatKm(km, arabic)
-                ) + " · " + stringResource(
-                    R.string.his_kcal_fmt,
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_kcal_fmt,
+                    Constants.kcalForSteps(walk.steps, weightKg).roundToInt(),
                     formatKcal(Constants.kcalForSteps(walk.steps, weightKg), arabic)
                 ),
                 style = MaterialTheme.typography.bodySmall
@@ -2445,7 +2686,7 @@ private fun formatDateTimeLocal(epochMs: Long, arabic: Boolean): String {
             TextStyle.FULL, Locale(if (arabic) "ar" else "en")
         )
         "${formatNum(dt.dayOfMonth, arabic)} $month ${formatNum(dt.year, arabic)}, " +
-            formatDisplayTime("%02d:%02d".format(dt.hour, dt.minute), arabic)
+            formatDisplayTime("%02d:%02d".format(Locale.US, dt.hour, dt.minute), arabic)
     } catch (_: Exception) {
         ""
     }
@@ -2470,6 +2711,9 @@ private fun AvatarView(uri: String?, index: Int, name: String, size: Dp) {
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
         value = withContext(Dispatchers.Default) { decodeAvatarBitmap(context, uri) }
     }
+    // R17: `bitmap` is a delegated property (produceState), so it cannot
+    // be smart-cast after the null check — copy it to a local first.
+    val bmp = bitmap
     Box(
         modifier = Modifier
             .size(size)
@@ -2478,8 +2722,8 @@ private fun AvatarView(uri: String?, index: Int, name: String, size: Dp) {
         contentAlignment = Alignment.Center
     ) {
         when {
-            bitmap != null -> Image(
-                bitmap = bitmap.asImageBitmap(),
+            bmp != null -> Image(
+                bitmap = bmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -2504,6 +2748,7 @@ private fun AvatarView(uri: String?, index: Int, name: String, size: Dp) {
 private fun AvatarPicker(
     avatarUri: String?,
     avatarIndex: Int,
+    name: String,
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onPickIllustrated: (Int) -> Unit
@@ -2518,7 +2763,7 @@ private fun AvatarPicker(
             AvatarView(
                 uri = avatarUri,
                 index = avatarIndex,
-                name = "",
+                name = name,
                 size = 56.dp
             )
             Spacer(Modifier.width(12.dp))
@@ -2589,13 +2834,23 @@ private fun copyPickedAvatarToPrivate(context: Context, uri: Uri): String? {
     // collide on the same filename and overwrite each other.
     val file = File(dir, "avatar_${System.currentTimeMillis()}_${System.nanoTime()}.jpg")
     return try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        val stream = context.contentResolver.openInputStream(uri)
+        if (stream == null) {
+            // Null stream: delete the destination file just created
+            // instead of leaving an orphan behind, matching the
+            // catch path below and the KDoc. Best effort only.
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Exception) {
+            }
+            return null
+        }
+        stream.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
+        }
         file.absolutePath
     } catch (_: Exception) {
-        // The stream was null after the file was created, or the copy
-        // threw mid-way: delete the empty/partial file instead of
+        // The copy threw mid-way: delete the empty/partial file instead of
         // leaving an orphan behind. Best effort only.
         try {
             if (file.exists()) file.delete()
@@ -2665,10 +2920,20 @@ private fun decodeAvatarBitmap(context: Context, uriString: String?, maxSize: In
 private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
     val normalised = normaliseDigits(current.trim())
     val parts = normalised.split("-")
-    val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
-    val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-    val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
+    val y = (parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)).coerceIn(1900, 2100)
+    // Clamp typed input to real ranges before the dialog: the lenient
+    // Calendar rolls month 00 / 13 and day 32 over silently, so the
+    // dialog opened on a different date than typed. Day is clamped to
+    // the typed month's real length (Feb 30 -> Feb 28/29).
+    val mRaw = parts.getOrNull(1)?.toIntOrNull() ?: 1
+    val m = mRaw.coerceIn(1, 12) - 1
+    val maxDay = Calendar.getInstance().apply {
+        set(Calendar.YEAR, y)
+        set(Calendar.MONTH, m)
+        set(Calendar.DAY_OF_MONTH, 1)
+    }.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val d = (parts.getOrNull(2)?.toIntOrNull() ?: 1).coerceIn(1, maxDay)
     DatePickerDialog(context, { _, year, month, day ->
-        onPicked("%04d-%02d-%02d".format(year, month + 1, day))
+        onPicked("%04d-%02d-%02d".format(Locale.US, year, month + 1, day))
     }, y, m, d).show()
 }

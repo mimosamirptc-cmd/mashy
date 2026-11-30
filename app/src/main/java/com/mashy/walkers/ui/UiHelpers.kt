@@ -36,6 +36,8 @@ import com.mashy.walkers.ui.theme.MashyGreen
 import kotlinx.serialization.json.Json
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -87,14 +89,38 @@ fun formatDuration(totalSec: Long, arabic: Boolean): String {
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
-    val text = if (h > 0) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    val text = if (h > 0) "%02d:%02d:%02d".format(Locale.US, h, m, s) else "%02d:%02d".format(Locale.US, m, s)
     return if (arabic) toArabicDigits(text) else text
+}
+
+/**
+ * Strictly parse an ISO yyyy-MM-dd date, or null when the text is not
+ * a real calendar date. Unlike Dates.parse (SMART: "2026-02-30"
+ * silently resolves to 2026-02-28), this rejects an impossible
+ * day-of-month — exact yyyy-MM-dd shape plus ISO_LOCAL_DATE with an
+ * explicit STRICT resolver, the same approach as
+ * Repository.isValidBackupDate (round 22 L-4), shared here because
+ * that validator is private to Repository. Never throws.
+ */
+fun parseStrictIsoDate(date: String): LocalDate? {
+    if (!Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(date)) return null
+    return try {
+        LocalDate.parse(
+            date,
+            DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT)
+        )
+    } catch (_: Exception) {
+        null
+    }
 }
 
 /** Display an ISO date ("2026-11-30") in the profile locale, e.g. "30 Nov 2026". */
 fun formatDisplayDate(isoDate: String, arabic: Boolean): String {
+    // LOW-3 (round 24): strict parse — an unparseable stored date such
+    // as "2026-02-30" must fall back to the raw string, never display
+    // as a different (resolved) date such as 28 Feb 2026.
+    val d = parseStrictIsoDate(isoDate) ?: return isoDate
     return try {
-        val d = LocalDate.parse(isoDate)
         val month = d.month.getDisplayName(TextStyle.FULL, Locale(if (arabic) "ar" else "en"))
         "${formatNum(d.dayOfMonth, arabic)} $month ${formatNum(d.year, arabic)}"
     } catch (_: Exception) {
@@ -107,7 +133,7 @@ fun formatDisplayTime(hhmm: String, arabic: Boolean): String {
     val parts = hhmm.split(":")
     val h = parts.getOrNull(0)?.toIntOrNull() ?: return hhmm
     val m = parts.getOrNull(1)?.toIntOrNull() ?: return hhmm
-    val text = "%02d:%02d".format(h, m)
+    val text = "%02d:%02d".format(Locale.US, h, m)
     return if (arabic) toArabicDigits(text) else text
 }
 

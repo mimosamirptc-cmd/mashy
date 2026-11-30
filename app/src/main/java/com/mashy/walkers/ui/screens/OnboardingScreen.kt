@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -137,7 +138,7 @@ fun OnboardingScreen(navController: NavController) {
     // Finish, once its removal has actually been saved — abandoning
     // onboarding must not delete the photo the profile still points at.
     var seededAvatarUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var obSource by rememberSaveable(saver = stepSourceSaver) { mutableStateOf(StepSource.BUILTIN) }
+    var obSource by rememberSaveable(saver = stepSourceSaver) { StepSource.BUILTIN }
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Sticky "failed" from a blocked replace-confirm (L-23, same as
@@ -166,6 +167,13 @@ fun OnboardingScreen(navController: NavController) {
 
     val arabic = language == "ar"
 
+    // P-3: system Back on steps 1-3 goes to the previous step (same as
+    // the in-app Back button) instead of popping the start destination
+    // and finishing the activity, which discarded the rememberSaveable
+    // drafts. On step 0 the handler is disabled, so system Back keeps
+    // its default behaviour (exit onboarding as before).
+    BackHandler(enabled = step > 0) { step -= 1; errorRes = null }
+
     // Seed the form from any existing profile values once, in an effect
     // keyed on the profile flow — never during composition: mutating
     // eleven state vars mid-composition is the exact pattern the
@@ -183,8 +191,14 @@ fun OnboardingScreen(navController: NavController) {
             seeded = true
             if (name.isEmpty()) name = existing.name
             if (city.isEmpty()) city = existing.city
-            goal = existing.goal
-            language = existing.language
+            // R27: normalise the seeded values exactly as the import
+            // clamps do (Repository import): a pre-round-24 hand-edited
+            // backup can hold a goal outside 3000..20000 or a language
+            // other than en/ar — re-seeding either verbatim would
+            // re-persist it at Finish and leave Profile with no
+            // language chip selected.
+            goal = existing.goal.coerceIn(3000, 20000)
+            language = if (existing.language == "en" || existing.language == "ar") existing.language else "en"
             if (avatarUri == null) avatarUri = existing.avatarUri
             avatarIndex = existing.avatarIndex
             seededAvatarUri = existing.avatarUri
@@ -538,6 +552,7 @@ fun OnboardingScreen(navController: NavController) {
                 ObAvatarPicker(
                     avatarUri = avatarUri,
                     avatarIndex = avatarIndex,
+                    name = name,
                     onPickPhoto = { photoPickerLauncher.launch("image/*") },
                     // Keep avatarIndex: removing the photo only drops
                     // the photo; the illustrated avatar is the fallback.
@@ -606,7 +621,7 @@ fun OnboardingScreen(navController: NavController) {
                 OutlinedTextField(
                     value = weightText,
                     onValueChange = {
-                        weightText = it.filter { c -> c.isDigit() }
+                        weightText = it.filter { c -> isNormalisableDigit(c) || c == '.' || c == '٫' }
                         errorRes = null
                     },
                     // Arabic-Indic digits are converted at save time (M8).
@@ -909,14 +924,29 @@ fun OnboardingScreen(navController: NavController) {
                                     // read under the lock, so the weight
                                     // fallback below still uses the
                                     // stored weight when the field is blank.
+                                    // R17: read the trimmed drafts into
+                                    // locals BEFORE the atomic save, so the
+                                    // copy call takes plain values — the
+                                    // bare `name` reference inside the
+                                    // p.copy(name = ...) argument list was
+                                    // the unresolved reference at 922 in
+                                    // run 46331179639. Same values, same
+                                    // read point, same atomic save.
+                                    val trimmedName = name.trim()
+                                    val trimmedCity = city.trim()
+                                    // R27: normalise again at save time
+                                    // (defence in depth — the seed above
+                                    // already guarantees en/ar, but this
+                                    // is the last write).
+                                    val saveLanguage = if (language == "en" || language == "ar") language else "en"
                                     repository.updateProfileAtomically { p ->
                                         p.copy(
-                                            name = name.trim(),
-                                            city = city.trim(),
+                                            name = trimmedName,
+                                            city = trimmedCity,
                                             goal = goal,
                                             weightKg = normaliseDigits(weightText).toIntOrNull()
                                                 ?: p.weightKg,
-                                            language = language,
+                                            language = saveLanguage,
                                             avatarUri = avatarUri,
                                             avatarIndex = avatarIndex,
                                             stepSource = obSource.name,
@@ -1022,6 +1052,15 @@ fun OnboardingScreen(navController: NavController) {
     }
 }
 
+/** Digits normaliseDigits actually converts: ASCII, Arabic-Indic and
+ * Extended Arabic-Indic. Any other Unicode digit (e.g. Devanagari ७
+ * U+096D) is NOT converted, so the input filters below must reject it
+ * at the door — Char.isDigit() accepts it, normaliseDigits leaves it,
+ * and toIntOrNull() then fails, blocking step 2 with a misleading
+ * ob_weight_invalid (P-1). Same helper as ProfileScreen. */
+private fun isNormalisableDigit(c: Char): Boolean =
+    c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
+
 /** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
 private fun normaliseDigits(text: String): String {
     val sb = StringBuilder()
@@ -1053,13 +1092,16 @@ private val stepSourceSaver = Saver<StepSource, String>(
 
 /** Photo (wins when set) / illustrated avatar / placeholder circle. */
 @Composable
-private fun ObAvatarView(uri: String?, index: Int, size: Dp) {
+private fun ObAvatarView(uri: String?, index: Int, name: String, size: Dp) {
     val context = LocalContext.current
     // Decoded off the main thread and downsampled: a full-resolution
     // camera photo must never be decoded on the UI thread.
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
         value = withContext(Dispatchers.Default) { decodeAvatarBitmap(context, uri) }
     }
+    // R17: `bitmap` is a delegated property (produceState), so it cannot
+    // be smart-cast after the null check — copy it to a local first.
+    val bmp = bitmap
     Box(
         modifier = Modifier
             .size(size)
@@ -1068,8 +1110,8 @@ private fun ObAvatarView(uri: String?, index: Int, size: Dp) {
         contentAlignment = Alignment.Center
     ) {
         when {
-            bitmap != null -> Image(
-                bitmap = bitmap.asImageBitmap(),
+            bmp != null -> Image(
+                bitmap = bmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1080,7 +1122,7 @@ private fun ObAvatarView(uri: String?, index: Int, size: Dp) {
                 modifier = Modifier.fillMaxSize()
             )
             else -> Text(
-                text = "?",
+                text = name.firstOrNull()?.toString() ?: "?",
                 style = MaterialTheme.typography.titleLarge
             )
         }
@@ -1094,13 +1136,14 @@ private fun ObAvatarView(uri: String?, index: Int, size: Dp) {
 private fun ObAvatarPicker(
     avatarUri: String?,
     avatarIndex: Int,
+    name: String,
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onPickIllustrated: (Int) -> Unit
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ObAvatarView(uri = avatarUri, index = avatarIndex, size = 56.dp)
+            ObAvatarView(uri = avatarUri, index = avatarIndex, name = name, size = 56.dp)
             Spacer(Modifier.width(12.dp))
             Column {
                 OutlinedButton(onClick = onPickPhoto) {
@@ -1155,13 +1198,23 @@ private fun copyPickedAvatarToPrivate(context: Context, uri: Uri): String? {
     // collide on the same filename and overwrite each other.
     val file = File(dir, "avatar_${System.currentTimeMillis()}_${System.nanoTime()}.jpg")
     return try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        val stream = context.contentResolver.openInputStream(uri)
+        if (stream == null) {
+            // Null stream: delete the destination file just created
+            // instead of leaving an orphan behind, matching the
+            // catch path below and the KDoc. Best effort only.
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Exception) {
+            }
+            return null
+        }
+        stream.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
+        }
         file.absolutePath
     } catch (_: Exception) {
-        // The stream was null after the file was created, or the copy
-        // threw mid-way: delete the empty/partial file instead of
+        // The copy threw mid-way: delete the empty/partial file instead of
         // leaving an orphan behind. Best effort only.
         try {
             if (file.exists()) file.delete()

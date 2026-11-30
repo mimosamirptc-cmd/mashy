@@ -36,7 +36,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,7 @@ import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.parseStrictIsoDate
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
@@ -105,8 +108,9 @@ fun ReportScreen(navController: NavController, period: String = "week") {
     val today = currentDate
     val todayStr = Dates.format(today)
     // rememberSaveable (L8): the year selector must survive rotation.
-    // mutableStateOf (not mutableIntStateOf): primitive states have no
-    // built-in saver, so rememberSaveable needs an explicit saver for them.
+    // mutableStateOf (not mutableIntStateOf): primitive MutableState
+    // has a built-in saver, so rememberSaveable needs no explicit
+    // saver for it.
     var year by rememberSaveable { mutableStateOf(today.year) }
     // rememberSaveable (N4): the month selector must survive rotation,
     // like the year selector above. Viewed month, Jan 2020–current month.
@@ -200,7 +204,16 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     periodEnd = minOf(periodStart.plusDays(6), today)
                 }
             }
+            // Round 25 LOW-4 residual: a bad-date row from a
+            // pre-round-22 backup (e.g. "2026-02-30") sorts inside
+            // the period window in the SQL BETWEEN. Streak.fromDailySteps
+            // filters bad dates itself, but the "any data at all" gate
+            // below sums these rows directly — an all-zero period with
+            // one bad-date row carrying steps would wrongly show a
+            // streak line under "No data". Filter Kotlin-side with
+            // the strict validator before both uses.
             val rows = repository.daysInRange(Dates.format(periodStart), Dates.format(periodEnd))
+                .filter { parseStrictIsoDate(it.date) != null }
             // Streak from the PERIOD start (periodStart), so the
             // simulation starts at the period start rather than the first
             // recorded row. Leading unrecorded days before the first
@@ -210,7 +223,11 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             // A period with no data at all —
             // or rows that are all zero steps — shows NO streak line
             // (null), not "0 days, 2 freezes left" under "No data".
-            periodStreak = if (rows.isEmpty() || rows.sumOf { it.steps } == 0) null else Streak.fromDailySteps(
+            // Round 31 residual (item 3): clamp legacy negative-steps
+            // rows to >= 0 in the gate sum too — a period whose only
+            // rows are negative must count as no data, not render a
+            // streak line under "No data".
+            periodStreak = if (rows.isEmpty() || rows.sumOf { it.steps.coerceAtLeast(0) } == 0) null else Streak.fromDailySteps(
                 rows,
                 startingFreezes = 1,
                 today = periodEnd,
@@ -476,18 +493,70 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             }
 
             // Streak line for the VIEWED period (L8) — not the current
-            // streak repeated on every period.
+            // streak repeated on every period. R16: split so each
+            // quantity governs its own noun — one count cannot select
+            // three plural forms. The freezes figure is the viewed
+            // period's own simulation (fromDailySteps starting at 1,
+            // +1 per month in the period), NOT the stored/current
+            // balance: profile.streakFreezes is the *lifetime*
+            // simulation's end balance (refreshed daily), so it is not
+            // a period figure either and is never shown here.
             periodStreak?.let { streak ->
                 Spacer(Modifier.height(24.dp))
-                Text(
-                    text = stringResource(
-                        R.string.rep_streak_line_fmt,
-                        formatNum(streak.currentStreak.toLong(), arabic),
-                        formatNum(streak.longestStreak.toLong(), arabic),
-                        formatNum(streak.freezesLeft.toLong(), arabic)
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // A3-2 (R17): periodStreak is simulated with today =
+                    // periodEnd, so on a past month/year the streak is
+                    // the streak AS OF the end of the viewed period, not
+                    // the user's live current streak. "Current streak"
+                    // is only correct when the viewed period contains
+                    // today (the week always does); otherwise label it
+                    // as the period-end streak.
+                    val isCurrentPeriod = when (selectedPeriod) {
+                        "month" -> viewedMonthYear == today.year &&
+                            viewedMonth == today.monthValue
+                        "year" -> year == today.year
+                        else -> true
+                    }
+                    Text(
+                        text = pluralStringResource(
+                            if (isCurrentPeriod) R.plurals.rep_streak_now_fmt
+                            else R.plurals.rep_streak_period_end_fmt,
+                            streak.currentStreak,
+                            formatNum(streak.currentStreak.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.rep_streak_longest_fmt,
+                            streak.longestStreak,
+                            formatNum(streak.longestStreak.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        // Reuses home_freezes_left: the freezes-left
+                        // count (0–3) selects the freeze form. Shown
+                        // even at 0, as before — 0 left at the end of
+                        // the period is itself the information.
+                        text = pluralStringResource(
+                            R.plurals.home_freezes_left,
+                            streak.freezesLeft,
+                            formatNum(streak.freezesLeft.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.rep_streak_freeze_explainer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(R.string.rep_streak_freezes_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -525,8 +594,11 @@ private fun TotalsBlock(
         // H1: rep_goal_days_fmt is %1$s/%2$s — the formatted (possibly
         // Arabic-Indic) strings must NOT be passed to %1$d, which crashed.
         Text(
-            stringResource(
-                R.string.rep_goal_days_fmt,
+            // R15 sweep: plurals — the achieved goal-days count
+            // governs (the total is the second arg).
+            pluralStringResource(
+                R.plurals.rep_goal_days_fmt,
+                goalDays,
                 formatNum(goalDays.toLong(), arabic),
                 formatNum(daysCount.toLong(), arabic)
             )
@@ -553,8 +625,10 @@ private fun BarChart(values: List<Float>, labels: List<String>, arabic: Boolean)
     val labelColorInt = labelColor.toArgb()
     Column {
         Text(
-            text = stringResource(
-                R.string.rep_max_fmt,
+            // R15 sweep: plurals — the max-steps count governs.
+            text = pluralStringResource(
+                R.plurals.rep_max_fmt,
+                max.toInt(),
                 formatNum(max.toLong(), arabic)
             ),
             style = MaterialTheme.typography.bodySmall,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +60,7 @@ import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 // latestMessages returns at most this many; "Load earlier" only makes sense
@@ -122,6 +127,24 @@ fun ChatScreen(
     // composition can never clear the restored flag — see pendingSendText
     // below and the reconciliation in reloadNow.)
     var sending by rememberSaveable(chatId, isGroup) { mutableStateOf(false) }
+    // B-2 (round 15): whether the 1:1 walker of this chat is blocked.
+    // Group chats never set it (blocking a member does not block the
+    // group). Read live from the DB, not from the members dialog list —
+    // the dialog filters blocked walkers out, so it cannot report them.
+    // While true the Send button is disabled and a notice explains why;
+    // sendMessage refuses the send as a second guard.
+    var isWalkerBlocked by remember(chatId, isGroup) { mutableStateOf(false) }
+    // A2-2: first-read latch for the flag above. The flag starts false
+    // and the first read is async (LaunchedEffect below), so on first
+    // entry to a blocked walker's chat the input and Send were briefly
+    // enabled — a fast tap then failed with a generic chat_send_error
+    // instead of the blocked notice (no message was ever stored:
+    // sendMessage returns -1 for a blocked send). Until this latch is
+    // set, the input and Send stay disabled; it is set on completion
+    // of the first read, success or failure (a failure leaves the last
+    // value, and sendMessage still refuses a blocked send if the flag
+    // is stale). Keyed like the flag, so a chat switch resets both.
+    var blockedReadDone by remember(chatId, isGroup) { mutableStateOf(false) }
     // Text + start time of a send whose callback may belong to a dead
     // composition (rotation mid-send): the new composition reconciles
     // against the loaded messages — a matching own message means the send
@@ -360,7 +383,9 @@ fun ChatScreen(
     // the text is restored for retry and the error shown. In the normal
     // path the callback clears `sending` first and this effect restarts
     // with sending == false, so it never fires. (While this waits, the
-    // input stays empty, so no second tap can duplicate the message.)
+    // input stays enabled — only the Send button is disabled — so the
+    // user may type a new draft; a restore below must not overwrite it,
+    // and no second tap can duplicate the message while `sending`.)
     LaunchedEffect(sending, pendingSendText) {
         if (!sending) return@LaunchedEffect
         val pending = pendingSendText ?: return@LaunchedEffect
@@ -382,7 +407,13 @@ fun ChatScreen(
                 if (sending && pendingSendText == pending) {
                     val stillAbsent = messages.none { it.sender == "me" && it.text == pending && it.time >= pendingSendAt }
                     if (stillAbsent) {
-                        input = pending
+                        // Restore only into an empty input: the field
+                        // stays enabled while sending, so the user may
+                        // have typed a new draft during the grace
+                        // window — that draft must survive. The pending
+                        // text is then unrecoverable for retry; the
+                        // failure is still shown below.
+                        if (input.isEmpty()) input = pending
                         sendError = "failed"
                         pendingSendText = null
                         sending = false
@@ -401,7 +432,8 @@ fun ChatScreen(
     // callback clears `sending` first and this never fires. When it
     // does fire, the send never resolved, so it is a failure, not a
     // silent clear: the pending text (if any) is restored into the
-    // input for retry and the send error is shown — after one last
+    // input for retry — only if the input is still empty, so a draft
+    // typed meanwhile survives — and the send error is shown — after one last
     // re-read, so a slow insert that landed after the grace reloads
     // does not get restored and re-sent as a duplicate.
     LaunchedEffect(sending) {
@@ -414,7 +446,11 @@ fun ChatScreen(
                 if (sending && pendingSendText == pending) {
                     val landed = messages.any { it.sender == "me" && it.text == pending && it.time >= pendingSendAt }
                     if (!landed) {
-                        input = pending
+                        // Same guard as the 2.5 s grace effect above:
+                        // restore only into an empty input, so a draft
+                        // typed during the 8 s window survives. The
+                        // failure is still shown below.
+                        if (input.isEmpty()) input = pending
                         sendError = "failed"
                         pendingSendText = null
                     }
@@ -481,6 +517,51 @@ fun ChatScreen(
         }
     }
 
+    // B-2 (round 15): refresh the blocked flag on chat change and
+    // whenever the members dialog opens or closes — blocking happens
+    // in that dialog, and unblocking happens in Profile, so the flag
+    // must be re-read when returning to this chat, not only at first
+    // composition. A load failure leaves the last value in place: the
+    // UI guard is best-effort, and sendMessage still refuses a
+    // blocked send if the flag is stale.
+    LaunchedEffect(chatId, isGroup, showMembers) {
+        if (isGroup) {
+            isWalkerBlocked = false
+            // No read is needed for groups (never blocked) — the latch
+            // is complete at once, so the input is never gated on it.
+            blockedReadDone = true
+            return@LaunchedEffect
+        }
+        try {
+            isWalkerBlocked = features.isBlocked(chatId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        // A2-2: first blocked-read complete (success or failure — see
+        // the latch declaration). The ON_RESUME re-read below does not
+        // touch the latch: it is a refresh, not the first read.
+        blockedReadDone = true
+    }
+
+    // L-8 (round 16): same ON_RESUME re-read BuddyScreen uses — the
+    // effect above only re-reads on chat change / dialog open-close, so
+    // a Profile unblock while this screen is in the back stack would
+    // leave a stale-true flag (and a disabled Send) after returning.
+    // Unreachable today (no Profile deep link from Chat), but one nav
+    // change away. A load failure leaves the last value in place.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            if (isGroup) return@launch
+            try {
+                isWalkerBlocked = features.isBlocked(chatId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Header with back (+ members info for group chats, and
         // block/report info for 1:1 chats — A2-10: the Info button
@@ -513,7 +594,11 @@ fun ChatScreen(
         when {
             loading && messages.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.chat_loading))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(stringResource(R.string.chat_loading))
+                    }
                 }
             }
             messages.isEmpty() && loadError.isNotBlank() -> {
@@ -663,6 +748,15 @@ fun ChatScreen(
 
         // Input + Send
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+            // B-2 (round 15): the chat stays open after a block — it is
+            // not auto-closed and the conversation is not deleted — but
+            // sending is disabled, with this notice saying why.
+            if (!isGroup && isWalkerBlocked) {
+                ErrorText(
+                    stringResource(R.string.chat_blocked_notice),
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -681,12 +775,33 @@ fun ChatScreen(
                     },
                     label = { Text(stringResource(R.string.chat_type_message)) },
                     modifier = Modifier.weight(1f),
+                    // L-5 (round 16): disabled when blocked — typing
+                    // into an editable field and then hitting a
+                    // disabled Send gave no feedback. The persistent
+                    // blocked notice above the input explains why.
+                    // A2-2: disabled until the first blocked-read lands
+                    // (blockedReadDone) — before it, isWalkerBlocked is
+                    // still its false initial value for a blocked walker.
+                    enabled = (isGroup || blockedReadDone) && (isGroup || !isWalkerBlocked),
                     singleLine = false,
                     maxLines = 4
                 )
+                // ND-2 (round 18): spinner while the first blocked-read
+                // latch is pending (1:1 chats only — groups set the
+                // latch at once), so the briefly disabled input reads
+                // as loading, not frozen. It disappears exactly when
+                // blockedReadDone sets.
+                if (!isGroup && !blockedReadDone) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(start = 8.dp))
+                }
                 IconButton(
                     onClick = {
                         if (sending) return@IconButton
+                        // B-2 (round 15): belt-and-braces with `enabled`
+                        // below — a block landing between composition and
+                        // tap must not send either; sendMessage refuses
+                        // it too if this guard is somehow stale.
+                        if (!isGroup && isWalkerBlocked) return@IconButton
                         val text = input.trim()
                         if (text.isBlank()) {
                             sendError = "blank"
@@ -709,12 +824,28 @@ fun ChatScreen(
                             if (id <= 0) {
                                 // The message was NOT stored: honest
                                 // failure, input restored so it can be
-                                // retried.
+                                // retried — but only into an empty input:
+                                // the field stays enabled while sending,
+                                // so the user may have typed a new draft
+                                // mid-send and that must survive. The
+                                // failure is still shown below.
                                 pendingSendText = null
-                                input = text
+                                if (input.isEmpty()) input = text
                                 sendError = "failed"
                             } else {
                                 pendingSendText = null
+                                // L-2 (round 22): a late success after a
+                                // grace restore (2.5 s / 8 s effects above)
+                                // left the restored sent text in the input:
+                                // the callback cleared pendingSendText and
+                                // reloaded but never cleared `input`, so a
+                                // re-tap would duplicate the message. Clear
+                                // it only when it still holds exactly the
+                                // sent text — never unconditionally: the
+                                // input is NOT disabled while sending, so
+                                // the user may have typed a new draft
+                                // during the send, and that must survive.
+                                if (input == text) input = ""
                                 sendError = ""
                                 reload()
                                 // App-scoped, not this screen's scope: the
@@ -729,7 +860,10 @@ fun ChatScreen(
                             }
                         }
                     },
-                    enabled = !sending
+                    // A2-2: same first-read gate as the input above — a
+                    // fast Send tap before the read lands must not fail
+                    // with a generic error for a blocked walker.
+                    enabled = !sending && (isGroup || blockedReadDone) && !isWalkerBlocked
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
                 }
@@ -757,13 +891,30 @@ fun ChatScreen(
                 // restored now, so this is no longer latent).
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     when {
-                        membersLoading -> Text(stringResource(R.string.chat_loading))
+                        membersLoading -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                Text(stringResource(R.string.chat_loading))
+                            }
+                        }
                         membersError -> {
                             ErrorText(stringResource(R.string.chat_load_error))
                             TextButton(onClick = { membersRetryNonce++ }) {
                                 Text(stringResource(R.string.retry))
                             }
                         }
+                        // L-4 (round 16): a blocked 1:1 walker is
+                        // filtered out of `members`, so the empty list
+                        // used to render "No members yet" — with no
+                        // unblock affordance or explanation — right
+                        // after blocking inside this very dialog. Show
+                        // the blocked state instead; the walker is
+                        // unblocked in Profile. Nothing is auto-unblocked
+                        // or auto-closed here.
+                        !isGroup && isWalkerBlocked -> Text(stringResource(R.string.chat_blocked_walker))
                         members.isEmpty() -> Text(stringResource(R.string.chat_no_members))
                     }
                     // A failed block/report is visible, never silent: the
@@ -808,6 +959,14 @@ fun ChatScreen(
                                         members = members.filter { it.id != member.id }
                                         memberActionError = false
                                         memberNotice = "block:${member.name}"
+                                        // B-2 (round 15): a 1:1 block must
+                                        // disable Send at once — the dialog
+                                        // sits over the chat, and the user
+                                        // must not keep messaging someone
+                                        // they just blocked. (The
+                                        // LaunchedEffect above re-reads the
+                                        // flag when the dialog closes too.)
+                                        if (!isGroup && member.id == chatId) isWalkerBlocked = true
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (_: Exception) {

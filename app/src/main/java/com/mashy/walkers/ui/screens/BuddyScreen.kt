@@ -3,8 +3,10 @@ package com.mashy.walkers.ui.screens
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +55,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,7 +68,7 @@ import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
-import com.mashy.walkers.data.CancelRequestResult
+import com.mashy.walkers.data.MashyFeatures.CancelRequestResult
 import com.mashy.walkers.data.WalkRequestEntity
 import com.mashy.walkers.data.WalkerEntity
 import com.mashy.walkers.service.TrackingService
@@ -79,10 +86,15 @@ import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
+
+// T-1 (round 16): past-requests archive page size — the cap used by
+// archived.take(...) / size checks and the "N more" note in both tabs.
+private const val ARCHIVE_PAGE_SIZE = 50
 
 @Composable
 fun BuddyScreen(navController: NavController) {
@@ -92,7 +104,17 @@ fun BuddyScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
 
     val profile by repository.profileFlow().collectAsState(initial = null)
-    val walkers by features.walkersFlow().collectAsState(initial = emptyList())
+    // ND-3 (round 18): the walker list starts as null until Room emits
+    // the real list — collectAsState(initial = emptyList()) made the
+    // initial placeholder indistinguishable from a genuinely empty
+    // table, so an empty table never re-fired the entry effect and
+    // blockedLoaded never set (header + tabs + a permanently blank
+    // list, no "no walkers" text). A null initial value is a distinct
+    // "not loaded yet" state: the first real emission — empty or not —
+    // flips it and triggers the refresh/latch below.
+    var walkersState by remember { mutableStateOf<List<WalkerEntity>?>(null) }
+    LaunchedEffect(Unit) { features.walkersFlow().collect { walkersState = it } }
+    val walkers: List<WalkerEntity> = walkersState ?: emptyList()
     val routes by features.routesFlow().collectAsState(initial = emptyList())
     // Live list: a planned acceptance landing ~20 s later appears without
     // leaving the tab (previously the list was loaded once and frozen).
@@ -104,6 +126,18 @@ fun BuddyScreen(navController: NavController) {
     // into the list, tappable, until refresh() recompletes. The Set is
     // derived for lookups.
     var blockedIdList by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // A2-2: first-read latch for the list above. It starts empty and
+    // is only populated when refresh() completes (async), so on first
+    // entry a blocked walker's card was briefly visible and tappable.
+    // Until this latch is set, visibleWalkers below is empty and the
+    // "no walkers" text is suppressed (QuickTab) — a blank list area,
+    // never a false empty state and never a tappable blocked card. Set
+    // on completion of the first read, success or failure: a failure
+    // already shows buddy_load_error, and a permanently hidden list on
+    // a transient DB failure would be worse than the pre-fix fallback
+    // (last-known list). Saveable like the list, so rotation keeps the
+    // latch with the list it guards.
+    var blockedLoaded by rememberSaveable { mutableStateOf(false) }
     // Plain derived value (recomputed on every recomposition): a local
     // property cannot have a custom getter in Kotlin — `val x get() = ...`
     // inside a function body is a compile error ("Unexpected tokens" at
@@ -157,6 +191,9 @@ fun BuddyScreen(navController: NavController) {
                 touchBanners()
             } finally {
                 refreshBusy = false
+                // A2-2: first blocked-read complete (see the latch
+                // declaration) — success or failure.
+                blockedLoaded = true
             }
         }
     }
@@ -165,25 +202,35 @@ fun BuddyScreen(navController: NavController) {
     // LaunchedEffect(walkers) both fired on first composition, so every
     // entry ran refresh() twice — and each refresh runs the sweeper (page
     // scans + per-candidate walk scans) plus one isBlocked query per
-    // walker. The walkers-keyed effect is the one to keep: it also
-    // re-runs when the walker list changes later. The isNotEmpty guard
-    // keeps the initial emptyList() emission (collectAsState initial)
-    // from triggering a wasted refresh before the real list arrives.
-    LaunchedEffect(walkers) { if (walkers.isNotEmpty()) refresh() }
+    // walker. ND-3 (round 18): this effect is keyed on walkersState,
+    // not walkers — the null initial value means "not loaded yet", so
+    // the first real emission triggers refresh() even when the table
+    // is empty (an empty list is a valid loaded state: refresh()'s
+    // finally sets blockedLoaded and QuickTab then shows the proper
+    // "no walkers" text). It also re-runs when the list changes later.
+    // The old isNotEmpty guard on walkers could not tell the initial
+    // emptyList() placeholder from a genuinely empty table.
+    LaunchedEffect(walkersState) { if (walkersState != null) refresh() }
 
     // Blocking from a chat changes no walker row, so the walker-list
     // effect above never re-fires — a walker blocked from ChatScreen's
     // members dialog used to stay visible (and tappable) here until a
     // manual Refresh. Re-read just the blocked ids on every resume:
-    // cheap (one isBlocked query per walker), no sweeper re-run, and
-    // guarded so an empty walker list never wipes the known list.
+    // cheap (one isBlocked query per walker), no sweeper re-run. ND-3
+    // (round 18): the guard is now "real list not in yet"
+    // (walkersState == null), not "list is empty" — an empty real
+    // table is a valid loaded state, so the re-read runs and sets the
+    // latch (and clears a stale blocked list) even with no walkers.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
-            if (walkers.isEmpty()) return@launch
+            if (walkersState == null) return@launch
             try {
                 blockedIdList = walkers.mapNotNull { w ->
                     if (features.isBlocked(w.id)) w.id else null
                 }
+                // A2-2: this re-read is also a completed blocked-read —
+                // if it lands before refresh()'s, the list is known.
+                blockedLoaded = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -264,9 +311,17 @@ fun BuddyScreen(navController: NavController) {
         }
     }
 
-    val visibleWalkers = walkers
-        .filter { it.id !in blockedIds }
-        .sortedBy { it.distanceKm }
+    // A2-2: until the first blocked-read lands, no walker is shown at
+    // all — an unfiltered list would briefly show (and let the user tap)
+    // blocked walkers. The empty list also suppresses QuickTab's
+    // "no walkers" text until the latch is set (see QuickTab).
+    val visibleWalkers = if (blockedLoaded) {
+        walkers
+            .filter { it.id !in blockedIds }
+            .sortedBy { it.distanceKm }
+    } else {
+        emptyList()
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -295,6 +350,7 @@ fun BuddyScreen(navController: NavController) {
             QuickTab(
                 arabic = arabic,
                 walkers = visibleWalkers,
+                blockedLoaded = blockedLoaded,
                 requests = requests,
                 routes = routes,
                 onRefresh = { refresh() },
@@ -343,6 +399,7 @@ fun BuddyScreen(navController: NavController) {
 private fun QuickTab(
     arabic: Boolean,
     walkers: List<WalkerEntity>,
+    blockedLoaded: Boolean,
     requests: List<WalkRequestEntity>,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
@@ -389,6 +446,11 @@ private fun QuickTab(
     var sentFallbackOn by rememberSaveable { mutableStateOf(true) }
     var sentFallbackDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
     var sentFallbackTime by rememberSaveable { mutableStateOf("18:00") }
+    // L-7 (round 16): the B-3 (round 15) fallback-duration snapshot
+    // state was deleted — it was set at send time and never read
+    // anywhere (the round-15 claim that stale-clear/banners read it
+    // was false). The send's duration still reaches createWalkNow via
+    // the local send value below, not via a snapshot state.
     var sendResult by rememberSaveable { mutableStateOf("") }
     // Saveable: an error set before a rotation must survive it — a
     // plain remember used to drop the banner on rotation.
@@ -643,7 +705,7 @@ private fun QuickTab(
                                     selected = fallbackDurationMin == mins,
                                     onClick = { fallbackDurationMin = mins },
                                     label = {
-                                        Text(stringResource(R.string.buddy_duration_min, formatNum(mins, arabic)))
+                                        Text(pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)))
                                     }
                                 )
                             }
@@ -680,22 +742,34 @@ private fun QuickTab(
                             sendInFlight = true
                             sendStartedAt = System.currentTimeMillis()
                             // A2-8: snapshot the send's picker values
-                            // now, before the coroutine runs.
-                            sentRangeKm = rangeKm
-                            sentFallbackOn = fallbackOn
-                            sentFallbackDate = fallbackDate
-                            sentFallbackTime = fallbackTime
+                            // now, before the coroutine runs. B-3 (round
+                            // 15): capture them into locals FIRST and
+                            // snapshot the same locals — the launch below
+                            // must send with the tapped values, not
+                            // whatever the live pickers say when the
+                            // coroutine starts (a picker change landing in
+                            // between would send with the new values
+                            // while the banners report the old snapshot).
+                            val sendRangeKm = rangeKm
+                            val sendFallbackOn = fallbackOn
+                            val sendFallbackDate = fallbackDate
+                            val sendFallbackTime = fallbackTime
+                            val sendFallbackDurationMin = fallbackDurationMin
+                            sentRangeKm = sendRangeKm
+                            sentFallbackOn = sendFallbackOn
+                            sentFallbackDate = sendFallbackDate
+                            sentFallbackTime = sendFallbackTime
                             sendResult = ""
                             sendError = ""
                             scope.launch {
                                 try {
                                     val result = features.createWalkNow(
-                                        rangeKm = rangeKm,
-                                        fallbackEnabled = fallbackOn,
-                                        fallbackDate = if (fallbackOn) fallbackDate else null,
-                                        fallbackTime = if (fallbackOn) fallbackTime else null,
+                                        rangeKm = sendRangeKm,
+                                        fallbackEnabled = sendFallbackOn,
+                                        fallbackDate = if (sendFallbackOn) sendFallbackDate else null,
+                                        fallbackTime = if (sendFallbackOn) sendFallbackTime else null,
                                         context = context,
-                                        fallbackDurationMin = fallbackDurationMin
+                                        fallbackDurationMin = sendFallbackDurationMin
                                     )
                                     // The fallback returns the NEW PLANNED request (status
                                     // OPEN), not the cancelled NOW request — so "scheduled"
@@ -850,7 +924,26 @@ private fun QuickTab(
                 fontWeight = FontWeight.Bold
             )
         }
-        if (walkers.isEmpty()) {
+        // A2-2: while the first blocked-read has not landed, the walker
+        // list is deliberately empty (see BuddyScreen) — that is "not
+        // loaded yet", not "no walkers nearby", so the empty text stays
+        // hidden until the latch is set.
+        // ND-2 (round 18): a spinner + "Loading…" in the same spot, so
+        // the brief blank window reads as loading, not frozen. It
+        // disappears exactly when blockedLoaded sets: spinner while
+        // !blockedLoaded, empty text only once blockedLoaded is true.
+        if (!blockedLoaded) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.loading))
+                }
+            }
+        }
+        if (walkers.isEmpty() && blockedLoaded) {
             item { Text(stringResource(R.string.buddy_no_walkers)) }
         }
         items(walkers, key = { it.id }) { walker ->
@@ -886,7 +979,7 @@ private fun QuickTab(
                             }
                         }
                         if (archiveExpanded) {
-                            archived.take(50).forEach { req ->
+                            archived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 // Localised kind label — never the raw enum
                                 // ("NOW"/"PLANNED") in the UI.
                                 val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
@@ -901,8 +994,8 @@ private fun QuickTab(
                                 } else ""
                                 Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area} · $kindLabel$statusLabel")
                             }
-                            if (archived.size > 50) {
-                                Text(stringResource(R.string.buddy_archive_more, formatNum(50, arabic)))
+                            if (archived.size > ARCHIVE_PAGE_SIZE) {
+                                Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
                             }
                         }
                     }
@@ -1115,7 +1208,7 @@ private fun AcceptedRequestCard(
                 // commitment — shown on the card, never hidden.
                 Text(
                     text = "${stringResource(R.string.buddy_schedule_duration)}: ${
-                        stringResource(R.string.buddy_duration_min, formatNum(request.durationMin, arabic))
+                        pluralStringResource(R.plurals.buddy_duration_min, request.durationMin, formatNum(request.durationMin, arabic))
                     }",
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1128,7 +1221,18 @@ private fun AcceptedRequestCard(
                     fontWeight = FontWeight.Bold
                 )
                 meetingPoints.forEach { route ->
-                    Text("• ${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onSurface,
+                                    CircleShape
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                    }
                 }
             } else if (suggestedRoutes.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1138,7 +1242,18 @@ private fun AcceptedRequestCard(
                     fontWeight = FontWeight.Bold
                 )
                 suggestedRoutes.forEach { route ->
-                    Text("• ${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onSurface,
+                                    CircleShape
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1359,7 +1474,7 @@ private fun CompletedRequestCard(
                         ) {
                             Icon(
                                 Icons.Filled.Star,
-                                contentDescription = "$star",
+                                contentDescription = formatNum(star, arabic),
                                 tint = if (star <= selectedStars) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1400,8 +1515,11 @@ private fun WalkerCard(
             Text(walker.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("${walker.area} · ${stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))}")
             Text(
-                stringResource(
-                    R.string.buddy_total_walked,
+                // R15 sweep: plurals — the lifetime step total governs;
+                // toInt is safe: a lifetime total cannot reach 2^31.
+                pluralStringResource(
+                    R.plurals.buddy_total_walked,
+                    lifetimeSteps.toInt(),
                     formatNum(lifetimeSteps, arabic),
                     formatKm(lifetimeSteps * Constants.KM_PER_STEP, arabic)
                 ),
@@ -1410,8 +1528,11 @@ private fun WalkerCard(
             if (walker.ratingCount > 0) {
                 // Profile locale, never the device locale: format with
                 // Locale.US first, then convert digits for Arabic.
+                // R33: toArabicDigits converts digits only, so the Latin
+                // decimal point must become ٫ first — same as formatKm —
+                // or Arabic renders "٤.٥" instead of "٤٫٥".
                 val ratingText = "%.1f".format(Locale.US, walker.rating)
-                    .let { if (arabic) toArabicDigits(it) else it }
+                    .let { if (arabic) toArabicDigits(it.replace('.', '٫')) else it }
                 Text(
                     stringResource(
                         R.string.buddy_rating,
@@ -1642,7 +1763,7 @@ private fun ScheduledTab(
                                 selected = durationMin == mins,
                                 onClick = { durationMin = mins },
                                 label = {
-                                    Text(stringResource(R.string.buddy_duration_min, formatNum(mins, arabic)))
+                                    Text(pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)))
                                 }
                             )
                         }
@@ -1680,12 +1801,21 @@ private fun ScheduledTab(
                             publishInFlight = true
                             publishStartedAt = System.currentTimeMillis()
                             // A2-8: snapshot the publish's date/time now.
-                            publishedDate = date
-                            publishedTime = time
+                            // B-3 (round 15): capture all four picker
+                            // values into locals FIRST and snapshot the
+                            // same locals — the launch below must publish
+                            // with the tapped values, not whatever the
+                            // live pickers say when the coroutine starts.
+                            val publishDate = date
+                            val publishTime = time
+                            val publishDurationMin = durationMin
+                            val publishRangeKm = rangeKm
+                            publishedDate = publishDate
+                            publishedTime = publishTime
                             publishResult = ""
                             scope.launch {
                                 try {
-                                    features.createPlanned(date, time, durationMin, rangeKm, context)
+                                    features.createPlanned(publishDate, publishTime, publishDurationMin, publishRangeKm, context)
                                     publishResult = "ok"
                                     onRefresh()
                                 } catch (e: IllegalArgumentException) {
@@ -1775,7 +1905,7 @@ private fun ScheduledTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        stringResource(R.string.buddy_duration_min, formatNum(req.durationMin, arabic)),
+                        pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(stringResource(R.string.buddy_waiting))
@@ -1812,7 +1942,7 @@ private fun ScheduledTab(
                             }
                         }
                         if (archiveExpanded) {
-                            archived.take(50).forEach { req ->
+                            archived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 // Expired rows are labelled so they are not
                                 // confused with user-cancelled ones.
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
@@ -1820,8 +1950,8 @@ private fun ScheduledTab(
                                 } else ""
                                 Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}$statusLabel")
                             }
-                            if (archived.size > 50) {
-                                Text(stringResource(R.string.buddy_archive_more, formatNum(50, arabic)))
+                            if (archived.size > ARCHIVE_PAGE_SIZE) {
+                                Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
                             }
                         }
                     }
@@ -1890,13 +2020,19 @@ private fun isPastSlot(date: String, time: String): Boolean {
     }
 }
 
+// ND-1 (round 18): both pickers emit machine-readable ISO values
+// (yyyy-MM-dd / HH:mm) that Dates.parse / Dates.minutesOf read as
+// ASCII-only, so the digits must be locale-independent: Locale.US in
+// both .format calls, like formatNum/formatKm already do. Without it
+// an Arabic-default-locale device emits Arabic-Indic digits
+// ("٢٠٢٦-١٢-٠١" / "١٨:٠٠"), misread as past / immediately expired.
 private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
     val parts = current.split("-")
     val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
     val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
     val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
     DatePickerDialog(context, { _, year, month, day ->
-        onPicked("%04d-%02d-%02d".format(year, month + 1, day))
+        onPicked("%04d-%02d-%02d".format(Locale.US, year, month + 1, day))
     }, y, m, d).show()
 }
 
@@ -1905,6 +2041,6 @@ private fun showTimePicker(context: Context, current: String, onPicked: (String)
     val h = parts.getOrNull(0)?.toIntOrNull() ?: 18
     val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
     TimePickerDialog(context, { _, hour, minute ->
-        onPicked("%02d:%02d".format(hour, minute))
+        onPicked("%02d:%02d".format(Locale.US, hour, minute))
     }, h, m, true).show()
 }

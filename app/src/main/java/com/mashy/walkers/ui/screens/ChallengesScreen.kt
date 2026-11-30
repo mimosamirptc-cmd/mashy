@@ -28,7 +28,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -36,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +49,7 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.parseStrictIsoDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -83,6 +84,13 @@ fun ChallengesScreen(navController: NavController) {
     var customTarget by remember { mutableStateOf("") }
     var formErrorRes by remember { mutableStateOf<Int?>(null) }
     var formErrorArg by remember { mutableStateOf("") }
+    // R15 sweep: the plural quantity for a form error, when its
+    // resource is a <plurals> (ch_create_too_many_days/steps_fmt).
+    // Null for plain-string errors - the render below only calls
+    // pluralStringResource when this is non-null, so a stale value
+    // here would crash on a <string> resource. Cleared at every
+    // site that clears or sets formErrorRes to a plain string.
+    var formErrorQty by remember { mutableStateOf<Int?>(null) }
     var formStatus by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -90,7 +98,7 @@ fun ChallengesScreen(navController: NavController) {
     // bool (same shape as groupErrorIds) — with one bool, one preset's
     // success cleared another preset's join failure. Each error renders
     // under its own preset row below.
-    val presetErrorKeys = remember { mutableStateSetOf<String>() }
+    val presetErrorKeys = remember { mutableStateOf(setOf<String>()) }
     // Presets currently joining: a SET, not a single id (same shape as
     // CommunityScreen's busyGroupIds) — with one id, tapping Join on a
     // second preset overwrote the first's busy flag, and the first
@@ -98,7 +106,7 @@ fun ChallengesScreen(navController: NavController) {
     // was still in flight, allowing a double-tap duplicate insert
     // (createChallenge upserts with a generated id, and the dedupe read
     // the not-yet-updated list).
-    val busyPresetKeys = remember { mutableStateSetOf<String>() }
+    val busyPresetKeys = remember { mutableStateOf(setOf<String>()) }
     var refreshError by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ChallengeEntity?>(null) }
     // Challenges whose delete failed: a SET of ids (A3-D3, same shape
@@ -107,14 +115,16 @@ fun ChallengesScreen(navController: NavController) {
     // challenge stayed in the list with its error hidden. Each error
     // renders under its own card below, and one challenge's delete
     // success clears only its own entry.
-    val deleteErrorChallengeIds = remember { mutableStateSetOf<Long>() }
+    val deleteErrorChallengeIds = remember { mutableStateOf(setOf<Long>()) }
     // Challenges currently being deleted: a SET, not a single id — two
     // overlapping deletes must each hold their own indication (same
     // shape as CommunityScreen's deletingPostIds).
-    val deletingChallengeIds = remember { mutableStateSetOf<Long>() }
+    val deletingChallengeIds = remember { mutableStateOf(setOf<Long>()) }
     // Goal days already banked this month (A3-D2): days from month-start
     // up to yesterday on which the daily goal was met. Null while not
-    // yet loaded — the impossible gate below counts it as 0 until then.
+    // yet loaded — the impossible gate below stays hidden until the
+    // count lands (R15 C-3), so a reachable preset never flashes as
+    // impossible while loading.
     var bankedGoalDays by remember { mutableStateOf<Int?>(null) }
     var thisWeekSteps by remember { mutableStateOf<Int?>(null) }
     var lastWeekSteps by remember { mutableStateOf<Int?>(null) }
@@ -158,8 +168,9 @@ fun ChallengesScreen(navController: NavController) {
     // inside (refreshWeekComparison's pattern) so a resume across
     // midnight lands in the right month. On the 1st there is no earlier
     // day in the month, so banked is 0. A load failure keeps the
-    // previous value (null = 0 in the gate), so the gate falls back to
-    // the old days-remaining-only check instead of hiding Join.
+    // previous value; null on first load hides the gate (R15 C-3),
+    // so Join stays available instead of wrongly disabling a
+    // reachable preset.
     suspend fun refreshBankedGoalDays() {
         val now = Dates.todayLocalDate()
         val start = Dates.monthStart(now)
@@ -168,35 +179,47 @@ fun ChallengesScreen(navController: NavController) {
             return
         }
         try {
+            // Round 25 LOW-4 residual: a bad-date row from a
+            // pre-round-22 backup (e.g. "2026-02-30") sorts inside
+            // the month window in the SQL BETWEEN and would inflate
+            // the banked-goal-days count — the same per-day goal test
+            // refreshChallengeProgress uses. Filter Kotlin-side with
+            // the strict validator before counting.
             val rows = repository.daysInRange(
                 Dates.format(start),
                 Dates.format(now.minusDays(1))
-            )
-            bankedGoalDays = rows.count { it.steps >= it.goal }
+            ).filter { parseStrictIsoDate(it.date) != null }
+            // A legacy row can carry goal <= 0 (pre-round-24
+            // hand-edited backup; no backfill) — 0 >= 0 must not
+            // count as a banked goal day, so require a positive goal.
+            bankedGoalDays = rows.count { it.goal > 0 && it.steps >= it.goal }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            // Keep the previous value (null on first load = 0 in gate).
+            // Keep the previous value (null on first load hides the gate).
         }
     }
 
     // Delete one challenge (A3-D4): shared by the Delete-confirm sheet
     // and the inline Retry on a failed card, so retry re-attempts the
     // delete directly without Delete + confirm again. The synchronous
-    // add() guard (M-10 shape) makes a same-frame second tap return
+    // contains guard (M-10 shape) makes a same-frame second tap return
     // before launching a second delete for the same challenge. Success
     // clears only this challenge's error entry (A3-D3); failure adds
     // only this challenge's id, so other cards' errors survive.
     fun deleteChallengeNow(id: Long) {
-        if (!deletingChallengeIds.add(id)) return
+        if (id in deletingChallengeIds.value) return
+        deletingChallengeIds.value += id
         scope.launch {
             try {
                 features.deleteChallenge(id)
-                deleteErrorChallengeIds -= id
+                deleteErrorChallengeIds.value -= id
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                deleteErrorChallengeIds += id
+                deleteErrorChallengeIds.value += id
             } finally {
-                deletingChallengeIds -= id
+                deletingChallengeIds.value -= id
             }
         }
     }
@@ -309,28 +332,42 @@ fun ChallengesScreen(navController: NavController) {
                     color = MaterialTheme.colorScheme.error
                 )
             } else {
-                Text(stringResource(R.string.common_loading))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.common_loading))
+                }
             }
         } else {
             val diff = thisWeekSteps!! - lastWeekSteps!!
             Text(
                 text = stringResource(R.string.ch_compare_this_week) + ": " +
-                    formatNum(thisWeekSteps!!.toLong(), arabic) + " " +
-                    stringResource(R.string.common_steps)
+                    pluralStringResource(
+                        R.plurals.common_steps_fmt,
+                        thisWeekSteps!!,
+                        formatNum(thisWeekSteps!!.toLong(), arabic)
+                    )
             )
             Text(
                 text = stringResource(R.string.ch_compare_last_week) + ": " +
-                    formatNum(lastWeekSteps!!.toLong(), arabic) + " " +
-                    stringResource(R.string.common_steps)
+                    pluralStringResource(
+                        R.plurals.common_steps_fmt,
+                        lastWeekSteps!!,
+                        formatNum(lastWeekSteps!!.toLong(), arabic)
+                    )
             )
             Text(
                 text = when {
-                    diff > 0 -> stringResource(
-                        R.string.ch_compare_more_fmt,
+                    diff > 0 -> pluralStringResource(
+                        R.plurals.ch_compare_more_fmt,
+                        diff,
                         formatNum(diff.toLong(), arabic)
                     )
-                    diff < 0 -> stringResource(
-                        R.string.ch_compare_less_fmt,
+                    diff < 0 -> pluralStringResource(
+                        R.plurals.ch_compare_less_fmt,
+                        -diff,
                         formatNum((-diff).toLong(), arabic)
                     )
                     else -> stringResource(R.string.ch_compare_same)
@@ -360,8 +397,10 @@ fun ChallengesScreen(navController: NavController) {
             style = MaterialTheme.typography.labelLarge
         )
         for (target in weeklyPresets) {
-            val title = stringResource(
-                R.string.ch_preset_weekly_fmt,
+            // R15 sweep: plurals — the preset step target governs.
+            val title = pluralStringResource(
+                R.plurals.ch_preset_weekly_fmt,
+                target,
                 formatNum(target.toLong(), arabic)
             )
             // Language-independent stored title (H6, same approach as the
@@ -379,17 +418,18 @@ fun ChallengesScreen(navController: NavController) {
             PresetRow(
                 title = title,
                 joined = already,
-                busy = presetKey in busyPresetKeys,
-                showError = presetKey in presetErrorKeys,
+                busy = presetKey in busyPresetKeys.value,
+                showError = presetKey in presetErrorKeys.value,
                 onJoin = {
                     // Synchronous in-handler guard (M-10): the button
                     // disables only after recomposition, so a second tap
-                    // in the same frame still ran onJoin. add() returns
-                    // false when the key is already present, so the
-                    // second tap returns here before launching a second
-                    // createChallenge (same shape as Features.joinGroup's
-                    // groupJoinBusy guard).
-                    if (!busyPresetKeys.add(presetKey)) return@PresetRow
+                    // in the same frame still ran onJoin. The contains
+                    // check + synchronous add run before the launch, so
+                    // the second tap returns here before launching a
+                    // second createChallenge (same shape as
+                    // Features.joinGroup's groupJoinMutex guard).
+                    if (presetKey in busyPresetKeys.value) return@PresetRow
+                    busyPresetKeys.value += presetKey
                     scope.launch {
                         try {
                             features.createChallenge(
@@ -400,13 +440,13 @@ fun ChallengesScreen(navController: NavController) {
                                 startDate = Dates.format(weekStart),
                                 endDate = Dates.format(weekStart.plusDays(6))
                             )
-                            presetErrorKeys -= presetKey
+                            presetErrorKeys.value -= presetKey
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            presetErrorKeys += presetKey
+                            presetErrorKeys.value += presetKey
                         } finally {
-                            busyPresetKeys -= presetKey
+                            busyPresetKeys.value -= presetKey
                         }
                     }
                 }
@@ -418,8 +458,10 @@ fun ChallengesScreen(navController: NavController) {
             style = MaterialTheme.typography.labelLarge
         )
         for (target in monthlyPresets) {
-            val title = stringResource(
-                R.string.ch_preset_monthly_fmt,
+            // R15 sweep: plurals — the preset goal-days target governs.
+            val title = pluralStringResource(
+                R.plurals.ch_preset_monthly_fmt,
+                target,
                 formatNum(target.toLong(), arabic)
             )
             // Language-independent stored title, as for weekly presets.
@@ -435,29 +477,34 @@ fun ChallengesScreen(navController: NavController) {
             // month-start and count goal days banked BEFORE joining, so
             // days-remaining alone wrongly hid Join — e.g. on 30 Nov a
             // 15-day preset with 14 banked days needs just 1 more day.
-            // While the banked count is still loading (null) it counts
-            // as 0, i.e. the old gate. The custom-monthly gate below is
-            // NOT changed: custom challenges start today, so they bank
-            // nothing.
-            val banked = bankedGoalDays ?: 0
-            val impossible = !already && target > banked + daysRemainingInMonth
+            // While the banked count is still loading (null) the gate
+            // is hidden (R15 C-3): Join stays available until the count
+            // lands, so a reachable preset never flashes as impossible.
+            // The custom-monthly gate below is NOT changed: custom
+            // challenges start today, so they bank nothing.
+            val banked = bankedGoalDays
+            val impossible = banked != null && !already && target > banked + daysRemainingInMonth
             PresetRow(
                 title = title,
                 joined = already,
-                busy = presetKey in busyPresetKeys,
-                showError = presetKey in presetErrorKeys,
+                busy = presetKey in busyPresetKeys.value,
+                showError = presetKey in presetErrorKeys.value,
                 disabledReason = if (impossible) {
-                    stringResource(
-                        R.string.ch_preset_impossible_fmt,
+                    // R15 sweep: plurals — the days remaining govern.
+                    pluralStringResource(
+                        R.plurals.ch_preset_impossible_fmt,
+                        daysRemainingInMonth,
                         formatNum(daysRemainingInMonth.toLong(), arabic)
                     )
                 } else null,
                 onJoin = {
                     // Synchronous in-handler guard (M-10), as for weekly
-                    // presets above: add() returns false when the key is
-                    // already present, so a same-frame second tap returns
-                    // here before launching a second createChallenge.
-                    if (!busyPresetKeys.add(presetKey)) return@PresetRow
+                    // presets above: the contains check + synchronous add
+                    // run before the launch, so a same-frame second tap
+                    // returns here before launching a second
+                    // createChallenge.
+                    if (presetKey in busyPresetKeys.value) return@PresetRow
+                    busyPresetKeys.value += presetKey
                     scope.launch {
                         try {
                             features.createChallenge(
@@ -468,13 +515,13 @@ fun ChallengesScreen(navController: NavController) {
                                 startDate = Dates.format(monthStart),
                                 endDate = Dates.format(monthEnd)
                             )
-                            presetErrorKeys -= presetKey
+                            presetErrorKeys.value -= presetKey
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            presetErrorKeys += presetKey
+                            presetErrorKeys.value += presetKey
                         } finally {
-                            busyPresetKeys -= presetKey
+                            busyPresetKeys.value -= presetKey
                         }
                     }
                 }
@@ -491,7 +538,7 @@ fun ChallengesScreen(navController: NavController) {
         OutlinedTextField(
             value = customTitle,
             // Clear any stale success/error when a field changes (M10).
-            onValueChange = { customTitle = it; formErrorRes = null; formStatus = null },
+            onValueChange = { customTitle = it; formErrorRes = null; formErrorQty = null; formStatus = null },
             label = { Text(stringResource(R.string.ch_create_title)) },
             placeholder = { Text(stringResource(R.string.ch_title_hint)) },
             singleLine = true,
@@ -501,12 +548,12 @@ fun ChallengesScreen(navController: NavController) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = !customMonthly,
-                onClick = { customMonthly = false; formErrorRes = null; formStatus = null },
+                onClick = { customMonthly = false; formErrorRes = null; formErrorQty = null; formStatus = null },
                 label = { Text(stringResource(R.string.ch_type_weekly)) }
             )
             FilterChip(
                 selected = customMonthly,
-                onClick = { customMonthly = true; formErrorRes = null; formStatus = null },
+                onClick = { customMonthly = true; formErrorRes = null; formErrorQty = null; formStatus = null },
                 label = { Text(stringResource(R.string.ch_type_monthly)) }
             )
         }
@@ -525,6 +572,7 @@ fun ChallengesScreen(navController: NavController) {
                     c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
                 }
                 formErrorRes = null
+                formErrorQty = null
                 formStatus = null
             },
             label = {
@@ -550,7 +598,13 @@ fun ChallengesScreen(navController: NavController) {
         formErrorRes?.let { res ->
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (formErrorArg.isNotEmpty()) stringResource(res, formErrorArg)
+                // R15 sweep: a plurals error renders with its
+                // quantity; plain-string errors render as before.
+                // formErrorQty is non-null only for the two
+                // too-many-* resources, which are <plurals>.
+                text = if (formErrorArg.isNotEmpty() && formErrorQty != null) {
+                    pluralStringResource(res, formErrorQty!!, formErrorArg)
+                } else if (formErrorArg.isNotEmpty()) stringResource(res, formErrorArg)
                 else stringResource(res),
                 color = MaterialTheme.colorScheme.error
             )
@@ -576,18 +630,31 @@ fun ChallengesScreen(navController: NavController) {
                 if (customTitle.isBlank() || target <= 0) {
                     formErrorRes = R.string.ch_create_error
                     formErrorArg = ""
+                    formErrorQty = null
                     // Clear any stale "created" success: an error and a
                     // success must never show together.
                     formStatus = null
                     return@Button
                 }
                 // Duplicate custom title or target (M10): same title
-                // (case-insensitive) or the same kind + target in the
-                // same window the new challenge would use.
+                // (case-insensitive) on a challenge that is still live,
+                // or the same kind + target in the same window the new
+                // challenge would use.
                 val trimmedTitle = customTitle.trim()
                 val customStart = Dates.format(today)
+                // R15 C-2: the title branch used to match ANY challenge
+                // ever created — challenges are never expired or
+                // deleted from the table — so a title used last week
+                // blocked reuse this week. It now only blocks a title
+                // on a still-live challenge: joined and not yet ended
+                // (endDate >= the new challenge's start, the same
+                // "not expired" test ChallengeCard uses). An expired
+                // challenge no longer blocks title reuse. The second
+                // branch is unchanged: same kind + target in the
+                // same window.
                 val duplicate = challenges.any {
-                    it.title.trim().equals(trimmedTitle, ignoreCase = true) ||
+                    (it.joined && it.endDate >= customStart &&
+                        it.title.trim().equals(trimmedTitle, ignoreCase = true)) ||
                         (it.type == ChallengeType.CUSTOM.name &&
                             it.startDate == customStart &&
                             (if (customMonthly) it.targetGoalDays == target else it.targetSteps == target))
@@ -595,19 +662,24 @@ fun ChallengesScreen(navController: NavController) {
                 if (duplicate) {
                     formErrorRes = R.string.ch_create_duplicate
                     formErrorArg = ""
+                    formErrorQty = null
                     formStatus = null
                     return@Button
                 }
                 // Impossible / implausible targets (H4).
                 if (customMonthly && target > daysRemainingInMonth) {
-                    formErrorRes = R.string.ch_create_too_many_days_fmt
+                    formErrorRes = R.plurals.ch_create_too_many_days_fmt
                     formErrorArg = formatNum(daysRemainingInMonth.toLong(), arabic)
+                    // R15 sweep: the days remaining are the quantity.
+                    formErrorQty = daysRemainingInMonth
                     formStatus = null
                     return@Button
                 }
                 if (!customMonthly && target > MAX_WEEKLY_STEPS) {
-                    formErrorRes = R.string.ch_create_too_many_steps_fmt
+                    formErrorRes = R.plurals.ch_create_too_many_steps_fmt
                     formErrorArg = formatNum(MAX_WEEKLY_STEPS.toLong(), arabic)
+                    // R15 sweep: the step cap is the quantity.
+                    formErrorQty = MAX_WEEKLY_STEPS
                     formStatus = null
                     return@Button
                 }
@@ -646,6 +718,16 @@ fun ChallengesScreen(navController: NavController) {
                         // already succeeded at this point.
                         customTitle = ""
                         customTarget = ""
+                        // A3-1 (R17): clear any stale form error — a
+                        // duplicate error from an earlier attempt (or a
+                        // too-many-days error flipped by a midnight
+                        // rollover) survived a successful create, so
+                        // the error and the "created" success rendered
+                        // together. An error and a success must never
+                        // show together (see the validation sites above,
+                        // which clear formStatus when they set an error).
+                        formErrorRes = null
+                        formErrorQty = null
                         formStatus = "created"
                         // The size-change refresh above will also pick the
                         // new challenge up; refresh it directly as well.
@@ -679,11 +761,23 @@ fun ChallengesScreen(navController: NavController) {
                         if (created) {
                             customTitle = ""
                             customTarget = ""
+                            // A3-1 (R17): clear a stale form error, as on
+                            // the success path above — the create
+                            // effectively succeeded, so an earlier error
+                            // must not render next to the success.
+                            formErrorRes = null
+                            formErrorQty = null
                             formStatus = "created"
                         } else {
                             throw e
                         }
                     } catch (e: Exception) {
+                        // A3-1 (R17): a stale form error must not render
+                        // next to the generic failure either — validation
+                        // passed for this attempt, so any error still
+                        // held is from an earlier attempt.
+                        formErrorRes = null
+                        formErrorQty = null
                         formStatus = "failed"
                     } finally {
                         creating = false
@@ -783,7 +877,13 @@ fun ChallengesScreen(navController: NavController) {
         if (!challengesLoaded) {
             // Loading until the Flow emits (M18) — never flash the empty
             // state on first paint.
-            Text(stringResource(R.string.common_loading))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.common_loading))
+            }
         } else if (joined.isEmpty()) {
             Text(stringResource(R.string.ch_no_joined))
         } else {
@@ -809,11 +909,11 @@ fun ChallengesScreen(navController: NavController) {
                         ch = ch,
                         arabic = arabic,
                         todayStr = todayStr,
-                        deleting = ch.id in deletingChallengeIds,
+                        deleting = ch.id in deletingChallengeIds.value,
                         // The delete error belongs to this card (M-11):
                         // the global banner is gone, so a failed delete
                         // shows under its own challenge instead.
-                        showDeleteError = ch.id in deleteErrorChallengeIds,
+                        showDeleteError = ch.id in deleteErrorChallengeIds.value,
                         onDelete = { deleteTarget = ch },
                         onRetryDelete = { deleteChallengeNow(ch.id) }
                     )
@@ -870,15 +970,7 @@ private fun PresetRow(
                     text = stringResource(R.string.ch_joined),
                     color = MaterialTheme.colorScheme.primary
                 )
-            } else if (disabledReason != null) {
-                // Impossible target (H4): explain instead of offering Join.
-                Text(
-                    text = disabledReason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
+            } else if (disabledReason == null) {
                 // Disabled while the join is running: without this, a double-tap
                 // inserts the same challenge twice (createChallenge upserts
                 // with a generated id, so each tap is a new row).
@@ -886,6 +978,20 @@ private fun PresetRow(
                     Text(stringResource(R.string.ch_join))
                 }
             }
+            // R15 C-4: the disabled reason is NOT in this Row any more.
+            // It used to share the Row at weight(1f) with the title at
+            // weight(1f), so a long title next to a long reason squeezed
+            // both. The title now owns the whole Row; the reason gets
+            // its own full-width line below.
+        }
+        if (disabledReason != null) {
+            // Impossible target (H4): explain instead of offering Join.
+            Text(
+                text = disabledReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         // This preset's own join error (M-15): a per-preset flag, so one
         // preset's success never clears another preset's failure.
@@ -910,12 +1016,14 @@ private fun PresetRow(
 @Composable
 private fun challengeDisplayTitle(ch: ChallengeEntity, arabic: Boolean): String {
     return when {
-        ch.title.startsWith("preset:weekly:") -> stringResource(
-            R.string.ch_preset_weekly_fmt,
+        ch.title.startsWith("preset:weekly:") -> pluralStringResource(
+            R.plurals.ch_preset_weekly_fmt,
+            ch.targetSteps,
             formatNum(ch.targetSteps.toLong(), arabic)
         )
-        ch.title.startsWith("preset:monthly:") -> stringResource(
-            R.string.ch_preset_monthly_fmt,
+        ch.title.startsWith("preset:monthly:") -> pluralStringResource(
+            R.plurals.ch_preset_monthly_fmt,
+            ch.targetGoalDays,
             formatNum(ch.targetGoalDays.toLong(), arabic)
         )
         else -> ch.title
@@ -1000,15 +1108,20 @@ private fun ChallengeCard(
             )
             Spacer(Modifier.height(8.dp))
             Text(
+                // R15 K-1: plurals — `done` (walked steps / goal days
+                // actually achieved) is the quantity selecting the
+                // form; the formatted numbers are display-only args.
                 text = if (isSteps) {
-                    stringResource(
-                        R.string.ch_progress_steps_fmt,
+                    pluralStringResource(
+                        R.plurals.ch_progress_steps_fmt,
+                        done,
                         formatNum(done.toLong(), arabic),
                         formatNum(target.toLong(), arabic)
                     )
                 } else {
-                    stringResource(
-                        R.string.ch_progress_days_fmt,
+                    pluralStringResource(
+                        R.plurals.ch_progress_days_fmt,
+                        done,
                         formatNum(done.toLong(), arabic),
                         formatNum(target.toLong(), arabic)
                     )

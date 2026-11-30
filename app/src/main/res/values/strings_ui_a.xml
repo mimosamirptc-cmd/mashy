@@ -28,16 +28,32 @@
     <string name="home_km">km walked</string>
     <string name="home_kcal">Calories burned</string>
     <string name="home_find_buddy">Find a Walking Buddy</string>
-    <string name="home_day_streak">%1$s-day streak</string>
+    <!-- R15 H-1: plurals — the streak count selects one/other; the
+         wording is identical in both, the plural form is required so
+         the call site can use pluralStringResource (AR needs it). -->
+    <plurals name="home_day_streak">
+        <item quantity="one">%1$s-day streak</item>
+        <item quantity="other">%1$s-day streak</item>
+    </plurals>
     <string name="home_streak_explained">The streak counts the days in a row you reach your goal</string>
-    <string name="home_freezes_left">%1$s streak freezes left</string>
+    <!-- R15 H-2: plurals — one freeze reads "freeze", 2+ read "freezes". -->
+    <plurals name="home_freezes_left">
+        <item quantity="one">%1$s streak freeze left</item>
+        <item quantity="other">%1$s streak freezes left</item>
+    </plurals>
     <string name="home_start_walk">Start walk</string>
     <string name="home_resume_walk">Resume walk</string>
     <string name="home_quick_setup">Quick setup</string>
     <string name="home_weekly_challenge">Weekly challenge</string>
     <string name="home_walks_this_week">Walks this week</string>
     <string name="home_no_walks_week">No walks yet this week</string>
-    <string name="home_weekly_progress">%1$s of %2$s steps</string>
+    <!-- R15 H-3: plurals — the walked count (%1$s) governs, so the
+         "steps" noun belongs to the goal (%2$s): both EN items keep
+         "steps", exactly as the plain string read before. -->
+    <plurals name="home_weekly_progress">
+        <item quantity="one">%1$s of %2$s steps</item>
+        <item quantity="other">%1$s of %2$s steps</item>
+    </plurals>
 
     <!-- Quick setup strip -->
     <string name="setup_trusted_contact">Trusted contact</string>
@@ -106,7 +122,11 @@
     <string name="buddy_send_error">Could not send the request. Try again.</string>
     <string name="buddy_near_you">Walkers near you</string>
     <string name="buddy_no_walkers">No walkers nearby yet.</string>
-    <string name="buddy_total_walked">Total walked: %1$s steps (%2$s km)</string>
+    <!-- R15 sweep: plurals — total walked steps (%1$s) govern. -->
+    <plurals name="buddy_total_walked">
+        <item quantity="one">Total walked: %1$s step (%2$s km)</item>
+        <item quantity="other">Total walked: %1$s steps (%2$s km)</item>
+    </plurals>
     <string name="buddy_rating">Rating %1$s (%2$s)</string>
     <string name="buddy_message">Message</string>
     <string name="buddy_block">Block</string>
@@ -149,6 +169,7 @@
     <string name="dt2_buddy_cancel_error">Could not cancel the request. Try again.</string>
     <string name="dt2_live_sos_sending">Sending SOS…</string>
     <string name="dt2_live_sos_sent_fmt">SOS sent by SMS to %1$s.</string>
+    <string name="dt2_live_sos_already_sent">SOS was already sent for this walk.</string>
     <string name="dt2_live_sos_no_permission">SOS needs the SMS permission. Allow it in the app settings and try again.</string>
     <string name="dt2_live_sos_failed">SOS could not be sent. Try again.</string>
     <string name="live_sos_registration_failed">SOS could not be set up on this phone. Try again.</string>
@@ -160,7 +181,11 @@
     <string name="live_summary_rated">Thanks — your rating was saved.</string>
     <string name="live_summary_rate_error">Could not save the rating. Try again.</string>
     <string name="live_summary_share">Share walk</string>
-    <string name="live_share_text_fmt">I walked %1$s steps (%2$s km) in %3$s and burned %4$s kcal with Mashy.</string>
+    <!-- R15 H-7: plurals — the walked-steps count (%1$s) governs. -->
+    <plurals name="live_share_text_fmt">
+        <item quantity="one">I walked %1$s step (%2$s km) in %3$s and burned %4$s kcal with Mashy.</item>
+        <item quantity="other">I walked %1$s steps (%2$s km) in %3$s and burned %4$s kcal with Mashy.</item>
+    </plurals>
     <string name="live_share_estimated">(estimated distance)</string>
     <string name="live_share_body">Share your live walk stats with anyone.</string>
     <string name="live_share_error">Could not open sharing. No app on this phone can share this.</string>
@@ -194,8 +219,22 @@
     <string name="live_sos_request_sms">Allow SMS permission</string>
     <string name="live_sos_location_fmt">Location: %1$s</string>
     <string name="live_sos_location_unavailable">Location unavailable</string>
-    <string name="live_sos_location_fresh_fmt">Fresh fix, %1$s min ago (±%2$s m)</string>
-    <string name="live_sos_location_fresh_noacc_fmt">Fresh fix, %1$s min ago (accuracy unknown)</string>
+    <!-- R15 sweep: plurals — the age-in-minutes (%1$s) governs;
+         "min" is invariant in EN, so both items read the same. -->
+    <plurals name="live_sos_location_fresh_fmt">
+        <item quantity="one">Fresh fix, %1$s min ago (±%2$s m)</item>
+        <item quantity="other">Fresh fix, %1$s min ago (±%2$s m)</item>
+    </plurals>
+    <plurals name="live_sos_location_fresh_noacc_fmt">
+        <item quantity="one">Fresh fix, %1$s min ago (accuracy unknown)</item>
+        <item quantity="other">Fresh fix, %1$s min ago (accuracy unknown)</item>
+    </plurals>
+    <!-- A1-1: SMS age fragment only — no "Fresh fix" prefix, the SMS
+         wraps this line itself. "min" is invariant in EN. -->
+    <plurals name="sos_location_age_fmt">
+        <item quantity="one">%1$s min ago</item>
+        <item quantity="other">%1$s min ago</item>
+    </plurals>
     <string name="live_sos_location_fresh_just_now_fmt">Fresh fix, just now (±%1$s m)</string>
     <string name="live_sos_location_fresh_just_now_noacc">Fresh fix, just now</string>
     <string name="live_sos_location_just_now">just now</string>
@@ -233,7 +272,12 @@
     <string name="buddy_load_error">Could not load your walks. Try again.</string>
     <string name="buddy_refresh">Refresh</string>
     <string name="buddy_no_meeting_points">No meeting points in this area yet.</string>
-    <string name="buddy_duration_min">%1$s min</string>
+    <!-- R15 sweep: plurals — the minute count governs; "min" is
+         invariant in EN, so both items read the same. -->
+    <plurals name="buddy_duration_min">
+        <item quantity="one">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
     <string name="buddy_cancel_not_found">That request no longer exists.</string>
     <string name="buddy_cancel_already_terminal">That request was already cancelled or expired.</string>
     <string name="buddy_cancel_already_completed">That walk is already completed.</string>
@@ -244,7 +288,12 @@
     <string name="buddy_rated">Thanks \u2014 your rating was saved.</string>
     <string name="buddy_rate_error">Could not save the rating. Ratings need a finished Buddy walk.</string>
     <string name="buddy_done_list">Completed walks</string>
-    <string name="buddy_archive_more">Showing the latest %1$s cancelled requests.</string>
+    <!-- R15 sweep: plurals — the count is a fixed 50 at both call
+         sites; one/other differ so the resource is plural-ready. -->
+    <plurals name="buddy_archive_more">
+        <item quantity="one">Showing the latest %1$s cancelled or expired request.</item>
+        <item quantity="other">Showing the latest %1$s cancelled or expired requests.</item>
+    </plurals>
     <string name="tag_30_day_streak">30-day streak</string>
     <string name="tag_14_day_streak">14-day streak</string>
     <string name="tag_7_day_streak">7-day streak</string>
@@ -264,4 +313,6 @@
     <string name="chat_member_you">You (%1$s)</string>
     <string name="chat_report">Report</string>
     <string name="chat_no_members">No members yet.</string>
+    <string name="chat_blocked_notice">You blocked this walker. You cannot send messages in this chat.</string>
+    <string name="chat_blocked_walker">This walker is blocked. You can unblock them in Profile.</string>
 </resources>

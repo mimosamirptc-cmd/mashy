@@ -212,9 +212,16 @@ object Notifications {
             ctx.getString(R.string.notif_idle_title)
         }
         val body = if (walking) {
-            ctx.getString(R.string.notif_walk_body, steps, km)
+            // R15 H-7: plurals — the raw step count is the quantity
+            // and also the %1$d display arg; km stays the %2$.1f arg.
+            ctx.resources.getQuantityString(
+                R.plurals.notif_walk_body, steps, steps, km
+            )
         } else {
-            ctx.getString(R.string.notif_idle_body, steps)
+            // R15 H-7: plurals — same pattern, steps only.
+            ctx.resources.getQuantityString(
+                R.plurals.notif_idle_body, steps, steps
+            )
         }
         val builder = NotificationCompat.Builder(ctx, CHANNEL_WALK)
             .setSmallIcon(R.drawable.ic_launcher_foreground)

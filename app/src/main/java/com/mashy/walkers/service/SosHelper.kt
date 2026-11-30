@@ -12,9 +12,12 @@ import android.os.Build
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.toArabicDigits
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -201,8 +204,12 @@ object SosHelper {
         val profile = AppContainer.repository.getProfile()
         val arabic = profile.language == "ar"
         val separator = if (arabic) "، " else ", "
+        // A1-2: the HH:mm digits must match the SMS language — Latin
+        // digits in an Arabic message ("(14:32)") are a localisation
+        // leak. The Maps-link coordinates below stay Latin (untouched).
         val time = LocalDateTime.now(ZoneId.of("Africa/Cairo"))
-            .format(DateTimeFormatter.ofPattern("HH:mm"))
+            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+            .let { if (arabic) toArabicDigits(it) else it }
         val locationText = lastKnownLocationText(context, arabic)
         val message = if (arabic) {
             "تنبيه SOS من ${profile.name} — أحتاج مساعدة الآن ($time). $locationText"
@@ -273,7 +280,7 @@ object SosHelper {
                 if (parts.size <= 1) {
                     sms.sendTextMessage(phone, null, message, sentIntents.first(), null)
                 } else {
-                    sms.sendMultipartTextMessage(phone, null, parts, sentIntents, null)
+                    sms.sendMultipartTextMessage(phone, null, parts, ArrayList(sentIntents), null)
                 }
                 // Wait briefly for the radio's sent-callback for every part.
                 val deadline = System.currentTimeMillis() + SENT_WAIT_MS
@@ -356,8 +363,10 @@ object SosHelper {
             // R6-3: sub-metre accuracy is unknown, not "±0 m" —
             // toInt() truncated 0.4 m to 0. Round, and only show
             // accuracy at >= 1 m.
+            // A1-1: accuracy digits must match the SMS language, like
+            // every other number in it (formatNum localises, L-1).
             val accuracy = if (fix.hasAccuracy() && fix.accuracy >= 1f) {
-                if (arabic) " (±${Math.round(fix.accuracy)} م)" else " (±${Math.round(fix.accuracy)} m)"
+                if (arabic) " (±${formatNum(Math.round(fix.accuracy), arabic)} م)" else " (±${formatNum(Math.round(fix.accuracy), arabic)} m)"
             } else {
                 ""
             }
@@ -365,8 +374,20 @@ object SosHelper {
             val ageText = if (ageMs < 60_000L) {
                 context.getString(com.mashy.walkers.R.string.live_sos_location_just_now)
             } else {
+                // A1-1: the age is a plural, not a hardcoded singular —
+                // with MAX_FIX_AGE_MS = 5 min and the under-60 s case
+                // above, ageMin can only be 1–4, so "منذ $ageMin دقيقة"
+                // was wrong for 3 of the 4 values (2 → دقيقتين، 3–4 →
+                // دقائق) and Latin-digit for all of them. Dedicated SMS
+                // plural (no "إشارة حديثة" prefix — the SMS wraps this
+                // line itself), quantity ageMin, display arg formatNum
+                // (L-1) so AR shows ٢ not a Latin 2.
                 val ageMin = ageMs / 60_000L
-                if (arabic) "منذ $ageMin دقيقة" else "$ageMin min ago"
+                context.resources.getQuantityString(
+                    com.mashy.walkers.R.plurals.sos_location_age_fmt,
+                    ageMin.toInt(),
+                    formatNum(ageMin, arabic)
+                )
             }
             if (arabic) {
                 "الموقع (إشارة حديثة، $ageText$accuracy): $link"
@@ -384,6 +405,16 @@ object SosHelper {
      */
     suspend fun locationStatus(context: Context): String {
         AppContainer.init(context)
+        // L-1: digits must match the language of the strings being
+        // formatted — the caller (LiveWalkScreen) passes the
+        // locale-wrapped activity context, so derive it from the
+        // configuration instead of a DB read: the digits can then never
+        // disagree with the plural form the same resources select.
+        val arabic = try {
+            context.resources.configuration.locales.get(0)?.language == "ar"
+        } catch (_: Exception) {
+            false
+        }
         return try {
             val tracker = GpsTracker(context)
             val fix = tracker.lastKnownFix()
@@ -404,7 +435,7 @@ object SosHelper {
                 if (hasAccuracy) {
                     context.getString(
                         com.mashy.walkers.R.string.live_sos_location_fresh_just_now_fmt,
-                        "${Math.round(fix.accuracy)}"
+                        formatNum(Math.round(fix.accuracy), arabic)
                     )
                 } else {
                     context.getString(
@@ -414,15 +445,22 @@ object SosHelper {
             } else {
                 val ageMin = ageMs / 60_000L
                 if (hasAccuracy) {
-                    context.getString(
-                        com.mashy.walkers.R.string.live_sos_location_fresh_fmt,
-                        "$ageMin",
-                        "${Math.round(fix.accuracy)}"
+                    // R15 sweep: plurals — the age in minutes governs
+                    // (at most 5: MAX_FIX_AGE_MS bounds it, so toInt
+                    // cannot overflow); the minute count stays the
+                    // %1$s display arg, localised with formatNum (L-1)
+                    // so AR shows ٢ not a Latin 2.
+                    context.resources.getQuantityString(
+                        com.mashy.walkers.R.plurals.live_sos_location_fresh_fmt,
+                        ageMin.toInt(),
+                        formatNum(ageMin, arabic),
+                        formatNum(Math.round(fix.accuracy), arabic)
                     )
                 } else {
-                    context.getString(
-                        com.mashy.walkers.R.string.live_sos_location_fresh_noacc_fmt,
-                        "$ageMin"
+                    context.resources.getQuantityString(
+                        com.mashy.walkers.R.plurals.live_sos_location_fresh_noacc_fmt,
+                        ageMin.toInt(),
+                        formatNum(ageMin, arabic)
                     )
                 }
             }

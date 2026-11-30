@@ -64,6 +64,7 @@ import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -80,13 +81,20 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    val profile by repository.profileFlow().collectAsState(initial = null)
+    // R15 H-5: re-collection key for the profile / today Flows —
+    // bumped by the first-load Retry so a stalled Flow is collected
+    // afresh instead of the spinner depending on a Flow that never
+    // emits again. Only the Retry bumps it: bumping on every refresh
+    // would reset both rows to null on each resume. Declared before
+    // the collections below — a local must be declared before use.
+    var flowEpoch by remember { mutableStateOf(0) }
+    val profile by remember(flowEpoch) { repository.profileFlow() }.collectAsState(initial = null)
     // L-3: the observed date is state, not a value captured once at
     // composition — repository.todayFlow() observes Dates.today() as
     // called, so re-creating the flow when the date changes (resume
     // across midnight, or the ticker below) switches the row observed.
     var todayDate by remember { mutableStateOf(Dates.today()) }
-    val today by remember(todayDate) { repository.todayFlow() }.collectAsState(initial = null)
+    val today by remember(todayDate, flowEpoch) { repository.todayFlow() }.collectAsState(initial = null)
     val contacts by features.contactsFlow().collectAsState(initial = emptyList())
     val challenges by features.challengesFlow().collectAsState(initial = emptyList())
 
@@ -112,6 +120,24 @@ fun HomeScreen(
     // in refresh()), with the 10 s stall guard as backstop if the
     // refresh hangs.
     var retryBusy by remember { mutableStateOf(false) }
+    // R15 H-4: in-function re-entrancy guard for refresh() itself —
+    // retryBusy only covers the two Retry buttons, but refresh() is
+    // also called from ON_RESUME, the midnight ticker and the
+    // contact/health callbacks, which can overlap. A second call while
+    // one is in flight returns false without bumping loadAttempt or
+    // re-arming the stall guard. Cleared ONLY when the refresh settles
+    // (invokeOnCompletion) — the 10 s stall guard no longer releases
+    // it (L-2, R16): clearing it while a slow-but-healthy refresh was
+    // still in flight let a second refresh overlap, and the last
+    // writer won on loadError.
+    var refreshBusy by remember { mutableStateOf(false) }
+    // A1-3: handle of the in-flight refresh Job — the second-stage
+    // stall guard cancels a hung refresh through it (see the
+    // LaunchedEffect(loadAttempt) below). The handle doubles as the
+    // generation token: invokeOnCompletion releases the flags only
+    // while it still points at that Job, so a stale completion can
+    // never clear a newer attempt's guard.
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     // M10: "Later" dismissal is persisted in SharedPreferences (the app's
@@ -132,14 +158,45 @@ fun HomeScreen(
     // the 3 s auto-collapse must not undo a manual expand.
     var setupManuallyExpanded by rememberSaveable { mutableStateOf(false) }
 
-    fun refresh() {
+    // R15 H-4: returns false when a refresh is already in flight —
+    // the caller (a Retry button) must not set retryBusy then, or the
+    // button would stick disabled with no launch to clear it.
+    fun refresh(): Boolean {
+        // R15 H-4: synchronous in-function guard — refresh() is called
+        // from ON_RESUME, the midnight ticker, the contact/health
+        // callbacks and both Retry buttons, and those triggers can
+        // overlap. Without this, each overlapping call bumped
+        // loadAttempt (re-arming the stall guard) and the last writer
+        // won: a succeeding call could clear a loadError set by a
+        // concurrently failing call. Checked before loadAttempt++ so a
+        // dropped call re-arms nothing.
+        if (refreshBusy) return false
+        refreshBusy = true
         // D4: re-arm the stall guard — bump the key synchronously,
         // before the launch, so the 10 s window restarts on every
         // attempt (including a Retry after a successful refresh
         // cleared firstLoadTimedOut).
         loadAttempt++
-        scope.launch {
+        val job = scope.launch {
             try {
+                // L-3 (R16): ensure today's row exists — todayFlow()
+                // emits null (and loaded stays false) when no
+                // DailyStepEntity exists for today. today() is NOT the
+                // only row creator (A1-4): recordBackgroundSteps,
+                // healthSync, addManualSteps, finishLiveWalk (via
+                // addSteps) and backup restore (importBackupJson
+                // upserts the backed-up day rows) all get-or-insert a
+                // day row, and a post-midnight sensor step or a
+                // walk finishing after midnight creates the new day's
+                // row that way. But those creators are all
+                // asynchronous / event-driven — none is guaranteed to
+                // have run before Home first renders — so refresh()
+                // still calls today() as the synchronous guarantee.
+                // Without this, a successful refresh() never cleared
+                // firstLoadTimedOut and Retry looped spinner → error
+                // forever. today() is a cheap get-or-insert; the Flow
+                // re-emits and loaded turns true.
+                repository.today()
                 streak = repository.computeStreak()
                 val weekStart = Dates.weekStart(Dates.todayLocalDate())
                 val report = features.weekReport(weekStart)
@@ -159,10 +216,24 @@ fun HomeScreen(
                     null
                 }
                 loadError = ""
-                firstLoadTimedOut = false
+                // R15 H-5: only clear the first-load timeout once the
+                // profile / today Flows have actually emitted — a
+                // successful refresh() reads the DB directly and says
+                // nothing about those Flows. Clearing it while they
+                // still have not emitted showed the spinner again and
+                // the error reappeared after 10 s, looping forever.
+                // While the Flows are stalled the error + Retry stays
+                // visible; once they emit, the loaded branch renders
+                // and the flag is irrelevant.
+                if (profile != null && today != null) firstLoadTimedOut = false
             } catch (e: CancellationException) {
                 // R7-3: never swallow cancellation — a cancelled refresh
                 // must propagate, not clear the data and show loadError.
+                // D-NEW-3: the stall guard below is the one place that
+                // reports a cancelled (hung) refresh — it sets loadError
+                // after cancelling, so the loaded branch still shows
+                // the failure + Retry. A plain scope cancellation (e.g.
+                // leaving the screen) sets nothing.
                 throw e
             } catch (e: Exception) {
                 // Never show the raw exception text to the user.
@@ -177,8 +248,22 @@ fun HomeScreen(
             }
             // D5: re-enable Retry once this attempt settles — success,
             // failure, or cancellation. If the refresh hangs, the stall
-            // guard below is the backstop that re-enables it.
-        }.invokeOnCompletion { retryBusy = false }
+            // guard below is the backstop: at 30 s it cancels the hung
+            // Job, and cancellation still settles through here.
+            // R15 H-4: also release the in-function guard here.
+        }
+        // A1-3: keep the Job handle and release the guards only for
+        // the current attempt (generation check) — a hung Job cancelled
+        // by the stall guard completes late, and its invokeOnCompletion
+        // must not clear a newer refresh's flags.
+        refreshJob = job
+        job.invokeOnCompletion {
+            if (refreshJob == job) {
+                retryBusy = false
+                refreshBusy = false
+            }
+        }
+        return true
     }
 
     // L-2: first-load stall guard — if the profile / today row still
@@ -193,8 +278,63 @@ fun HomeScreen(
         delay(10_000L)
         if (profile == null || today == null) firstLoadTimedOut = true
         // D5: backstop — a hung refresh must never leave Retry disabled
-        // forever; the same 10 s window re-enables it.
+        // forever; the same 10 s window re-enables the button.
+        // L-2 (R16): the window deliberately does NOT release
+        // refreshBusy — a slow-but-healthy refresh still in flight
+        // after 10 s must not overlap with a second refresh (the last
+        // writer would win on loadError). refreshBusy is released only
+        // by invokeOnCompletion when the refresh settles. D-NEW-2: a
+        // Retry in that window used to be silently dropped by
+        // refresh()'s guard (it returns false) while the button
+        // looked enabled — the button is now disabled while
+        // refreshBusy is true, so the tap cannot happen at all
+        // instead of doing nothing. refresh()'s guard stays as a
+        // same-frame belt-and-braces for a tap racing an
+        // ON_RESUME/ticker refresh.
         retryBusy = false
+        // A1-3: second-stage backstop — 20 s later (30 s after the
+        // attempt started) a refresh still in flight is hung, not
+        // slow: a healthy refresh is a few DB reads and settles in
+        // well under a second. Cancel the hung Job — cancellation
+        // propagates as CancellationException, so its
+        // invokeOnCompletion still releases both flags and a Retry
+        // then works. Never merely clear refreshBusy here: a hung Job
+        // left running could still write loadError / data after a
+        // newer refresh (last writer wins). A new attempt bumps
+        // loadAttempt and restarts this effect, so the 30 s window
+        // always belongs to the current attempt.
+        delay(20_000L)
+        val job = refreshJob
+        if (refreshBusy && job?.isActive == true) {
+            job.cancel()
+            // D-NEW-3: the cancel above means this refresh hung and
+            // will never report — refresh() rethrows the resulting
+            // CancellationException, so loadError is never set there.
+            // Without this, the loaded branch (which only renders
+            // Retry `if (loadError.isNotBlank())`) showed stale data
+            // with no indication the refresh failed and no in-screen
+            // retry. join() first: a job that raced to a successful
+            // finish has isCancelled == false and already cleared
+            // loadError, so only a job that really died by
+            // cancellation is reported as failed. Stale data is kept
+            // (R7-3: a cancelled refresh must not clear it); the
+            // error + Retry below it is the recovery path. A Retry
+            // then works: the cancel settled the job, so
+            // invokeOnCompletion already released refreshBusy.
+            // D-NEW-3 (R20): join() throws CancellationException for
+            // the cancelled job, so without this catch the
+            // isCancelled check below never ran and loadError was
+            // never set — the loaded branch showed stale data with
+            // no error and no Retry. Swallow only the cancellation
+            // (a job that raced to a successful finish returns
+            // normally); the isCancelled check still runs either
+            // way, so a successful finish is not misreported.
+            try {
+                job.join()
+            } catch (_: CancellationException) {
+            }
+            if (job.isCancelled) loadError = "failed"
+        }
     }
 
     // Refresh on return: a walk finished on the Live screen must clear
@@ -246,6 +386,8 @@ fun HomeScreen(
                     } else {
                         null
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                 }
             }
@@ -308,16 +450,35 @@ fun HomeScreen(
                 ErrorText(stringResource(R.string.common_error))
                 Spacer(modifier = Modifier.height(12.dp))
                 TextButton(
-                    enabled = !retryBusy,
+                    // D-NEW-2: also disabled while a refresh is in
+                    // flight — retryBusy clears at 10 s but refreshBusy
+                    // stays until the refresh settles (30 s cancel),
+                    // and a tap in that window used to hit refresh()'s
+                    // guard and silently do nothing while the error +
+                    // Retry UI implied retrying works. Visibly disabled
+                    // is the honest feedback; refresh()'s guard below
+                    // stays as a same-frame belt-and-braces.
+                    enabled = !retryBusy && !refreshBusy,
                     onClick = {
                         // D5: synchronous busy guard — a double-tap
                         // before recomposition must not launch two
                         // concurrent refreshes (same pattern as the
                         // contact/health busy guards below).
                         if (retryBusy) return@TextButton
+                        // R15 H-4: refresh() itself guards re-entrancy
+                        // (an ON_RESUME / ticker refresh may already be
+                        // in flight); only claim retryBusy when it
+                        // actually starts, or the button sticks disabled
+                        // with no launch to clear it.
+                        if (!refresh()) return@TextButton
                         retryBusy = true
-                        firstLoadTimedOut = false
-                        refresh()
+                        // R15 H-5: re-establish the profile / today
+                        // Flows' collection — a stalled Flow is why
+                        // Retry used to loop (spinner, then the error
+                        // again after 10 s). The timeout flag is NOT
+                        // cleared here any more: refresh() clears it
+                        // only once the Flows have actually emitted.
+                        flowEpoch++
                     }
                 ) { Text(stringResource(R.string.retry)) }
             } else {
@@ -402,8 +563,12 @@ fun HomeScreen(
                     tint = MaterialTheme.colorScheme.tertiary
                 )
                 Text(
-                    text = stringResource(
-                        R.string.home_day_streak,
+                    // R15 H-1: plurals — the streak count selects the
+                    // day form; the formatted number is the display
+                    // arg, the raw streak is the quantity.
+                    text = pluralStringResource(
+                        R.plurals.home_day_streak,
+                        current.currentStreak,
                         formatNum(current.currentStreak, arabic)
                     ),
                     style = MaterialTheme.typography.titleMedium,
@@ -417,7 +582,13 @@ fun HomeScreen(
             )
             if (current.freezesLeft > 0) {
                 Text(
-                    text = stringResource(R.string.home_freezes_left, formatNum(current.freezesLeft, arabic)),
+                    // R15 H-2: plurals — the freezes-left count
+                    // (0–3) selects the freeze form.
+                    text = pluralStringResource(
+                        R.plurals.home_freezes_left,
+                        current.freezesLeft,
+                        formatNum(current.freezesLeft, arabic)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -625,8 +796,13 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(
-                            R.string.home_weekly_progress,
+                        // R15 H-3: plurals — the walked-steps count
+                        // governs (the goal is the second arg); the
+                        // formatted numbers are display args, the raw
+                        // week total is the quantity.
+                        text = pluralStringResource(
+                            R.plurals.home_weekly_progress,
+                            weekTotalSteps,
                             formatNum(weekTotalSteps, arabic),
                             formatNum(ch.targetSteps, arabic)
                         ),
@@ -668,13 +844,21 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(12.dp))
             ErrorText(stringResource(R.string.common_error))
             TextButton(
-                enabled = !retryBusy,
+                // D-NEW-2: also disabled while a refresh is in flight
+                // — see the first-load Retry above. D-NEW-3: this is
+                // the Retry a stall-cancelled refresh now reveals via
+                // loadError, and it must be usable when shown: after
+                // the 30 s cancel refreshBusy is already released, so
+                // it is enabled here.
+                enabled = !retryBusy && !refreshBusy,
                 onClick = {
                     // D5: synchronous busy guard — see the first-load
                     // Retry above; both buttons share retryBusy.
+                    // R15 H-4: only claim retryBusy when refresh()
+                    // actually starts (see the first-load Retry).
                     if (retryBusy) return@TextButton
+                    if (!refresh()) return@TextButton
                     retryBusy = true
-                    refresh()
                 }
             ) { Text(stringResource(R.string.retry)) }
         }

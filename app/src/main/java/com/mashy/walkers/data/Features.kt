@@ -8,6 +8,7 @@ import com.mashy.walkers.service.PlannedAcceptWorker
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.parseStrictIsoDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -239,14 +240,20 @@ class MashyFeatures(
      * [lookupFailed] marks the row as expired because the walker
      * lookup threw (A2-6), not because nobody was in range — the
      * stale-clear reads it to report "failed" instead of "none".
+     * B-1 (round 15): a marker already set on the row is preserved
+     * even when [lookupFailed] is false, so a caller expiring with
+     * the default (notably the sweeper) cannot clear a marker that
+     * was persisted on the still-OPEN row when an earlier expire
+     * attempt failed.
      */
     private suspend fun expireRequestWithRetry(req: WalkRequestEntity, lookupFailed: Boolean = false) {
+        val marker = lookupFailed || req.lookupFailed
         try {
-            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = lookupFailed))
+            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = marker))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = lookupFailed))
+            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = marker))
         }
     }
 
@@ -345,11 +352,28 @@ class MashyFeatures(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // B-1 (round 15): persist the lookup-failure marker on the
+            // still-OPEN row FIRST, best-effort — if the expire below
+            // throws on both attempts, the row is left OPEN and the
+            // sweeper later expires it; without the marker already on
+            // the row, the sweeper would expire it with lookupFailed =
+            // false and the stale-clear would report "none" instead of
+            // "failed". expireRequestWithRetry also preserves an
+            // already-set marker (see its KDoc), so the marker survives
+            // either path. Cancellation is never swallowed here.
+            try {
+                requestDao.update(req.copy(lookupFailed = true))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
             try {
                 // A2-6: mark the expired row as a lookup failure, so
                 // the stale-clear (which only sees the EXPIRED row)
                 // reports "failed" instead of "no walkers in range".
                 expireRequestWithRetry(req, lookupFailed = true)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
             }
             throw e
@@ -1001,13 +1025,25 @@ class MashyFeatures(
         // rethrown after the remaining rows are attempted.
         for (req in stale) {
             try {
-                expireRequestWithRetry(req)
+                // B-1 (round 15): pass the row's own marker through —
+                // a row whose lookup failed but whose expire failed
+                // keeps lookupFailed = true (expireRequestWithRetry
+                // also preserves it on its own; this makes the intent
+                // explicit at the call site).
+                expireRequestWithRetry(req, lookupFailed = req.lookupFailed)
                 if (context != null) {
+                    // L-6 (round 16): a row whose preserved
+                    // lookupFailed marker means it expired because the
+                    // walker lookup failed — not because its time
+                    // passed. The in-app stale-clear banner already
+                    // reports "failed" for that row, so the
+                    // notification must not say the time passed.
                     notifyEvent(
                         context, "walk_request", req.id, Notifications.DEST_BUDDY,
                         context.getString(R.string.notif_walk_expired_title),
                         context.getString(
-                            R.string.notif_walk_expired_body,
+                            if (req.lookupFailed) R.string.notif_walk_expired_lookup_failed_body
+                            else R.string.notif_walk_expired_body,
                             formatDisplayDate(req.date, arabic),
                             formatDisplayTime(req.time, arabic)
                         )
@@ -1058,14 +1094,25 @@ class MashyFeatures(
 
     /**
      * Store the user's own message. Returns the inserted row id, or -1 when
-     * the message was blank or was NOT stored — callers must only report a
-     * send failure on -1, never on a reply problem. The simulated reply is
-     * a separate step ([simulatedReply]) so it can be delayed without
-     * holding the user's own message back.
+     * the message was blank, was NOT stored, or the 1:1 recipient is
+     * blocked (B-2, round 15) — callers must only report a send failure
+     * on -1, never on a reply problem. The simulated reply is a separate
+     * step ([simulatedReply]) so it can be delayed without holding the
+     * user's own message back.
      */
     suspend fun sendMessage(chatId: String, isGroup: Boolean, text: String): Long {
         if (text.isBlank()) return -1
         return try {
+            // B-2 (round 15): never store a message to a blocked 1:1
+            // walker — the reply side already suppresses blocked
+            // walkers (see simulatedReply), and BuddyScreen hides them
+            // entirely, so allowing the send would let the user keep
+            // messaging someone they just blocked. Group chats are
+            // unaffected: blocking one member does not block the group.
+            // -1 is the honest "not stored" signal callers already
+            // handle; the ChatScreen Send button is disabled too, so
+            // this is the second guard, not the only one.
+            if (!isGroup && blockDao.isBlocked(chatId)) return -1
             msgDao.insert(MessageEntity(chatId = chatId, isGroup = isGroup, sender = "me", text = text.trim(), time = System.currentTimeMillis()))
         } catch (e: CancellationException) {
             throw e
@@ -1366,9 +1413,25 @@ class MashyFeatures(
     /** Recompute a challenge's progress from dated daily steps. */
     suspend fun refreshChallengeProgress(challengeId: Long) {
         val ch = challengeDao.get(challengeId) ?: return
+        // Round 25 LOW-4 residual: a DB restored from a pre-round-22
+        // backup can hold a daily_steps row whose date is not a real
+        // calendar date (e.g. "2026-02-30") that still sorts inside
+        // the challenge window in the SQL BETWEEN, inflating
+        // progressSteps and goalDaysDone. daysInRange returns raw
+        // rows, so filter Kotlin-side with the strict validator
+        // before summing — same precondition as round 22 LOW-4.
         val days = repo.daysInRange(ch.startDate, ch.endDate)
-        val steps = days.sumOf { it.steps }
-        val goalDays = days.count { it.steps >= it.goal }
+            .filter { parseStrictIsoDate(it.date) != null }
+        // Round 31 residual (item 3): clamp legacy negative-steps rows
+        // to >= 0 — same read-time clamping as rangeSteps and the
+        // report point() — so a negative row cannot subtract from the
+        // stored progressSteps. goalDays below is untouched: a negative
+        // steps value can never reach a realistic (positive) goal.
+        // A legacy row can also carry goal <= 0 (pre-round-24
+        // hand-edited backup; no backfill) — 0 >= 0 must not count
+        // as goal-met, so require a positive goal.
+        val steps = days.sumOf { it.steps.coerceAtLeast(0) }
+        val goalDays = days.count { it.goal > 0 && it.steps >= it.goal }
         challengeDao.update(ch.copy(progressSteps = steps, goalDaysDone = goalDays))
     }
 
@@ -1418,7 +1481,8 @@ class MashyFeatures(
                         }
                     } catch (e: CancellationException) {
                         if (pendingCancellation == null) pendingCancellation = e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w("MashyFeatures", "Failed to cancel accepted walk request ${req.id} for blocked walker $walkerId", e)
                     }
                 }
             }
@@ -1438,11 +1502,9 @@ class MashyFeatures(
     /** Ratings are only allowed after a finished Buddy walk with that walker.
      * Verified against the finish flow: LiveWalkScreen finishes via
      * Repository.finishLiveWalk(), which saves a FINISHED Buddy walk with
-     * the walker as buddyId — exactly what this checks — but LiveWalkScreen
-     * currently shows NO rating UI at all (no rateWalker call site exists
-     * yet; the finish-summary call site is being built by another agent).
-     * The Buddy screen's completed-request card rates through this same
-     * function. One rating per walk: a second rating for the same walk is
+     * the walker as buddyId — exactly what this checks. Both call sites
+     * rate through this function: the LiveWalk finish summary and the
+     * Buddy screen's completed-request card. One rating per walk: a second rating for the same walk is
      * rejected so the average cannot be inflated by re-rating. */
     suspend fun rateWalker(walkerId: String, walkId: Long, stars: Int): Boolean {
         if (stars !in 1..5) return false
@@ -1453,8 +1515,12 @@ class MashyFeatures(
         // both pass hasRatedWalk and both insert, inflating the average.
         return rateMutex.withLock {
             if (hasRatedWalk(walkId, walkerId)) return@withLock false
+            // The walker must exist before the rating is stored: a rating
+            // for a walker deleted mid-rating would otherwise be inserted
+            // and reported as success, with no walker row to attach the
+            // updated average to.
+            val walker = walkerDao.get(walkerId) ?: return@withLock false
             ratingDao.insert(WalkerRatingEntity(walkerId = walkerId, walkId = walkId, stars = stars, time = System.currentTimeMillis()))
-            val walker = walkerDao.get(walkerId) ?: return@withLock true
             val ratings = ratingDao.forWalker(walkerId)
             val avg = ratings.map { it.stars }.average()
             walkerDao.upsert(walker.copy(rating = avg, ratingCount = ratings.size))
@@ -1528,10 +1594,19 @@ class MashyFeatures(
         // code 20…, or international prefix 0020…) but did not
         // normalise to the canonical +20 + 10 digits form is the
         // wrong length — e.g. a 10-digit 010… with a digit missing —
-        // and must be rejected, not stored non-canonical. A
-        // non-Egyptian number keeps the 7–15 digit check above.
+        // and must be rejected, not stored non-canonical. The 10
+        // digits after +20 must not start with 0 either: +20
+        // followed by a trunk-kept 010… (e.g. +200101234567) is
+        // that same malformed form, not a real number — the
+        // canonicaliser's own branches require !startsWith("0")
+        // there, so the regex requires [1-9] as the first digit.
+        // Legitimate Egyptian mobiles are exactly 10 digits after
+        // +20 — 10/11/12/15, all starting with 1 — so no legitimate
+        // mobile is rejected; an 11-digit form after +20 is the
+        // rejected trunk-kept form.
+        // A non-Egyptian number keeps the 7–15 digit check above.
         val looksEgyptian = digits.startsWith("01") || digits.startsWith("20") || digits.startsWith("0020")
-        if (looksEgyptian && !Regex("\\+20\\d{10}").matches(phone)) {
+        if (looksEgyptian && !Regex("\\+20[1-9]\\d{9}").matches(phone)) {
             return Result.failure(IllegalArgumentException("Enter a dialable phone number"))
         }
         val cleanName = name.trim()
@@ -1570,14 +1645,19 @@ class MashyFeatures(
     // --------------------------------------------------------------------- groups / routes
     fun groupsFlow(): Flow<List<GroupEntity>> = groupDao.observeAll()
 
-    /** In-memory guard against rapid join/leave toggles racing each other. */
-    private val groupJoinBusy = mutableSetOf<String>()
+    /** Guard against rapid join/leave toggles racing each other: the
+     * whole read + upsert runs under the mutex, so two concurrent
+     * toggles for the same group cannot both read the same joined
+     * state and both apply memberCount + 1. Same pattern as
+     * [rateMutex] / [contactMutex]. (Previously a plain
+     * mutableSetOf guard, whose add/remove is not thread-safe, so
+     * two simultaneous toggles could both pass it.) */
+    private val groupJoinMutex = Mutex()
 
     suspend fun joinGroup(groupId: String, joined: Boolean) {
-        if (!groupJoinBusy.add(groupId)) return
-        try {
-            val g = groupDao.get(groupId) ?: return
-            if (g.joined == joined) return
+        groupJoinMutex.withLock {
+            val g = groupDao.get(groupId) ?: return@withLock
+            if (g.joined == joined) return@withLock
             // Joining/leaving moves the member count (previously the count
             // never changed, so the toggle looked dead).
             groupDao.upsert(
@@ -1586,15 +1666,10 @@ class MashyFeatures(
                     memberCount = (g.memberCount + if (joined) 1 else -1).coerceAtLeast(0)
                 )
             )
-        } finally {
-            groupJoinBusy.remove(groupId)
         }
     }
 
     fun routesFlow(): Flow<List<RouteEntity>> = routeDao.observeAll()
-    suspend fun addRoute(name: String, area: String, distanceKm: Double, pointsJson: String?) {
-        routeDao.upsert(RouteEntity(name = name, area = area, distanceKm = distanceKm, pointsJson = pointsJson))
-    }
 
     // --------------------------------------------------------------------- leaderboard
     data class BoardEntry(val walkerId: String, val name: String, val steps: Long, val isMe: Boolean)
@@ -1655,28 +1730,48 @@ class MashyFeatures(
     data class MonthReport(val year: Int, val month: Int, val days: List<DayPoint>, val totalSteps: Int, val totalKm: Double, val totalKcal: Double, val goalDays: Int)
     data class YearReport(val year: Int, val months: List<MonthReport>)
 
-    private fun point(day: DailyStepEntity, weightKg: Int): DayPoint =
-        DayPoint(day.date, day.steps, day.goal, Constants.kmForSteps(day.steps), Constants.kcalForSteps(day.steps, weightKg))
+    // Round 31 item 3c: a pre-round-24 hand-edited backup can hold a
+    // negative-steps daily row (live paths never write one; import now
+    // skips them). Clamp to >= 0 here — the single construction site
+    // for weekReport/monthReport DayPoints — so totalSteps, goalDays
+    // and the per-day display never subtract or render negative, and
+    // km/kcal derive from the clamped value. The day still exists, so
+    // 0 steps correctly counts as goal-not-met for the streak.
+    private fun point(day: DailyStepEntity, weightKg: Int): DayPoint {
+        val steps = day.steps.coerceAtLeast(0)
+        return DayPoint(day.date, steps, day.goal, Constants.kmForSteps(steps), Constants.kcalForSteps(steps, weightKg))
+    }
 
     suspend fun weekReport(weekStart: LocalDate): WeekReport {
         val profile = repo.getProfile()
+        // LOW-1: clamp the missing-day fallback goal to the live-path
+        // range, like profileGoal() does for daily-row creation — a
+        // legacy out-of-range profile.goal (pre-R24, no backfill) must
+        // not make every missing day count as goal-met (0 >= 0).
+        // Existing rows keep their stored goal via point(), so the
+        // goalDays count below also requires a positive goal, for a
+        // legacy row whose stored goal is <= 0.
+        val goal = profile.goal.coerceIn(3000, 20000)
         val days = (0..6).map { weekStart.plusDays(it.toLong()) }
         val rows = repo.daysInRange(Dates.format(days.first()), Dates.format(days.last())).associateBy { it.date }
         val points = days.map { d ->
             val key = Dates.format(d)
-            rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, profile.goal, 0.0, 0.0)
+            rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, goal, 0.0, 0.0)
         }
-        return WeekReport(Dates.format(weekStart), points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.steps >= it.goal })
+        return WeekReport(Dates.format(weekStart), points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal })
     }
 
     suspend fun monthReport(year: Int, month: Int): MonthReport {
         val profile = repo.getProfile()
+        // LOW-1: same clamp as weekReport — a legacy out-of-range
+        // profile.goal must not make missing days count as goal-met.
+        val goal = profile.goal.coerceIn(3000, 20000)
         val dates = Dates.monthDays(year, month)
         val rows = repo.daysInRange(dates.first(), dates.last()).associateBy { it.date }
         val points = dates.map { key ->
-            rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, profile.goal, 0.0, 0.0)
+            rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, goal, 0.0, 0.0)
         }
-        return MonthReport(year, month, points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.steps >= it.goal })
+        return MonthReport(year, month, points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal })
     }
 
     suspend fun yearReport(year: Int): YearReport {

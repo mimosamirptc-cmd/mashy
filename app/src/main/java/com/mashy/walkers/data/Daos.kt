@@ -34,9 +34,6 @@ interface DailyStepDao {
     @Query("SELECT * FROM daily_steps WHERE date BETWEEN :from AND :to ORDER BY date ASC")
     suspend fun range(from: String, to: String): List<DailyStepEntity>
 
-    @Query("SELECT COALESCE(SUM(steps),0) FROM daily_steps WHERE date BETWEEN :from AND :to")
-    suspend fun sumRange(from: String, to: String): Int
-
     @Query("SELECT MIN(date) FROM daily_steps")
     suspend fun earliestDate(): String?
 

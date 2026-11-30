@@ -27,7 +27,7 @@ import kotlinx.coroutines.CancellationException
  *   — previously it posted a second, hardcoded, bilingual-inconsistent
  *   system notification on the single shared NOTIF_REQUEST_ID, which also
  *   double-stored nothing and overwrote other request notifications.
- * Only acceptance errors retry, at most 3 attempts with exponential
+ * Only acceptance errors retry, at most 3 executions with exponential
  * backoff; after that the work fails instead of retrying forever.
  */
 class PlannedAcceptWorker(appContext: Context, params: WorkerParameters) :
@@ -56,7 +56,9 @@ class PlannedAcceptWorker(appContext: Context, params: WorkerParameters) :
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+            // runAttemptCount is 0-based, so the 3rd execution (count 2)
+            // is the last: fail there instead of retrying a 4th time.
+            if (runAttemptCount >= MAX_ATTEMPTS - 1) Result.failure() else Result.retry()
         }
     }
 

@@ -13,16 +13,26 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -128,9 +138,31 @@ class MainActivity : ComponentActivity() {
      * so the retry shows the spinner while it runs. */
     private var seedFailed by mutableStateOf(false)
 
+    /** True while a seed run is in flight (LM-3): runSeed() is only ever
+     * called from onCreate and from button onClicks, i.e. on the main
+     * thread, so this plain flag's check-and-set is atomic — a second
+     * call while a run is in flight returns immediately instead of
+     * launching a second ensureSeeded(). Without it, two rapid Retry
+     * taps could both see an empty posts table and insert the seed
+     * posts twice (the post step is check-then-insert with a plain
+     * @Insert). Reset in runSeed()'s finally, so a finished run —
+     * success or failure — always allows the next retry. */
+    private var seedRunning = false
+
+    /** True once the user dismissed the partial-seed banner (L-11): the
+     * banner collapses to a small warning chip, but the failure stays
+     * visible until a retry succeeds. Dismiss never clears [seedFailed]
+     * — it only collapses — and runSeed() resets this, so a fresh
+     * failure after a retry shows the full banner again. */
+    private var seedBannerDismissed by mutableStateOf(false)
+
     /** Seed the database, reporting failure instead of swallowing it. */
     private fun runSeed() {
+        // LM-3: guard against a concurrent run (see [seedRunning]).
+        if (seedRunning) return
+        seedRunning = true
         seedFailed = false
+        seedBannerDismissed = false
         lifecycleScope.launch {
             try {
                 AppContainer.repository.ensureSeeded()
@@ -141,6 +173,8 @@ class MainActivity : ComponentActivity() {
                 // VISIBLE: with no profile the screens below are never
                 // reached, so nothing else can show this error.
                 seedFailed = true
+            } finally {
+                seedRunning = false
             }
         }
     }
@@ -256,11 +290,18 @@ class MainActivity : ComponentActivity() {
                 val language = profile?.language
                 LaunchedEffect(language) {
                     if (language == null) return@LaunchedEffect
+                    // C-2: normalise before caching — only "en"/"ar" may
+                    // ever reach the profile_language preference, so a
+                    // stale invalid value (e.g. "xx" from a pre-round-24
+                    // hand-edited backup) is not re-applied by
+                    // attachBaseContext on the next launch. Mirrors the
+                    // Onboarding/Profile save clamp exactly.
+                    val safeLanguage = if (language == "en" || language == "ar") language else "en"
                     // Cache for attachBaseContext on the next launch /
                     // recreation (see above).
                     try {
                         this@MainActivity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            .edit().putString(KEY_PROFILE_LANGUAGE, language).apply()
+                            .edit().putString(KEY_PROFILE_LANGUAGE, safeLanguage).apply()
                     } catch (_: Exception) {
                     }
                     if (appliedLanguage == null) {
@@ -295,10 +336,90 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     val navController = rememberNavController()
-                    MashyNavHost(
-                        navController = navController,
-                        startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.ONBOARDING
-                    )
+                    // P-2: a partial seed (profile created, a later seed
+                    // step threw) used to proceed silently — seedFailed
+                    // was only shown in the profile == null branch, and
+                    // Retry was unreachable there. Surface it as a
+                    // non-blocking banner over the NavHost even when a
+                    // profile exists: the app stays usable, and Retry
+                    // re-runs runSeed() (ensureSeeded is idempotent —
+                    // each step is guarded on empty — so re-running only
+                    // fills what is missing; concurrent runs are
+                    // guarded in runSeed() itself, LM-3). runSeed()
+                    // clears the flag up front and sets it again only
+                    // if the retry fails, so a successful retry
+                    // dismisses the banner. L-11: the banner has an X
+                    // that collapses it to a small warning chip — the
+                    // failure stays visible, the top strip is freed.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        MashyNavHost(
+                            navController = navController,
+                            startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.ONBOARDING
+                        )
+                        if (seedFailed) {
+                            if (seedBannerDismissed) {
+                                // L-11: collapsed indicator — the failure
+                                // stays visible, but the banner no longer
+                                // covers the top strip of Home/Onboarding.
+                                // Tapping re-expands the full banner (with
+                                // Retry); dismiss never clears seedFailed,
+                                // so this chip survives until a retry
+                                // succeeds, and a failed retry re-expands
+                                // the banner (runSeed resets the flag).
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                        .padding(12.dp)
+                                        .clickable { seedBannerDismissed = false },
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    tonalElevation = 4.dp,
+                                    shape = CircleShape
+                                ) {
+                                    // A1-5: short TalkBack label — the full
+                                    // partial-error sentence stays as the
+                                    // visible Text in the expanded banner
+                                    // below, not as this icon's description.
+                                    Icon(
+                                        Icons.Filled.Warning,
+                                        contentDescription = stringResource(R.string.main_seed_warning_chip),
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopCenter)
+                                        .fillMaxWidth().padding(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    tonalElevation = 4.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.main_seed_partial_error),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(onClick = { runSeed() }) {
+                                            Text(stringResource(R.string.common_retry))
+                                        }
+                                        // L-11: dismiss collapses the
+                                        // banner to the warning chip above
+                                        // — it does not clear the failure.
+                                        IconButton(onClick = { seedBannerDismissed = true }) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = stringResource(R.string.close),
+                                                tint = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // Notification-tap destinations: navigate in queue
                     // order once the profile (and onboarding state) is
                     // known. Dropped when onboarding is not done, so a
@@ -583,6 +704,8 @@ class MainActivity : ComponentActivity() {
                     getString(titleRes),
                     getString(bodyRes)
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }
@@ -604,6 +727,8 @@ class MainActivity : ComponentActivity() {
                     getString(R.string.perm_activity_title),
                     getString(R.string.perm_activity_body)
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }

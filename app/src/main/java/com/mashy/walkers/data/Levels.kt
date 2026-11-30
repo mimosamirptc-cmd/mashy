@@ -14,12 +14,17 @@ import java.util.Locale
  * (the lvl_name_* and lvl_badge_*_fmt entries in values + values-ar):
  *
  *  1. Compose path (preferred): [levelNameResId] and [Badge.nameResId] /
- *     [Badge.descResId] give the resource id; resolve them with
- *     stringResource(resId) — or stringResource(resId, badge.arg) for the
- *     templated badge names, where [Badge.arg] is the already
- *     locale-formatted number (e.g. "٧" in Arabic, "1,000" in English).
- *     MainActivity applies the profile language to the activity locale, so
- *     stringResource follows the profile language.
+ *     [Badge.descResId] give the resource id. Resolve them with
+ *     stringResource(resId, badge.arg) for the plain-string km badge, or
+ *     pluralStringResource(resId, badge.qty, badge.arg) for the streak
+ *     and walks badges, whose resources are <plurals> — [Badge.qty] is
+ *     the raw tier number that selects the plural form, while [Badge.arg]
+ *     is the already locale-formatted number (e.g. "٧" in Arabic,
+ *     "1,000" in English) shown as %1$s. [Badge.qty] is 0 exactly for
+ *     the km badge (plain string, "كم" is invariant); a non-zero qty
+ *     always means a plurals resource. MainActivity applies the profile
+ *     language to the activity locale, so stringResource follows the
+ *     profile language.
  *  2. Plain-Kotlin path: the overloads taking [arabic] — [levelName],
  *     [levelFor], [nextLevelFor], [badgesFor], [allFixedBadges] — return
  *     localised text directly. Their Arabic tables mirror the string
@@ -35,8 +40,19 @@ import java.util.Locale
  *   // or: stringResource(Levels.levelNameResId(level.index))
  *   val earnedBadges = Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
  *   val allBadges = Levels.allFixedBadges(arabic)
- *   // or resolve each badge with stringResource(badge.nameResId, badge.arg)
- *     and stringResource(badge.descResId, badge.arg).
+ *   // or resolve each badge: pluralStringResource(badge.nameResId,
+ *     badge.qty, badge.arg) for streak/walks badges (qty != 0),
+ *     stringResource(badge.nameResId, badge.arg) for the km badge
+ *     (qty == 0) — see [Badge.qty].
+ *
+ * The hardcoded [Badge.name]/[Badge.description] strings are
+ * FALLBACK-ONLY (kept so the plain-Kotlin path and the Profile
+ * nameResId == 0 fallback keep compiling): Profile always renders
+ * through nameResId/descResId, never through them, so they are not a
+ * live leak — but they are a dual-source hazard, and the Arabic ones
+ * cannot express the plural forms (e.g. they still read "سلسلة ٣ يوم").
+ * Do not render them when a resId exists, and keep them in sync only
+ * loosely; the resId + qty path is authoritative.
  */
 object Levels {
 
@@ -146,11 +162,17 @@ object Levels {
     }
 
     /**
-     * A badge. [name]/[description] are the display strings in the locale
-     * requested from [badgesFor]/[allFixedBadges] (English by default).
-     * [nameResId]/[descResId] are the string resources behind them and
-     * [arg] is the already locale-formatted number to pass as their %1$s
-     * argument — e.g. stringResource(badge.nameResId, badge.arg).
+     * A badge. [name]/[description] are FALLBACK-ONLY display strings in
+     * the locale requested from [badgesFor]/[allFixedBadges] (English by
+     * default) — Profile never renders them when a resId exists (see the
+     * file header). [nameResId]/[descResId] are the string resources
+     * behind them and [arg] is the already locale-formatted number to
+     * pass as their %1$s argument — e.g. pluralStringResource(
+     * badge.nameResId, badge.qty, badge.arg). [qty] is the raw tier
+     * number (days for a streak badge, walks for a walks badge) that
+     * selects the <plurals> form; it is 0 for the km badge, whose
+     * resources are plain <string>s ("كم" is invariant) and which is
+     * resolved with stringResource(resId, arg) instead.
      */
     data class Badge(
         val id: String,
@@ -158,7 +180,8 @@ object Levels {
         val description: String,
         val nameResId: Int = 0,
         val descResId: Int = 0,
-        val arg: String = ""
+        val arg: String = "",
+        val qty: Int = 0
     )
 
     private fun streakBadge(t: Int, arabic: Boolean): Badge {
@@ -167,9 +190,10 @@ object Levels {
             id = "streak-$t",
             name = if (arabic) "سلسلة $arg يوم" else "$arg-day streak",
             description = if (arabic) "حقق سلسلة $arg يوم" else "Reach a $arg-day streak",
-            nameResId = R.string.lvl_badge_streak_fmt,
-            descResId = R.string.lvl_badge_streak_desc_fmt,
-            arg = arg
+            nameResId = R.plurals.lvl_badge_streak_fmt,
+            descResId = R.plurals.lvl_badge_streak_desc_fmt,
+            arg = arg,
+            qty = t
         )
     }
 
@@ -191,9 +215,10 @@ object Levels {
             id = "walks-$t",
             name = if (arabic) "$arg مشية" else "$arg walks",
             description = if (arabic) "أكمل $arg مشية" else "Finish $arg walks",
-            nameResId = R.string.lvl_badge_walks_fmt,
-            descResId = R.string.lvl_badge_walks_desc_fmt,
-            arg = arg
+            nameResId = R.plurals.lvl_badge_walks_fmt,
+            descResId = R.plurals.lvl_badge_walks_desc_fmt,
+            arg = arg,
+            qty = t
         )
     }
 

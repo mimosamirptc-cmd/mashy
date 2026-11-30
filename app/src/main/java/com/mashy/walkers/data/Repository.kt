@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,6 +17,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -215,6 +218,8 @@ class MashyRepository(
                             contactDao.delete(c)
                             contactDao.insert(c.copy(phone = phone))
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         continue
                     }
@@ -244,15 +249,64 @@ class MashyRepository(
     }
 
     // ------------------------------------------------------------------ daily steps
+    /** Profile goal clamped to the live-path range (3000..20000), mirroring
+     * the import clamp. A pre-round-24 out-of-range profile.goal must not
+     * mint bad daily rows: the Onboarding seed never runs for
+     * already-onboarded users and the Profile seed never writes the
+     * profile back, so every daily-row creation site uses this helper. */
+    private suspend fun profileGoal(): Int = getProfile().goal.coerceIn(3000, 20000)
+
+    // LOW-2: the whole get-or-insert runs under [pauseMutex], like every
+    // other daily_steps read-modify-write (recordBackgroundSteps /
+    // addManualSteps / healthSync). Unlocked, a concurrent locked writer
+    // could create the row with steps between this get (null) and this
+    // upsert (REPLACE), and the 0-step upsert would wipe that delta.
+    // No caller holds pauseMutex (see audit: HomeScreen refresh(),
+    // ReminderWorker doWork(), TrackingService refreshNotification()),
+    // and no Repository function calls today() from inside a withLock
+    // block, so this cannot deadlock on the non-reentrant mutex.
     suspend fun today(): DailyStepEntity {
         val date = Dates.today()
-        return dayDao.get(date) ?: run {
-            val goal = getProfile().goal
-            DailyStepEntity(date = date, goal = goal).also { dayDao.upsert(it) }
+        return pauseMutex.withLock {
+            val row = dayDao.get(date) ?: run {
+                val goal = profileGoal()
+                DailyStepEntity(date = date, goal = goal).also { dayDao.upsert(it) }
+            }
+            // Round 35 LOW-1: read-time clamp only (DB untouched) — a
+            // legacy pre-round-24 row can hold negative steps (import
+            // skips such rows now, live writers guard steps <= 0, but
+            // there is no backfill), and every today() consumer reads
+            // the total raw (ReminderWorker's remaining count, the
+            // TrackingService idle notification). Clamp steps and all
+            // four per-source buckets to >= 0 on the returned copy,
+            // mirroring the round-26 import clamps; the stored row is
+            // never rewritten here, so a later writer still reads the
+            // raw row from the DAO and adds to it normally.
+            row.copy(
+                steps = row.steps.coerceAtLeast(0),
+                liveWalkSteps = row.liveWalkSteps.coerceAtLeast(0),
+                healthSteps = row.healthSteps.coerceAtLeast(0),
+                manualSteps = row.manualSteps.coerceAtLeast(0),
+                backgroundSteps = row.backgroundSteps.coerceAtLeast(0)
+            )
         }
     }
 
-    fun todayFlow(): Flow<DailyStepEntity?> = dayDao.observe(Dates.today())
+    // Round 35 LOW-1: same read-time clamp as today(), on the Flow —
+    // HomeScreen and ProfileScreen render todayFlow() directly, never
+    // today()'s return value, so clamping today() alone would still
+    // leave Home's step ring showing a legacy negative total (and its
+    // negative km/kcal/progress). Null (no row yet) passes through
+    // unchanged; the stored row is never rewritten here.
+    fun todayFlow(): Flow<DailyStepEntity?> = dayDao.observe(Dates.today()).map { row ->
+        row?.copy(
+            steps = row.steps.coerceAtLeast(0),
+            liveWalkSteps = row.liveWalkSteps.coerceAtLeast(0),
+            healthSteps = row.healthSteps.coerceAtLeast(0),
+            manualSteps = row.manualSteps.coerceAtLeast(0),
+            backgroundSteps = row.backgroundSteps.coerceAtLeast(0)
+        )
+    }
 
     suspend fun addManualSteps(date: String, steps: Int) {
         if (steps <= 0) return
@@ -260,7 +314,7 @@ class MashyRepository(
         // background step landing during a manual add loses one delta):
         // serialise under pauseMutex.
         pauseMutex.withLock {
-            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = getProfile().goal)
+            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
             dayDao.upsert(row.copy(steps = row.steps + steps, manualSteps = row.manualSteps + steps))
         }
     }
@@ -274,7 +328,7 @@ class MashyRepository(
         // deltas can both read the same row): serialise under pauseMutex.
         pauseMutex.withLock {
             val date = Dates.today()
-            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = getProfile().goal)
+            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
             dayDao.upsert(row.copy(steps = row.steps + steps, backgroundSteps = row.backgroundSteps + steps))
         }
     }
@@ -288,7 +342,7 @@ class MashyRepository(
      * addManualSteps / a concurrent healthSync. */
     private suspend fun addSteps(date: String, steps: Int, source: StepSource) {
         if (steps <= 0) return
-        val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = getProfile().goal)
+        val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
         val updated = when (source) {
             StepSource.BUILTIN -> row.copy(steps = row.steps + steps, liveWalkSteps = row.liveWalkSteps + steps)
             StepSource.HEALTH -> row.copy(steps = row.steps + steps, healthSteps = row.healthSteps + steps)
@@ -297,7 +351,13 @@ class MashyRepository(
         dayDao.upsert(updated)
     }
 
-    suspend fun rangeSteps(from: String, to: String): Int = dayDao.sumRange(from, to)
+    // Round 25 LOW-4 residual: a SQL SUM cannot exclude
+    // bad-date rows sorting inside the window (e.g. "2026-02-30" from
+    // an old backup) — filter Kotlin-side with the strict validator
+    // and sum in Kotlin. Identical to the SQL SUM for valid data
+    // (0 for an empty range).
+    suspend fun rangeSteps(from: String, to: String): Int =
+        dayDao.range(from, to).filter { isValidBackupDate(it.date) }.sumOf { it.steps.coerceAtLeast(0) }
     suspend fun daysInRange(from: String, to: String): List<DailyStepEntity> = dayDao.range(from, to)
 
     /**
@@ -310,7 +370,14 @@ class MashyRepository(
      */
     suspend fun lifetimeDailySteps(): List<DailyStepEntity> {
         val from = dayDao.earliestDate() ?: return emptyList()
-        return dayDao.range(from, Dates.today())
+        // Round 31: read-time clamp only (never a DB write) — a legacy
+        // negative-steps row (pre-round-24 hand-edited backup; import
+        // skips such rows now) counts as 0 steps here, so it cannot
+        // subtract from lifetime km or any total summed from these rows,
+        // while the day itself still exists and still fails its goal
+        // (0 < goal) in Streak.fromDailySteps, so streak semantics are
+        // unchanged.
+        return dayDao.range(from, Dates.today()).map { it.copy(steps = it.steps.coerceAtLeast(0)) }
     }
 
     // ------------------------------------------------------------------ streak
@@ -505,6 +572,14 @@ class MashyRepository(
         val durationSec = ((now - s.startedAt - totalPausedMs) / 1000)
             .toInt().coerceIn(0, 86_400)
         // Split steps across the midnight boundary proportionally by time.
+        // Accepted residual: the split is proportional to wall-clock
+        // elapsed time, so a walk paused across midnight misattributes
+        // steps (steps only accrue while unpaused, but paused time
+        // still counts in the split). Walk totals, duration and km are
+        // unaffected, and finish and delete use the identical formula,
+        // so they stay self-consistent. A correct split would need
+        // pause-interval data, which is not stored — a data-model
+        // change, not worth it for this edge.
         val startDate = Dates.dateOf(s.startedAt)
         val endDate = Dates.dateOf(now)
         if (startDate == endDate) {
@@ -541,7 +616,7 @@ class MashyRepository(
             }
         }
         sessionDao.clear()
-        walk.copy(id = id)
+        return walk.copy(id = id)
     }
 
     /**
@@ -634,7 +709,11 @@ class MashyRepository(
     /** Per-day step shares for a walk, using the same proportional
      * midnight split as [finishLiveWalk]: steps before Cairo midnight go
      * to the start date, the rest to the end date. Single-day walks
-     * return one share. */
+     * return one share. Accepted residual: the split is proportional
+     * to wall-clock elapsed time, so a walk paused across midnight
+     * misattributes steps across the boundary; walk totals, duration
+     * and km are unaffected, and finish and delete use this same
+     * formula, so they stay self-consistent. */
     private fun splitWalkStepsByDay(walk: WalkEntity): List<Pair<String, Int>> {
         val startDate = Dates.dateOf(walk.startedAt)
         val endAt = walk.endedAt ?: return listOf(startDate to walk.steps)
@@ -743,20 +822,29 @@ class MashyRepository(
         // to daily_steps) runs under pauseMutex: two concurrent syncs
         // (periodic HealthSyncWorker vs a Profile syncNow / Onboarding
         // Finish) used to compute the same delta from the same
-        // alreadyCounted and both add it — double-count. The Health
+        // stored total and both add it — double-count. The Health
         // Connect permission/client calls stay outside the lock (the
         // caller does them before calling here); only the DB section is
         // locked. The profile link update below runs after the lock is
         // released, via updateProfileAtomically.
         val delta = pauseMutex.withLock {
-            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = getProfile().goal)
-            // Every counted bucket counts against the reported total, including
-            // manual and background steps — otherwise a manual entry is
-            // imported a second time by the next sync.
-            val alreadyCounted = row.liveWalkSteps + row.healthSteps + row.manualSteps + row.backgroundSteps
-            val delta = (reportedTotalToday - alreadyCounted).coerceAtLeast(0)
+            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
+            // Baseline is the stored day total, clamped at 0 — NOT the raw
+            // bucket sum. A legacy bucket-inconsistent row (only possible
+            // from a hand-edited backup: live writers always add a matched
+            // delta to the total and one bucket) must not be amplified:
+            // e.g. steps=100 with liveWalkSteps=-5, reported=100 — the
+            // bucket sum (-5) would give delta 105 and inflate the total
+            // to 205, while the total-based delta is 0 and the total stays
+            // 100. The stored total is the authority for what was already
+            // counted; the inconsistency is preserved, never amplified.
+            val delta = (reportedTotalToday - maxOf(row.steps, 0)).coerceAtLeast(0)
+            // Round 46: countedSteps is the delta added by THIS sync
+            // (see the entity KDoc: "steps actually added to
+            // daily_steps (delta only)") — not the cumulative health
+            // bucket, which is already derivable from healthSteps.
             healthDao.upsert(
-                HealthDayStepEntity(date = date, app = app, reportedSteps = reportedTotalToday, countedSteps = row.healthSteps + delta)
+                HealthDayStepEntity(date = date, app = app, reportedSteps = reportedTotalToday, countedSteps = delta)
             )
             if (delta > 0) {
                 dayDao.upsert(row.copy(steps = row.steps + delta, healthSteps = row.healthSteps + delta))
@@ -893,6 +981,25 @@ class MashyRepository(
         // separate connection is involved; do not switch them to
         // writableDatabase (identical object) or to a new helper.
         val profile = getProfile()
+        // All walker ratings: the export is the backup's only ratings
+        // source, and walkerRatings is what import restores into
+        // walker_ratings (see importBackupUnchecked) — an empty list
+        // here would lose every rating row on export/restore, so
+        // hasRatedWalk would return false and a rated walk would
+        // become rateable again. There is no DAO "all ratings" query
+        // (ratingDao.forWalker("") only ever returns the ratings of a
+        // walker literally called ""), so this uses the same raw-query
+        // form as messages/comments below (same-transaction snapshot,
+        // see the note above).
+        val allRatings = db.openHelper.readableDatabase
+            .query("SELECT walkerId, walkId, stars, time FROM walker_ratings ORDER BY id ASC")
+            .use { c ->
+                val out = mutableListOf<Backup.WalkerRatingJson>()
+                while (c.moveToNext()) {
+                    out += Backup.WalkerRatingJson(c.getString(0), c.getLong(1), c.getInt(2), c.getLong(3))
+                }
+                out
+            }
         val data = Backup.BackupData(
             exportedAt = System.currentTimeMillis(),
             profile = Backup.ProfileJson(
@@ -910,10 +1017,10 @@ class MashyRepository(
                 Backup.DailyStepJson(it.date, it.steps, it.goal, it.liveWalkSteps, it.healthSteps, it.manualSteps, it.backgroundSteps)
             },
             walks = allWalks().map {
-                Backup.WalkJson(it.startedAt, it.endedAt, it.durationSec, it.steps, it.gpsKm, it.routeJson, it.kind, it.buddyId, it.date, it.status, it.requestId)
+                Backup.WalkJson(it.startedAt, it.endedAt, it.durationSec, it.steps, it.gpsKm, it.routeJson, it.kind, it.buddyId, it.date, it.status, it.requestId, it.id)
             },
             walkRequests = allWalkRequests().map {
-                Backup.WalkRequestJson(it.kind, it.date, it.time, it.area, it.durationMin, it.rangeKm, it.status, it.acceptedBy, it.fallbackEnabled, it.fallbackDate, it.fallbackTime, it.createdAt)
+                Backup.WalkRequestJson(it.kind, it.date, it.time, it.area, it.durationMin, it.rangeKm, it.status, it.acceptedBy, it.fallbackEnabled, it.fallbackDate, it.fallbackTime, it.createdAt, it.id, it.lookupFailed)
             },
             messages = emptyList(), // filled below from raw query (all chats)
             posts = allPosts().map {
@@ -926,9 +1033,7 @@ class MashyRepository(
             walkers = walkerDao.all().map {
                 Backup.WalkerJson(it.id, it.name, it.city, it.area, it.distanceKm, it.lifetimeSteps, it.streak, it.rating, it.ratingCount, it.badgesJson, it.achievementsJson, it.weeklyPace, it.joinedAt, it.avatarIndex)
             },
-            walkerRatings = ratingDao.forWalker("").map {
-                Backup.WalkerRatingJson(it.walkerId, it.walkId, it.stars, it.time)
-            },
+            walkerRatings = allRatings,
             trustedContacts = contactDao.all().map { Backup.TrustedContactJson(it.name, it.phone) },
             notifications = allNotifications().map {
                 Backup.NotificationJson(it.type, it.title, it.body, it.time, it.isRead)
@@ -963,31 +1068,30 @@ class MashyRepository(
                 }
                 out
             }
-        val allRatings = db.openHelper.readableDatabase
-            .query("SELECT walkerId, walkId, stars, time FROM walker_ratings ORDER BY id ASC")
-            .use { c ->
-                val out = mutableListOf<Backup.WalkerRatingJson>()
-                while (c.moveToNext()) {
-                    out += Backup.WalkerRatingJson(c.getString(0), c.getLong(1), c.getInt(2), c.getLong(3))
-                }
-                out
-            }
-        return Backup.toJson(data.copy(messages = allMessages, postComments = allComments, walkerRatings = allRatings))
+        return Backup.toJson(data.copy(messages = allMessages, postComments = allComments))
     }
 
     /**
      * Import a backup. Refuses (INVALID_BACKUP) before changing anything when
      * the file is not a backup or its profile is empty. Takes an automatic
      * backup of the current data first, so a bad import can be undone.
-     * Never throws: a DB/IO failure inside the transaction (or in the
+     * Never throws (except CancellationException, which propagates):
+     * a DB/IO failure inside the transaction (or in the
      * pre-transaction export / auto-backup write) is a failed Result, so
      * callers can report it instead of crashing on an uncaught exception.
      * On success the restored profile is returned, so the UI can seed its
      * settings fields from it directly instead of waiting on the flow.
      * (No @Transaction here: it is a documented no-op on a non-DAO
      * method — the real atomicity is the withTransaction below.)
+     *
+     * Round 29 LOW-3: [isUndo] skips the pre-import auto-backup snapshot.
+     * [undoLastImport] restores the auto-backup file itself, so snapshotting
+     * the current DB first would overwrite that file with the just-undone
+     * (imported) state and a second Undo would re-apply the import.
+     * With the skip, the file keeps the pre-import snapshot after an undo.
+     * Defaults to false, so the single real-import caller is unaffected.
      */
-    suspend fun importBackupJson(raw: String): Result<ProfileEntity> {
+    suspend fun importBackupJson(raw: String, isUndo: Boolean = false): Result<ProfileEntity> {
         val parsed = try {
             Backup.fromJson(raw)
         } catch (_: Exception) {
@@ -1012,17 +1116,71 @@ class MashyRepository(
             // it (steps without their walk or vice versa), which would
             // make undo restore inconsistent data.
             pauseMutex.withLock {
-                val snapshot = db.withTransaction { exportBackupJsonUnchecked() }
-                Backup.writeAutoBackup(context, snapshot)
+                // Round 29 LOW-3: an undo must NOT snapshot first — the
+                // auto-backup file IS the pre-import state being restored.
+                if (!isUndo) {
+                    val snapshot = db.withTransaction { exportBackupJsonUnchecked() }
+                    Backup.writeAutoBackup(context, snapshot)
+                }
                 // Atomic: the whole replace runs in one Room transaction, so a
                 // crash mid-import cannot leave a half-replaced database.
                 db.withTransaction {
                     importBackupUnchecked(parsed, profile)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * True when [date] is a valid yyyy-MM-dd (Africa/Cairo) date.
+     * Backup files are user-editable JSON: a hand-edited or corrupt date
+     * must never reach the DB, where Streak.fromDailySteps parses every
+     * daily_steps row (Dates.parse) and would throw on every streak
+     * computation. Import callers use this to SKIP unparseable rows —
+     * one bad row must not fail a whole restore.
+     *
+     * Round 22 L-4: STRICT, not [Dates.parse]'s SMART. Dates.parse
+     * resolves "2026-02-30" to 2026-02-28, so the old validator let an
+     * impossible date into daily_steps, where Streak.fromDailySteps
+     * then collapsed it onto the real 2026-02-28 row (last wins).
+     * Dates.parse itself is NOT changed (other consumers may rely on
+     * SMART); only this validator is strict — exact yyyy-MM-dd shape
+     * plus ISO_LOCAL_DATE, whose resolver is STRICT and rejects a
+     * day-of-month the month does not have.
+     */
+    private fun isValidBackupDate(date: String): Boolean {
+        if (!Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(date)) return false
+        return try {
+            // Round 26: ISO_LOCAL_DATE is already STRICT, so this is a
+            // clarity-only no-op — it pins the resolver style explicitly
+            // so a future reader cannot mistake it for SMART parsing.
+            LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Round 24 LOW-2: the import-side mirror of the phone validation
+     * in [Features.addContact] — a normalised phone is diallable when
+     * it has 7..15 digits, and an Egyptian-looking number must be the
+     * canonical +20 + 10 digits form (M-6), with the first digit
+     * after +20 not 0 (a trunk-kept +2001… is malformed, not a real
+     * number). Import skips rows that fail it; live addContact
+     * rejects them. Kept here (not in Features) because the import
+     * path lives in this file.
+     */
+    private fun isDiallablePhone(phone: String): Boolean {
+        val digits = phone.filter { it.isDigit() }
+        if (digits.length < 7 || digits.length > 15) return false
+        val looksEgyptian = digits.startsWith("01") || digits.startsWith("20") || digits.startsWith("0020")
+        if (looksEgyptian && !Regex("\\+20[1-9]\\d{9}").matches(phone)) return false
+        return true
     }
 
     private suspend fun importBackupUnchecked(
@@ -1048,10 +1206,28 @@ class MashyRepository(
         sessionDao.clear()
 
         val restoredProfile = ProfileEntity(
-            name = profile.name, city = profile.city, goal = profile.goal, weightKg = profile.weightKg,
-            language = profile.language, stepSource = profile.stepSource, healthApp = profile.healthApp,
+            name = profile.name, city = profile.city,
+            // Round 24 LOW-1: a hand-edited backup can carry out-of-range
+            // numerics / unknown enums — clamp to the live-path ranges
+            // (goal slider 3000..20000 and weight 30..300, both in
+            // ProfileScreen and OnboardingScreen) and fall back unknown
+            // enums to the live defaults, so a bad backup can no longer
+            // leave a goal <= 0 (every day goal-met in Streak) or a
+            // language / step source with no chip selected.
+            goal = profile.goal.coerceIn(3000, 20000),
+            weightKg = profile.weightKg.coerceIn(30, 300),
+            language = if (profile.language == "en" || profile.language == "ar") profile.language else "en",
+            stepSource = runCatching { StepSource.valueOf(profile.stepSource) }.getOrDefault(StepSource.BUILTIN).name,
+            healthApp = profile.healthApp,
             healthConnected = profile.healthConnected, healthLastSync = profile.healthLastSync,
-            streakFreezes = profile.streakFreezes, freezeMonth = profile.freezeMonth,
+            // Round 25: a hand-edited backup can carry a negative freeze
+            // count — clamp to >= 0 (refreshStreakFreezes overwrites
+            // this on the live path anyway, so this only guards the
+            // restore itself). freezeMonth / reminderTime are left
+            // unvalidated: nothing parses freezeMonth, and a malformed
+            // reminderTime already falls back to 20:00 in
+            // ReminderWorker.delayUntilNextReminder.
+            streakFreezes = profile.streakFreezes.coerceAtLeast(0), freezeMonth = profile.freezeMonth,
             reminderTime = profile.reminderTime,
             muteFriendNotifications = profile.muteFriendNotifications,
             muteRequestNotifications = profile.muteRequestNotifications,
@@ -1060,21 +1236,138 @@ class MashyRepository(
             onboardingDone = true
         )
         profileDao.upsert(restoredProfile)
-        for (d in parsed.dailySteps) dayDao.upsert(DailyStepEntity(d.date, d.steps, d.goal, d.liveWalkSteps, d.healthSteps, d.manualSteps, d.backgroundSteps))
-        for (w in parsed.walks) walkDao.insert(WalkEntity(startedAt = w.startedAt, endedAt = w.endedAt, durationSec = w.durationSec, steps = w.steps, gpsKm = w.gpsKm, routeJson = w.routeJson, kind = w.kind, buddyId = w.buddyId, requestId = w.requestId, date = w.date, status = w.status))
-        for (r in parsed.walkRequests) requestDao.insert(WalkRequestEntity(kind = r.kind, date = r.date, time = r.time, area = r.area, durationMin = r.durationMin, rangeKm = r.rangeKm, status = r.status, acceptedBy = r.acceptedBy, fallbackEnabled = r.fallbackEnabled, fallbackDate = r.fallbackDate, fallbackTime = r.fallbackTime, createdAt = r.createdAt))
+        // NEW-A4-1: skip rows whose date does not parse — a malformed
+        // date in daily_steps would throw in Streak.fromDailySteps on
+        // every streak computation. One bad row never fails the whole
+        // restore; the same guard below covers every other yyyy-MM-dd
+        // column the import restores verbatim.
+        for (d in parsed.dailySteps) {
+            if (!isValidBackupDate(d.date)) continue
+            // Round 24 LOW-2: a negative step count has no live meaning —
+            // skip the row. A daily goal comes from the profile goal on
+            // the live path, clamped 3000..20000 at row creation via
+            // profileGoal(), so clamp the row's goal into that range
+            // instead of skipping the row.
+            if (d.steps < 0) continue
+            // Round 36 item 3: skip rows whose per-source buckets do
+            // not sum to the total. Every live writer adds the same
+            // delta to the total and exactly one bucket (today's
+            // get-or-insert creates an all-zero row; addSteps /
+            // addManualSteps / recordBackgroundSteps / healthSync add
+            // one delta to both; finish/delete use the identical
+            // midnight-split share for total and liveWalkSteps), and
+            // Seed seeds no daily rows, so a live row always satisfies
+            // steps == sum(buckets) — a mismatch can only come from a
+            // hand-edited backup. Skip the row like a bad date or a
+            // negative total instead of adjusting a bucket or the
+            // total: capping a bucket at the total would misrepresent
+            // the bucket, and inventing steps is worse than dropping
+            // one corrupt day. Clamp negatives first (round-26 rule),
+            // then compare as Long so four huge hand-edited buckets
+            // cannot overflow past the check. Rows already in the DB
+            // are untouched (no backfill): this guards restores only.
+            val liveWalk = d.liveWalkSteps.coerceAtLeast(0)
+            val health = d.healthSteps.coerceAtLeast(0)
+            val manual = d.manualSteps.coerceAtLeast(0)
+            val background = d.backgroundSteps.coerceAtLeast(0)
+            if (liveWalk.toLong() + health + manual + background != d.steps.toLong()) continue
+            dayDao.upsert(DailyStepEntity(d.date, d.steps, d.goal.coerceIn(3000, 20000), liveWalk, health, manual, background))
+        }
+        // Round 22 H-1: walks and requests carry their ORIGINAL ids in
+        // the backup now (WalkJson.id / WalkRequestJson.id), and import
+        // builds old-id -> new-id maps exactly like the post-comment map
+        // below — the inserts return the fresh row ids, so the maps are
+        // correct whatever sqlite_sequence does after clearAll (DELETE
+        // does not reset it, so new ids do NOT restart at 1). Requests
+        // are restored BEFORE walks because a walk's requestId must be
+        // remapped through the request map at insert time. Old backups
+        // (all ids 0) fall back to position: export order is time DESC,
+        // so under the dense-ids assumption the row at export index i
+        // carried old id (count - i) — the newest row has the largest
+        // old id. The fallback runs ONLY for pure old-format backups, so
+        // it can never shadow a real-id lookup. A row skipped for a bad
+        // date gets no map entry, so references to it become orphans: a
+        // walk's requestId falls back to null (the legacy-null binding
+        // in finishedWalkForRequest still applies) and a rating for it
+        // is dropped outright (an orphaned rating would otherwise still
+        // count in the walker's average at the next rateWalker
+        // recompute).
+        val oldRequestIdToNewId = mutableMapOf<Long, Long>()
+        val pureOldRequests = parsed.walkRequests.all { it.id == 0L }
+        parsed.walkRequests.forEachIndexed { index, r ->
+            if (!isValidBackupDate(r.date)) return@forEachIndexed
+            if (r.fallbackDate != null && !isValidBackupDate(r.fallbackDate)) return@forEachIndexed
+            // Round 30: fall back unknown enum strings to the live
+            // defaults (same stepSource pattern as the profile above) —
+            // a hand-edited kind/status falls out of every Buddy filter
+            // otherwise. PLANNED is the safe kind fallback: restoring a
+            // row as NOW would trip createWalkNow's ALREADY_OPEN guard
+            // (countOpenNow counts OPEN/ACCEPTED NOW rows, Features.kt:335
+            // / Daos.kt:117), blocking any new Walk Now send until the
+            // sweeper expires the restored row, while a PLANNED row never
+            // blocks a send. Expiry is NOT the reason: for a past OPEN row
+            // PLANNED and NOW expire identically — the restored row's
+            // createdAt is old, so NOW's 5-minute age floor (Features.kt:
+            // 994-997, openNowMinAgeMs) is already satisfied and PLANNED
+            // expires on isPast alone (Features.kt:991); if createdAt were
+            // recent, PLANNED would actually expire sooner. For ACCEPTED
+            // rows PLANNED is also stricter (grace 0 vs NOW's +30 min,
+            // Features.kt:163). The numerics are Int, so clamp with the
+            // Int zero.
+            val newId = requestDao.insert(WalkRequestEntity(kind = runCatching { RequestKind.valueOf(r.kind) }.getOrDefault(RequestKind.PLANNED).name, date = r.date, time = r.time, area = r.area, durationMin = r.durationMin.coerceAtLeast(0), rangeKm = r.rangeKm.coerceAtLeast(0), status = runCatching { RequestStatus.valueOf(r.status) }.getOrDefault(RequestStatus.OPEN).name, acceptedBy = r.acceptedBy, fallbackEnabled = r.fallbackEnabled, fallbackDate = r.fallbackDate, fallbackTime = r.fallbackTime, createdAt = r.createdAt, lookupFailed = r.lookupFailed))
+            if (r.id != 0L) {
+                oldRequestIdToNewId[r.id] = newId
+            } else if (pureOldRequests) {
+                oldRequestIdToNewId[(parsed.walkRequests.size - index).toLong()] = newId
+            }
+        }
+        val oldWalkIdToNewId = mutableMapOf<Long, Long>()
+        val pureOldWalks = parsed.walks.all { it.id == 0L }
+        parsed.walks.forEachIndexed { index, w ->
+            if (!isValidBackupDate(w.date)) return@forEachIndexed
+            // Round 24 LOW-2: a negative step count or duration has no
+            // live meaning — skip the row (same drop treatment as the
+            // stars guard below).
+            if (w.steps < 0 || w.durationSec < 0) return@forEachIndexed
+            val remappedRequestId = w.requestId?.let { oldRequestIdToNewId[it] }
+            // Round 30: fall back unknown enum strings to the live
+            // defaults (same stepSource pattern as the profile above) —
+            // the walks table only ever receives FINISHED rows live
+            // (finishLiveWalkLocked inserts FINISHED only), so FINISHED
+            // is the consistent status fallback and keeps the row
+            // rateable; SOLO is the solo-walk kind. Round 31: RUNNING
+            // is also mapped to FINISHED — it is a valid enum value, so
+            // the valueOf fallback above cannot catch it, but a RUNNING
+            // value in a backup is by construction hand-edited or stale
+            // (no live session exists to resume after a restore), and a
+            // restored RUNNING walk is a finished walk by definition.
+            val newId = walkDao.insert(WalkEntity(startedAt = w.startedAt, endedAt = w.endedAt, durationSec = w.durationSec, steps = w.steps, gpsKm = w.gpsKm?.coerceAtLeast(0.0), routeJson = w.routeJson, kind = runCatching { WalkKind.valueOf(w.kind) }.getOrDefault(WalkKind.SOLO).name, buddyId = w.buddyId, requestId = remappedRequestId, date = w.date, status = runCatching { WalkStatus.valueOf(w.status) }.getOrDefault(WalkStatus.FINISHED).let { if (it == WalkStatus.RUNNING) WalkStatus.FINISHED else it }.name))
+            if (w.id != 0L) {
+                oldWalkIdToNewId[w.id] = newId
+            } else if (pureOldWalks) {
+                oldWalkIdToNewId[(parsed.walks.size - index).toLong()] = newId
+            }
+        }
         for (m in parsed.messages) msgDao.insert(MessageEntity(chatId = m.chatId, isGroup = m.isGroup, sender = m.sender, text = m.text, time = m.time))
-        for (p in parsed.posts) postDao.insert(PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps, distanceKm = p.distanceKm, kcal = p.kcal, time = p.time, isMine = p.isMine))
+        // Round 25: post steps is a display counter — clamp a negative
+        // value to 0 instead of dropping the row (steps is nullable, so
+        // a null stays null).
+        for (p in parsed.posts) postDao.insert(PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps?.coerceAtLeast(0), distanceKm = p.distanceKm?.coerceAtLeast(0.0), kcal = p.kcal?.coerceAtLeast(0.0), time = p.time, isMine = p.isMine))
         // Comments reference the ORIGINAL post ids. The old code treated
         // a 1-based, non-contiguous post id as a 0-based index into the
         // restored list, attaching comments to the wrong post (off by one,
         // and worse after any deletion). Build an old-id -> new-id map:
         // backups written by this version carry the original id in
         // PostJson.id; older backups (all ids 0) fall back to position
-        // (1-based) in the exported list, which is the order posts were
-        // restored in. The positional fallback runs ONLY for pure
-        // old-format backups: for new-format backups it would pollute the
-        // map, and an orphan comment (on a post deleted before export —
+        // in the exported list: export order is time DESC, so under the
+        // dense-ids assumption the row at export index i carried old id
+        // (count - i) — the newest row has the largest old id. The
+        // restored list is in that same export order (new-id ASC, since
+        // inserts happen in export order), so the fallback key is
+        // (count - index), matching the walk/request fallbacks above.
+        // The positional fallback runs ONLY for pure old-format backups:
+        // for new-format backups it would pollute the map, and an orphan
+        // comment (on a post deleted before export —
         // deletePost deletes the post but not its comments) would map
         // positionally onto a surviving post instead of being dropped.
         // A positional key must also never shadow a real-id lookup, so the
@@ -1088,16 +1381,49 @@ class MashyRepository(
             if (postJson.id != 0L) {
                 oldIdToNewId[postJson.id] = newId
             } else if (pureOldFormat) {
-                oldIdToNewId[(index + 1).toLong()] = newId
+                oldIdToNewId[(parsed.posts.size - index).toLong()] = newId
             }
         }
         for (c in parsed.postComments) {
             val targetId = oldIdToNewId[c.postId] ?: continue
             commentDao.insert(PostCommentEntity(postId = targetId, author = c.author, text = c.text, time = c.time, isMine = c.isMine))
         }
-        for (c in parsed.challenges) challengeDao.upsert(ChallengeEntity(title = c.title, type = c.type, targetSteps = c.targetSteps, targetGoalDays = c.targetGoalDays, startDate = c.startDate, endDate = c.endDate, progressSteps = c.progressSteps, goalDaysDone = c.goalDaysDone, joined = c.joined))
-        for (w in parsed.walkers) walkerDao.upsert(WalkerEntity(id = w.id, name = w.name, city = w.city, area = w.area, distanceKm = w.distanceKm, lifetimeSteps = w.lifetimeSteps, streak = w.streak, rating = w.rating, ratingCount = w.ratingCount, badgesJson = w.badgesJson, achievementsJson = w.achievementsJson, weeklyPace = w.weeklyPace, joinedAt = w.joinedAt, avatarIndex = w.avatarIndex))
-        for (r in parsed.walkerRatings) ratingDao.insert(WalkerRatingEntity(walkerId = r.walkerId, walkId = r.walkId, stars = r.stars, time = r.time))
+        for (c in parsed.challenges) {
+            if (!isValidBackupDate(c.startDate) || !isValidBackupDate(c.endDate)) continue
+            // Round 24 LOW-2: the effective target is targetSteps when
+            // > 0, else targetGoalDays (ChallengesScreen:1023-1025) — a
+            // row with neither > 0 has no valid target, so skip it.
+            if (c.targetSteps <= 0 && c.targetGoalDays <= 0) continue
+            // Round 25: progress counters are display values — clamp
+            // negatives to 0 instead of dropping the row (progress is
+            // recomputed by refreshChallengeProgress on the live path).
+            // Round 30: fall back an unknown challenge type to WEEKLY
+            // (the default tab) — an unknown type renders in no
+            // Challenges tab while still being progress-updated.
+            challengeDao.upsert(ChallengeEntity(title = c.title, type = runCatching { ChallengeType.valueOf(c.type) }.getOrDefault(ChallengeType.WEEKLY).name, targetSteps = c.targetSteps, targetGoalDays = c.targetGoalDays, startDate = c.startDate, endDate = c.endDate, progressSteps = c.progressSteps.coerceAtLeast(0), goalDaysDone = c.goalDaysDone.coerceAtLeast(0), joined = c.joined))
+        }
+        // Round 24 LOW-2: the live path (rateWalker) only ever stores a
+        // rating averaged from 1..5 stars, so 0..5, with count >= 0 —
+        // clamp a hand-edited backup's values into that range instead
+        // of dropping the walker row.
+        // Round 25: lifetimeSteps / streak are display counters — clamp
+        // negatives to 0 the same way (lifetimeSteps is Long).
+        for (w in parsed.walkers) walkerDao.upsert(WalkerEntity(id = w.id, name = w.name, city = w.city, area = w.area, distanceKm = w.distanceKm.coerceAtLeast(0.0), lifetimeSteps = w.lifetimeSteps.coerceAtLeast(0L), streak = w.streak.coerceAtLeast(0), rating = w.rating.coerceIn(0.0, 5.0), ratingCount = w.ratingCount.coerceAtLeast(0), badgesJson = w.badgesJson, achievementsJson = w.achievementsJson, weeklyPace = w.weeklyPace.coerceAtLeast(0), joinedAt = w.joinedAt, avatarIndex = w.avatarIndex))
+        for (r in parsed.walkerRatings) {
+            // Round 22 H-1: drop ratings whose walk was skipped on import
+            // (bad date) or never existed in the backup — a verbatim
+            // walkId would bind the rating to the wrong walk, or to no
+            // walk while still inflating the walker's average at the next
+            // rateWalker recompute.
+            // Round 23: drop ratings with stars outside 1..5 — the live
+            // path enforces the same range in rateWalker, and an
+            // out-of-range value from a hand-edited backup would
+            // otherwise be averaged into the walker at the next
+            // rateWalker recompute. Exported values are always 1..5.
+            val targetWalkId = oldWalkIdToNewId[r.walkId] ?: continue
+            if (r.stars !in 1..5) continue
+            ratingDao.insert(WalkerRatingEntity(walkerId = r.walkerId, walkId = targetWalkId, stars = r.stars, time = r.time))
+        }
         // Round 10: dedupe contacts on import, with the same rule as
         // Features.addContact (normalised phone only — the same number
         // under a different name is the same contact, and keeping both
@@ -1108,25 +1434,43 @@ class MashyRepository(
         // duplicates WITHIN the backup file can occur here.)
         val seenPhones = mutableSetOf<String>()
         for (c in parsed.trustedContacts) {
+            // Round 24 LOW-2: same validation as live Features.addContact
+            // — a blank name or an undiallable/short phone is skipped,
+            // not stored. The phone is normalised first (same
+            // canonicaliser the dedup below uses), then checked with the
+            // same rules addContact applies (M-6).
+            if (c.name.isBlank()) continue
             // H-3: the single canonical normaliser in Features — the
             // old Repository copy (digits-only, no +20) is deleted, so
             // import dedup now agrees with addContact.
             val phone = AppContainer.features.normalisePhone(c.phone)
+            if (!isDiallablePhone(phone)) continue
             if (!seenPhones.add(phone)) continue
             contactDao.insert(TrustedContactEntity(name = c.name.trim(), phone = phone))
         }
         for (n in parsed.notifications) notifDao.insert(NotificationEntity(type = n.type, title = n.title, body = n.body, time = n.time, isRead = n.isRead))
-        for (g in parsed.groups) groupDao.upsert(GroupEntity(id = g.id, name = g.name, area = g.area, memberCount = g.memberCount, joined = g.joined, memberIds = g.memberIds))
-        for (r in parsed.routes) routeDao.upsert(RouteEntity(name = r.name, area = r.area, distanceKm = r.distanceKm, pointsJson = r.pointsJson))
-        for (h in parsed.healthDaySteps) healthDao.upsert(HealthDayStepEntity(date = h.date, app = h.app, reportedSteps = h.reportedSteps, countedSteps = h.countedSteps))
+        // Round 25: memberCount / distanceKm / reported / counted steps
+        // are display counters — clamp negatives to 0 instead of
+        // dropping the row (distanceKm is Double).
+        for (g in parsed.groups) groupDao.upsert(GroupEntity(id = g.id, name = g.name, area = g.area, memberCount = g.memberCount.coerceAtLeast(0), joined = g.joined, memberIds = g.memberIds))
+        for (r in parsed.routes) routeDao.upsert(RouteEntity(name = r.name, area = r.area, distanceKm = r.distanceKm.coerceAtLeast(0.0), pointsJson = r.pointsJson))
+        for (h in parsed.healthDaySteps) {
+            if (!isValidBackupDate(h.date)) continue
+            healthDao.upsert(HealthDayStepEntity(date = h.date, app = h.app, reportedSteps = h.reportedSteps.coerceAtLeast(0), countedSteps = h.countedSteps.coerceAtLeast(0)))
+        }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
         return Result.success(restoredProfile)
     }
 
-    /** Restore the automatic backup taken before the last import. */
+    /** Restore the automatic backup taken before the last import.
+     * Round 29 LOW-3: passes isUndo so the restore does not overwrite
+     * the auto-backup file with a snapshot of the just-undone state —
+     * the file keeps the pre-import snapshot, so a second Undo cannot
+     * re-apply the import. (The UI also disables the button after a
+     * successful undo; this is the data-layer half of the fix.) */
     suspend fun undoLastImport(): Result<ProfileEntity> {
         val raw = Backup.readAutoBackup(context) ?: return Result.failure(NoAutoBackupException())
-        return importBackupJson(raw)
+        return importBackupJson(raw, isUndo = true)
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1174,6 +1518,8 @@ class MashyRepository(
                 uri.startsWith("file://") -> Uri.parse(uri).path?.let { File(it).canonicalPath }
                 else -> null // content:// or other scheme: no file in avatars/ is referenced
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             return@withContext 0
         }

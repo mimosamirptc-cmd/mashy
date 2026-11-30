@@ -5,29 +5,6 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(
-    entities = [
-        ProfileEntity::class,
-        DailyStepEntity::class,
-        WalkEntity::class,
-        WalkRequestEntity::class,
-        MessageEntity::class,
-        PostEntity::class,
-        PostCommentEntity::class,
-        ChallengeEntity::class,
-        WalkerEntity::class,
-        WalkerRatingEntity::class,
-        TrustedContactEntity::class,
-        NotificationEntity::class,
-        GroupEntity::class,
-        RouteEntity::class,
-        HealthDayStepEntity::class,
-        BlockEntity::class,
-        LiveWalkSessionEntity::class
-    ],
-    version = 8,
-    exportSchema = false
-)
 /**
  * v1 -> v2: the two columns v2 code already reads. v1 shipped without an
  * illustrated-avatar column on profile and without the background-steps
@@ -123,6 +100,34 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
     }
 }
 
+// R17: the @Database annotation must sit directly on the database
+// class — at the top of the file it attached to the top-level
+// addColumnIfMissing function below it instead ("annotation is not
+// applicable to target 'top level function'"). Entities/version
+// unchanged.
+@Database(
+    entities = [
+        ProfileEntity::class,
+        DailyStepEntity::class,
+        WalkEntity::class,
+        WalkRequestEntity::class,
+        MessageEntity::class,
+        PostEntity::class,
+        PostCommentEntity::class,
+        ChallengeEntity::class,
+        WalkerEntity::class,
+        WalkerRatingEntity::class,
+        TrustedContactEntity::class,
+        NotificationEntity::class,
+        GroupEntity::class,
+        RouteEntity::class,
+        HealthDayStepEntity::class,
+        BlockEntity::class,
+        LiveWalkSessionEntity::class
+    ],
+    version = 8,
+    exportSchema = false
+)
 abstract class MashyDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun dailyStepDao(): DailyStepDao

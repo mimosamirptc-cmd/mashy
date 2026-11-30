@@ -31,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -63,6 +63,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.cos
+import kotlin.math.roundToInt
 
 private const val PAGE_SIZE = 20
 
@@ -101,12 +102,12 @@ fun HistoryScreen(navController: NavController) {
     // failed delete overwrote the first, hiding it, and a later success
     // could clear an error it did not own. Each failed row shows its
     // own error + Retry (A3-D4) until its own delete succeeds.
-    val deleteErrorWalkIds = remember { mutableStateSetOf<Long>() }
+    val deleteErrorWalkIds = remember { mutableStateOf(setOf<Long>()) }
     fun setDeleteError(walkId: Long) {
-        deleteErrorWalkIds += walkId
+        deleteErrorWalkIds.value += walkId
     }
     fun clearDeleteErrorIfOwnedBy(walkId: Long) {
-        deleteErrorWalkIds -= walkId
+        deleteErrorWalkIds.value -= walkId
     }
     // Deletes have their own in-flight flag, separate from `loading`:
     // a delete holds `loading` too (so no load starts mid-delete), so
@@ -125,7 +126,7 @@ fun HistoryScreen(navController: NavController) {
     // undimming its row and re-enabling its Delete button mid-delete.
     // Each row is dimmed with a spinner and its Delete disabled while
     // its delete runs; other rows stay usable.
-    val deletingWalkIds = remember { mutableStateSetOf<Long>() }
+    val deletingWalkIds = remember { mutableStateOf(setOf<Long>()) }
 
     fun load(reset: Boolean) {
         // Busy guard: a double-tap must not start two loads at the same
@@ -178,9 +179,13 @@ fun HistoryScreen(navController: NavController) {
     // needs no second Delete tap + confirm — the user already confirmed
     // this walk's delete once.
     fun deleteWalkNow(walk: WalkEntity) {
-        // L-19: mark this row deleting synchronously, before the
-        // launch — the row dims and its Delete disables at once.
-        deletingWalkIds += walk.id
+        // Synchronous guard (M-10 shape, mirroring deleteChallengeNow /
+        // deletePostNow): the contains check + synchronous add run
+        // BEFORE the launch, so a same-frame second tap returns before
+        // launching a second delete for the same walk. Marking the row
+        // deleting here (L-19) dims it and disables its Delete at once.
+        if (walk.id in deletingWalkIds.value) return
+        deletingWalkIds.value += walk.id
         scope.launch {
             try {
                 // Serialised against other deletes FIRST: a delete
@@ -234,8 +239,42 @@ fun HistoryScreen(navController: NavController) {
                     // never finishes would otherwise also leave
                     // loading true forever and Load-more / Retry
                     // disabled.
-                    loadGen++
-                    loading = false
+                    // Round 45: only unstick a genuine hung load —
+                    // if a delete is in flight, the delete is the
+                    // one holding `loading`, not a hung load, so do
+                    // not reset it here: the delete's finally clears
+                    // it, and the second wait below serialises this
+                    // delete behind it. Resetting here would leave
+                    // `loading` false for the remainder of the
+                    // delete, letting a Load-more start mid-delete
+                    // at the pre-delete offset.
+                    if (!deleteInFlight) {
+                        loadGen++
+                        loading = false
+                    }
+                }
+                // Second delete wait (round 40): a first delete may
+                // have raised `deleteInFlight` while this delete was
+                // in its load wait — it holds `loading`, so this
+                // delete's load wait timed out against it. Without
+                // this re-check the delete below would run
+                // concurrently with the first one and recompute
+                // `walks`/`offset` from a stale snapshot, resurrecting
+                // the first delete's row on screen. Same A3-D7 shape
+                // as the first wait: unbounded, no error on timeout —
+                // there is no timeout — and cancellable, so a
+                // cancelled scope still ends the wait. The load wait
+                // above keeps its ~5 s bound for genuine loads; only
+                // a delete in progress is waited on without a bound.
+                // Accepted residual (round 43): a Load-more / Retry tap
+                // landing in the single `delay(50)` tick between this
+                // wait ending and the flag sets below can start a load
+                // at the pre-delete offset and re-append the just-deleted
+                // row on screen; it self-heals on the next refresh.
+                // Closing it would need a different sync primitive
+                // (e.g. a Mutex/Channel) instead of this polling wait.
+                while (deleteInFlight) {
+                    delay(50)
                 }
                 loading = true
                 deleteInFlight = true
@@ -265,7 +304,7 @@ fun HistoryScreen(navController: NavController) {
             } finally {
                 // L-19: clear only this walk's entry on every path —
                 // another walk's delete is untouched.
-                deletingWalkIds -= walk.id
+                deletingWalkIds.value -= walk.id
             }
         }
     }
@@ -309,7 +348,15 @@ fun HistoryScreen(navController: NavController) {
                 }
             }
         } else if (!loaded) {
-            item { Text(stringResource(R.string.common_loading)) }
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.common_loading))
+                }
+            }
         } else if (walks.isEmpty()) {
             item { Text(stringResource(R.string.his_no_walks)) }
         }
@@ -332,8 +379,8 @@ fun HistoryScreen(navController: NavController) {
                 walk = walk,
                 arabic = arabic,
                 weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
-                isDeleting = walk.id in deletingWalkIds,
-                deleteError = walk.id in deleteErrorWalkIds,
+                isDeleting = walk.id in deletingWalkIds.value,
+                deleteError = walk.id in deleteErrorWalkIds.value,
                 onDelete = { deleteWalk = walk },
                 // A3-D4: re-attempts this walk's delete directly — no
                 // Delete + confirm again (the user already confirmed
@@ -417,9 +464,9 @@ private fun WalkHistoryCard(
     // GPS vs estimated, labelled (L4): never present an estimate as GPS.
     val isGps = walk.gpsKm != null
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    // WalkEntity stores no weight, so kcal is always computed at the
-    // CURRENT weight (L4): label it as such instead of silently
-    // rewriting history when the weight changes.
+    // kcal is a flat 0.044 kcal per step for everyone (L4):
+    // Constants.kcalForSteps ignores weight, so changing weight
+    // never rewrites history.
     val kcal = Constants.kcalForSteps(walk.steps, weightKg)
     // Duration, rounded to the nearest minute (L2): 89 s reads "1 min"
     // only by the 1-min floor, 90 s reads "2 min" — no truncation, and
@@ -431,10 +478,10 @@ private fun WalkHistoryCard(
     // Share text (H5): date + stats, built from the same strings the card
     // shows, so the sheet never shares different numbers than the screen.
     val shareText = dateText + "\n" +
-        stringResource(R.string.his_steps_fmt, formatNum(walk.steps.toLong(), arabic)) +
-        " · " + stringResource(R.string.his_duration_min_fmt, formatNum(mins.toLong(), arabic)) +
+        pluralStringResource(R.plurals.his_steps_fmt, walk.steps, formatNum(walk.steps.toLong(), arabic)) +
+        " · " + pluralStringResource(R.plurals.his_duration_min_fmt, mins, formatNum(mins.toLong(), arabic)) +
         " · " + stringResource(R.string.his_distance_fmt, formatKm(km, arabic)) +
-        " · " + stringResource(R.string.his_kcal_fmt, formatKcal(kcal, arabic))
+        " · " + pluralStringResource(R.plurals.his_kcal_fmt, kcal.roundToInt(), formatKcal(kcal, arabic))
 
     // L-19: a deleting row is dimmed so the in-flight delete is visible.
     Card(modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f)) {
@@ -442,17 +489,25 @@ private fun WalkHistoryCard(
             Text(dateText, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = stringResource(
-                    R.string.his_steps_fmt,
+                // R15 sweep: plurals — the step count, the minute
+                // count and the calorie count each govern their own
+                // noun. kcal is a Double, so its quantity is the
+                // rounded value — the same rounding formatKcal
+                // displays — never the floored whole-number part.
+                text = pluralStringResource(
+                    R.plurals.his_steps_fmt,
+                    walk.steps,
                     formatNum(walk.steps.toLong(), arabic)
-                ) + " · " + stringResource(
-                    R.string.his_duration_min_fmt,
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_duration_min_fmt,
+                    mins,
                     formatNum(mins.toLong(), arabic)
                 ) + " · " + stringResource(
                     R.string.his_distance_fmt,
                     formatKm(km, arabic)
-                ) + " · " + stringResource(
-                    R.string.his_kcal_fmt,
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_kcal_fmt,
+                    kcal.roundToInt(),
                     formatKcal(kcal, arabic)
                 ),
                 style = MaterialTheme.typography.bodyMedium

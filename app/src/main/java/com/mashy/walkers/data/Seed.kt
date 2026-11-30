@@ -1,6 +1,5 @@
 package com.mashy.walkers.data
 
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
@@ -63,12 +62,18 @@ object Seed {
         )
     )
 
-    /** Deterministic weekly variation 0.75–1.25 from a name hash (web parity). */
+    /** Deterministic weekly variation 0.75–1.25 from a name hash. Values
+     * differ from the web app's JS-double computation; only the documented
+     * range matches. */
     fun weeklyFactor(walkerId: String, weekStart: String): Double {
         var h = 7L
         for (c in (walkerId + weekStart)) h = h * 31 + c.code
-        val v = ((h % 1000).toDouble() / 1000.0) // 0..1
-        return 0.75 + v * 0.5
+        // NEW-M1: h overflows Long (7·31^14 ≈ 5.5·10^21 > Long.MAX), so
+        // h is often negative and Kotlin's % keeps the dividend's sign
+        // — the old (h % 1000) could be -999..999, not 0..999. Normalise
+        // the remainder so v is always 0..999 / 1000.
+        val v = (((h % 1000) + 1000) % 1000).toDouble() / 1000.0 // 0.0..0.999
+        return 0.75 + v * 0.5 // 0.75..1.2495, inside the documented 0.75–1.25
     }
 
     fun toEntity(w: SeedWalker, joinedAtEpochMs: Long): WalkerEntity = WalkerEntity(

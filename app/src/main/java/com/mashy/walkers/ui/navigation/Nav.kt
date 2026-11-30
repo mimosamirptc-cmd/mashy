@@ -30,6 +30,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.navigation.navArgument
 import com.mashy.walkers.AppContainer
@@ -186,6 +187,8 @@ fun MashyNavHost(
                         scope.launch {
                             val name = try {
                                 AppContainer.features.getWalker(buddyId)?.name
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 null
                             } ?: walkerFallback
