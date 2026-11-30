@@ -10,17 +10,24 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.IBinder
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.data.Constants
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Foreground service that owns the hardware step sensor and GPS while the
@@ -66,8 +73,47 @@ class TrackingService : Service(), SensorEventListener {
     @Volatile private var walking: Boolean = false
     @Volatile private var lastStepAt: Long = 0L
     @Volatile private var lastNotifyAt: Long = 0L
+    /** Guards the notification throttle check-and-stamp in
+     * [refreshNotification] (R7-5): two concurrent refreshes could both
+     * pass the < 500 ms check before either stamped, posting a duplicate. */
+    private val notifyLock = Any()
+    /** startedAt of the walk startTracking last treated as new. A plain
+     * re-start (GPS Retry, permission callback, service restart) for the
+     * SAME walk must not reset lastStepAt or clear a pending Still-Walking
+     * prompt — only a genuinely new walk (different startedAt) does. */
+    @Volatile private var lastSeenSessionStartedAt: Long = 0L
     private var baseline: Long? = null
     private var lastSensorValue: Long = 0L
+
+    /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
+    @Volatile private var finishingLiveWalk: Boolean = false
+
+    /**
+     * Serialises every setLivePaused write (manual pause/resume, the
+     * sensor auto-resume, the auto-pause checker) so they apply in call
+     * order: unordered coroutines let a Resume write land before a
+     * Pause write, leaving the DB paused while the in-memory flag says
+     * resumed.
+     */
+    private val pauseMutex = Mutex()
+
+    /**
+     * Serialises step-sensor event processing (R8-6): sensor events are
+     * handled one at a time, in arrival order, so lastSensorValue is only
+     * advanced after a successful DB write and a failed write leaves it
+     * untouched for the next event to recompute (instead of two queued
+     * events both computing a delta from the same stale value).
+     * Lock order is always sensorMutex -> pauseMutex, never the reverse,
+     * so this cannot deadlock against the pause writers.
+     */
+    private val sensorMutex = Mutex()
+
+    /**
+     * Serialises GPS tracker start/stop (R8-2): the check-then-assign in
+     * startGps and the stop-and-drop in onGpsProviderDisabled must be
+     * atomic, or two concurrent starts can both register a tracker.
+     */
+    private val gpsLock = Any()
 
     private val prefs by lazy {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -86,10 +132,15 @@ class TrackingService : Service(), SensorEventListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Foreground first — Android kills a service that does not promote
-        // itself within a few seconds of starting.
+        // itself within a few seconds of starting. Initialise the
+        // notification from the cached state (last known steps/km/flags),
+        // never 0.0 km / idle flags: the cached values are refreshed on
+        // every notification update in refreshNotification().
         startForeground(
             Notifications.NOTIF_WALK_ID,
-            Notifications.walkNotification(this, currentStepsHint(), 0.0, paused, walking)
+            Notifications.walkNotification(
+                this, currentStepsHint(), cachedKmHint(), cachedPausedHint(), cachedWalkingHint()
+            )
         )
         when (intent?.action) {
             ACTION_STOP -> {
@@ -114,8 +165,8 @@ class TrackingService : Service(), SensorEventListener {
         } catch (_: Exception) {
         }
         listenerRegistered = false
-        gpsTracker?.stop()
-        gpsTracker = null
+        stopGpsTracker()
+        SosHelper.clearOutcomes()
         scope.cancel()
         super.onDestroy()
     }
@@ -123,11 +174,67 @@ class TrackingService : Service(), SensorEventListener {
     // ------------------------------------------------------------------ tracking
 
     private fun startTracking() {
+        finishingLiveWalk = false
         registerStepListener()
         scope.launch {
-            val session = try { AppContainer.repository.getLiveSession() } catch (_: Exception) { null }
+            val session = try {
+                AppContainer.repository.getLiveSession()
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation — a cancelled start
+                // must propagate, not fake "no session" (which would
+                // skip GPS and arm the checker for a walk that exists).
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             walking = session != null
             paused = session?.paused == true
+            // H4, narrowed: only a GENUINELY NEW walk (a startedAt this
+            // service has not seen) restarts the idle clock and clears a
+            // pending Still-Walking prompt. A plain re-start for the same
+            // walk (GPS Retry, permission callback, restart) leaves
+            // lastStepAt / lastAutoPauseAt untouched, so the prompt the
+            // user has not answered yet survives the retry.
+            if (session != null) {
+                if (session.startedAt != lastSeenSessionStartedAt) {
+                    lastSeenSessionStartedAt = session.startedAt
+                    // R9-5: after a service restart this branch fires
+                    // for the SAME walk (lastSeen... is 0 after the
+                    // restart) — restore the persisted last-step time
+                    // instead of now, so an already-idle walk is not
+                    // handed a fresh ~60 s before auto-pause. Only a
+                    // session with no steps yet (lastStepAtMs == 0,
+                    // e.g. a genuinely new walk) falls back to now.
+                    // Relies on the cross-agent contract:
+                    // LiveWalkSessionEntity.lastStepAtMs, set by
+                    // Repository.addLiveSteps whenever steps are added.
+                    lastStepAt = session.lastStepAtMs.takeIf { it > 0L }
+                        ?: System.currentTimeMillis()
+                    if (session.paused != true) _lastAutoPauseAt.value = 0L
+                    // D3: a new walk starts with no auto-resume failure
+                    // — clear the service-lifetime flag here, or a stale
+                    // true shows the "Automatic resume failed…" banner
+                    // at this walk's first pause. A resume that is still
+                    // genuinely broken re-sets it on the next step event.
+                    _autoResumeFailed.value = false
+                }
+                // R8-10: after a service restart the in-memory stamp is
+                // 0 even though the session is still auto-paused — the
+                // user would never be re-prompted. Restore it from the
+                // persisted pause start and post the alert once. A
+                // MANUAL pause (pausedByAuto false) is never restored:
+                // the user paused on purpose and needs no prompt.
+                if (session.paused && session.pausedByAuto &&
+                    _lastAutoPauseAt.value == 0L
+                ) {
+                    _lastAutoPauseAt.value =
+                        session.pausedSinceMs.takeIf { it > 0L }
+                            ?: System.currentTimeMillis()
+                    postStillWalkingAlert()
+                }
+            } else {
+                lastSeenSessionStartedAt = 0L
+            }
             if (walking) startGps()
             refreshNotification()
             startAutoPauseChecker()
@@ -185,34 +292,124 @@ class TrackingService : Service(), SensorEventListener {
      * continues. The notification drops back to the idle "counting your
      * steps" state. This is what ACTION_STOP means now; it must never
      * stopSelf() or unregister the sensor.
+     *
+     * Idempotent (H13): the UI already saved the walk before sending STOP,
+     * so a second finish must be a no-op. When no session exists there is
+     * nothing to save — just stop GPS and refresh. The in-flight guard
+     * covers two STOPs racing each other.
      */
     private fun endLiveWalk() {
-        gpsTracker?.stop()
-        gpsTracker = null
+        stopGpsTracker()
         walking = false
         paused = false
+        _lastAutoPauseAt.value = 0L
+        // D3: the auto-resume failure flag is service-lifetime — clear
+        // it when the walk ends (finish and discard both come through
+        // here via ACTION_STOP), before the finishingLiveWalk
+        // early-return below, or the next walk's first pause shows the
+        // stale "Automatic resume failed…" banner.
+        _autoResumeFailed.value = false
+        lastSeenSessionStartedAt = 0L
+        if (finishingLiveWalk) {
+            scope.launch { refreshNotification() }
+            return
+        }
+        finishingLiveWalk = true
         scope.launch {
-            try { AppContainer.repository.finishLiveWalk() } catch (_: Exception) { }
+            try {
+                // Backup Buddy-completion path: capture the request id
+                // BEFORE finishLiveWalk() clears the session. The
+                // repository already completes the request when requestId
+                // is set; this covers the requestId-missing case via the
+                // accepted request for the same buddy. completeBuddyRequest
+                // is a no-op when the request is already completed.
+                val session = AppContainer.repository.getLiveSession()
+                val requestId = session?.requestId
+                val buddyId = session?.buddyId
+                val isBuddy = session?.kind == com.mashy.walkers.data.WalkKind.BUDDY.name
+                if (session != null) {
+                    AppContainer.repository.finishLiveWalk()
+                }
+                if (isBuddy) {
+                    try {
+                        if (requestId != null) {
+                            AppContainer.features.completeBuddyRequest(requestId)
+                        } else if (buddyId != null) {
+                            val accepted = AppContainer.features.requestsPage(500, 0)
+                                .firstOrNull {
+                                    it.status == com.mashy.walkers.data.RequestStatus.ACCEPTED.name &&
+                                        it.acceptedBy == buddyId
+                                }
+                            if (accepted != null) {
+                                AppContainer.features.completeBuddyRequest(accepted.id)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        // R8-4: never swallow cancellation — the buddy
+                        // completion must not mask a cancelled finish.
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (e: CancellationException) {
+                // R8-4: a cancelled finish must propagate, not fall
+                // through to refreshNotification() as if it succeeded.
+                throw e
+            } catch (_: Exception) {
+            } finally {
+                finishingLiveWalk = false
+            }
             refreshNotification()
         }
     }
 
+    // R4-2: never drop a pause/resume just because the walking flag is
+    // not set yet — startTracking() sets it inside its coroutine, so a
+    // PAUSE/RESUME intent arriving before that coroutine runs used to
+    // return early and leave the service-side paused flag diverged from
+    // the DB. setLivePaused is a no-op when no session exists, and
+    // refreshNotification() re-syncs walking/paused from the DB, so the
+    // flags self-correct either way.
     private fun pauseSession() {
-        if (!walking) return
         paused = true
         scope.launch {
-            try { AppContainer.repository.setLivePaused(true) } catch (_: Exception) { }
-            refreshNotification()
+            try {
+                pauseMutex.withLock {
+                    try {
+                        AppContainer.repository.setLivePaused(true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                refreshNotification()
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation — a cancelled pause
+                // must propagate, not refresh the notification as if
+                // the pause had applied.
+                throw e
+            }
         }
     }
 
     private fun resumeSession() {
-        if (!walking) return
         paused = false
         lastStepAt = System.currentTimeMillis()
+        _lastAutoPauseAt.value = 0L
         scope.launch {
-            try { AppContainer.repository.setLivePaused(false) } catch (_: Exception) { }
-            refreshNotification()
+            try {
+                pauseMutex.withLock {
+                    try {
+                        AppContainer.repository.setLivePaused(false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                refreshNotification()
+            } catch (e: CancellationException) {
+                throw e
+            }
         }
     }
 
@@ -222,50 +419,190 @@ class TrackingService : Service(), SensorEventListener {
         if (event.sensor.type != Sensor.TYPE_STEP_COUNTER) return
         if (event.values.isEmpty()) return
         val value = event.values[0].toLong()
-        if (baseline == null) {
-            // First reading ever: this is the counter's origin, not steps.
-            baseline = value
-            lastSensorValue = value
-            prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
-            return
-        }
-        if (value < lastSensorValue) {
-            // Sensor rebooted (counter reset) — re-baseline, count nothing.
-            baseline = value
-            lastSensorValue = value
-            prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
-            return
-        }
-        val delta = (value - lastSensorValue).toInt()
-        if (delta <= 0) return
-        lastSensorValue = value
-        lastStepAt = System.currentTimeMillis()
-        prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
-        var resumed = false
-        if (paused) {
-            // Steps prove the user is walking again — auto-resume.
-            paused = false
-            resumed = true
-            scope.launch {
-                try { AppContainer.repository.setLivePaused(false) } catch (_: Exception) { }
-            }
-        }
+        // The idle clock is "steps were seen", not "steps were written":
+        // a slow DB write must not let the auto-pause checker fire while
+        // the user is walking. (A peek only — the counting delta is
+        // computed inside the serialised coroutine below.)
+        if (value > lastSensorValue) lastStepAt = System.currentTimeMillis()
         scope.launch {
             try {
-                val session = AppContainer.repository.getLiveSession()
-                if (session != null) {
-                    walking = true
-                    // The steps that triggered the resume belong to the walk:
-                    // the session row was read before the resume, so its
-                    // stale paused flag must not drop this delta.
-                    if (!session.paused || resumed) AppContainer.repository.addLiveSteps(delta)
-                } else {
-                    walking = false
-                    AppContainer.repository.recordBackgroundSteps(delta)
+                // R8-6: one event at a time, in arrival order, so the
+                // delta is always computed from the last SUCCESSFULLY
+                // written value and a failed write leaves
+                // lastSensorValue untouched for the next event to
+                // recompute (including the failed delta).
+                sensorMutex.withLock {
+                    if (baseline == null) {
+                        // First reading ever: this is the counter's origin, not steps.
+                        baseline = value
+                        lastSensorValue = value
+                        prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
+                        return@withLock
+                    }
+                    if (value < lastSensorValue) {
+                        // Sensor rebooted (counter reset) — re-baseline, count nothing.
+                        baseline = value
+                        lastSensorValue = value
+                        prefs.edit().putLong(KEY_BASELINE, value).putLong(KEY_LAST_VALUE, value).apply()
+                        return@withLock
+                    }
+                    val delta = (value - lastSensorValue).toInt()
+                    if (delta <= 0) return@withLock
+                    // R7-4: do NOT snapshot the in-memory `paused` flag
+                    // here. The auto-pause checker can pause between
+                    // this event and the DB read below, and a decision
+                    // based on that stale snapshot dropped the delta. The
+                    // coroutine reads session.paused from the DB once and
+                    // bases the accept/drop decision — and the
+                    // auto-resume — on that single read.
+                    val session = AppContainer.repository.getLiveSession()
+                    // R8-1: steps auto-resume ONLY an AUTO pause. A
+                    // MANUAL pause stays paused no matter how many steps
+                    // arrive — the persisted pausedByAuto flag (not any
+                    // in-memory stamp, which is 0 after a restart) tells
+                    // them apart. The resume write still runs in this
+                    // same coroutine, before refreshNotification below,
+                    // so the refresh can never read the DB before the
+                    // write lands and re-sync paused=true + the
+                    // notification back to paused (R6-1).
+                    val resumed = session != null && session.paused && session.pausedByAuto
+                    // L-4: the auto-resume write can fail (DB down). The
+                    // old empty catch swallowed it, so steps landed in
+                    // the walk below while the DB still said paused.
+                    // Only clear the in-memory paused state after the
+                    // write succeeds; on failure log it, surface the
+                    // failure state, restore the paused state, and bank
+                    // the arriving steps to the background bucket (like
+                    // a manual pause) instead of into the paused walk.
+                    val prevAutoPauseAt = _lastAutoPauseAt.value
+                    var autoResumeFailed = false
+                    if (resumed) {
+                        pauseMutex.withLock {
+                            try {
+                                AppContainer.repository.setLivePaused(false)
+                                _autoResumeFailed.value = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("TrackingService", "Auto-resume failed: walk stays paused in DB", e)
+                                _autoResumeFailed.value = true
+                                autoResumeFailed = true
+                            }
+                        }
+                        if (autoResumeFailed) {
+                            paused = true
+                            _lastAutoPauseAt.value = prevAutoPauseAt
+                        } else {
+                            paused = false
+                            _lastAutoPauseAt.value = 0L
+                        }
+                    }
+                    if (session != null && session.paused && (!session.pausedByAuto || autoResumeFailed)) {
+                        // R10-2: a MANUAL pause banks arriving steps to
+                        // the background bucket — the old code added them
+                        // to the paused walk while the timer was frozen and
+                        // GPS points were suppressed, so steps/distance
+                        // grew with no route and the saved walk's pace was
+                        // inflated. An AUTO pause still auto-resumes above
+                        // (resumed == true), so its steps belong to the walk —
+                        // unless that resume write failed (autoResumeFailed),
+                        // in which case the steps bank here too (L-4).
+                        walking = false
+                        AppContainer.repository.recordBackgroundSteps(delta)
+                    } else if (session != null) {
+                        walking = true
+                        AppContainer.repository.addLiveSteps(delta)
+                        // R8-6: the session may have been finished or
+                        // discarded between the read above and the write
+                        // (addLiveSteps no-ops on a missing session). If
+                        // it is gone now, check whether the delta made it
+                        // into the saved walk; if not, it belongs to the
+                        // background bucket — never dropped silently. A
+                        // failed re-read assumes the session is still
+                        // there (the write already landed, so the advance
+                        // below must still happen).
+                        val sessionGone = try {
+                            AppContainer.repository.getLiveSession() == null
+                        } catch (_: Exception) {
+                            false
+                        }
+                        // R9-1: if the fallback routing failed (DB still
+                        // down) do NOT advance lastSensorValue — return
+                        // now so the next event recomputes this delta
+                        // instead of losing it from both buckets.
+                        if (sessionGone && !routeDeltaIfLost(session, delta)) return@withLock
+                    } else {
+                        walking = false
+                        AppContainer.repository.recordBackgroundSteps(delta)
+                    }
+                    // R8-6: advance ONLY after the write succeeded. On
+                    // any throw above, lastSensorValue is untouched, so
+                    // the next event recomputes the delta including this
+                    // one — the failed delta is never lost.
+                    lastSensorValue = value
+                    prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                    // R8-7: a transient DB failure at service start left
+                    // GPS dead for the whole walk (startTracking skipped
+                    // startGps when getLiveSession threw). A live session
+                    // with no tracker retries GPS here, best-effort.
+                    if (gpsTracker == null) {
+                        try {
+                            startGps()
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
                 refreshNotification()
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation.
+                throw e
             } catch (_: Exception) {
+                // DB failure: the delta is NOT lost — lastSensorValue was
+                // not advanced, so the next sensor event recomputes it.
             }
+        }
+    }
+
+    /**
+     * R8-6: after addLiveSteps, the session is gone (finished/discarded
+     * mid-write). The delta is saved only if finishLiveWalk banked it
+     * into the walk row; otherwise route it to the background bucket.
+     * [before] is the session as read before the write, [delta] the
+     * steps just added. Returns true when the delta is accounted for
+     * (in the saved walk or the background bucket); false when the
+     * fallback write itself failed — the caller must then NOT advance
+     * lastSensorValue, so the next event recomputes the delta (R9-1).
+     */
+    private suspend fun routeDeltaIfLost(
+        before: com.mashy.walkers.data.LiveWalkSessionEntity,
+        delta: Int
+    ): Boolean {
+        try {
+            // R10-7: match by startedAt, not "most recent row" — a newer
+            // walk started and finished between addLiveSteps landing and
+            // this check used to fail the match and double-count the delta
+            // (once in the saved walk, once in the background bucket).
+            // No DAO lookup by startedAt exists and Daos.kt is out of
+            // scope, so scan a page for the matching row instead.
+            val saved = AppContainer.repository.walksPage(10, 0)
+                .firstOrNull { it.startedAt == before.startedAt }
+            if (saved != null &&
+                saved.steps >= before.steps + delta
+            ) {
+                return true // The delta landed in the saved walk.
+            }
+        } catch (_: Exception) {
+            // Lookup failed: fall through and keep the steps in the
+            // background bucket rather than risk losing them.
+        }
+        return try {
+            AppContainer.repository.recordBackgroundSteps(delta)
+            true
+        } catch (_: Exception) {
+            // R9-1: report the failure instead of swallowing it — the
+            // caller leaves lastSensorValue untouched so this delta is
+            // recomputed by the next sensor event, not lost.
+            false
         }
     }
 
@@ -273,23 +610,92 @@ class TrackingService : Service(), SensorEventListener {
 
     // ------------------------------------------------------------------ GPS
 
+    /**
+     * R8-2: the check-then-assign is atomic under [gpsLock], and the
+     * field is assigned BEFORE the tracker starts — so a provider-disabled
+     * event firing mid-start stops the assigned tracker (instead of the
+     * still-null field) and can never leave a dead tracker assigned that
+     * Retry then early-returns on forever. Two concurrent starts
+     * (double-tap Retry, permission callback + Retry, MainActivity start
+     * + LiveWalk start) can no longer both pass the null check and both
+     * stay registered, duplicating route points and gpsKm.
+     */
     private fun startGps() {
-        if (gpsTracker != null) return
-        val tracker = GpsTracker(this)
-        val ok = tracker.start { lat, lng ->
-            scope.launch {
-                try {
-                    val session = AppContainer.repository.getLiveSession()
-                    if (session != null && !session.paused && !paused) {
-                        AppContainer.repository.addGpsPoint(lat, lng)
+        synchronized(gpsLock) {
+            if (gpsTracker != null) return
+            val tracker = GpsTracker(this, onProviderDisabled = { onGpsProviderDisabled() })
+            gpsTracker = tracker
+            val ok = try {
+                tracker.start { lat, lng ->
+                    scope.launch {
+                        try {
+                            val session = AppContainer.repository.getLiveSession()
+                            // R9-7: base the decision on the fresh DB
+                            // session.paused alone. The in-memory `paused`
+                            // flag can diverge from the DB when a
+                            // pause/resume write failed, so trusting it
+                            // here could record a point during a pause
+                            // or drop one during a walk.
+                            if (session != null && !session.paused) {
+                                AppContainer.repository.addGpsPoint(lat, lng)
+                            }
+                        } catch (e: CancellationException) {
+                            // R8-4: never swallow cancellation.
+                            throw e
+                        } catch (_: Exception) {
+                        }
                     }
-                } catch (_: Exception) {
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) {
+                _gpsState.value = GPS_OK
+            } else {
+                // Only drop the field if this tracker is still the
+                // assigned one — a provider-disabled event during start
+                // may already have stopped and cleared it.
+                if (gpsTracker === tracker) gpsTracker = null
+                // H6: surface WHY GPS failed instead of swallowing it — the
+                // live screen reads gpsState and shows retry / enable-location.
+                _gpsState.value = when (tracker.startFailure) {
+                    GpsTracker.FAILURE_NO_PERMISSION -> GPS_NO_PERMISSION
+                    GpsTracker.FAILURE_GPS_OFF -> GPS_OFF
+                    else -> GPS_ERROR
                 }
             }
+            // When GPS is off or permission is missing the walk still counts
+            // steps; the live screen shows the retry / enable-location state.
         }
-        if (ok) gpsTracker = tracker
-        // When GPS is off or permission is missing the walk still counts
-        // steps; the live screen shows the retry / enable-location state.
+    }
+
+    /** Stop the assigned tracker (if any) and drop the field, atomically
+     * under [gpsLock] so a concurrent startGps cannot resurrect it. */
+    private fun stopGpsTracker() {
+        synchronized(gpsLock) {
+            gpsTracker?.stop()
+            gpsTracker = null
+        }
+    }
+
+    /**
+     * GPS was turned off mid-walk (R7-2). The old code only cleared the
+     * tracker's hasFix — which nobody read — so gpsState stayed GPS_OK,
+     * the live screen never showed the GPS card, and the route silently
+     * stopped growing. Worse, Retry could not recover: the dead tracker
+     * was still registered, so startGps() early-returned on it. Now the
+     * state is surfaced (GPS_OFF, so the card appears) and the tracker is
+     * stopped and dropped, so a retry starts a fresh one — which reports
+     * GPS_OFF again if location is still off, or GPS_OK once it is back on.
+     */
+    private fun onGpsProviderDisabled() {
+        synchronized(gpsLock) {
+            _gpsState.value = GPS_OFF
+            gpsTracker?.stop()
+            gpsTracker = null
+        }
     }
 
     // ------------------------------------------------------------------ auto-pause
@@ -306,15 +712,67 @@ class TrackingService : Service(), SensorEventListener {
                         continue
                     }
                     walking = true
+                    // R8-7: the checker also finds a live session — if a
+                    // transient DB failure at service start left GPS dead,
+                    // retry starting it here (best-effort, guarded).
+                    if (gpsTracker == null) {
+                        try {
+                            startGps()
+                        } catch (_: Exception) {
+                        }
+                    }
+                    // R8-10: restore a lost Still-Walking prompt — an
+                    // auto-paused session with no stamp (service restart)
+                    // is re-stamped from the persisted pause start and
+                    // the alert posted once. Manual pauses never restore.
+                    if (session.paused && session.pausedByAuto &&
+                        _lastAutoPauseAt.value == 0L
+                    ) {
+                        _lastAutoPauseAt.value =
+                            session.pausedSinceMs.takeIf { it > 0L }
+                                ?: System.currentTimeMillis()
+                        postStillWalkingAlert()
+                    }
                     val idleFor = System.currentTimeMillis() - lastStepAt
                     if (!paused && !session.paused &&
                         idleFor > Constants.AUTO_PAUSE_NO_STEP_MS
                     ) {
                         paused = true
-                        AppContainer.repository.setLivePaused(true)
+                        // R6-2: the DB write is guarded like the other
+                        // three writers, and the auto-pause stamp is
+                        // only set AFTER it succeeds. On a failed write
+                        // the in-memory flag is reverted (so the checker
+                        // retries on the next tick instead of being stuck
+                        // paused with no stamp) and no alert is posted.
+                        val applied = try {
+                            pauseMutex.withLock {
+                                // R8-1: an AUTO pause — the persisted
+                                // pausedByAuto flag is what keeps a later
+                                // step from auto-resuming a MANUAL pause.
+                                AppContainer.repository.setLivePaused(true, auto = true)
+                            }
+                            true
+                        } catch (e: CancellationException) {
+                            // R8-4: never swallow cancellation.
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!applied) {
+                            paused = false
+                            continue
+                        }
+                        // H5: stamp this auto-pause so the UI can tell it
+                        // apart from a manual pause and re-prompt on the
+                        // NEXT auto-pause (a new stamp each time).
+                        _lastAutoPauseAt.value = System.currentTimeMillis()
                         refreshNotification()
                         postStillWalkingAlert()
                     }
+                } catch (e: CancellationException) {
+                    // R8-4: never swallow cancellation — a cancelled
+                    // checker must stop, not loop forever.
+                    throw e
                 } catch (_: Exception) {
                 }
             }
@@ -324,17 +782,15 @@ class TrackingService : Service(), SensorEventListener {
     private fun postStillWalkingAlert() {
         scope.launch {
             try {
-                val profile = AppContainer.repository.getProfile()
-                val arabic = profile.language == "ar"
-                val title = if (arabic) "لسه ماشي؟" else "Still walking?"
-                val body = if (arabic) {
-                    "مفيش خطوات من دقيقة — التمشية اتوقفت مؤقتًا. دوس استئناف لو لسه ماشي."
-                } else {
-                    "No steps for a minute — your walk is paused. Tap Resume if you are still walking."
-                }
-                Notifications.show(
-                    this@TrackingService, Notifications.NOTIF_STILL_WALKING_ID, title, body
-                )
+                // Stored via showStillWalkingAlert (DB row + system
+                // notification), not a bare system post — the alert must
+                // be visible in the app too, and its tap must open the
+                // live walk.
+                Notifications.showStillWalkingAlert(this@TrackingService)
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation — a cancelled alert
+                // must not be reported as posted.
+                throw e
             } catch (_: Exception) {
             }
         }
@@ -342,15 +798,37 @@ class TrackingService : Service(), SensorEventListener {
 
     // ------------------------------------------------------------------ notification
 
-    /** Steps shown in the foreground notification before the first DB read. */
-    private fun currentStepsHint(): Int = 0
+    /** Steps shown in the foreground notification before the first DB read.
+     * L4: the last known count from SharedPreferences, not 0 — the old 0
+     * made the notification claim "0 steps" mid-walk on every restart. */
+    private fun currentStepsHint(): Int = try {
+        prefs.getInt(KEY_CACHED_STEPS, 0)
+    } catch (_: Exception) {
+        0
+    }
+
+    /** Last known GPS km from SharedPreferences — the start notification
+     * must not transiently show 0.0 km mid-walk on a service restart. */
+    private fun cachedKmHint(): Double = try {
+        prefs.getFloat(KEY_CACHED_KM, 0f).toDouble()
+    } catch (_: Exception) {
+        0.0
+    }
+
+    /** Last known paused / walking flags — same transient-state fix. */
+    private fun cachedPausedHint(): Boolean = try {
+        prefs.getBoolean(KEY_CACHED_PAUSED, false)
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun cachedWalkingHint(): Boolean = try {
+        prefs.getBoolean(KEY_CACHED_WALKING, false)
+    } catch (_: Exception) {
+        false
+    }
 
     private suspend fun refreshNotification() {
-        // Throttle: the sensor can fire every step; the notification does
-        // not need to refresh more than twice a second.
-        val now = System.currentTimeMillis()
-        if (now - lastNotifyAt < 500L) return
-        lastNotifyAt = now
         try {
             val session = AppContainer.repository.getLiveSession()
             val steps: Int
@@ -365,11 +843,50 @@ class TrackingService : Service(), SensorEventListener {
                 steps = today.steps; km = 0.0
                 isWalking = false; isPaused = false
             }
+            // The flag / cached-prefs re-sync ALWAYS runs, even inside
+            // the throttle window: a notification Pause/Resume arriving
+            // <500 ms after the last sensor-driven refresh used to return
+            // early here, so walking/paused never re-synced and the
+            // notification was never rebuilt. Only the actual notify()
+            // post below is throttled.
             walking = isWalking
             paused = isPaused
+            try {
+                prefs.edit().putInt(KEY_CACHED_STEPS, steps)
+                    .putFloat(KEY_CACHED_KM, km.toFloat())
+                    .putBoolean(KEY_CACHED_PAUSED, isPaused)
+                    .putBoolean(KEY_CACHED_WALKING, isWalking)
+                    .apply()
+            } catch (_: Exception) {
+            }
+            // Throttle: the sensor can fire every step; the notification
+            // does not need to refresh more than twice a second.
+            // R7-5: the check-and-stamp is atomic under notifyLock — two
+            // concurrent refreshes used to both pass the < 500 ms check
+            // before either stamped, posting a duplicate notification.
+            // The stamp still happens only AFTER the post succeeds (R6-6):
+            // a throwing notify() leaves lastNotifyAt unstamped, so the
+            // next refresh retries instead of throttling the update away.
+            // R8-9: the timestamp is captured INSIDE the lock — a thread
+            // delayed between capturing it and acquiring the lock could
+            // otherwise post a duplicate within < 500 ms of the actual
+            // previous post.
             val notification = Notifications.walkNotification(this, steps, km, isPaused, isWalking)
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            manager.notify(Notifications.NOTIF_WALK_ID, notification)
+            val throttled = synchronized(notifyLock) {
+                val now = System.currentTimeMillis()
+                if (now - lastNotifyAt < 500L) {
+                    true
+                } else {
+                    manager.notify(Notifications.NOTIF_WALK_ID, notification)
+                    lastNotifyAt = now
+                    false
+                }
+            }
+            if (throttled) return
+        } catch (e: CancellationException) {
+            // R8-4: never swallow cancellation.
+            throw e
         } catch (_: Exception) {
         }
     }
@@ -380,9 +897,62 @@ class TrackingService : Service(), SensorEventListener {
         const val ACTION_PAUSE = "PAUSE"
         const val ACTION_RESUME = "RESUME"
 
+        /** GPS is working (or its state is not yet known at service start). */
+        const val GPS_UNKNOWN = 0
+        const val GPS_OK = 1
+        const val GPS_NO_PERMISSION = 2
+        const val GPS_OFF = 3
+        const val GPS_ERROR = 4
+
+        /**
+         * Last GPS state reported by [startGps], read by the live screen.
+         * Never claims GPS distance when the state is not [GPS_OK].
+         * R8-8: a StateFlow, not a plain @Volatile var — Compose
+         * collects it, so the GPS card appears the moment the state
+         * changes instead of on the next 1–5 s tick.
+         */
+        private val _gpsState = MutableStateFlow(GPS_UNKNOWN)
+        val gpsState: StateFlow<Int> = _gpsState.asStateFlow()
+
+        /**
+         * Epoch ms of the latest AUTO-pause (0 = none / resumed). The live
+         * screen shows "Still walking?" only for this stamp, never for a
+         * manual pause, and re-prompts when a later auto-pause stamps a
+         * new value (H5). R8-8: a StateFlow, not a plain @Volatile var —
+         * Compose collects it, so the dialog appears immediately.
+         */
+        private val _lastAutoPauseAt = MutableStateFlow(0L)
+        val lastAutoPauseAt: StateFlow<Long> = _lastAutoPauseAt.asStateFlow()
+
+        /** Clear the auto-pause stamp (discard / manual resume paths). */
+        fun clearAutoPause() {
+            _lastAutoPauseAt.value = 0L
+        }
+
+        /**
+         * L-4: true when the sensor auto-resume's DB write failed — the
+         * walk stayed paused in the DB while steps kept arriving. The
+         * live screen can collect this and tell the user the resume
+         * failed, instead of showing a paused walk that gains steps.
+         * Cleared by a later successful resume — and on walk finish,
+         * discard, and new-walk start (D3), so a stale true never leaks
+         * into the next walk.
+         */
+        private val _autoResumeFailed = MutableStateFlow(false)
+        val autoResumeFailed: StateFlow<Boolean> = _autoResumeFailed.asStateFlow()
+
+        /** Clear the auto-resume failure flag (e.g. after a manual resume). */
+        fun clearAutoResumeFailed() {
+            _autoResumeFailed.value = false
+        }
+
         private const val PREFS_NAME = "mashy_tracking"
         private const val KEY_BASELINE = "step_baseline"
         private const val KEY_LAST_VALUE = "step_last_value"
+        private const val KEY_CACHED_STEPS = "cached_steps"
+        private const val KEY_CACHED_KM = "cached_km"
+        private const val KEY_CACHED_PAUSED = "cached_paused"
+        private const val KEY_CACHED_WALKING = "cached_walking"
 
         /** Start (or re-assert) the foreground tracking service. */
         fun start(context: Context) {

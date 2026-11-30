@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Walker motif: teal circle, a walking figure (head + striding legs)
+         over a dotted path — a person walking, not the white star. -->
+    <path android:fillColor="#00796B" android:pathData="M54,0 a54,54 0 1,0 0.1,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,18 a9,9 0 1,0 0.1,0 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M54,32 V58 M54,40 L38,52 M54,40 L70,50 M54,58 L40,84 M54,58 L72,80" />
+    <path android:fillColor="#FFFFFF" android:pathData="M20,92 a3,3 0 1,0 0.1,0 Z M34,92 a3,3 0 1,0 0.1,0 Z M48,92 a3,3 0 1,0 0.1,0 Z M62,92 a3,3 0 1,0 0.1,0 Z M76,92 a3,3 0 1,0 0.1,0 Z M90,92 a3,3 0 1,0 0.1,0 Z" />
+</vector>

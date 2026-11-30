@@ -1,15 +1,48 @@
 package com.mashy.walkers.data
 
+import com.mashy.walkers.R
+import java.text.NumberFormat
+import java.util.Locale
+
 /**
  * Levels and badges, generated endlessly (web Build 24 parity).
  * Named levels end at 10,000 km; beyond that thresholds keep growing x1.5
  * as "Eternal walker +N". Badges also generate endlessly past the fixed tiers.
+ *
+ * Localisation (H3): level and badge names/descriptions are NO LONGER
+ * English-only. Two paths exist, both backed by the same string resources
+ * (the lvl_name_* and lvl_badge_*_fmt entries in values + values-ar):
+ *
+ *  1. Compose path (preferred): [levelNameResId] and [Badge.nameResId] /
+ *     [Badge.descResId] give the resource id; resolve them with
+ *     stringResource(resId) — or stringResource(resId, badge.arg) for the
+ *     templated badge names, where [Badge.arg] is the already
+ *     locale-formatted number (e.g. "٧" in Arabic, "1,000" in English).
+ *     MainActivity applies the profile language to the activity locale, so
+ *     stringResource follows the profile language.
+ *  2. Plain-Kotlin path: the overloads taking [arabic] — [levelName],
+ *     [levelFor], [nextLevelFor], [badgesFor], [allFixedBadges] — return
+ *     localised text directly. Their Arabic tables mirror the string
+ *     resources exactly; keep the two in sync when editing either.
+ *
+ * The legacy no-[arabic] signatures still exist and return English, so
+ * existing call sites keep compiling until they migrate.
+ *
+ * Profile call-site migration (Profile agent — Levels.kt cannot do this,
+ * ProfileScreen.kt is owned by another agent):
+ *   val level = Levels.levelFor(lifetimeKm, arabic)
+ *   val nextLevel = Levels.nextLevelFor(lifetimeKm, arabic)
+ *   // or: stringResource(Levels.levelNameResId(level.index))
+ *   val earnedBadges = Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
+ *   val allBadges = Levels.allFixedBadges(arabic)
+ *   // or resolve each badge with stringResource(badge.nameResId, badge.arg)
+ *     and stringResource(badge.descResId, badge.arg).
  */
 object Levels {
 
     data class Level(val index: Int, val name: String, val thresholdKm: Double)
 
-    private val NAMED = listOf(
+    private val NAMED_EN = listOf(
         0.0 to "New walker",
         5.0 to "First steps",
         25.0 to "Getting going",
@@ -23,107 +56,212 @@ object Levels {
         10_000.0 to "Eternal walker"
     )
 
+    /** Arabic names, mirroring R.string.lvl_name_0..10. */
+    private val NAMED_AR = listOf(
+        0.0 to "مشّاء جديد",
+        5.0 to "خطوات أولى",
+        25.0 to "بداية الانطلاق",
+        50.0 to "مشّاء ثابت",
+        100.0 to "منتظم",
+        250.0 to "ملتزم",
+        500.0 to "مشّاء قوي",
+        1_000.0 to "صائد الكيلومترات",
+        2_000.0 to "أسطورة ذهبية",
+        5_000.0 to "روح الماراثون",
+        10_000.0 to "مشّاء أبدي"
+    )
+
+    /** Resource id of the name for each named level; mirrors NAMED_EN/AR. */
+    private val NAMED_RES = listOf(
+        R.string.lvl_name_0,
+        R.string.lvl_name_1,
+        R.string.lvl_name_2,
+        R.string.lvl_name_3,
+        R.string.lvl_name_4,
+        R.string.lvl_name_5,
+        R.string.lvl_name_6,
+        R.string.lvl_name_7,
+        R.string.lvl_name_8,
+        R.string.lvl_name_9,
+        R.string.lvl_name_10
+    )
+
+    /** Integer with grouping, Arabic-Indic digits when [arabic] is true. */
+    private fun formatInt(n: Long, arabic: Boolean): String {
+        val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
+        if (!arabic) return grouped
+        val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+        // Arabic grouping separator is ٫, not the Latin "," from
+        // Locale.US (same rule as UiHelpers.formatNum) — "١,٠٠٠" must
+        // read "١٫٠٠٠", in badge args and "Eternal walker +N" names.
+        return grouped.map { if (it in '0'..'9') digits[it - '0'] else it }.joinToString("").replace(',', '٫')
+    }
+
     /** Threshold for level [index] (0-based). Endless past the named table. */
     fun thresholdKm(index: Int): Double {
-        if (index < NAMED.size) return NAMED[index].first
+        if (index < NAMED_EN.size) return NAMED_EN[index].first
         var t = 10_000.0
-        repeat(index - NAMED.size + 1) { t *= 1.5 }
+        repeat(index - NAMED_EN.size + 1) { t *= 1.5 }
         return t
     }
 
-    fun levelName(index: Int): String {
-        if (index < NAMED.size) return NAMED[index].second
-        return "Eternal walker +${index - NAMED.size + 1}"
+    /**
+     * String-resource id for the name of level [index]. For the named levels
+     * this is R.string.lvl_name_0..10; past the table it is
+     * R.string.lvl_eternal_fmt ("Eternal walker +%1$s"), whose argument is
+     * the "+N" number — pass formatNum(index - 10, arabic) as the argument.
+     */
+    fun levelNameResId(index: Int): Int {
+        if (index < NAMED_RES.size) return NAMED_RES[index]
+        return R.string.lvl_eternal_fmt
     }
 
-    fun levelFor(totalKm: Double): Level {
+    /** Legacy English name for level [index]. Kept for existing call sites. */
+    fun levelName(index: Int): String = levelName(index, arabic = false)
+
+    /** Localised name for level [index] (English unless [arabic] is true). */
+    fun levelName(index: Int, arabic: Boolean): String {
+        if (index < NAMED_EN.size) {
+            return if (arabic) NAMED_AR[index].second else NAMED_EN[index].second
+        }
+        val n = index - NAMED_EN.size + 1
+        return if (arabic) "مشّاء أبدي +${formatInt(n.toLong(), true)}"
+        else "Eternal walker +$n"
+    }
+
+    fun levelFor(totalKm: Double): Level = levelFor(totalKm, arabic = false)
+
+    fun levelFor(totalKm: Double, arabic: Boolean): Level {
         var idx = 0
         while (thresholdKm(idx + 1) <= totalKm) idx++
-        return Level(idx, levelName(idx), thresholdKm(idx))
+        return Level(idx, levelName(idx, arabic), thresholdKm(idx))
     }
 
-    fun nextLevelFor(totalKm: Double): Level {
-        val cur = levelFor(totalKm)
+    fun nextLevelFor(totalKm: Double): Level = nextLevelFor(totalKm, arabic = false)
+
+    fun nextLevelFor(totalKm: Double, arabic: Boolean): Level {
+        val cur = levelFor(totalKm, arabic)
         val next = cur.index + 1
-        return Level(next, levelName(next), thresholdKm(next))
+        return Level(next, levelName(next, arabic), thresholdKm(next))
     }
 
-    data class Badge(val id: String, val name: String, val description: String)
+    /**
+     * A badge. [name]/[description] are the display strings in the locale
+     * requested from [badgesFor]/[allFixedBadges] (English by default).
+     * [nameResId]/[descResId] are the string resources behind them and
+     * [arg] is the already locale-formatted number to pass as their %1$s
+     * argument — e.g. stringResource(badge.nameResId, badge.arg).
+     */
+    data class Badge(
+        val id: String,
+        val name: String,
+        val description: String,
+        val nameResId: Int = 0,
+        val descResId: Int = 0,
+        val arg: String = ""
+    )
 
-    /** Fixed tiers + endless generated tiers. Returns all badges earned. */
+    private fun streakBadge(t: Int, arabic: Boolean): Badge {
+        val arg = formatInt(t.toLong(), arabic)
+        return Badge(
+            id = "streak-$t",
+            name = if (arabic) "سلسلة $arg يوم" else "$arg-day streak",
+            description = if (arabic) "حقق سلسلة $arg يوم" else "Reach a $arg-day streak",
+            nameResId = R.string.lvl_badge_streak_fmt,
+            descResId = R.string.lvl_badge_streak_desc_fmt,
+            arg = arg
+        )
+    }
+
+    private fun kmBadge(t: Double, arabic: Boolean): Badge {
+        val arg = formatInt(t.toLong(), arabic)
+        return Badge(
+            id = "km-${t.toInt()}",
+            name = if (arabic) "مشيت $arg كم" else "$arg km walked",
+            description = if (arabic) "امشِ $arg كم إجمالاً" else "Walk $arg km in total",
+            nameResId = R.string.lvl_badge_km_fmt,
+            descResId = R.string.lvl_badge_km_desc_fmt,
+            arg = arg
+        )
+    }
+
+    private fun walksBadge(t: Int, arabic: Boolean): Badge {
+        val arg = formatInt(t.toLong(), arabic)
+        return Badge(
+            id = "walks-$t",
+            name = if (arabic) "$arg مشية" else "$arg walks",
+            description = if (arabic) "أكمل $arg مشية" else "Finish $arg walks",
+            nameResId = R.string.lvl_badge_walks_fmt,
+            descResId = R.string.lvl_badge_walks_desc_fmt,
+            arg = arg
+        )
+    }
+
+    /**
+     * Fixed tiers + endless generated tiers. Returns all badges earned.
+     * One badge per trigger (M16): the old "first walk" badge duplicated the
+     * "1 walk" badge (same trigger — finishing a first walk), so it is gone;
+     * "walks-1" is the single badge for that trigger.
+     */
     fun badgesFor(
         totalKm: Double,
         bestStreakDays: Int,
         currentStreakDays: Int,
-        totalWalks: Int
+        totalWalks: Int,
+        arabic: Boolean = false
     ): List<Badge> {
         val earned = mutableListOf<Badge>()
         // Streak badges
         val streakTiers = listOf(3, 7, 14, 30, 60, 90, 180, 365, 730, 1_000)
         for (t in streakTiers) {
-            if (bestStreakDays >= t) earned += Badge("streak-$t", "$t-day streak", "Reach a $t-day streak")
+            if (bestStreakDays >= t) earned += streakBadge(t, arabic)
         }
         var nextStreak = 1_500
         while (bestStreakDays >= nextStreak) {
-            earned += Badge("g-streak-$nextStreak", "$nextStreak-day streak", "Reach a $nextStreak-day streak")
+            earned += streakBadge(nextStreak, arabic)
             nextStreak = (nextStreak * 1.5).toInt()
         }
         // Distance badges
         val kmTiers = listOf(1.0, 5.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_500.0, 5_000.0, 10_000.0, 25_000.0)
         for (t in kmTiers) {
-            if (totalKm >= t) earned += Badge("km-${t.toInt()}", "${t.toInt()} km walked", "Walk ${t.toInt()} km in total")
+            if (totalKm >= t) earned += kmBadge(t, arabic)
         }
         var nextKm = 37_500.0
         while (totalKm >= nextKm) {
-            earned += Badge("g-km-${nextKm.toInt()}", "${nextKm.toInt()} km walked", "Walk ${nextKm.toInt()} km in total")
+            earned += kmBadge(nextKm, arabic)
             nextKm *= 1.5
         }
         // Walk-count badges
         val walkTiers = listOf(1, 10, 25, 50, 100, 250, 500)
         for (t in walkTiers) {
-            if (totalWalks >= t) earned += Badge("walks-$t", "$t walks", "Finish $t walks")
+            if (totalWalks >= t) earned += walksBadge(t, arabic)
         }
         var nextWalks = 750
         while (totalWalks >= nextWalks) {
-            earned += Badge("g-walks-$nextWalks", "$nextWalks walks", "Finish $nextWalks walks")
+            earned += walksBadge(nextWalks, arabic)
             nextWalks = (nextWalks * 1.5).toInt()
         }
-        // First buddy walk
-        if (totalWalks >= 1) earned += Badge("first-walk", "First walk", "Finish your first walk")
         return earned
     }
 
-    /** All badge ids the user could ever earn (for display grids) — fixed tiers only. */
-    fun allFixedBadges(): List<Badge> = listOf(
-        Badge("streak-3", "3-day streak", "Reach a 3-day streak"),
-        Badge("streak-7", "7-day streak", "Reach a 7-day streak"),
-        Badge("streak-14", "14-day streak", "Reach a 14-day streak"),
-        Badge("streak-30", "30-day streak", "Reach a 30-day streak"),
-        Badge("streak-60", "60-day streak", "Reach a 60-day streak"),
-        Badge("streak-90", "90-day streak", "Reach a 90-day streak"),
-        Badge("streak-180", "180-day streak", "Reach a 180-day streak"),
-        Badge("streak-365", "365-day streak", "Reach a 365-day streak"),
-        Badge("streak-730", "730-day streak", "Reach a 730-day streak"),
-        Badge("streak-1000", "1000-day streak", "Reach a 1000-day streak"),
-        Badge("km-1", "1 km walked", "Walk 1 km in total"),
-        Badge("km-5", "5 km walked", "Walk 5 km in total"),
-        Badge("km-25", "25 km walked", "Walk 25 km in total"),
-        Badge("km-50", "50 km walked", "Walk 50 km in total"),
-        Badge("km-100", "100 km walked", "Walk 100 km in total"),
-        Badge("km-250", "250 km walked", "Walk 250 km in total"),
-        Badge("km-500", "500 km walked", "Walk 500 km in total"),
-        Badge("km-1000", "1000 km walked", "Walk 1000 km in total"),
-        Badge("km-2500", "2500 km walked", "Walk 2500 km in total"),
-        Badge("km-5000", "5000 km walked", "Walk 5000 km in total"),
-        Badge("km-10000", "10000 km walked", "Walk 10000 km in total"),
-        Badge("km-25000", "25000 km walked", "Walk 25000 km in total"),
-        Badge("walks-1", "1 walk", "Finish 1 walk"),
-        Badge("walks-10", "10 walks", "Finish 10 walks"),
-        Badge("walks-25", "25 walks", "Finish 25 walks"),
-        Badge("walks-50", "50 walks", "Finish 50 walks"),
-        Badge("walks-100", "100 walks", "Finish 100 walks"),
-        Badge("walks-250", "250 walks", "Finish 250 walks"),
-        Badge("walks-500", "500 walks", "Finish 500 walks"),
-        Badge("first-walk", "First walk", "Finish your first walk")
-    )
+    /**
+     * All badge ids the user could ever earn (for display grids) — fixed
+     * tiers only (29 badges: 10 streak + 12 distance + 7 walk-count).
+     * NOTE for the Profile agent (M16): [badgesFor] can also return endless
+     * generated badges that are NOT in this list — the generated tiers keep
+     * the SAME plain prefixes and continue x1.5 (streak-1500, streak-2250,
+     * …; km-37500, km-56250, …; walks-750, walks-1125, …). There is NO
+     * "g-" prefix anywhere in this API: no generated id starts with "g-",
+     * and no code here handles one. So counting earned badges against this
+     * list's size can read e.g. "31 of 29". Display the header as
+     * earned-of-displayed-total: count only earned badges whose id is in
+     * this list, or cap the earned count at this list's size.
+     */
+    fun allFixedBadges(arabic: Boolean = false): List<Badge> {
+        val fixed = mutableListOf<Badge>()
+        for (t in listOf(3, 7, 14, 30, 60, 90, 180, 365, 730, 1_000)) fixed += streakBadge(t, arabic)
+        for (t in listOf(1.0, 5.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_500.0, 5_000.0, 10_000.0, 25_000.0)) fixed += kmBadge(t, arabic)
+        for (t in listOf(1, 10, 25, 50, 100, 250, 500)) fixed += walksBadge(t, arabic)
+        return fixed
+    }
 }

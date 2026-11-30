@@ -25,51 +25,79 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
-import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.PostCommentEntity
 import com.mashy.walkers.data.PostEntity
-import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.navigateToChat
+import com.mashy.walkers.ui.toArabicDigits
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 private const val PAGE_SIZE = 20
 
+// latestComments returns at most this many rows (Features
+// .latestComments default limit); a shorter list is therefore not a
+// truncated page. Must stay in sync with that default.
+private const val LATEST_COMMENTS_LIMIT = 200
+
 /**
- * Community feed: composer at the TOP (with walk stats attached when sharing
- * from a walk), paginated posts, expandable comment threads, groups with
- * Join/Leave + group chat entry, routes, leaderboard (Weekly/Monthly) and
- * teams whose totals come from live walker weekly paces — never invented.
+ * Community feed: composer at the TOP, paginated posts, expandable comment
+ * threads, groups with Join/Leave + group chat entry, routes, and a
+ * leaderboard (Weekly/Monthly) — all totals from live data, never invented.
  *
- * @param shareWalkId when set, the composer attaches that walk's stats.
+ * Removed (H5/M17): the share-walk attach flow. Nothing ever passed a
+ * walk id here, there was no Share button anywhere, and the composer could
+ * neither detach the walk nor explain a missing one — a dead end. Sharing
+ * a walk now lives on History rows via the Android share sheet. The
+ * composer posts plain text only; Features.createPost(walkId = …) is
+ * unused by the UI.
+ *
+ * Removed (M2): the Teams section duplicated Groups (same seeded group
+ * names, members partitioned arbitrarily) and is gone entirely.
  */
 @Composable
-fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
+fun CommunityScreen(navController: NavController) {
     val repository = AppContainer.repository
     val features = AppContainer.features
     val scope = rememberCoroutineScope()
 
-    val groups by features.groupsFlow().collectAsState(initial = emptyList())
-    val routes by features.routesFlow().collectAsState(initial = emptyList())
+    // collectAsState(initial = null): the Flow's initial empty list is
+    // indistinguishable from "no groups/routes", so a null initial lets us
+    // show a loading state until the first emission instead of flashing
+    // the empty state on first paint.
+    val groupsOrNull by features.groupsFlow().collectAsState(initial = null)
+    val routesOrNull by features.routesFlow().collectAsState(initial = null)
+    val groups = groupsOrNull ?: emptyList()
+    val routes = routesOrNull ?: emptyList()
+    val groupsLoaded = groupsOrNull != null
+    val routesLoaded = routesOrNull != null
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
 
@@ -77,90 +105,384 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
     var composerText by remember { mutableStateOf("") }
     var posting by remember { mutableStateOf(false) }
     var composerStatus by remember { mutableStateOf<Int?>(null) }
-    var attachedWalk by remember { mutableStateOf<WalkEntity?>(null) }
 
-    LaunchedEffect(shareWalkId) {
-        if (shareWalkId != null) {
-            attachedWalk = repository.walksPage(200, 0)
-                .firstOrNull { it.id == shareWalkId }
+    // ---- comment state (per post) --------------------------------------------
+    val expanded = remember { mutableStateMapOf<Long, Boolean>() }
+    val comments = remember { mutableStateMapOf<Long, List<PostCommentEntity>>() }
+    val commentCounts = remember { mutableStateMapOf<Long, Int>() }
+    // Posts whose comment count is unknown (a count load failed): the
+    // stale entry is dropped (see loadPosts) and the UI renders no count
+    // for these posts instead of a stale or zero count as fact. Cleared
+    // by the next successful count load for that post.
+    val countsFailed = remember { mutableStateSetOf<Long>() }
+    val commentDrafts = remember { mutableStateMapOf<Long, String>() }
+    var deleteComment by remember { mutableStateOf<Pair<Long, PostCommentEntity>?>(null) }
+    // Groups whose last join/leave failed: a SET of group ids, not a
+    // single boolean (same shape as busyGroupIds) — with one boolean, a
+    // failed join on group A was cleared by a later successful join or
+    // leave on group B, hiding A's failure. The error renders under its
+    // own group's card below.
+    val groupErrorIds = remember { mutableStateSetOf<String>() }
+    // Groups currently joining/leaving: a SET, not a single id (same
+    // shape as deletingPostIds) — with one id, tapping Join on group B
+    // overwrote group A's busy flag, and A's finally re-enabled A's
+    // button while B's join was still in flight, while concurrent
+    // joinGroup calls used stale group.joined snapshots.
+    val busyGroupIds = remember { mutableStateSetOf<String>() }
+    // Group headcounts matching the members actually listed (L-27):
+    // the stored GroupEntity.memberCount is the unfiltered roster
+    // headcount and can exceed the listed members when someone is
+    // blocked, so the card below shows groupMemberCount(groupId) —
+    // blocked members excluded, "You" included when joined — loaded
+    // into this map. A missing entry means the count has not loaded
+    // yet: the card shows the area alone rather than the stored count
+    // (or 0) as fact (same rule as the comment counts above).
+    val memberCounts = remember { mutableStateMapOf<String, Int>() }
+    suspend fun loadMemberCounts(ids: List<String>) {
+        for (id in ids) {
+            try {
+                memberCounts[id] = features.groupMemberCount(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the last-known count for this group; a failure
+                // leaves the card without a fresh count, not with a
+                // wrong one.
+            }
+        }
+    }
+    // Which comment's delete owns the current delete-comment error
+    // (null when no error is shown): a delete's success must clear the
+    // error only when it owns it (same shape as ChallengesScreen's
+    // deleteErrorChallengeId). Without this, deleting a comment on post
+    // B succeeding cleared post A's comment-delete failure although
+    // A's comment stayed in the list with no error shown. The owner is
+    // a (postId, commentId) pair so the error can be rendered under its
+    // own comment and pruned with its post.
+    var deleteCommentErrorOwner by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    fun setDeleteCommentError(postId: Long, commentId: Long) {
+        deleteCommentErrorOwner = postId to commentId
+    }
+    fun clearDeleteCommentErrorIfOwnedBy(postId: Long, commentId: Long) {
+        if (deleteCommentErrorOwner == (postId to commentId)) {
+            deleteCommentErrorOwner = null
+        }
+    }
+    // Comments currently being deleted: a SET, not a single id — two
+    // overlapping deletes must each hold their own indication (same
+    // shape as deletingPostIds).
+    val deletingCommentIds = remember { mutableStateSetOf<Long>() }
+    // Per-post comment errors: post id -> string res of the error to show.
+    // A Set<Long> alone would lose WHICH error (load vs add), and a single
+    // Long? lost every other post's error when a second post failed — so
+    // the map is both the per-post error set and its message.
+    val commentErrorRes = remember { mutableStateMapOf<Long, Int>() }
+    // Per-post in-flight flags for comment actions: a double-tap must
+    // not launch two identical loads/adds (the second tap's coroutine
+    // would read the same oldest id / insert the same comment twice).
+    // The buttons disable while their flag is set.
+    val loadingEarlier = remember { mutableStateMapOf<Long, Boolean>() }
+    val postingComment = remember { mutableStateMapOf<Long, Boolean>() }
+    // Per-post in-flight flag for the initial comment load on expand:
+    // without it the expanded block rendered "No comments" while the
+    // load was still in flight (comments[postId] is empty until it
+    // lands), a false empty state on a slow device. Cleared only by
+    // the load that set it (token-guarded in loadComments' finally).
+    val loadingComments = remember { mutableStateMapOf<Long, Boolean>() }
+
+    // Sequence token per post: every comment load bumps the token and only
+    // the newest load may write its result. Without this, two in-flight
+    // loads race last-writer-wins and an older fetch can land after a
+    // newer one and revert the thread to its pre-comment state.
+    val commentLoadSeq = remember { mutableStateMapOf<Long, Int>() }
+
+    // Declared here (ahead of the posts section below) so loadComments
+    // can guard against writing state for a post that is no longer in
+    // the loaded list — the same drop-check onLoadEarlier uses.
+    var posts by remember { mutableStateOf<List<PostEntity>>(emptyList()) }
+
+    // Suspend (not fire-and-forget): callers that must see the fresh
+    // thread — the add-comment flow — await the reload inside their own
+    // coroutine, so postingComment only clears after the reload lands and
+    // a second add cannot start while the first reload is still in flight.
+    // Fire-and-forget callers wrap this in scope.launch.
+    suspend fun loadComments(postId: Long) {
+        val token = (commentLoadSeq[postId] ?: 0) + 1
+        commentLoadSeq[postId] = token
+        loadingComments[postId] = true
+        try {
+            val latest = features.latestComments(postId)
+            val count = features.commentsCount(postId)
+            // Drop a stale result: a newer load started after this one.
+            if (commentLoadSeq[postId] != token) return
+            // Drop the result if the post is no longer in the loaded list
+            // (deleted, or pushed off the page by a reset refresh) —
+            // writing it would recreate state the reset prune just
+            // removed (same guard as onLoadEarlier).
+            if (posts.none { it.id == postId }) return
+            // Reconcile the pair: the two queries run sequentially, so
+            // an insert landing between them yields a list missing the
+            // new comment with a count that includes it — a spurious
+            // "Load earlier" button that fetches nothing. A list shorter
+            // than the count that is also shorter than a full page
+            // cannot have older rows, so trust the list's size as the
+            // effective count. Self-heals on the next reload.
+            val effectiveCount =
+                if (latest.size < count && latest.size < LATEST_COMMENTS_LIMIT) latest.size
+                else count
+            comments[postId] = latest
+            commentCounts[postId] = effectiveCount
+            countsFailed.remove(postId)
+            // A successful load clears a previous load error for this
+            // post (not only an add-comment success).
+            commentErrorRes.remove(postId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (commentLoadSeq[postId] == token && posts.any { it.id == postId }) {
+                commentErrorRes[postId] = R.string.dt2_com_comments_load_error
+                // The count is unknown too — but keep the last-known
+                // count: dropping it hid the "Load earlier" button
+                // ((commentCount ?: 0) > comments.size went false) even
+                // though earlier comments still exist. countsFailed
+                // alone marks it stale, so the collapsed label shows no
+                // count until the next successful reload.
+                countsFailed.add(postId)
+            }
+        } finally {
+            // Only the current load may clear the flag: a stale load
+            // returning early must not clear a newer load's flag. (If
+            // the post was pruned meanwhile, the prune removed the
+            // flag entry itself.)
+            if (commentLoadSeq[postId] == token) loadingComments[postId] = false
         }
     }
 
     // ---- posts (paginated) ---------------------------------------------------
-    var posts by remember { mutableStateOf<List<PostEntity>>(emptyList()) }
     var postsOffset by remember { mutableStateOf(0) }
     var postsLoading by remember { mutableStateOf(false) }
     var postsHasMore by remember { mutableStateOf(true) }
     var postsLoaded by remember { mutableStateOf(false) }
+    var postsError by remember { mutableStateOf(false) }
+    // N3: posts whose delete failed: a SET of post ids, not a single
+    // boolean (same shape as groupErrorIds above, and the per-item
+    // M-11/M-14 pattern — Challenges' deleteErrorChallengeId and this
+    // screen's deleteCommentErrorOwner): with one boolean, a failed
+    // delete on post A was cleared by a later successful delete on
+    // post B, hiding A's failure, and the error rendered as a global
+    // banner with no post attached. The error renders inside its own
+    // post's card below.
+    val postDeleteErrorIds = remember { mutableStateSetOf<Long>() }
+    var deletePost by remember { mutableStateOf<PostEntity?>(null) }
+    // Posts currently being deleted: each row dims + shows a spinner
+    // until its post-delete refresh lands (or fails), so the post does
+    // not sit in the list with no indication anything is happening.
+    // A SET, not a single id: two overlapping deletes must each hold
+    // their own indication — with one id, the second delete overwrote
+    // the first, and the first refresh's callback cleared the flag
+    // while the second delete was still running, undimming its row
+    // and re-enabling its Delete button mid-delete.
+    val deletingPostIds = remember { mutableStateSetOf<Long>() }
+    // A refresh requested while a page load is in flight (composer post
+    // / post delete): the load's busy guard used to drop it silently,
+    // so the new post never appeared / the deleted post stayed visible
+    // until re-entry. It is now queued and runs when the load finishes.
+    var pendingPostsRefresh by remember { mutableStateOf(false) }
+    // Completion callbacks queued with a pending refresh (a LIST, not
+    // a single slot): the post-delete flow queues its callback while a
+    // load is in flight, and the composer can then queue a reset with
+    // no callback — a single slot would be overwritten with null and
+    // the delete callback never invoked, leaving that post's entry in
+    // postDeleteErrorIds visible forever even though the refresh
+    // succeeded. The
+    // post-delete flow clears its error only when its refresh actually
+    // succeeds, even when the refresh had to wait for an in-flight load.
+    var pendingRefreshCallbacks by remember { mutableStateOf<List<((Boolean) -> Unit)>>(emptyList()) }
 
-    fun loadPosts(reset: Boolean) {
+    // onComplete reports whether THIS load's fetch succeeded (false
+    // when it was dropped, failed, or cancelled). Callers that must
+    // act only on a successful refresh — the post-delete flow — pass
+    // one; fire-and-forget callers omit it.
+    fun loadPosts(reset: Boolean, onComplete: ((Boolean) -> Unit)? = null) {
+        // Busy guard: a double-tap must not start two loads at the same
+        // offset. postsLoading is set synchronously here (not inside the
+        // coroutine) so the second tap sees it; the buttons also disable
+        // while loading. Same guard HistoryScreen.load uses.
+        if (postsLoading) {
+            // Queue a refresh instead of dropping it: the callers that
+            // can hit this (composer post / post delete) only ever ask
+            // for reset = true, and the queued load runs from the
+            // finally block below once the in-flight load finishes.
+            if (reset) {
+                pendingPostsRefresh = true
+                if (onComplete != null) pendingRefreshCallbacks = pendingRefreshCallbacks + onComplete
+            } else {
+                onComplete?.invoke(false)
+            }
+            return
+        }
+        postsLoading = true
         scope.launch {
-            postsLoading = true
+            var succeeded = false
             try {
                 val offset = if (reset) 0 else postsOffset
-                val page = features.postsPage(PAGE_SIZE, offset)
+                // Fetch one row past the page (PAGE_SIZE + 1): hasMore is
+                // true only when a further row actually exists, so the
+                // Load-more button never appears for an exact multiple of
+                // PAGE_SIZE and can never be a dead tap.
+                val fetched = features.postsPage(PAGE_SIZE + 1, offset)
+                val page = fetched.take(PAGE_SIZE)
+                // Comment counts load BEFORE the posts are published:
+                // each count query suspends, so publishing first let a
+                // recomposition show "Show comments (0)" before the
+                // real count landed. Counts are fetched into locals,
+                // then posts + counts are published together below.
+                // One post's failure must not block the others' counts.
+                val countsForPage = mutableMapOf<Long, Int>()
+                val countsFailedForPage = mutableSetOf<Long>()
+                for (post in page) {
+                    try {
+                        countsForPage[post.id] = features.commentsCount(post.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        countsFailedForPage.add(post.id)
+                    }
+                }
                 posts = if (reset) page else posts + page
+                if (reset) {
+                    // Prune per-post state to the current page: a reset
+                    // refresh can push a post off page 1, and its
+                    // expanded/comments/draft/count/error entries would
+                    // otherwise leak for the screen's lifetime.
+                    val pageIds = page.map { it.id }.toSet()
+                    val staleIds = (expanded.keys + comments.keys + commentCounts.keys +
+                        commentDrafts.keys + commentErrorRes.keys + loadingEarlier.keys +
+                        postingComment.keys + commentLoadSeq.keys + countsFailed +
+                        loadingComments.keys + postDeleteErrorIds)
+                        .filter { it !in pageIds }
+                    for (id in staleIds) {
+                        expanded.remove(id)
+                        comments.remove(id)
+                        commentCounts.remove(id)
+                        countsFailed.remove(id)
+                        commentDrafts.remove(id)
+                        commentErrorRes.remove(id)
+                        loadingEarlier.remove(id)
+                        postingComment.remove(id)
+                        commentLoadSeq.remove(id)
+                        loadingComments.remove(id)
+                        postDeleteErrorIds.remove(id)
+                    }
+                    // The delete-comment error is owned by a (post,
+                    // comment) pair: prune it with its post, or it would
+                    // linger for a post no longer on the page.
+                    deleteCommentErrorOwner?.let { owner ->
+                        if (owner.first !in pageIds) deleteCommentErrorOwner = null
+                    }
+                }
                 postsOffset = offset + page.size
-                postsHasMore = page.size == PAGE_SIZE
+                postsHasMore = fetched.size > PAGE_SIZE
                 postsLoaded = true
+                postsError = false
+                // Publish the counts together with the posts above: a
+                // failed count keeps the last-known count and marks the
+                // post count-unknown, so the UI shows no count instead of
+                // a stale count next to fresh data — and never presents
+                // 0 as fact.
+                for ((id, count) in countsForPage) {
+                    commentCounts[id] = count
+                    countsFailed.remove(id)
+                }
+                for (id in countsFailedForPage) {
+                    // Keep the last-known count (M-12): dropping it hid
+                    // the count and the "Load earlier" button
+                    // ((commentCount ?: 0) > comments.size went false)
+                    // even though earlier comments still exist.
+                    // countsFailed alone marks it stale, so the collapsed
+                    // label shows no count until the next successful
+                    // reload (same as loadComments' failure path).
+                    countsFailed.add(id)
+                }
+                // Post success is separate from count success: a refresh
+                // that loaded the posts confirms the deleted post is
+                // absent from the refreshed list even when a count load
+                // failed, so onComplete(true) clears the delete error;
+                // the failed counts are still reported via countsFailed.
+                succeeded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep any already-loaded posts; show the error (M15).
+                // postsLoaded stays false on a first-load failure, so the
+                // empty branch below cannot win over the error + Retry.
+                postsError = true
             } finally {
                 postsLoading = false
+                if (pendingPostsRefresh) {
+                    pendingPostsRefresh = false
+                    val queued = pendingRefreshCallbacks
+                    pendingRefreshCallbacks = emptyList()
+                    loadPosts(reset = true, onComplete = { ok -> queued.forEach { it(ok) } })
+                }
+                onComplete?.invoke(succeeded)
             }
         }
     }
 
     LaunchedEffect(Unit) { loadPosts(reset = true) }
 
+    // (L-27) Load the listed-member headcounts whenever the group list
+    // changes — a join/leave emits a new list (and flips whether "You"
+    // is included in the count) — and prune entries for groups no
+    // longer listed.
+    LaunchedEffect(groups) {
+        val ids = groups.map { it.id }.toSet()
+        (memberCounts.keys - ids).forEach { memberCounts.remove(it) }
+        loadMemberCounts(groups.map { it.id })
+    }
+    // Counts go stale while the screen is in the back stack (blocking
+    // happens in the group chat, which does not emit a new group list):
+    // reload them whenever the screen resumes, with the CURRENT list
+    // (rememberUpdatedState, same shape as ChallengesScreen's
+    // challengesRef).
+    val groupsRef = rememberUpdatedState(groups)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { loadMemberCounts(groupsRef.value.map { it.id }) }
+    }
+
     // ---- leaderboard ---------------------------------------------------------
     var boardMonthly by remember { mutableStateOf(false) }
     var board by remember { mutableStateOf<List<com.mashy.walkers.data.MashyFeatures.BoardEntry>>(emptyList()) }
-    var boardLoading by remember { mutableStateOf(false) }
+    var boardLoading by remember { mutableStateOf(true) }
+    var boardError by remember { mutableStateOf(false) }
+    var boardRetryToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(boardMonthly) {
+    LaunchedEffect(boardMonthly, boardRetryToken) {
+        // Clear the previous tab's board first (M15): a stale weekly board
+        // must never sit under the Monthly chip (or vice versa).
+        board = emptyList()
+        boardError = false
         boardLoading = true
+        // Guard the result against a chip change mid-load (M15).
+        val requestedMonthly = boardMonthly
         try {
             val today = Dates.todayLocalDate()
-            board = if (boardMonthly) {
+            val result = if (requestedMonthly) {
+                // Monthly rivals are built over the real calendar month
+                // (Features.monthlyBoard iterates the month's days); the
+                // old 4-synthetic-weeks build is gone Features-side.
                 features.monthlyBoard(today.year, today.monthValue)
             } else {
                 features.weeklyBoard(Dates.weekStart(today))
             }
+            if (boardMonthly == requestedMonthly) board = result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (boardMonthly == requestedMonthly) boardError = true
         } finally {
-            boardLoading = false
-        }
-    }
-
-    // Teams: seeded group names; members are the seeded walkers partitioned
-    // deterministically, totals are the live weekly-board steps per member.
-    val teams = remember(groups, board) {
-        if (groups.isEmpty() || board.isEmpty()) emptyList()
-        else {
-            groups.mapIndexed { index, group ->
-                val members = board.filter { entry ->
-                    entry.walkerId != "me" &&
-                        (entry.walkerId.hashCode() and Int.MAX_VALUE) % groups.size == index
-                }
-                val meEntry = board.firstOrNull { it.isMe }
-                val total = members.sumOf { it.steps } +
-                    if (index == 0 && meEntry != null) meEntry.steps else 0L
-                group.name to total
-            }
-        }
-    }
-
-    // ---- comment state (per post) --------------------------------------------
-    val expanded = remember { mutableStateMapOf<Long, Boolean>() }
-    val comments = remember { mutableStateMapOf<Long, List<PostCommentEntity>>() }
-    val commentCounts = remember { mutableStateMapOf<Long, Int>() }
-    val commentDrafts = remember { mutableStateMapOf<Long, String>() }
-    var deleteComment by remember { mutableStateOf<Pair<Long, PostCommentEntity>?>(null) }
-    var groupError by remember { mutableStateOf(false) }
-    var commentErrorId by remember { mutableStateOf<Long?>(null) }
-
-    fun loadComments(postId: Long) {
-        scope.launch {
-            comments[postId] = features.latestComments(postId)
-            commentCounts[postId] = features.commentsCount(postId)
+            if (boardMonthly == requestedMonthly) boardLoading = false
         }
     }
 
@@ -182,21 +504,6 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    attachedWalk?.let { walk ->
-                        val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-                        Text(
-                            text = stringResource(R.string.com_attached_walk) + ": " +
-                                stringResource(
-                                    R.string.com_walk_stats_fmt,
-                                    formatNum(walk.steps.toLong(), arabic),
-                                    formatKm(km, arabic),
-                                    formatKcal(Constants.kcalForSteps(walk.steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG), arabic)
-                                ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
                     OutlinedTextField(
                         value = composerText,
                         onValueChange = { composerText = it; composerStatus = null },
@@ -206,12 +513,28 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                     )
                     Spacer(Modifier.height(8.dp))
                     composerStatus?.let {
-                        Text(stringResource(it))
+                        // Error statuses render in the error colour (M-16):
+                        // in the default colour a failed post was
+                        // indistinguishable from the "Posted" success.
+                        Text(
+                            stringResource(it),
+                            color = if (it == R.string.dt2_com_post_error ||
+                                it == R.string.com_post_empty
+                            ) MaterialTheme.colorScheme.error
+                            else Color.Unspecified
+                        )
                         Spacer(Modifier.height(8.dp))
                     }
                     Button(
                         enabled = !posting,
                         onClick = {
+                            // Synchronous guard (M-16): enabled = !posting
+                            // only takes effect after recomposition, so a
+                            // second tap in the same frame ran before
+                            // posting was visible to the button and posted
+                            // twice. posting is set synchronously below,
+                            // so the second tap sees it here and returns.
+                            if (posting) return@Button
                             if (composerText.isBlank()) {
                                 composerStatus = R.string.com_post_empty
                                 return@Button
@@ -219,10 +542,12 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                             posting = true
                             scope.launch {
                                 try {
-                                    features.createPost(composerText, walkId = shareWalkId)
+                                    features.createPost(composerText)
                                     composerText = ""
                                     composerStatus = R.string.com_posted
                                     loadPosts(reset = true)
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     composerStatus = R.string.dt2_com_post_error
                                 } finally {
@@ -254,9 +579,46 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
             )
         }
         if (!postsLoaded) {
-            item { Text(stringResource(R.string.common_loading)) }
+            // First load: loading OR error+retry, never both at once (M15).
+            if (postsError) {
+                item {
+                    Text(
+                        stringResource(R.string.com_posts_error),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                item {
+                    OutlinedButton(
+                        enabled = !postsLoading,
+                        onClick = { loadPosts(reset = true) }
+                    ) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+            } else {
+                item { Text(stringResource(R.string.common_loading)) }
+            }
         } else if (posts.isEmpty()) {
             item { Text(stringResource(R.string.com_no_posts)) }
+        } else if (postsError) {
+            // A later page failed: keep the loaded posts, show the error
+            // with its OWN Retry — the Load-more button below is hidden
+            // while the error stands, so Retry is the only path and is
+            // never mislabelled as "Load more".
+            item {
+                Text(
+                    stringResource(R.string.com_posts_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            item {
+                OutlinedButton(
+                    enabled = !postsLoading,
+                    onClick = { loadPosts(reset = false) }
+                ) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
         }
         items(posts, key = { it.id }) { post ->
             PostCard(
@@ -265,43 +627,144 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                 expanded = expanded[post.id] == true,
                 comments = comments[post.id] ?: emptyList(),
                 commentCount = commentCounts[post.id],
+                countUnknown = post.id in countsFailed,
                 draft = commentDrafts[post.id] ?: "",
-                commentError = commentErrorId == post.id,
+                commentErrorRes = commentErrorRes[post.id],
+                loadingEarlier = loadingEarlier[post.id] == true,
+                commentsLoading = loadingComments[post.id] == true,
+                postingComment = postingComment[post.id] == true,
+                deleting = post.id in deletingPostIds,
+                // N3: this post's own delete error (M-11/M-14 pattern):
+                // the global banner is gone, so a failed delete shows
+                // under its own post, and another post's success cannot
+                // clear it.
+                deleteError = post.id in postDeleteErrorIds,
+                // This post's own comment-delete error (M-14): the owner
+                // pair's comment id, only when the owner is this post.
+                deleteCommentErrorCommentId = deleteCommentErrorOwner
+                    ?.takeIf { it.first == post.id }?.second,
+                deletingCommentIds = deletingCommentIds,
                 onDraftChange = { commentDrafts[post.id] = it },
                 onToggleComments = {
                     val now = expanded[post.id] != true
                     expanded[post.id] = now
-                    if (now) loadComments(post.id)
+                    // Skip the reload when the thread is already loaded
+                    // (L-21): expanding used to re-run loadComments every
+                    // time even though the comments were already in hand.
+                    // comments[post.id] == null means never loaded (or a
+                    // previous load failed / the post was pruned), so
+                    // those cases still reload; a present entry — even an
+                    // empty list — means loaded. Also skip while a load
+                    // is already in flight for this post.
+                    if (now && comments[post.id] == null &&
+                        loadingComments[post.id] != true
+                    ) {
+                        scope.launch { loadComments(post.id) }
+                    }
                 },
                 onLoadEarlier = {
+                    // Busy guard: a double-tap must not launch two loads
+                    // that both read the same oldest id before either
+                    // prepends (same batch prepended twice). The button
+                    // also disables while loadingEarlier is set.
+                    if (loadingEarlier[post.id] == true) return@PostCard
+                    loadingEarlier[post.id] = true
                     scope.launch {
-                        val oldest = comments[post.id]?.firstOrNull()?.id ?: return@launch
-                        val earlier = features.earlierComments(post.id, oldest)
-                        if (earlier.isNotEmpty()) {
-                            comments[post.id] = earlier + (comments[post.id] ?: emptyList())
+                        // The oldest id is read BEFORE the token bump:
+                        // bumping first and then returning early (no
+                        // comments yet) left an in-flight loadComments
+                        // stale, and its token-guarded finally never
+                        // cleared loadingComments[postId] — a stuck
+                        // flag. With no oldest id there is nothing to
+                        // load, so clear the busy flag and return.
+                        val oldest = comments[post.id]?.firstOrNull()?.id
+                        if (oldest == null) {
+                            loadingEarlier[post.id] = false
+                            return@launch
+                        }
+                        // Token discipline (same as loadComments): bump
+                        // commentLoadSeq so an in-flight loadComments
+                        // cannot land after this prepend and wipe the
+                        // earlier batch — and vice versa.
+                        val token = (commentLoadSeq[post.id] ?: 0) + 1
+                        commentLoadSeq[post.id] = token
+                        // Guarded: a Room failure here used to be an
+                        // uncaught coroutine exception and crashed the
+                        // app. It now shows this post's own comment error
+                        // (per-post map, so other posts keep theirs).
+                        try {
+                            val earlier = features.earlierComments(post.id, oldest)
+                            // Drop the result if a newer comment load
+                            // started meanwhile, or if the post is no
+                            // longer in the loaded list (deleted, or
+                            // pushed off the page by a reset refresh) —
+                            // writing it would recreate pruned state.
+                            if (commentLoadSeq[post.id] != token) return@launch
+                            if (posts.none { it.id == post.id }) return@launch
+                            if (earlier.isNotEmpty()) {
+                                // Dedupe by id (defense in depth): a
+                                // second tap that slipped past the busy
+                                // guard must not prepend the same batch
+                                // twice.
+                                val existingIds = (comments[post.id] ?: emptyList())
+                                    .map { it.id }.toSet()
+                                val fresh = earlier.filterNot { it.id in existingIds }
+                                if (fresh.isNotEmpty()) {
+                                    comments[post.id] = fresh + (comments[post.id] ?: emptyList())
+                                }
+                            }
+                            commentErrorRes.remove(post.id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            commentErrorRes[post.id] = R.string.dt2_com_comments_load_error
+                        } finally {
+                            // A loadComments in flight when this load
+                            // bumped the token returns stale, and its
+                            // token-guarded finally never clears
+                            // loadingComments — clear it here, but only
+                            // for this token, so a newer load's flag is
+                            // untouched.
+                            if (commentLoadSeq[post.id] == token) loadingComments[post.id] = false
+                            loadingEarlier[post.id] = false
                         }
                     }
                 },
                 onAddComment = {
+                    // Busy guard (mirrors the composer posting guard):
+                    // the draft is cleared only after addComment
+                    // succeeds, so a double-tap before the first call
+                    // completes would insert two rows. The button also
+                    // disables while postingComment is set.
+                    if (postingComment[post.id] == true) return@PostCard
                     val text = commentDrafts[post.id] ?: ""
                     if (text.isBlank()) return@PostCard
+                    postingComment[post.id] = true
                     scope.launch {
                         try {
                             features.addComment(post.id, text)
                             commentDrafts[post.id] = ""
-                            commentErrorId = null
+                            commentErrorRes.remove(post.id)
+                            // Awaited: loadComments is suspend, so the
+                            // reload lands before postingComment clears
+                            // and a second add cannot race it.
                             loadComments(post.id)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            commentErrorId = post.id
+                            commentErrorRes[post.id] = R.string.dt2_com_comment_error
+                        } finally {
+                            postingComment[post.id] = false
                         }
                     }
                 },
                 onDeleteComment = { comment ->
                     deleteComment = post.id to comment
-                }
+                },
+                onDeletePost = { deletePost = post }
             )
         }
-        if (postsHasMore && postsLoaded) {
+        if (postsHasMore && postsLoaded && !postsError) {
             item {
                 OutlinedButton(
                     enabled = !postsLoading,
@@ -311,46 +774,80 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                     Text(stringResource(R.string.common_load_more))
                 }
             }
+        } else if (postsLoaded && posts.isNotEmpty() && !postsError) {
+            // End of list (L7): no wasted "Load more" tap on a short page.
+            // Gated on !postsError (mirrors HistoryScreen): when a later
+            // page fails, the error + Retry above renders instead of a
+            // footer claiming the list is complete.
+            item {
+                Text(
+                    stringResource(R.string.common_end_of_list),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         // ---- groups --------------------------------------------------------------
-        // No empty-state text exists for groups: hide the header entirely when
-        // there is nothing to show, instead of a bare heading over blank space.
-        if (groups.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.com_groups),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (groupError) {
-                    Text(
-                        stringResource(R.string.dt2_com_group_error),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+        // The header is always shown (L9); an empty section gets an explicit
+        // empty state instead of vanishing.
+        item {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.com_groups),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (!groupsLoaded) {
+                Text(stringResource(R.string.common_loading))
+            } else if (groups.isEmpty()) {
+                Text(stringResource(R.string.com_no_groups))
             }
         }
         items(groups, key = { it.id }) { group ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(group.name, style = MaterialTheme.typography.titleMedium)
+                    // The count beside the group is the listed-member
+                    // headcount (L-27), not the stored memberCount: the
+                    // stored count is the unfiltered roster headcount
+                    // and exceeds the members actually listed when
+                    // someone is blocked. Until it loads, the card shows
+                    // the area alone — never the stored count or 0 as
+                    // fact.
+                    val listedCount = memberCounts[group.id]
                     Text(
-                        text = group.area + " · " +
-                            stringResource(R.string.com_members_fmt, group.memberCount),
+                        text = if (listedCount != null) {
+                            group.area + " · " +
+                                stringResource(
+                                    R.string.com_members_fmt,
+                                    formatNum(listedCount.toLong(), arabic)
+                                )
+                        } else {
+                            group.area
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
+                            // Busy guard (M5, UI side): disable while the
+                            // join/leave coroutine runs, so a double-tap
+                            // cannot fire it twice. The member-count update
+                            // itself is Features-side (another agent).
+                            enabled = group.id !in busyGroupIds,
                             onClick = {
+                                busyGroupIds += group.id
                                 scope.launch {
                                     try {
                                         features.joinGroup(group.id, !group.joined)
-                                        groupError = false
+                                        groupErrorIds -= group.id
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
-                                        groupError = true
+                                        groupErrorIds += group.id
+                                    } finally {
+                                        busyGroupIds -= group.id
                                     }
                                 }
                             }
@@ -370,17 +867,31 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                             }
                         }
                     }
+                    // This group's own join/leave error (per-group set):
+                    // another group's success must not hide it.
+                    if (group.id in groupErrorIds) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.dt2_com_group_error),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
 
         // ---- routes ----------------------------------------------------------------
-        if (routes.isNotEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.com_routes),
-                    style = MaterialTheme.typography.titleMedium
-                )
+        // Header always shown (L9) with an explicit empty state; rows are
+        // plain info rows — no click, no chevron (M3: they do nothing).
+        item {
+            Text(
+                text = stringResource(R.string.com_routes),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (!routesLoaded) {
+                Text(stringResource(R.string.common_loading))
+            } else if (routes.isEmpty()) {
+                Text(stringResource(R.string.com_no_routes))
             }
         }
         items(routes, key = { it.id }) { route ->
@@ -427,6 +938,18 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
         }
         if (boardLoading) {
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        } else if (boardError) {
+            item {
+                Text(
+                    stringResource(R.string.com_board_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            item {
+                OutlinedButton(onClick = { boardRetryToken++ }) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
         } else if (board.isEmpty()) {
             item { Text(stringResource(R.string.com_no_board)) }
         }
@@ -436,8 +959,11 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "${index + 1}. " + if (entry.isMe) stringResource(R.string.common_you)
-                    else entry.name,
+                    // Rank in locale digits (L5); seeded names stay as
+                    // proper nouns and are not presented as translated.
+                    formatNum((index + 1).toLong(), arabic) + ". " +
+                        if (entry.isMe) stringResource(R.string.common_you)
+                        else entry.name,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -447,29 +973,6 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
             }
         }
 
-        // ---- teams -------------------------------------------------------------------
-        if (teams.isNotEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.com_teams),
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-        }
-        items(teams) { (teamName, total) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(teamName, modifier = Modifier.weight(1f))
-                Text(
-                    stringResource(
-                        R.string.com_team_total_fmt,
-                        formatNum(total, arabic)
-                    )
-                )
-            }
-        }
         item { Spacer(Modifier.height(16.dp)) }
     }
 
@@ -480,12 +983,92 @@ fun CommunityScreen(navController: NavController, shareWalkId: Long? = null) {
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
                 scope.launch {
-                    features.deleteComment(comment.id, postId)
-                    loadComments(postId)
+                    // Guarded: a failed or not-found delete shows a visible
+                    // error instead of silently leaving the comment in
+                    // place. deleteComment now deletes by id directly, so
+                    // comments older than the latest 500 are covered too.
+                    // The per-comment deleting indicator is added BEFORE
+                    // the delete call, so the row shows "Deleting…"
+                    // while the delete is in flight; the finally below
+                    // clears it on every path.
+                    deletingCommentIds += comment.id
+                    try {
+                        val deleted = features.deleteComment(comment.id, postId)
+                        if (deleted) {
+                            clearDeleteCommentErrorIfOwnedBy(postId, comment.id)
+                            loadComments(postId)
+                        } else {
+                            setDeleteCommentError(postId, comment.id)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        setDeleteCommentError(postId, comment.id)
+                    } finally {
+                        deletingCommentIds -= comment.id
+                    }
                 }
                 deleteComment = null
             },
             onDismiss = { deleteComment = null }
+        )
+    }
+
+    deletePost?.let { post ->
+        ConfirmSheet(
+            title = stringResource(R.string.com_delete_post_title),
+            message = stringResource(R.string.com_delete_post_msg),
+            confirmLabel = stringResource(R.string.common_delete),
+            onConfirm = {
+                scope.launch {
+                    try {
+                        // Added BEFORE the delete call (M-13): adding it
+                        // after deletePost() returned left the row with
+                        // no "Deleting…" indication while the delete
+                        // was in flight.
+                        deletingPostIds += post.id
+                        features.deletePost(post.id)
+                        // Clear the delete error only once the refresh
+                        // below has actually succeeded: clearing it
+                        // before left the deleted post visible (refresh
+                        // failed) with only the generic posts error.
+                        loadPosts(reset = true) { ok ->
+                            if (ok) {
+                                // Prune ALL per-post state for the
+                                // deleted post, only now that the refresh
+                                // confirms it is gone: pruning before the
+                                // refresh succeeded collapsed the thread
+                                // and lost the user's typed comment draft
+                                // on a failed delete.
+                                commentErrorRes.remove(post.id)
+                                comments.remove(post.id)
+                                expanded.remove(post.id)
+                                commentDrafts.remove(post.id)
+                                commentCounts.remove(post.id)
+                                countsFailed.remove(post.id)
+                                loadingEarlier.remove(post.id)
+                                postingComment.remove(post.id)
+                                commentLoadSeq.remove(post.id)
+                                loadingComments.remove(post.id)
+                                // N3: clear only this post's error, only
+                                // once the refresh confirms it is gone —
+                                // another post's delete error survives.
+                                postDeleteErrorIds -= post.id
+                            }
+                            deletingPostIds -= post.id
+                        }
+                    } catch (e: CancellationException) {
+                        deletingPostIds -= post.id
+                        throw e
+                    } catch (_: Exception) {
+                        deletingPostIds -= post.id
+                        // N3: attach the failure to this post only.
+                        postDeleteErrorIds += post.id
+                    }
+                }
+                deletePost = null
+            },
+            onDismiss = { deletePost = null }
         )
     }
 }
@@ -497,25 +1080,87 @@ private fun PostCard(
     expanded: Boolean,
     comments: List<PostCommentEntity>,
     commentCount: Int?,
+    countUnknown: Boolean = false,
     draft: String,
-    commentError: Boolean,
+    commentErrorRes: Int?,
+    loadingEarlier: Boolean,
+    commentsLoading: Boolean = false,
+    postingComment: Boolean,
+    deleting: Boolean = false,
+    // N3: this post's own delete error (M-11/M-14 pattern) — true
+    // only when this post's delete failed; rendered inside the card.
+    deleteError: Boolean = false,
+    // This post's comment-delete error owner (M-14): the comment id the
+    // error belongs to, or null. The deleting set holds the per-comment
+    // "Deleting…" indicators.
+    deleteCommentErrorCommentId: Long? = null,
+    deletingCommentIds: Set<Long> = emptySet(),
     onDraftChange: (String) -> Unit,
     onToggleComments: () -> Unit,
     onLoadEarlier: () -> Unit,
     onAddComment: () -> Unit,
-    onDeleteComment: (PostCommentEntity) -> Unit
+    onDeleteComment: (PostCommentEntity) -> Unit,
+    onDeletePost: () -> Unit
 ) {
-    val dateText = remember(post.time) {
-        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).format(Date(post.time))
+    // Locale digits for dates (L6): SimpleDateFormat with an "ar" locale
+    // does not guarantee Arabic-Indic digits, so convert explicitly.
+    // Pinned to Africa/Cairo (like Dates.timeOfDay): a post's time must
+    // not shift with the device timezone.
+    val dateText = remember(post.time, arabic) {
+        val raw = SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).apply {
+            timeZone = TimeZone.getTimeZone(Dates.CAIRO)
+        }.format(Date(post.time))
+        if (arabic) toArabicDigits(raw) else raw
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f)) {
         Column(Modifier.padding(16.dp)) {
-            Text(post.author, style = MaterialTheme.typography.titleMedium)
+            if (deleting) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.com_post_deleting),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Own posts are labelled "You" (L6).
+                Text(
+                    text = post.author +
+                        if (post.isMine) " · " + stringResource(R.string.common_you) else "",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                // Own posts can be deleted (M6), after a confirm sheet.
+                if (post.isMine) {
+                    TextButton(onClick = onDeletePost, enabled = !deleting) {
+                        Text(stringResource(R.string.common_delete))
+                    }
+                }
+            }
             Text(
                 dateText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // N3: this post's own delete error (M-11/M-14 pattern): the
+            // global banner is gone, so a failed delete is shown here,
+            // on the post that failed, visible without expanding its
+            // comments, and nowhere else.
+            if (deleteError) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.com_post_delete_error),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(post.text)
             if (post.steps != null) {
@@ -534,20 +1179,48 @@ private fun PostCard(
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onToggleComments) {
                 Text(
-                    if (expanded) stringResource(R.string.com_hide_comments)
-                    else {
+                    text = if (expanded) stringResource(R.string.com_hide_comments)
+                    else if (countUnknown) {
+                        // Count failed to load: show no count at all
+                        // rather than a stale or 0 count as fact. A
+                        // successful reload (expanding the thread, or a
+                        // fresh post list) restores the number.
+                        stringResource(R.string.com_show_comments)
+                    } else {
                         val count = commentCount ?: 0
                         stringResource(R.string.com_show_comments) + " (" +
                             formatNum(count.toLong(), arabic) + ")"
-                    }
+                    },
+                    // Count failed to load: the button itself turns red,
+                    // so the failure is visible on the collapsed button
+                    // instead of being undiscoverable until the thread is
+                    // expanded — the plain label used to read exactly
+                    // like a count that had not loaded yet. Expanding
+                    // retries the load and reveals the per-post error
+                    // if it fails again.
+                    color = if (!expanded && countUnknown) MaterialTheme.colorScheme.error
+                    else Color.Unspecified
                 )
             }
             if (expanded) {
-                if (comments.isEmpty()) {
+                if (commentsLoading && comments.isEmpty()) {
+                    // Loading, not empty: without this the first expand
+                    // flashed "No comments" until the load landed, even
+                    // when comments existed.
+                    Text(stringResource(R.string.common_loading))
+                } else if (commentErrorRes != null && comments.isEmpty()) {
+                    // Failure, not empty: the error shows here, in place
+                    // of the false empty state, instead of buried after
+                    // the Add-comment button below.
+                    Text(
+                        stringResource(commentErrorRes),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (comments.isEmpty()) {
                     Text(stringResource(R.string.com_no_comments))
                 } else {
                     if ((commentCount ?: 0) > comments.size) {
-                        TextButton(onClick = onLoadEarlier) {
+                        TextButton(onClick = onLoadEarlier, enabled = !loadingEarlier) {
                             Text(stringResource(R.string.com_load_earlier))
                         }
                     }
@@ -562,18 +1235,66 @@ private fun PostCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // Own comments are labelled "You" (L6).
                                 Text(
-                                    text = comment.author,
+                                    text = comment.author +
+                                        if (comment.isMine) " · " + stringResource(R.string.common_you) else "",
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (comment.isMine) {
-                                    TextButton(onClick = { onDeleteComment(comment) }) {
+                                    // N2: disabled while this comment is
+                                    // deleting — a second tap used to open
+                                    // a second confirm sheet for a comment
+                                    // already being deleted.
+                                    TextButton(
+                                        onClick = { onDeleteComment(comment) },
+                                        enabled = comment.id !in deletingCommentIds
+                                    ) {
                                         Text(stringResource(R.string.common_delete))
                                     }
                                 }
                             }
                             Text(comment.text)
+                            // Per-comment deleting indicator (M-14): the
+                            // row shows "Deleting…" while its delete is in
+                            // flight, instead of sitting unchanged.
+                            if (comment.id in deletingCommentIds) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = stringResource(R.string.com_comment_deleting),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                            // This comment's own delete error (M-14): the
+                            // global banner is gone, so a failed delete is
+                            // shown here, on the comment that failed, and
+                            // another post's success cannot clear it.
+                            if (comment.id == deleteCommentErrorCommentId) {
+                                Text(
+                                    text = stringResource(R.string.dt2_com_comment_delete_error),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            // Comment timestamp (L6), pinned to Cairo like
+                            // the post timestamp above.
+                            Text(
+                                text = run {
+                                    val raw = SimpleDateFormat(
+                                        "d MMM yyyy, HH:mm",
+                                        Locale(if (arabic) "ar" else "en")
+                                    ).apply {
+                                        timeZone = TimeZone.getTimeZone(Dates.CAIRO)
+                                    }.format(Date(comment.time))
+                                    if (arabic) toArabicDigits(raw) else raw
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             if (!comment.isMine && comment.author == post.author) {
                                 Text(
                                     text = stringResource(R.string.com_reply_by_author),
@@ -593,15 +1314,20 @@ private fun PostCard(
                     singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = onAddComment, enabled = draft.isNotBlank()) {
+                Button(onClick = onAddComment, enabled = draft.isNotBlank() && !postingComment) {
                     Text(stringResource(R.string.com_add_comment))
                 }
-                if (commentError) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.dt2_com_comment_error),
-                        color = MaterialTheme.colorScheme.error
-                    )
+                // Shown here only when comments loaded: with an empty
+                // thread the same error already shows above, in place of
+                // "No comments", instead of being duplicated here.
+                if (comments.isNotEmpty()) {
+                    commentErrorRes?.let { res ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(res),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

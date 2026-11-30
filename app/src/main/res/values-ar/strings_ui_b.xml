@@ -6,23 +6,20 @@
     <string name="common_confirm">تأكيد</string>
     <string name="common_delete">حذف</string>
     <string name="common_save">حفظ</string>
-    <string name="common_close">إغلاق</string>
     <string name="common_done">تم</string>
     <string name="common_loading">جارٍ التحميل…</string>
     <string name="common_load_more">عرض المزيد</string>
     <string name="common_retry">حاول مرة أخرى</string>
     <string name="common_error">حصل خطأ. حاول مرة أخرى.</string>
-    <string name="common_no_data">لا يوجد شيء هنا بعد.</string>
     <string name="common_steps">خطوة</string>
     <string name="common_km">كم</string>
     <string name="common_kcal">سعر حراري</string>
-    <string name="common_minutes">دقيقة</string>
     <string name="common_you">أنت</string>
     <string name="common_optional">اختياري</string>
-    <string name="common_required">مطلوب</string>
+    <string name="common_end_of_list">وصلت إلى النهاية.</string>
 
     <!-- التهيئة -->
-    <string name="ob_app_name">Mashy – Keep Fit Walkers</string>
+    <string name="ob_app_name">مشي – Keep Fit Walkers</string>
     <string name="ob_welcome_title">أهلاً بك في Mashy</string>
     <string name="ob_welcome_sub">امشِ أكثر، وحافظ على الاستمرارية، وتعرّف على ناس تمشي معاك.</string>
     <string name="ob_lang_title">اختر لغتك</string>
@@ -40,28 +37,15 @@
     <string name="ob_weight_label">وزنك (كجم)</string>
     <string name="ob_weight_hint">مثال: 75</string>
     <string name="ob_finish">ابدأ المشي</string>
+    <string name="ob_hc_pending">Health Connect جاهز — سيتم استيراد خطواتك عند الانتهاء.</string>
+    <string name="ob_hc_finish_failed_retry">تعذّرت مزامنة Health Connect — ولم يُحفَظ أي شيء بعد. اضغط «إنهاء» مرة أخرى لإعادة المحاولة، أو اختر مصدر خطوات آخر أعلاه.</string>
+    <string name="ob_hc_fallback_builtin">لم يتم ربط أي تطبيق صحي، لذا سيتم حساب الخطوات على هذا الهاتف بدلًا من ذلك. اضغط «إنهاء» مرة أخرى للمتابعة، أو اختر تطبيقًا صحيًا أعلاه.</string>
     <string name="ob_saving">جارٍ الحفظ…</string>
     <string name="ob_name_required">من فضلك اكتب اسمك.</string>
     <string name="ob_city_required">من فضلك اكتب مدينتك.</string>
     <string name="ob_weight_invalid">من فضلك اكتب وزناً بين 30 و300 كجم، أو اتركه فارغاً.</string>
 
     <!-- تسجيل الدخول -->
-    <string name="login_title">سجّل الدخول إلى Mashy</string>
-    <string name="login_sub">اختر طريقة الدخول. حسابك يبقى على هذا الجهاز.</string>
-    <string name="login_google">المتابعة مع Google</string>
-    <string name="login_google_title">تسجيل الدخول عبر Google غير مفعّل بعد</string>
-    <string name="login_google_body">تسجيل الدخول عبر Google يحتاج إعداد OAuth الخاص بالتطبيق أولاً، لذلك فهو غير متاح في هذه النسخة. من فضلك استخدم البريد الإلكتروني أو الهاتف بدلاً منه — لم يتم تسجيل الدخول عبر Google.</string>
-    <string name="login_phone">المتابعة برقم الهاتف</string>
-    <string name="login_email">المتابعة بالبريد الإلكتروني</string>
-    <string name="login_or">أو</string>
-    <string name="login_name_label">اسمك</string>
-    <string name="login_phone_label">رقم الهاتف</string>
-    <string name="login_email_label">البريد الإلكتروني</string>
-    <string name="login_continue">متابعة</string>
-    <string name="login_saving">جارٍ الحفظ…</string>
-    <string name="login_error_empty">من فضلك املأ كل الحقول.</string>
-    <string name="login_error_phone">من فضلك اكتب رقم هاتف صحيحاً.</string>
-    <string name="login_error_email">من فضلك اكتب بريداً إلكترونياً صحيحاً.</string>
 
     <!-- التحديات -->
     <string name="ch_title">التحديات</string>
@@ -70,9 +54,9 @@
     <string name="ch_presets">تحديات جاهزة</string>
     <string name="ch_preset_weekly_fmt">%1$s خطوة هذا الأسبوع</string>
     <string name="ch_preset_monthly_fmt">%1$s يوم هدف هذا الشهر</string>
+    <string name="ch_preset_impossible_fmt">المتبقي من هذا الشهر %1$s يوم فقط — لم يعد هذا الهدف ممكناً.</string>
     <string name="ch_joined">مشترك</string>
     <string name="ch_join">اشترك</string>
-    <string name="ch_already_joined">أنت مشترك في هذا التحدي بالفعل.</string>
     <string name="ch_custom">أنشئ تحديك الخاص</string>
     <string name="ch_create_title">عنوان التحدي</string>
     <string name="ch_title_hint">مثال: المشي كل صباح</string>
@@ -81,18 +65,25 @@
     <string name="ch_target_steps_label">الهدف من الخطوات</string>
     <string name="ch_target_days_label">الهدف من أيام الهدف</string>
     <string name="ch_target_hint">مثال: 70000</string>
+    <string name="ch_target_hint_days">مثال: 20</string>
     <string name="ch_create">إنشاء التحدي</string>
     <string name="ch_creating">جارٍ الإنشاء…</string>
     <string name="ch_create_success">تم إنشاء التحدي.</string>
     <string name="ch_create_error">من فضلك اكتب عنواناً وهدفاً أكبر من صفر.</string>
+    <string name="ch_create_too_many_days_fmt">المتبقي من هذا الشهر %1$s يوم فقط.</string>
+    <string name="ch_create_too_many_steps_fmt">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوة أو أقل.</string>
+    <string name="ch_create_duplicate">يوجد تحدٍّ بهذا العنوان أو الهدف بالفعل.</string>
     <string name="ch_my_challenges">تحدياتي</string>
     <string name="ch_no_joined">لم تشترك في أي تحدٍّ بعد.</string>
+    <string name="ch_group_custom">تحديات مخصصة</string>
+    <string name="ch_completed">مكتمل</string>
+    <string name="ch_expired">منتهي</string>
     <string name="ch_progress_steps_fmt">%1$s من %2$s خطوة</string>
     <string name="ch_progress_days_fmt">%1$s من %2$s يوم هدف</string>
     <string name="ch_period_fmt">%1$s – %2$s</string>
     <string name="ch_delete_title">حذف التحدي؟</string>
     <string name="ch_delete_msg">سيتم حذف هذا التحدي. لا يمكن التراجع عن ذلك.</string>
-    <string name="ch_deleted">تم حذف التحدي.</string>
+    <string name="ch_deleting">جارٍ حذف التحدي…</string>
     <string name="ch_compare_title">مقارنة بالأسبوع الماضي</string>
     <string name="ch_compare_this_week">هذا الأسبوع</string>
     <string name="ch_compare_last_week">الأسبوع الماضي</string>
@@ -101,7 +92,6 @@
     <string name="ch_compare_same">نفس عدد خطوات الأسبوع الماضي.</string>
     <string name="ch_refresh">تحديث التقدم</string>
     <string name="ch_refreshing">جارٍ التحديث…</string>
-    <string name="ch_refreshed">تم تحديث التقدم.</string>
 
     <!-- المجتمع -->
     <string name="com_title">المجتمع</string>
@@ -113,8 +103,6 @@
     <string name="com_posts">المنشورات</string>
     <string name="com_no_posts">لا توجد منشورات بعد.</string>
     <string name="com_walk_stats_fmt">%1$s خطوة · %2$s كم · %3$s سعر حراري</string>
-    <string name="com_attached_walk">مشية مرفقة بهذا المنشور</string>
-    <string name="com_comments_fmt">%1$d تعليق</string>
     <string name="com_show_comments">عرض التعليقات</string>
     <string name="com_hide_comments">إخفاء التعليقات</string>
     <string name="com_comment_hint">اكتب تعليقاً…</string>
@@ -128,15 +116,22 @@
     <string name="com_join">انضم</string>
     <string name="com_leave">مغادرة</string>
     <string name="com_open_chat">فتح محادثة المجموعة</string>
-    <string name="com_members_fmt">%1$d عضو</string>
+    <string name="com_members_fmt">%1$s عضو</string>
     <string name="com_routes">مسارات المشي</string>
     <string name="com_route_km_fmt">%1$s كم</string>
     <string name="com_leaderboard">لوحة الصدارة</string>
     <string name="com_board_weekly">أسبوعية</string>
     <string name="com_board_monthly">شهرية</string>
-    <string name="com_teams">الفرق</string>
-    <string name="com_team_total_fmt">%1$s خطوة هذا الأسبوع</string>
     <string name="com_no_board">لا توجد بيانات لوحة صدارة بعد.</string>
+    <string name="com_no_groups">لا توجد مجموعات بعد.</string>
+    <string name="com_no_routes">لا توجد مسارات مشي بعد.</string>
+    <string name="com_posts_error">تعذّر تحميل المنشورات. حاول مرة أخرى.</string>
+    <string name="com_board_error">تعذّر تحميل لوحة الصدارة. حاول مرة أخرى.</string>
+    <string name="com_delete_post_title">حذف المنشور؟</string>
+    <string name="com_delete_post_msg">سيتم حذف منشورك.</string>
+    <string name="com_post_deleting">جارٍ حذف المنشور…</string>
+    <string name="com_comment_deleting">جارٍ حذف التعليق…</string>
+    <string name="com_post_delete_error">تعذّر حذف المنشور. حاول مرة أخرى.</string>
 
     <!-- الملف الشخصي -->
     <string name="prof_title">الملف الشخصي</string>
@@ -170,7 +165,6 @@
     <string name="prof_health_app">تطبيق الصحة</string>
     <string name="prof_app_samsung">Samsung Health</string>
     <string name="prof_app_health_connect">Health Connect</string>
-    <string name="prof_app_other">تطبيق آخر</string>
     <string name="prof_connect_app_fmt">ربط %1$s</string>
     <string name="prof_connected_fmt">متصل · آخر مزامنة %1$s</string>
     <string name="prof_connected_short">متصل</string>
@@ -180,16 +174,13 @@
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
     <string name="prof_sync_failed">فشلت المزامنة. حاول مرة أخرى.</string>
     <string name="prof_disconnect">قطع الاتصال</string>
-    <string name="prof_connected_before">متصل من قبل</string>
-    <string name="prof_last_sync_fmt">آخر مزامنة: %1$s</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
-    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect، لذا لا يستطيع Mashy قراءة خطواتك. اضغط «اتصال» مرة أخرى للسماح بذلك.</string>
+    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
     <string name="prof_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّت تطبيق Health Connect من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
     <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
-    <string name="prof_add_contact">إضافة جهة اتصال موثوقة</string>
     <string name="prof_contact_name">الاسم</string>
     <string name="prof_contact_phone">رقم الهاتف</string>
     <string name="prof_add">إضافة</string>
@@ -199,10 +190,8 @@
     <string name="prof_contact_delete_title">إزالة جهة الاتصال؟</string>
     <string name="prof_contact_delete_msg">سيتم حذف جهة الاتصال الموثوقة هذه.</string>
     <string name="prof_sos_drill">تمرين SOS (تجريبي فقط)</string>
-    <string name="prof_sos_drill_done">تم التمرين — تم تسجيل إشعار SOS تجريبي. لم يُرسَل أي تنبيه حقيقي.</string>
     <string name="prof_sos_drill_no_contact">أضف جهة اتصال موثوقة أولاً لتشغيل تمرين SOS.</string>
     <string name="prof_notifications">الإشعارات</string>
-    <string name="prof_mute_friends">كتم إشعارات الأصدقاء</string>
     <string name="prof_mute_requests">كتم إشعارات طلبات المشي</string>
     <string name="prof_block_list">المحظورون</string>
     <string name="prof_no_blocks">لا يوجد أحد محظور.</string>
@@ -217,9 +206,11 @@
     <string name="prof_importing">جارٍ الاستيراد…</string>
     <string name="prof_import_done">تم استيراد النسخة الاحتياطية.</string>
     <string name="prof_import_error">هذا الملف ليس نسخة Mashy احتياطية صالحة.</string>
+    <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول مرة أخرى.</string>
     <string name="prof_import_confirm_title">استيراد النسخة الاحتياطية؟</string>
     <string name="prof_import_confirm_msg">سيتم استبدال بياناتك الحالية بالنسخة الاحتياطية. تُحفَظ نسخة من بياناتك الحالية أولاً لتتمكن من التراجع.</string>
     <string name="prof_undo_import">التراجع عن آخر استيراد</string>
+    <string name="prof_undoing">جارٍ التراجع…</string>
     <string name="prof_undo_done">تم التراجع عن آخر استيراد.</string>
     <string name="prof_undo_error">لا توجد نسخة يمكن التراجع إليها.</string>
     <string name="prof_clear_test">مسح المشيات التجريبية</string>
@@ -229,6 +220,25 @@
     <string name="prof_clear_test_none">لا توجد مشيات تجريبية.</string>
     <string name="prof_version">الإصدار 1.0.0 (native)</string>
 
+    <!-- المستويات -->
+    <string name="lvl_name_0">مشّاء جديد</string>
+    <string name="lvl_name_1">خطوات أولى</string>
+    <string name="lvl_name_2">بداية الانطلاق</string>
+    <string name="lvl_name_3">مشّاء ثابت</string>
+    <string name="lvl_name_4">منتظم</string>
+    <string name="lvl_name_5">ملتزم</string>
+    <string name="lvl_name_6">مشّاء قوي</string>
+    <string name="lvl_name_7">صائد الكيلومترات</string>
+    <string name="lvl_name_8">أسطورة ذهبية</string>
+    <string name="lvl_name_9">روح الماراثون</string>
+    <string name="lvl_name_10">مشّاء أبدي</string>
+    <string name="lvl_eternal_fmt">مشّاء أبدي +%1$s</string>
+    <string name="lvl_badge_streak_fmt">سلسلة %1$s يوم</string>
+    <string name="lvl_badge_streak_desc_fmt">حقق سلسلة %1$s يوم</string>
+    <string name="lvl_badge_km_fmt">مشيت %1$s كم</string>
+    <string name="lvl_badge_km_desc_fmt">امشِ %1$s كم إجمالاً</string>
+    <string name="lvl_badge_walks_fmt">%1$s مشية</string>
+    <string name="lvl_badge_walks_desc_fmt">أكمل %1$s مشية</string>
     <!-- التقارير -->
     <string name="rep_title_week">التقرير الأسبوعي</string>
     <string name="rep_title_month">التقرير الشهري</string>
@@ -236,23 +246,36 @@
     <string name="rep_total_steps">إجمالي الخطوات</string>
     <string name="rep_total_km">إجمالي المسافة</string>
     <string name="rep_total_kcal">إجمالي السعرات</string>
-    <string name="rep_goal_days_fmt">%1$d من %2$d يوم هدف</string>
-    <string name="rep_streak_line_fmt">السلسلة: %1$d يوم حالياً، و%2$d يوم أطول سلسلة. لديك %3$d تجميد سلسلة متبقٍّ — يوم واحد فائت داخل سلسلة يستخدم تجميداً بدلاً من كسرها.</string>
+    <string name="rep_goal_days_fmt">%1$s من %2$s يوم هدف</string>
+    <string name="rep_streak_line_fmt">السلسلة: %1$s يوم حالياً، و%2$s يوم أطول سلسلة. لديك %3$s تجميد سلسلة متبقٍّ — يوم واحد فائت داخل سلسلة يستخدم تجميداً بدلاً من كسرها.</string>
     <string name="rep_year_label">السنة</string>
+    <string name="rep_year_prev">السنة السابقة</string>
+    <string name="rep_year_next">السنة التالية</string>
+    <string name="rep_month_prev">الشهر السابق</string>
+    <string name="rep_month_next">الشهر التالي</string>
     <string name="rep_month_title_fmt">%1$s %2$s</string>
     <string name="rep_no_data">لا توجد خطوات مسجلة في هذه الفترة بعد.</string>
     <string name="rep_week_of_fmt">أسبوع %1$s</string>
+    <string name="rep_period_week">أسبوع</string>
+    <string name="rep_period_month">شهر</string>
+    <string name="rep_period_year">سنة</string>
+    <string name="rep_load_error">تعذّر تحميل هذا التقرير. حاول مرة أخرى.</string>
+    <string name="rep_max_fmt">الأكثر في يوم واحد: %1$s خطوة</string>
 
     <!-- السجل -->
     <string name="his_title">سجل المشي</string>
     <string name="his_no_walks">لا توجد مشيات بعد.</string>
     <string name="his_no_gps">لا يوجد مسار GPS لهذه المشية</string>
-    <string name="his_duration_fmt">%1$d دقيقة</string>
     <string name="his_steps_fmt">%1$s خطوة</string>
     <string name="his_distance_fmt">%1$s كم</string>
     <string name="his_kcal_fmt">%1$s سعرة حرارية</string>
     <string name="his_map_start">البداية</string>
     <string name="his_map_end">النهاية</string>
+    <string name="his_share">مشاركة</string>
+    <string name="his_share_title">مشاركة المشية</string>
+    <string name="his_kcal_note">السعرات محسوبة على وزنك الحالي.</string>
+    <string name="his_no_gps_single">كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.</string>
+    <string name="his_duration_min_fmt">%1$s دقيقة</string>
 
     <!-- إشعار خدمة التتبع في المقدمة -->
     <string name="notif_walk_title">بتمشي مع ماشي</string>
@@ -269,15 +292,28 @@
     <string name="perm_activity_title">عدّ الخطوات متوقف</string>
     <string name="perm_activity_body">ماشي محتاج إذن النشاط البدني عشان يعد خطواتك تلقائيًا. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
+    <!-- رفض أذونات أخرى (L-9): كل واحد يضعف ميزة -->
+    <string name="perm_location_toast">اسمح بإذن الموقع عشان ماشي يسجّل مسار مشيتك والمسافة بالـ GPS</string>
+    <string name="perm_location_title">مسار الـ GPS متوقف</string>
+    <string name="perm_location_body">ماشي محتاج إذن الموقع عشان يسجّل مسار مشيتك والمسافة بالـ GPS. المشيات هتتحسب خطوات عادي، لكن من غير GPS مفيش خريطة للمسار. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+    <string name="perm_sms_toast">اسمح بإذن الرسائل عشان ماشي يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة</string>
+    <string name="perm_sms_title">الطوارئ بالرسائل متوقفة</string>
+    <string name="perm_sms_body">ماشي محتاج إذن الرسائل عشان يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة. من غيره، الطوارئ مش هتقدر تبعت رسالة. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+    <string name="perm_notifications_toast">اسمح بإذن الإشعارات عشان ماشي ينبّهك عن المشيات والتذكيرات والطوارئ</string>
+    <string name="perm_notifications_title">الإشعارات متوقفة</string>
+    <string name="perm_notifications_body">ماشي محتاج إذن الإشعارات عشان ينبّهك عن طلبات المشي والتذكيرات والطوارئ. من غيره، هتشوف الرسائل دي جوه التطبيق بس. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+
     <!-- Dead-tap fixes (Defect 2) -->
     <string name="dt2_ch_join_error">تعذّر الانضمام إلى التحدي. حاول مرة أخرى.</string>
     <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول مرة أخرى.</string>
     <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول مرة أخرى.</string>
+    <string name="dt2_ch_delete_error">تعذّر حذف التحدي. حاول مرة أخرى.</string>
     <string name="dt2_com_post_error">تعذّر نشر المنشور. حاول مرة أخرى.</string>
     <string name="dt2_com_group_error">تعذّر تحديث المجموعة. حاول مرة أخرى.</string>
     <string name="dt2_com_comment_error">تعذّر إضافة التعليق. حاول مرة أخرى.</string>
+    <string name="dt2_com_comments_load_error">تعذّر تحميل التعليقات. حاول مرة أخرى.</string>
+    <string name="dt2_com_comment_delete_error">تعذّر حذف التعليق. حاول مرة أخرى.</string>
     <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول مرة أخرى.</string>
-    <string name="dt2_login_save_error">تعذّر حفظ تسجيل الدخول. حاول مرة أخرى.</string>
     <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول مرة أخرى.</string>
     <string name="dt2_prof_save_error">تعذّر الحفظ. حاول مرة أخرى.</string>
     <string name="dt2_prof_weight_error">اكتب وزناً بين 30 و300 كجم، أو اتركه فارغاً.</string>
@@ -286,4 +322,66 @@
     <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول مرة أخرى.</string>
     <string name="dt2_prof_clear_test_error">تعذّر مسح المشيات التجريبية. حاول مرة أخرى.</string>
     <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول مرة أخرى.</string>
+
+    <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
+    <string name="prof_avatar_title">صورتك الرمزية</string>
+    <string name="prof_avatar_upload">ارفع صورة</string>
+    <string name="prof_avatar_remove_photo">إزالة الصورة</string>
+    <string name="prof_avatar_illustrated">أو اختر صورة رمزية مرسومة</string>
+    <string name="prof_manual_title">إضافة خطوات يدوياً</string>
+    <string name="prof_manual_date">التاريخ (yyyy-MM-dd)</string>
+    <string name="prof_manual_pick_date">اختر التاريخ</string>
+    <string name="prof_manual_date_hint">مثال: 2026-11-29</string>
+    <string name="prof_manual_steps">الخطوات</string>
+    <string name="prof_manual_add">إضافة الخطوات</string>
+    <string name="prof_manual_added_fmt">تمت إضافة %1$s خطوة بتاريخ %2$s.</string>
+    <string name="prof_manual_error">أدخل تاريخاً صحيحاً (ليس في المستقبل) وعدد خطوات أكبر من صفر.</string>
+    <string name="prof_breakdown_title">خطوات اليوم</string>
+    <string name="prof_breakdown_fmt">مشيات مباشرة: %1$s · خلفية: %2$s · Health Connect: %3$s · يدوي: %4$s</string>
+    <string name="prof_source_switched_fmt">تم تغيير مصدر الخطوات إلى %1$s.</string>
+    <string name="prof_source_link_kept">سيبقى ربط Health Connect — المزامنة التلقائية تتوقف مؤقتاً أثناء استخدام مصدر آخر.</string>
+    <string name="prof_health_chip_hint">اختر أحد تطبيقات الصحة بالأسفل للربط.</string>
+    <string name="prof_health_chip_linked">متصل بالفعل — راجع بطاقات التطبيقات بالأسفل.</string>
+    <string name="prof_disconnect_title">قطع اتصال Health Connect؟</string>
+    <string name="prof_disconnect_msg">سيتوقف ماشي عن استيراد الخطوات من تطبيق الصحة. الخطوات المستوردة بالفعل ستبقى.</string>
+    <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
+    <string name="prof_no_linked_app">لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.</string>
+    <string name="prof_hc_unsupported">لا يمكن تشغيل Health Connect على هذا الهاتف، لذا لا يمكن تثبيته.</string>
+    <string name="prof_sos_drill_done_fmt">تم التمرين — كان سيتم تنبيه: %1$s. لم يُرسَل أي تنبيه حقيقي.</string>
+    <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
+    <string name="prof_samsung_open">فتح Samsung Health</string>
+    <string name="prof_replace_title">استبدال التطبيق المرتبط؟</string>
+    <string name="prof_replace_msg_fmt">%1$s مرتبط بالفعل. هل تريد ربط %2$s بدلاً منه؟</string>
+    <string name="ob_avatar_title">اختر صورتك الرمزية</string>
+    <string name="ob_avatar_photo_error">تعذّر حفظ هذه الصورة. حاول اختيارها مرة أخرى.</string>
+    <string name="ob_source_title">كيف يحسب ماشي خطواتك؟</string>
+    <!-- أسماء قنوات الإشعارات وأوصافها (لغة الملف الشخصي، وليست لغة الجهاز) -->
+    <string name="notif_channel_walk_name">المشي</string>
+    <string name="notif_channel_walk_desc">حالة تتبع المشي المباشر</string>
+    <string name="notif_channel_alerts_name">تنبيهات</string>
+    <string name="notif_channel_alerts_desc">تذكيرات وطلبات مشي وطوارئ ونتائج المزامنة</string>
+
+    <!-- Walk-request / reminder notification text (all localised) -->
+    <string name="notif_walk_now_accepted_title">تم قبول المشي</string>
+    <string name="notif_walk_now_accepted_body">قبل %1$s طلب «امشِ الآن».</string>
+    <string name="notif_walk_scheduled_title">تم جدولة المشي</string>
+    <string name="notif_walk_scheduled_body">لم يكن أحد في النطاق، فتمت جدولة مشيك ليوم %1$s الساعة %2$s.</string>
+    <string name="notif_no_walkers_title">لا يوجد مشاة في النطاق</string>
+    <string name="notif_no_walkers_body">لا يوجد مشاة ضمن %1$s كم الآن. حاول لاحقًا.</string>
+    <string name="notif_planned_accepted_title">تم قبول المشي المجدول</string>
+    <string name="notif_planned_accepted_body">قبل %1$s مشيك المجدول يوم %2$s الساعة %3$s.</string>
+    <string name="notif_planned_no_walker_title">لم يتم العثور على مشّاء</string>
+    <string name="notif_planned_no_walker_body">لم يقبل أحد مشيك يوم %1$s الساعة %2$s، فانتهت صلاحية الطلب — لم يتم العثور على مشّاء.</string>
+    <string name="notif_planned_expired_title">انتهى وقت المشي</string>
+    <string name="notif_planned_expired_body">لم يتم قبول مشيك يوم %1$s الساعة %2$s في الوقت المناسب، فانتهت صلاحية الطلب.</string>
+    <string name="notif_walk_expired_title">انتهت صلاحية المشي</string>
+    <string name="notif_walk_expired_body">انتهت صلاحية مشيك ليوم %1$s الساعة %2$s لأن الوقت قد مرّ.</string>
+    <string name="notif_walk_cancelled_title">تم إلغاء طلب المشي</string>
+    <string name="notif_walk_cancelled_body">تم إلغاء طلب مشيك ليوم %1$s الساعة %2$s.</string>
+    <string name="notif_reminder_title">لسه فاضل %1$s خطوة</string>
+    <string name="notif_reminder_body">وصلت %1$s من هدف %2$s خطوة النهاردة \u2014 تمشية قصيرة تكمل يومك.</string>
+    <string name="notif_health_sync_title">تمت مزامنة خطواتك</string>
+    <string name="notif_health_sync_body">أضافت المزامنة %1$s خطوة من %2$s.</string>
+    <!-- Product name stays in Latin in Arabic, as in prof_source_health. -->
+    <string name="notif_health_app_fallback">Health Connect</string>
 </resources>

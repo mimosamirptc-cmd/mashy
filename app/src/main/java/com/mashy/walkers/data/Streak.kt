@@ -19,14 +19,22 @@ object Streak {
     )
 
     /**
+     * Simulates a streak over [days] (sorted ascending, date to goal-met).
+     * One freeze is granted for each new calendar month encountered in
+     * [days] (up to [Constants.MAX_STREAK_FREEZES] held at once).
+     *
+     * A missed day BEFORE any goal-met day consumes no freeze and breaks
+     * nothing — there is no streak yet to protect. Only a missed day
+     * AFTER a streak has started consumes a freeze (if one is held; the
+     * day still counts towards the streak length) or breaks the streak
+     * (if none is held).
+     *
      * @param days sorted ascending list of (date, goalMet)
      * @param startingFreezes freezes held at the start of [days]
-     * @param startMonth yyyy-MM of the first day (a grant is given for it)
      */
     fun simulate(
         days: List<Pair<LocalDate, Boolean>>,
-        startingFreezes: Int,
-        startMonth: String
+        startingFreezes: Int
     ): Result {
         var balance = startingFreezes
         var grantedMonth = ""
@@ -62,20 +70,37 @@ object Streak {
         return Result(current, longest, balance)
     }
 
-    /** Convenience: simulate from daily-step rows (date -> steps, goal). */
+    /**
+     * Convenience: simulate from daily-step rows (date -> steps, goal).
+     * Missing days inside the range count as 0 steps (goal not met). A
+     * gap at the START of the range — before the first goal-met day —
+     * consumes no freeze and breaks nothing, because no streak exists
+     * yet to protect; only a gap after a streak has started consumes a
+     * freeze or breaks it (see [simulate]). [periodStart], when given,
+     * is the first simulated day — pass the viewed period's start, not
+     * the first recorded row, or unrecorded days at the period start are
+     * silently skipped. Without it the simulation starts at the earliest
+     * row (the legacy behaviour used by
+     * [com.mashy.walkers.data.Repository.computeStreak], where there is
+     * no viewed period). Callers that want "no data at all → no streak
+     * line" must check rows.isEmpty() themselves: an all-missed range
+     * still returns a Result (0 days, freezes granted for its months).
+     */
     fun fromDailySteps(
         rows: List<DailyStepEntity>,
         startingFreezes: Int = 1,
-        today: LocalDate
+        today: LocalDate,
+        periodStart: LocalDate? = null
     ): Result {
         val map = rows.associate { Dates.parse(it.date) to (it.steps >= it.goal) }
-        val first = rows.minOfOrNull { Dates.parse(it.date) } ?: today
+        val firstRow = rows.minOfOrNull { Dates.parse(it.date) }
+        val first = listOfNotNull(periodStart, firstRow).minOrNull() ?: today
         val days = mutableListOf<Pair<LocalDate, Boolean>>()
         var d = first
         while (!d.isAfter(today)) {
             days += d to (map[d] ?: false)
             d = d.plusDays(1)
         }
-        return simulate(days, startingFreezes, Dates.monthOf(first))
+        return simulate(days, startingFreezes)
     }
 }

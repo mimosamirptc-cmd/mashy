@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,35 +24,70 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MashyFeatures
+import com.mashy.walkers.data.Streak
+import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 
+private val KNOWN_PERIODS = setOf("week", "month", "year")
+
+private fun normalisePeriod(period: String): String =
+    if (period in KNOWN_PERIODS) period else "week"
+
+/** Earliest month the month/year selectors can reach (the 2020 clamp). */
+private val MIN_MONTH = LocalDate.of(2020, 1, 1)
+
 /**
- * Report for a period from the nav arg: "week" | "month" | "year".
- * Weekly: 7 day bars, totals, goal days. Monthly: per-day bars, totals.
- * Yearly: 12 month bars with a year selector (2000–2100).
+ * Step a viewed (year, month) by [deltaMonths], clamped to Jan 2020–
+ * the current month (N4, same clamp logic as the year selector: the
+ * step itself is clamped, not just the button state, so a same-frame
+ * double-tap at a boundary cannot overshoot — see L-17 on the year
+ * selector). Returns the clamped (year, month).
+ */
+private fun stepMonth(year: Int, month: Int, deltaMonths: Long, today: LocalDate): Pair<Int, Int> {
+    val stepped = LocalDate.of(year, month, 1).plusMonths(deltaMonths)
+    val clamped = stepped.coerceIn(MIN_MONTH, LocalDate.of(today.year, today.monthValue, 1))
+    return clamped.year to clamped.monthValue
+}
+
+/**
+ * Report for a period: "week" | "month" | "year".
+ * Weekly: 7 day bars, totals, goal days. Monthly: per-day bars, totals,
+ * with a month selector (Jan 2020–current month, ±1 step).
+ * Yearly: 12 month bars with a year selector (2020–current year, ±1 and ±10 steps).
  * All numbers come from features.weekReport / monthReport / yearReport.
+ *
+ * The period switcher lives on this screen (H2), so month/year reports are
+ * reachable from here, not only via the Profile entry point that passes
+ * Routes.report("week"). An unknown nav-arg period falls back to "week"
+ * (M13) so the title and body can never disagree. Back is always reachable:
+ * loading / error states never hide it.
  */
 @Composable
 fun ReportScreen(navController: NavController, period: String = "week") {
@@ -59,26 +96,138 @@ fun ReportScreen(navController: NavController, period: String = "week") {
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
 
-    val today = Dates.todayLocalDate()
-    var year by remember { mutableIntStateOf(today.year) }
+    // Date state (R7-11): composition-time vals went stale across
+    // midnight — the load effect below is keyed on currentDate and the
+    // resume effect refreshes it, so a resume on a new day reloads
+    // the report for that day instead of showing yesterday's week/month.
+    var currentDate by remember { mutableStateOf(Dates.todayLocalDate()) }
+    val today = currentDate
+    val todayStr = Dates.format(today)
+    // rememberSaveable (L8): the year selector must survive rotation.
+    // mutableStateOf (not mutableIntStateOf): primitive states have no
+    // built-in saver, so rememberSaveable needs an explicit saver for them.
+    var year by rememberSaveable { mutableStateOf(today.year) }
+    // rememberSaveable (N4): the month selector must survive rotation,
+    // like the year selector above. Viewed month, Jan 2020–current month.
+    var viewedMonthYear by rememberSaveable { mutableStateOf(today.year) }
+    var viewedMonth by rememberSaveable { mutableStateOf(today.monthValue) }
+    var selectedPeriod by rememberSaveable { mutableStateOf(normalisePeriod(period)) }
+    // Last nav-arg period actually applied. The effect below follows the
+    // nav arg ONLY when it changes from outside: on rotation the effect
+    // re-runs but lastNavPeriod (rememberSaveable) already equals the arg,
+    // so a user tab switch is never reset back to the nav arg.
+    var lastNavPeriod by rememberSaveable { mutableStateOf(normalisePeriod(period)) }
     var weekReport by remember { mutableStateOf<MashyFeatures.WeekReport?>(null) }
     var monthReport by remember { mutableStateOf<MashyFeatures.MonthReport?>(null) }
     var yearReport by remember { mutableStateOf<MashyFeatures.YearReport?>(null) }
-    var streakText by remember { mutableStateOf<String?>(null) }
+    // Streak for the VIEWED period (L8), kept as a data class — never as an
+    // encoded "streak:a:b:c" string that can silently mis-parse.
+    var periodStreak by remember { mutableStateOf<Streak.Result?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf(false) }
+    // Load generation token (same pattern as HistoryScreen's loadGen):
+    // each effect run captures the generation it started under, and only
+    // the current generation may write loading/loadError. Without this,
+    // a cancelled effect's finally/catch landed after the new effect's
+    // start-clear and flashed "No data" or a stale error while the new
+    // load was still running.
+    var loadGen by remember { mutableIntStateOf(0) }
+    var reloadToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(period, year) {
+    // If the nav arg changes under us, follow it (normalised) — but only
+    // when it actually changed from outside, never after a user tab
+    // switch or a rotation (see lastNavPeriod above).
+    LaunchedEffect(period) {
+        val normalised = normalisePeriod(period)
+        if (normalised != lastNavPeriod) {
+            lastNavPeriod = normalised
+            selectedPeriod = normalised
+        }
+    }
+
+    // Recompute "today" on resume (see currentDate above).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val now = Dates.todayLocalDate()
+        // Advance the year selector when it was showing the old
+        // current year: a resume across New Year must not leave the
+        // selector on the old year. A year the user deliberately
+        // selected (older than the current year) is left alone.
+        if (year == currentDate.year) year = now.year
+        // Advance the month selector the same way: a resume across a
+        // month boundary must not leave it on the old current month.
+        // A month the user deliberately selected is left alone.
+        if (viewedMonthYear == currentDate.year && viewedMonth == currentDate.monthValue) {
+            viewedMonthYear = now.year
+            viewedMonth = now.monthValue
+        }
+        currentDate = now
+    }
+
+    LaunchedEffect(selectedPeriod, year, viewedMonthYear, viewedMonth, reloadToken, currentDate) {
+        val gen = loadGen + 1
+        loadGen = gen
+        // Clear stale reports on entry / period change (H10): never show
+        // last period's numbers under this period's title while loading.
+        weekReport = null
+        monthReport = null
+        yearReport = null
+        periodStreak = null
         loading = true
+        loadError = false
         try {
-            when (period) {
-                "month" -> monthReport = features.monthReport(today.year, today.monthValue)
+            when (selectedPeriod) {
+                "month" -> monthReport = features.monthReport(viewedMonthYear, viewedMonth)
                 "year" -> yearReport = features.yearReport(year)
                 else -> weekReport = features.weekReport(Dates.weekStart(today))
             }
-            val streak = repository.computeStreak()
-            streakText = "streak:${streak.currentStreak}:${streak.longestStreak}:${streak.freezesLeft}"
+            // Streak for the viewed period only (L8): from the period's own
+            // daily rows, ending at the period end (or today, whichever is
+            // earlier — a current-month/year period has no future days).
+            val periodStart: LocalDate
+            val periodEnd: LocalDate
+            when (selectedPeriod) {
+                "month" -> {
+                    periodStart = LocalDate.of(viewedMonthYear, viewedMonth, 1)
+                    periodEnd = minOf(periodStart.plusMonths(1).minusDays(1), today)
+                }
+                "year" -> {
+                    periodStart = LocalDate.of(year, 1, 1)
+                    periodEnd = if (year == today.year) today else LocalDate.of(year, 12, 31)
+                }
+                else -> {
+                    periodStart = Dates.weekStart(today)
+                    periodEnd = minOf(periodStart.plusDays(6), today)
+                }
+            }
+            val rows = repository.daysInRange(Dates.format(periodStart), Dates.format(periodEnd))
+            // Streak from the PERIOD start (periodStart), so the
+            // simulation starts at the period start rather than the first
+            // recorded row. Leading unrecorded days before the first
+            // goal-met day consume no freeze — no streak exists yet to
+            // protect; only a gap after a streak has started consumes a
+            // freeze or breaks it (see Streak.simulate).
+            // A period with no data at all —
+            // or rows that are all zero steps — shows NO streak line
+            // (null), not "0 days, 2 freezes left" under "No data".
+            periodStreak = if (rows.isEmpty() || rows.sumOf { it.steps } == 0) null else Streak.fromDailySteps(
+                rows,
+                startingFreezes = 1,
+                today = periodEnd,
+                periodStart = periodStart
+            )
+            // Success clears a stale error: a cancelled earlier effect's
+            // catch could land after this effect's start-clear, so the
+            // success path itself must reset loadError, or the error
+            // screen shows instead of the loaded report until Retry.
+            // Guarded by generation: a stale effect's late success must
+            // not clear the current effect's genuine error.
+            if (loadGen == gen) loadError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (loadGen == gen) loadError = true
         } finally {
-            loading = false
+            if (loadGen == gen) loading = false
         }
     }
 
@@ -90,7 +239,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
     ) {
         Text(
             text = stringResource(
-                when (period) {
+                when (selectedPeriod) {
                     "month" -> R.string.rep_title_month
                     "year" -> R.string.rep_title_year
                     else -> R.string.rep_title_week
@@ -98,130 +247,245 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             ),
             style = MaterialTheme.typography.headlineMedium
         )
+        Spacer(Modifier.height(12.dp))
+
+        // Period switcher (H2) — always visible, even while loading/error.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedPeriod == "week",
+                onClick = { selectedPeriod = "week" },
+                label = { Text(stringResource(R.string.rep_period_week)) }
+            )
+            FilterChip(
+                selected = selectedPeriod == "month",
+                onClick = { selectedPeriod = "month" },
+                label = { Text(stringResource(R.string.rep_period_month)) }
+            )
+            FilterChip(
+                selected = selectedPeriod == "year",
+                onClick = { selectedPeriod = "year" },
+                label = { Text(stringResource(R.string.rep_period_year)) }
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         if (loading) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.common_loading))
-            return@Column
-        }
-
-        when (period) {
-            "week" -> {
-                val report = weekReport
-                if (report == null || report.totalSteps == 0) {
-                    Text(stringResource(R.string.rep_no_data))
-                } else {
-                    Text(stringResource(R.string.rep_week_of_fmt, report.weekStart))
-                    Spacer(Modifier.height(12.dp))
-                    BarChart(
-                        values = report.days.map { it.steps.toFloat() },
-                        labels = report.days.map { it.date.substring(8) }
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    TotalsBlock(
-                        totalSteps = report.totalSteps,
-                        totalKm = report.totalKm,
-                        totalKcal = report.totalKcal,
-                        goalDays = report.goalDays,
-                        daysCount = report.days.size,
-                        arabic = arabic
-                    )
-                }
+        } else if (loadError) {
+            // Error state with Retry (H10); no stale report is shown here —
+            // the reports were cleared when loading started.
+            Text(
+                stringResource(R.string.rep_load_error),
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { reloadToken++ }) {
+                Text(stringResource(R.string.common_retry))
             }
-            "month" -> {
-                val report = monthReport
-                if (report == null || report.totalSteps == 0) {
-                    Text(stringResource(R.string.rep_no_data))
-                } else {
-                    Text(
-                        stringResource(
-                            R.string.rep_month_title_fmt,
-                            Month.of(report.month).getDisplayName(
-                                TextStyle.FULL,
-                                Locale(if (arabic) "ar" else "en")
-                            ),
-                            formatNum(report.year.toLong(), arabic)
-                        )
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    BarChart(
-                        values = report.days.map { it.steps.toFloat() },
-                        labels = report.days.map { it.date.substring(8) }
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    TotalsBlock(
-                        totalSteps = report.totalSteps,
-                        totalKm = report.totalKm,
-                        totalKcal = report.totalKcal,
-                        goalDays = report.goalDays,
-                        daysCount = report.days.size,
-                        arabic = arabic
-                    )
-                }
-            }
-            else -> {
-                // Year selector, clamped to 2000–2100.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        enabled = year > 2000,
-                        onClick = { year -= 1 }
-                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) }
-                    Text(
-                        text = stringResource(R.string.rep_year_label) + ": " +
-                            formatNum(year.toLong(), arabic)
-                    )
-                    OutlinedButton(
-                        enabled = year < 2100,
-                        onClick = { year += 1 }
-                    ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) }
-                }
-                Spacer(Modifier.height(12.dp))
-                val report = yearReport
-                if (report == null || report.months.sumOf { it.totalSteps } == 0) {
-                    Text(stringResource(R.string.rep_no_data))
-                } else {
-                    BarChart(
-                        values = report.months.map { it.totalSteps.toFloat() },
-                        labels = report.months.map {
-                            Month.of(it.month).getDisplayName(
-                                TextStyle.SHORT,
-                                Locale(if (arabic) "ar" else "en")
+        } else {
+            when (selectedPeriod) {
+                "week" -> {
+                    val report = weekReport
+                    if (report == null || report.totalSteps == 0) {
+                        Text(stringResource(R.string.rep_no_data))
+                    } else {
+                        Text(
+                            stringResource(
+                                R.string.rep_week_of_fmt,
+                                formatDisplayDate(report.weekStart, arabic)
                             )
-                        }
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    TotalsBlock(
-                        totalSteps = report.months.sumOf { it.totalSteps },
-                        totalKm = report.months.sumOf { it.totalKm },
-                        totalKcal = report.months.sumOf { it.totalKcal },
-                        goalDays = report.months.sumOf { it.goalDays },
-                        daysCount = report.months.sumOf { it.days.size },
-                        arabic = arabic
-                    )
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        BarChart(
+                            values = report.days.map { it.steps.toFloat() },
+                            // Weekday labels (M14): Sat, Sun, … in locale.
+                            labels = report.days.map {
+                                Dates.parse(it.date).dayOfWeek.getDisplayName(
+                                    TextStyle.SHORT,
+                                    Locale(if (arabic) "ar" else "en")
+                                )
+                            },
+                            arabic = arabic
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        TotalsBlock(
+                            totalSteps = report.totalSteps,
+                            totalKm = report.totalKm,
+                            totalKcal = report.totalKcal,
+                            goalDays = report.goalDays,
+                            // Elapsed days only (H7): a week that has only
+                            // run 3 days so far is "x of 3", not "x of 7".
+                            daysCount = report.days.count { it.date <= todayStr },
+                            arabic = arabic
+                        )
+                    }
+                }
+                "month" -> {
+                    // Month selector, clamped to Jan 2020–current month,
+                    // ±1 step (N4): same clamp logic as the year selector
+                    // below — future months have no data and must not be
+                    // selectable, and the step itself is clamped (L-17)
+                    // so a same-frame double-tap at a boundary cannot
+                    // overshoot. Only ±1: no ±12 jump — the year
+                    // selector already covers jumping years.
+                    // The selector sits above the no-data check, like the
+                    // year selector, so an empty month can still be left.
+                    // Its label is the month title itself (rep_month_title_fmt),
+                    // so the old separate title Text below is gone.
+                    val viewedMonthDate = LocalDate.of(viewedMonthYear, viewedMonth, 1)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = viewedMonthDate > MIN_MONTH,
+                            onClick = {
+                                val (y, m) = stepMonth(viewedMonthYear, viewedMonth, -1, today)
+                                viewedMonthYear = y
+                                viewedMonth = m
+                            }
+                        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.rep_month_prev)) }
+                        Text(
+                            stringResource(
+                                R.string.rep_month_title_fmt,
+                                Month.of(viewedMonth).getDisplayName(
+                                    TextStyle.FULL,
+                                    Locale(if (arabic) "ar" else "en")
+                                ),
+                                formatNum(viewedMonthYear.toLong(), arabic)
+                            )
+                        )
+                        OutlinedButton(
+                            enabled = viewedMonthDate < LocalDate.of(today.year, today.monthValue, 1),
+                            onClick = {
+                                val (y, m) = stepMonth(viewedMonthYear, viewedMonth, 1, today)
+                                viewedMonthYear = y
+                                viewedMonth = m
+                            }
+                        ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.rep_month_next)) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val report = monthReport
+                    if (report == null || report.totalSteps == 0) {
+                        Text(stringResource(R.string.rep_no_data))
+                    } else {
+                        BarChart(
+                            values = report.days.map { it.steps.toFloat() },
+                            // Day numbers, locale-formatted (M4/M14).
+                            labels = report.days.map {
+                                formatNum(Dates.parse(it.date).dayOfMonth, arabic)
+                            },
+                            arabic = arabic
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        TotalsBlock(
+                            totalSteps = report.totalSteps,
+                            totalKm = report.totalKm,
+                            totalKcal = report.totalKcal,
+                            goalDays = report.goalDays,
+                            // Elapsed days only (H7): mid-month is "x of
+                            // days so far", not "x of 31".
+                            daysCount = report.days.count { it.date <= todayStr },
+                            arabic = arabic
+                        )
+                    }
+                }
+                else -> {
+                    // Year selector, clamped to 2020–current year, ±1 and
+                    // ±10 (L10): future years have no data and must not be
+                    // selectable.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = year > 2020,
+                            // Clamp to 2020: from 2030 the old plain
+                            // "-10" could never reach 2020 in one tap
+                            // despite the 2020-current clamp.
+                            onClick = { year = (year - 10).coerceAtLeast(2020) }
+                        ) { Text("−10") }
+                        OutlinedButton(
+                            enabled = year > 2020,
+                            // L-17: clamp the step itself, not just the
+                            // enabled state — a same-frame double-tap at
+                            // the boundary used to reach 2019 (both taps
+                            // ran before recomposition disabled the button).
+                            onClick = { year = (year - 1).coerceAtLeast(2020) }
+                        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.rep_year_prev)) }
+                        Text(
+                            text = stringResource(R.string.rep_year_label) + ": " +
+                                formatNum(year.toLong(), arabic)
+                        )
+                        OutlinedButton(
+                            enabled = year < today.year,
+                            // L-17: same boundary clamp as −1 — a
+                            // same-frame double-tap at the current year
+                            // used to reach next year (no data there).
+                            onClick = { year = (year + 1).coerceAtMost(today.year) }
+                        ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.rep_year_next)) }
+                        OutlinedButton(
+                            // Clamp to the current year: from 2017 the old
+                            // plain "+10" was disabled (2017 + 10 > 2026)
+                            // even though jumping to 2026 would be valid —
+                            // the user had to tap +1 nine times. Enabled
+                            // whenever a later year exists, like −10 is
+                            // enabled whenever an earlier year exists.
+                            enabled = year < today.year,
+                            onClick = { year = minOf(year + 10, today.year) }
+                        ) { Text("+10") }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val report = yearReport
+                    if (report == null || report.months.sumOf { it.totalSteps } == 0) {
+                        Text(stringResource(R.string.rep_no_data))
+                    } else {
+                        BarChart(
+                            values = report.months.map { it.totalSteps.toFloat() },
+                            labels = report.months.map {
+                                Month.of(it.month).getDisplayName(
+                                    TextStyle.SHORT,
+                                    Locale(if (arabic) "ar" else "en")
+                                )
+                            },
+                            arabic = arabic
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        TotalsBlock(
+                            totalSteps = report.months.sumOf { it.totalSteps },
+                            totalKm = report.months.sumOf { it.totalKm },
+                            totalKcal = report.months.sumOf { it.totalKcal },
+                            goalDays = report.months.sumOf { it.goalDays },
+                            // Elapsed days only (H7): for the current year
+                            // this counts days up to today, not all 365.
+                            daysCount = report.months.sumOf { month ->
+                                month.days.count { it.date <= todayStr }
+                            },
+                            arabic = arabic
+                        )
+                    }
                 }
             }
-        }
 
-        // Streak explanation line (same on every period).
-        streakText?.let { raw ->
-            val parts = raw.removePrefix("streak:").split(":")
-            if (parts.size == 3) {
+            // Streak line for the VIEWED period (L8) — not the current
+            // streak repeated on every period.
+            periodStreak?.let { streak ->
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = stringResource(
                         R.string.rep_streak_line_fmt,
-                        parts[0].toIntOrNull() ?: 0,
-                        parts[1].toIntOrNull() ?: 0,
-                        parts[2].toIntOrNull() ?: 0
+                        formatNum(streak.currentStreak.toLong(), arabic),
+                        formatNum(streak.longestStreak.toLong(), arabic),
+                        formatNum(streak.freezesLeft.toLong(), arabic)
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
         Spacer(Modifier.height(16.dp))
+        // Back is always rendered (M13): loading / error never hide it.
         Button(onClick = { navController.popBackStack() }) {
             Text(stringResource(R.string.common_back))
         }
@@ -252,6 +516,8 @@ private fun TotalsBlock(
                 formatKcal(totalKcal, arabic) + " " +
                 stringResource(R.string.common_kcal)
         )
+        // H1: rep_goal_days_fmt is %1$s/%2$s — the formatted (possibly
+        // Arabic-Indic) strings must NOT be passed to %1$d, which crashed.
         Text(
             stringResource(
                 R.string.rep_goal_days_fmt,
@@ -262,37 +528,89 @@ private fun TotalsBlock(
     }
 }
 
-/** Simple bar chart drawn on a Canvas; labels are day/month numbers. */
+/**
+ * Simple bar chart drawn on a Canvas, with a max/axis line (M1): the
+ * highest value is shown above the chart, each bar's value is drawn above
+ * it (every bar for week/year, every 5th for a month), and a baseline is
+ * drawn under the bars. Labels sit centred under their bar.
+ */
 @Composable
-private fun BarChart(values: List<Float>, labels: List<String>) {
+private fun BarChart(values: List<Float>, labels: List<String>, arabic: Boolean) {
+    // Empty guard: size.width / values.size below is Infinity geometry
+    // for an empty list. Current call sites are all guarded by a
+    // non-zero total, but a future caller with no values must draw
+    // nothing instead of dividing by zero.
+    if (values.isEmpty()) return
     val max = (values.maxOrNull() ?: 0f).coerceAtLeast(1f)
     val barColor = MaterialTheme.colorScheme.primary
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelColorInt = labelColor.toArgb()
     Column {
+        Text(
+            text = stringResource(
+                R.string.rep_max_fmt,
+                formatNum(max.toLong(), arabic)
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = labelColor
+        )
+        Spacer(Modifier.height(4.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(160.dp)
         ) {
+            // Bars use only the bottom 88% of the canvas: the top 12% is
+            // headroom so a value label always sits ABOVE its bar — the
+            // tallest bar's label previously drew over the bar itself.
+            val plotH = size.height * 0.88f
             val barWidth = size.width / values.size * 0.6f
             val gap = size.width / values.size * 0.4f
             values.forEachIndexed { index, value ->
-                val h = size.height * (value / max)
+                val h = plotH * (value / max)
                 val x = index * (barWidth + gap) + gap / 2f
                 drawRect(
                     color = barColor,
-                    topLeft = Offset(x, size.height - h),
+                    topLeft = androidx.compose.ui.geometry.Offset(x, size.height - h),
                     size = androidx.compose.ui.geometry.Size(barWidth, h)
                 )
             }
+            // Baseline axis.
+            drawLine(
+                color = labelColor,
+                start = androidx.compose.ui.geometry.Offset(0f, size.height - 1f),
+                end = androidx.compose.ui.geometry.Offset(size.width, size.height - 1f),
+                strokeWidth = 2f
+            )
+            // Value labels above the bars.
+            val paint = android.graphics.Paint().apply {
+                color = labelColorInt
+                textSize = 11.sp.toPx()
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val valueStep = if (values.size > 12) 5 else 1
+            values.forEachIndexed { index, value ->
+                if (value > 0 && index % valueStep == 0) {
+                    val h = plotH * (value / max)
+                    val x = index * (barWidth + gap) + gap / 2f + barWidth / 2f
+                    // Above the bar (headroom above guarantees room even
+                    // for the tallest bar), never drawn over it.
+                    val y = (size.height - h - 8f).coerceAtLeast(paint.textSize)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        formatNum(value.toLong(), arabic),
+                        x,
+                        y,
+                        paint
+                    )
+                }
+            }
         }
         // One label slot per bar, each the same width as a bar slot and
-        // centred under its bar. Previously the shown labels were spread
-        // with SpaceEvenly, so in the month view (every 5th label) the day
-        // numbers sat between bars instead of under them.
+        // centred under its bar. Month view shows every 2nd day (M14):
+        // every-5th labels were unreadable as a scale, and all 31 day
+        // numbers do not fit side by side at a readable size.
         Row(modifier = Modifier.fillMaxWidth()) {
-            // Show at most every label for a month; all 7 / 12 otherwise.
-            val step = if (labels.size > 12) 5 else 1
+            val step = if (labels.size > 12) 2 else 1
             labels.forEachIndexed { index, label ->
                 Text(
                     text = if (index % step == 0) label else "",

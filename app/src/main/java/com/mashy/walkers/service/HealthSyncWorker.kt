@@ -7,8 +7,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.R
 import com.mashy.walkers.data.StepSource
+import com.mashy.walkers.ui.formatNum
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * Background Health Connect sync. Runs every 6 hours while the user's step
@@ -33,24 +36,40 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) :
             )
             if (added > 0) {
                 val arabic = profile.language == "ar"
-                val title = if (arabic) "تمت مزامنة خطواتك" else "Steps synced"
-                val body = if (arabic) {
-                    "أضافت المزامنة $added خطوة من ${profile.healthApp ?: "Health Connect"}."
-                } else {
-                    "Sync added $added steps from ${profile.healthApp ?: "Health Connect"}."
-                }
+                // Profile locale, not the device locale, and no hardcoded
+                // strings: titles/bodies live in resources (both locales)
+                // and the step count is formatted with Arabic digits when
+                // the profile language is Arabic.
+                val ctx = Notifications.localizedContext(applicationContext, profile.language)
+                val title = ctx.getString(R.string.notif_health_sync_title)
+                // Localised fallback for the app name: the old hardcoded
+                // "Health Connect" leaked English into an Arabic
+                // notification when no app was linked. (The syncToday
+                // call above keeps its own literal: that value is the
+                // stored link key, not user-visible text.)
+                val appName = profile.healthApp ?: ctx.getString(R.string.notif_health_app_fallback)
+                val body = ctx.getString(
+                    R.string.notif_health_sync_body,
+                    formatNum(added, arabic),
+                    appName
+                )
                 Notifications.showAndStore(
-                    applicationContext, Notifications.NOTIF_SYNC_ID, "health_sync", title, body
+                    ctx, Notifications.NOTIF_SYNC_ID, "health_sync", title, body
                 )
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            Result.retry()
+            // Capped retries, like the other workers: a sync that keeps
+            // failing must fail visibly instead of retrying forever.
+            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
         }
     }
 
     companion object {
         const val UNIQUE_NAME = "mashy_health_sync"
+        private const val MAX_ATTEMPTS = 3
 
         /** Every 6 hours, kept across app restarts. Safe to call repeatedly. */
         fun enqueuePeriodic(context: Context) {

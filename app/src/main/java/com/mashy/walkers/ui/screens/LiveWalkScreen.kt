@@ -1,7 +1,16 @@
 package com.mashy.walkers.ui.screens
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,28 +41,41 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.LiveWalkSessionEntity
+import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
+import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.joinNames
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.cos
 
 /** Send a control action to the tracking service (owned by the services agent). */
 private fun sendServiceAction(context: Context, action: String) {
@@ -62,7 +84,13 @@ private fun sendServiceAction(context: Context, action: String) {
 }
 
 @Composable
-fun LiveWalkScreen(onWalkFinished: () -> Unit) {
+fun LiveWalkScreen(
+    onWalkFinished: () -> Unit,
+    // Threaded from Nav: opens the 1:1 chat with the buddy. Null until
+    // Nav threads it — when null the chat button is hidden entirely
+    // (never a dead button that just pops the screen).
+    onOpenChat: ((String) -> Unit)? = null
+) {
     val repository = AppContainer.repository
     val features = AppContainer.features
     val context = LocalContext.current
@@ -73,71 +101,449 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
     val arabic = profile?.language == "ar"
 
     var session by remember { mutableStateOf<LiveWalkSessionEntity?>(null) }
+    // False until the first getLiveSession() has run: the start-confirm UI
+    // must never flash before the session is known to exist or not.
+    var sessionLoaded by remember { mutableStateOf(false) }
+    // True when the initial load threw: the screen shows a visible error
+    // + retry instead of an infinite spinner (see loadInitial).
+    var loadError by remember { mutableStateOf(false) }
+    // D5: synchronous guard for the load Retry button (see below) —
+    // a double-tap used to launch two concurrent loadInitial() calls.
+    // Plain remember: a retry dies with the process, so a stuck-true
+    // restore after process death must be impossible (see D2).
+    var loadBusy by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    // D2: busy flags are plain remember, NOT rememberSaveable. The
+    // operation dies with the process, so a flag restored true after
+    // process death would stick forever with no in-flight coroutine
+    // to clear it (Finish/SOS/rating/drill stay disabled until the
+    // app is swiped away). Rotation needs no saveable flag either:
+    // MainActivity declares configChanges="orientation|screenSize|
+    // locale|layoutDirection", so rotation does not recreate the
+    // composition. The synchronous in-handler guards below remain
+    // the double-tap protection.
     var finishing by remember { mutableStateOf(false) }
     var finishError by remember { mutableStateOf("") }
+    var shareError by remember { mutableStateOf(false) }
+    // L-7: synchronous guard for shareWalk (see below) — a double-tap
+    // used to open two share choosers. Reset when the screen resumes
+    // (returning from the chooser) or when the share fails.
+    var shareBusy by remember { mutableStateOf(false) }
     var finishDone by remember { mutableStateOf(false) }
+    var finishedWalk by remember { mutableStateOf<WalkEntity?>(null) }
+    var finishedPoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    var finishedDurationSec by remember { mutableStateOf(0L) }
+    // Buddy name captured at finish time: the session (and its buddyId)
+    // is gone by the time the summary renders, and the rating title must
+    // show the name, never a raw walker id.
+    var finishedBuddyName by remember { mutableStateOf<String?>(null) }
+    var ratingStars by remember { mutableStateOf(0) }
+    var ratingSaved by remember { mutableStateOf(false) }
+    var ratingError by remember { mutableStateOf(false) }
+    // D2: see finishing — plain remember, not rememberSaveable.
+    var ratingBusy by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
+    var needsStartConfirm by remember { mutableStateOf(false) }
     var sosOpen by remember { mutableStateOf(false) }
+    // R4-7: hoisted out of SosCard (rememberSaveable at screen level) —
+    // it used to live inside SosCard, so closing/reopening the card
+    // cleared the flag and the denied-permission error vanished until
+    // the user retried. Survives card close/reopen and rotation.
+    var smsPermissionAttempted by rememberSaveable { mutableStateOf(false) }
     var sosSentNames by remember { mutableStateOf("") }
+    var sosSkippedNames by remember { mutableStateOf("") }
+    var sosUnknownNames by remember { mutableStateOf("") }
+    // D1: names SosHelper already confirmed for this walk's SOS — passed
+    // back into sendSos on retry so confirmed contacts are not texted
+    // again. Cleared only by the startedAt effect (new walk), never by
+    // closing/reopening the SOS card: the SOS button onClick below wipes
+    // the display strings but must keep this latch.
+    var sosConfirmedNames by remember { mutableStateOf(setOf<String>()) }
+    // D2: see finishing — plain remember, not rememberSaveable.
     var sosSending by remember { mutableStateOf(false) }
+    // M-1: post-send latch — set on a confirmed SOS send (see onSendSos)
+    // and cleared only when a new walk starts (see the startedAt effect).
+    // RememberSaveable so a recreation cannot re-enable Send after the
+    // SMS already went out. While latched the Send button is disabled
+    // and the sent confirmation below it is the visible sent state.
+    var sosSent by rememberSaveable { mutableStateOf(false) }
     var sosError by remember { mutableStateOf("") }
+    var sosLocationStatus by remember { mutableStateOf("") }
     var drillResult by remember { mutableStateOf("") }
-    var showStillWalking by remember { mutableStateOf(false) }
+    var drillNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    // R10-8: drill busy guard (see onDrill below) — a rapid double-tap
+    // used to launch two concurrent drill() coroutines.
+    // D2: see finishing — plain remember, not rememberSaveable.
+    var drillBusy by remember { mutableStateOf(false) }
     var stillWalkingDismissedFor by remember { mutableStateOf<Long?>(null) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    var discarding by remember { mutableStateOf(false) }
+    var discardError by remember { mutableStateOf("") }
+    var pauseBusy by remember { mutableStateOf(false) }
+    var pauseError by remember { mutableStateOf("") }
+    var stopSent by remember { mutableStateOf(false) }
+    // H11: paused time is tracked in-screen AND seeded from the session's
+    // persisted totalPausedMs (the entity field the Repository half owns):
+    // the in-screen value survives a pause/resume, the persisted value
+    // survives rotation / re-entry. NOTE: there is no repository
+    // session-update path this screen may call to WRITE totalPausedMs
+    // (setLivePaused only flips the paused flag), so this screen cannot
+    // persist it itself — the Repository half updates it on pause/resume.
+    var totalPausedMs by remember { mutableStateOf(0L) }
+    var pausedSinceMs by remember { mutableStateOf<Long?>(null) }
+    // M3: once GPS is reliable (2+ points) the display latches to GPS and
+    // never silently swaps back to the estimate mid-walk.
+    var gpsReliable by remember { mutableStateOf(false) }
+    var buddyName by remember { mutableStateOf<String?>(null) }
+    // M17: null until the check below has run, so no warning flashes first.
+    var stepSensorAvailable by remember { mutableStateOf<Boolean?>(null) }
+    var activityGranted by remember { mutableStateOf(false) }
+    // M-4: synchronous guards for the permission launchers (see the
+    // buttons below) — a double-tap used to launch the same
+    // ActivityResultLauncher twice. Each flag is set synchronously in
+    // onClick before launch() and cleared in the launcher callback (or
+    // if launch() itself throws).
+    var activityPermissionBusy by remember { mutableStateOf(false) }
+    var locationPermissionBusy by remember { mutableStateOf(false) }
 
-    // Start a walk if none is running (Home / Buddy start the session before
-    // navigating here; this covers opening the screen directly).
-    LaunchedEffect(Unit) {
-        val existing = repository.getLiveSession()
-        if (existing == null) {
-            starting = true
-            try {
-                repository.startLiveWalk(WalkKind.SOLO, null, null)
+    val activityPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        activityPermissionBusy = false
+        activityGranted = granted
+        if (granted) TrackingService.start(context)
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        locationPermissionBusy = false
+        if (granted) TrackingService.start(context)
+    }
+
+    // H7: opening this screen does NOT auto-create a walk any more. When
+    // no session exists (Home navigates here without starting one) the
+    // user confirms first; Buddy walks arrive with a session already made.
+    // Guarded: a DB throw must never kill this effect before
+    // sessionLoaded = true (which would leave the screen stuck on the
+    // loading branch forever) — on failure sessionLoaded is still set
+    // and loadError shows a visible error + retry instead.
+    suspend fun loadInitial() {
+        try {
+            val sensorManager =
+                context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+            stepSensorAvailable =
+                sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+            activityGranted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+            val existing = repository.getLiveSession()
+            if (existing == null) needsStartConfirm = true
+            session = existing
+            loadError = false
+        } catch (e: CancellationException) {
+            // R6-5: never swallow cancellation — if the screen is popped
+            // mid-load this must propagate, not misreport loadError=true.
+            throw e
+        } catch (_: Exception) {
+            loadError = true
+        } finally {
+            sessionLoaded = true
+        }
+    }
+
+    LaunchedEffect(Unit) { loadInitial() }
+
+    // R8-5: re-check the step permission / sensor every time the screen
+    // resumes — the user may have granted Activity Recognition in
+    // Settings (via "Open Settings") and returned. Without this the "no
+    // step permission" card stayed until an app restart or another in-app
+    // Allow tap, even though the permission was already granted.
+    fun refreshStepAvailability() {
+        try {
+            val sensorManager =
+                context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+            stepSensorAvailable =
+                sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+            val wasGranted = activityGranted
+            activityGranted = granted
+            // Newly granted while a walk is live: restart the service so
+            // the step listener registers now, instead of on next launch.
+            if (granted && !wasGranted && session != null) {
                 TrackingService.start(context)
+            }
+        } catch (_: Exception) {
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        refreshStepAvailability()
+        // L-7: the share chooser is an external activity — returning
+        // from it resumes this screen, which releases the share guard.
+        shareBusy = false
+    }
+
+    // Tick: refresh the session and the timer — ONLY while a live walk is
+    // actually running. The old loop polled forever: on the finished
+    // summary and on the start-confirm screen too. Stopping here also
+    // keeps a finished walk's summary (and its finishedWalk state) from
+    // being disturbed by further reloads.
+    val isLiveWalk = session != null && !finishDone && finishedWalk == null
+    LaunchedEffect(isLiveWalk) {
+        while (isLiveWalk) {
+            delay(if (session?.paused == true) 5_000L else 1_000L)
+            nowMs = System.currentTimeMillis()
+            // A failed reload keeps the last known state and must never
+            // kill the tick loop (same guard as the Home tick) — one DB
+            // throw used to freeze the timer.
+            try {
+                session = repository.getLiveSession()
+                // Re-entry / rotation recovery: never let the in-screen paused
+                // total fall behind the persisted one.
+                totalPausedMs = maxOf(totalPausedMs, session?.totalPausedMs ?: 0L)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // L-6: while the start-confirm screen is showing, poll for a session
+    // created elsewhere (a Buddy walk accepted on another screen, or the
+    // notification action) — without this the screen sat on "Start a solo
+    // walk now?" until the user tapped Start, even though a walk was
+    // already running. Gated to the confirm UI only: it never runs while
+    // a walk is live, while starting, or while the initial load failed.
+    // A failed poll keeps the last known state and never kills the loop.
+    // (Uses session directly — the `s` alias is declared further below.)
+    val awaitingSession = sessionLoaded && session == null && !finishDone &&
+        finishedWalk == null && !loadError && !starting
+    LaunchedEffect(awaitingSession) {
+        while (awaitingSession) {
+            delay(1_000L)
+            try {
+                val found = repository.getLiveSession()
+                if (found != null) {
+                    session = found
+                    needsStartConfirm = false
+                    // L-1: the adopted walk supersedes a stale finish
+                    // error — "No walk is running" is false once one is.
+                    finishError = ""
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // H11 / N2 / R3-12: the open paused interval is seeded from the
+    // session's persisted pausedSinceMs (the Repository half owns it),
+    // never from "now" on re-entry — otherwise a pause that started
+    // before this screen opened is under-counted and the timer over-counts
+    // walking time. On resume the interval is NOT added here: the
+    // Repository banks it atomically with the paused-flag flip in
+    // setLivePaused, so by the time this effect sees paused=false the
+    // persisted totalPausedMs already includes it — adding it again
+    // (as the old code did, racing the tick's maxOf sync) double-counted
+    // the just-ended interval. Sync to the banked value instead.
+    LaunchedEffect(session?.paused) {
+        val sess = session
+        if (sess?.paused == true) {
+            if (pausedSinceMs == null) {
+                pausedSinceMs = sess.pausedSinceMs.takeIf { it > 0L }
+                    ?: System.currentTimeMillis()
+            }
+        } else if (pausedSinceMs != null) {
+            totalPausedMs = maxOf(totalPausedMs, sess?.totalPausedMs ?: 0L)
+            pausedSinceMs = null
+        }
+    }
+
+    // A new walk resets the paused-time and GPS-latch state. The paused
+    // total is seeded from the session's persisted totalPausedMs (0 for a
+    // genuinely new walk, the restored value after rotation / re-entry).
+    LaunchedEffect(session?.startedAt) {
+        val sess = session
+        totalPausedMs = sess?.totalPausedMs ?: 0L
+        // R3-12: a paused walk re-entered mid-pause re-seeds its open
+        // interval from the persisted pause start — it is not "now".
+        pausedSinceMs = if (sess?.paused == true) {
+            sess.pausedSinceMs.takeIf { it > 0L }
+        } else null
+        gpsReliable = false
+        // M-1: a new walk (or no walk) resets the SOS-sent latch and its
+        // confirmation, so SOS can be sent again for the next walk. The
+        // latch is never reset by merely closing/reopening the SOS card.
+        sosSent = false
+        sosSentNames = ""
+        sosSkippedNames = ""
+        sosUnknownNames = ""
+        // D1: the per-contact SOS latch resets with the walk, so the
+        // next walk's SOS texts everyone again.
+        sosConfirmedNames = emptySet()
+        sosError = ""
+    }
+
+    // M16: resolve the buddy's display name for a Buddy walk. The name is
+    // deliberately NEVER cleared when the session nulls (finish): the
+    // summary / rating below needs it after the session is gone.
+    LaunchedEffect(session?.buddyId) {
+        val id = session?.buddyId
+        if (id != null) buddyName = features.getWalker(id)?.name
+    }
+
+    // SOS location line, refreshed each time the SOS card opens (M5).
+    LaunchedEffect(sosOpen) {
+        if (sosOpen) sosLocationStatus = SosHelper.locationStatus(context)
+    }
+
+    fun startSoloWalk() {
+        if (starting) return
+        starting = true
+        startError = ""
+        // L-1: starting a new walk supersedes a stale finish error from
+        // the previous walk — it must not linger into the new walk.
+        finishError = ""
+        scope.launch {
+            try {
+                // Never upsert over an existing session: if a Buddy walk
+                // was just created, adopt it instead of overwriting it
+                // with a solo walk.
+                val existing = repository.getLiveSession()
+                if (existing != null) {
+                    session = existing
+                    needsStartConfirm = false
+                } else {
+                    repository.startLiveWalk(WalkKind.SOLO, null, null)
+                    TrackingService.start(context)
+                    session = repository.getLiveSession()
+                    needsStartConfirm = false
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                startError = e.message ?: ""
+                // H9: never show a raw exception — a localised, actionable error.
+                startError = "failed"
             } finally {
                 starting = false
             }
         }
-        session = repository.getLiveSession()
     }
 
-    // 1-second tick: refresh the session and the timer.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            nowMs = System.currentTimeMillis()
-            session = repository.getLiveSession()
-        }
-    }
-
-    // "Still walking?" — the service auto-pauses after ~60 s with no steps.
-    // Show the dialog once per pause, only while the walk is paused.
-    LaunchedEffect(session?.paused, session?.startedAt) {
-        val s = session
-        if (s != null && s.paused && stillWalkingDismissedFor != s.startedAt) {
-            showStillWalking = true
-        } else {
-            showStillWalking = false
+    fun shareWalk(steps: Int, km: Double, durationSec: Long, kcal: Double, estimated: Boolean = false) {
+        // L-7: synchronous guard — set before startActivity, so a
+        // same-frame double-tap cannot open two share choosers. Released
+        // on resume (returning from the chooser) or on failure below.
+        if (shareBusy) return
+        shareBusy = true
+        shareError = false
+        try {
+            val text = context.getString(
+                R.string.live_share_text_fmt,
+                formatNum(steps, arabic),
+                formatKm(km, arabic),
+                formatDuration(durationSec, arabic),
+                formatKcal(kcal, arabic)
+            ) + if (estimated) " " + context.getString(R.string.live_share_estimated) else ""
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, context.getString(R.string.live_summary_share))
+            )
+        } catch (_: Exception) {
+            // R8-13: no share target installed throws
+            // ActivityNotFoundException — show the error instead of
+            // crashing. L-7: release the guard so a retry is possible.
+            shareError = true
+            shareBusy = false
         }
     }
 
     fun finishWalk() {
+        if (finishing || finishDone) return
+        // Set the busy flag SYNCHRONOUSLY, before launching: the Finish
+        // button reads it to disable itself, so a second tap in the same
+        // frame can no longer start a second finish.
+        finishing = true
+        finishError = ""
         scope.launch {
-            finishing = true
-            finishError = ""
             try {
+                // Capture everything the summary needs BEFORE finishing:
+                // finishLiveWalk clears the session row.
+                val cur = session
+                val stepsAtFinish = cur?.steps ?: 0
+                // Buddy completion: capture the request id BEFORE
+                // finishLiveWalk() clears the session.
+                val requestId = cur?.requestId
+                val buddyIdAtFinish = cur?.buddyId
+                val isBuddyAtFinish = cur?.kind == WalkKind.BUDDY.name
+                if (isBuddyAtFinish) {
+                    finishedBuddyName = buddyName
+                        ?: buddyIdAtFinish?.let { features.getWalker(it)?.name }
+                }
                 val saved = repository.finishLiveWalk()
                 if (saved != null) {
-                    sendServiceAction(context, "STOP")
+                    // R8-16: set the summary FIRST — the buddy completion
+                    // below is best-effort, and if it throws
+                    // CancellationException AFTER the finish succeeded,
+                    // the CE rethrows before the summary was ever set, so
+                    // the user never saw it and a second Finish tap yields
+                    // "no-session". With the summary set first, the CE
+                    // still propagates but the summary stays visible.
+                    // N2: the summary shows the Repository-computed
+                    // duration (saved.durationSec, paused-adjusted in
+                    // finishLiveWalk) directly — never recompute it from
+                    // the UI's paused total, which double-counts the
+                    // just-ended open interval.
+                    finishedDurationSec = saved.durationSec.toLong()
+                    finishedWalk = saved
+                    // Mini-map from the SAVED walk's route, not the
+                    // in-memory session state (which is already cleared).
+                    finishedPoints = repository.decodePoints(saved.routeJson)
                     finishDone = true
-                    onWalkFinished()
+                    // H13: exactly one STOP, and the service finishes
+                    // nothing when no session exists — so the walk can
+                    // never be saved twice.
+                    if (!stopSent) {
+                        stopSent = true
+                        sendServiceAction(context, "STOP")
+                    }
+                    session = null
+                    // D3: the walk is finished — drop any stale
+                    // auto-resume failure so the next walk's first pause
+                    // shows no "Automatic resume failed…" banner. (The
+                    // service also clears it in endLiveWalk; this covers
+                    // a STOP intent that never arrives.)
+                    TrackingService.clearAutoResumeFailed()
+                    // Buddy completion trigger: the accepted request is
+                    // done once its walk is finished. Fall back to the
+                    // accepted request for the same buddy when the
+                    // session carried no request id.
+                    if (isBuddyAtFinish) {
+                        try {
+                            if (requestId != null) {
+                                features.completeBuddyRequest(requestId)
+                            } else if (buddyIdAtFinish != null) {
+                                val accepted = features.requestsPage(500, 0)
+                                    .firstOrNull {
+                                        it.status == RequestStatus.ACCEPTED.name &&
+                                            it.acceptedBy == buddyIdAtFinish
+                                    }
+                                if (accepted != null) {
+                                    features.completeBuddyRequest(accepted.id)
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
                 } else {
                     finishError = "no-session"
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // The walk stays running and the steps stay safe: the user taps again.
                 finishError = "failed"
@@ -147,12 +553,146 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
         }
     }
 
+    fun togglePause(onDone: ((Boolean) -> Unit)? = null) {
+        val cur = session ?: return
+        if (pauseBusy) return
+        // Busy synchronously so the button disables on the first tap.
+        pauseBusy = true
+        pauseError = ""
+        scope.launch {
+            val wantPaused = !cur.paused
+            try {
+                if (wantPaused) {
+                    repository.setLivePaused(true)
+                    sendServiceAction(context, "PAUSE")
+                } else {
+                    repository.setLivePaused(false)
+                    sendServiceAction(context, "RESUME")
+                }
+                // R3-1: keep polling until the reloaded paused flag
+                // matches the requested state (bounded ~1 s) — a single
+                // 300 ms retry left a stale label with no error when
+                // the write landed late. On a lasting mismatch the
+                // error below stays visible instead of silently
+                // clearing busy and showing the old state.
+                var reloaded = repository.getLiveSession()
+                var attempts = 0
+                while (reloaded?.paused != wantPaused && attempts < 4) {
+                    delay(250L)
+                    attempts++
+                    reloaded = repository.getLiveSession()
+                }
+                // Never assign a null reload over the live session.
+                if (reloaded != null) session = reloaded
+                if (reloaded?.paused == wantPaused) {
+                    pauseError = ""
+                    // L-4: a successful manual resume clears the
+                    // auto-resume failure flag (the service only clears
+                    // it on a sensor auto-resume success, which never
+                    // comes once the user resumed by hand).
+                    if (!wantPaused) TrackingService.clearAutoResumeFailed()
+                    onDone?.invoke(true)
+                } else {
+                    pauseError = if (wantPaused) "pause" else "resume"
+                    onDone?.invoke(false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // M9: pause/resume now has the same visible busy + error
+                // state as Finish, instead of failing silently.
+                pauseError = if (wantPaused) "pause" else "resume"
+                onDone?.invoke(false)
+            } finally {
+                pauseBusy = false
+            }
+        }
+    }
+
+    fun discardWalk() {
+        if (discarding) return
+        // Busy synchronously so a second tap cannot discard twice.
+        discarding = true
+        discardError = ""
+        scope.launch {
+            try {
+                repository.discardLiveWalk()
+                // Discard must also stop GPS and clear any pending
+                // Still-Walking prompt: STOP ends the live walk in the
+                // service (GPS off, prompt stamp cleared) while the
+                // service itself keeps counting background steps.
+                sendServiceAction(context, "STOP")
+                TrackingService.clearAutoPause()
+                // D3: discard ends the walk too — clear the stale
+                // auto-resume failure flag with it (the STOP above
+                // also clears it service-side when it arrives).
+                TrackingService.clearAutoResumeFailed()
+                showDiscardConfirm = false
+                onWalkFinished()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Close the sheet AND show the error — never leave the
+                // error hidden behind the open sheet.
+                showDiscardConfirm = false
+                discardError = "failed"
+            } finally {
+                discarding = false
+            }
+        }
+    }
+
     val s = session
-    val elapsedSec = if (s != null) ((nowMs - s.startedAt) / 1000).coerceAtLeast(0) else 0L
+    val routePoints = remember(s?.routeJson) { repository.decodePoints(s?.routeJson) }
+    LaunchedEffect(routePoints.size, s?.gpsKm) {
+        if (routePoints.size >= 2 && (s?.gpsKm ?: 0.0) > 0.0) gpsReliable = true
+    }
+    // R4-4: the open paused interval is clamped like Home's (coerceIn
+    // 0..walk-so-far) — nowMs ticks only every 5 s while paused, so an
+    // unclamped interval could go ~5 s negative and briefly over-count
+    // walking time.
+    val pausedMsNow = totalPausedMs +
+        if (s?.paused == true && pausedSinceMs != null) {
+            (nowMs - pausedSinceMs!!).coerceIn(
+                0L, (nowMs - s.startedAt).coerceAtLeast(0L)
+            )
+        } else 0L
+    val elapsedSec = if (s != null) {
+        ((nowMs - s.startedAt - pausedMsNow) / 1000).coerceAtLeast(0)
+    } else 0L
     val steps = s?.steps ?: 0
-    val hasGps = (s?.gpsKm ?: 0.0) > 0.0
-    val distanceKm = if (hasGps) s!!.gpsKm else Constants.kmForSteps(steps)
+    // CRITICAL: fully null-safe — after finishWalk() sets session=null
+    // while gpsReliable is still true, this line runs on every composition
+    // and must never force-unwrap the session.
+    val distanceKm = if (gpsReliable) s?.gpsKm ?: Constants.kmForSteps(steps)
+    else Constants.kmForSteps(steps)
     val kcal = Constants.kcalForSteps(steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
+    // R8-8: gpsState / lastAutoPauseAt are StateFlows in the service —
+    // collected as state, so the GPS card and the "Still walking?"
+    // dialog appear the moment they change instead of on the next tick.
+    val gpsState by TrackingService.gpsState.collectAsState()
+    // L-4: auto-resume DB failure — surfaced below as a warning instead
+    // of a paused walk that silently gains steps.
+    val autoResumeFailed by TrackingService.autoResumeFailed.collectAsState()
+    val isBuddyWalk = s?.kind == WalkKind.BUDDY.name
+
+    // H5: "Still walking?" only for an AUTO-pause stamp, never a manual
+    // pause, and a new stamp re-prompts on a later auto-pause. The dialog
+    // is NOT dismissed when "No, finish" is tapped — it stays until the
+    // finish actually succeeds (finishDone hides it).
+    val autoPauseAt by TrackingService.lastAutoPauseAt.collectAsState()
+    val showStillWalking = s != null && s.paused && !finishDone && finishedWalk == null &&
+        autoPauseAt > 0L && stillWalkingDismissedFor != autoPauseAt
+
+    // R10-3: a walk ended externally (notification Stop) while this
+    // screen is open leaves sessionLoaded=true, s=null,
+    // needsStartConfirm=false, finishDone=false — the old loading
+    // condition matched that state forever (the tick loop has already
+    // exited), with no retry and no in-UI back button. Treat it as
+    // "no session": the screen falls through to the start-confirm UI
+    // below, which has Start + Back.
+    val walkEndedExternally = sessionLoaded && s == null && !needsStartConfirm &&
+        !finishDone && finishedWalk == null
 
     Column(
         modifier = Modifier
@@ -168,30 +708,453 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (starting) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(stringResource(R.string.loading))
-        } else if (s == null) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(stringResource(R.string.live_no_session))
+        if (finishedWalk != null) {
+            // H1: in-screen finish summary (no new Nav destination).
+            // Visible immediately — this is also the "Walk saved." the
+            // user never saw before (M8). Only Done pops the screen.
+            val fw = finishedWalk!!
+            val fwSteps = fw.steps
+            val fwKm = if (gpsReliable && (fw.gpsKm ?: 0.0) > 0.0) fw.gpsKm!!
+            else Constants.kmForSteps(fwSteps)
+            val fwKcal = Constants.kcalForSteps(fwSteps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
             Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = {
-                scope.launch {
-                    starting = true
-                    try {
-                        repository.startLiveWalk(WalkKind.SOLO, null, null)
-                        TrackingService.start(context)
-                        session = repository.getLiveSession()
-                    } catch (e: Exception) {
-                        startError = e.message ?: ""
-                    } finally {
-                        starting = false
+            Text(
+                text = stringResource(R.string.live_finish_done),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.live_summary_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.live_steps
+                        ) + ": " + formatNum(fwSteps, arabic),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = (if (gpsReliable && (fw.gpsKm ?: 0.0) > 0.0) {
+                            stringResource(R.string.live_gps_distance)
+                        } else {
+                            stringResource(R.string.live_estimated_distance)
+                        }) + ": " + formatKm(fwKm, arabic) + " " +
+                            stringResource(R.string.common_km),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.live_time) + ": " +
+                            formatDuration(finishedDurationSec, arabic),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.live_calories) + ": " +
+                            formatKcal(fwKcal, arabic) + " " +
+                            stringResource(R.string.common_kcal),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            if (finishedPoints.size >= 2) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.live_map_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                // A finished route has no "current position" any more.
+                LiveMap(points = finishedPoints, showCurrentPosition = false)
+            }
+            // H3: star rating after a Buddy walk (rateWalker only accepts
+            // a finished Buddy walk with this walker — enforced in Features).
+            // The name comes from the captured finishedBuddyName, never a
+            // raw walker id; with no name at all, a generic title is used.
+            if (fw.kind == WalkKind.BUDDY.name && fw.buddyId != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                val rateName = finishedBuddyName ?: buddyName
+                Text(
+                    text = if (rateName != null) {
+                        stringResource(R.string.live_summary_rate_title, rateName)
+                    } else {
+                        stringResource(R.string.live_summary_rate_title_generic)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    for (star in 1..5) {
+                        val selected = ratingStars == star
+                        // Every star stays a tappable button, selected or
+                        // not: a failed tap used to trap the chosen star
+                        // as a non-clickable display, so retry was
+                        // impossible. After a saved rating all stars
+                        // disable together into one consistent saved state.
+                        OutlinedButton(
+                            onClick = {
+                                // M-3: synchronous guard — `enabled` only
+                                // takes effect after recomposition, so a
+                                // same-frame double-tap used to reach this
+                                // onClick twice and launch two rateWalker
+                                // calls. Check first, then set the guard
+                                // synchronously before launching.
+                                if (ratingBusy || ratingSaved) return@OutlinedButton
+                                ratingStars = star
+                                ratingError = false
+                                ratingBusy = true
+                                scope.launch {
+                                    try {
+                                        val ok = try {
+                                            features.rateWalker(fw.buddyId, fw.id, star)
+                                        } catch (e: CancellationException) {
+                                            // R8-11: never swallow cancellation.
+                                            throw e
+                                        } catch (e: Exception) {
+                                            false
+                                        }
+                                        if (ok) {
+                                            ratingSaved = true
+                                        } else {
+                                            // N13: a failed rating must not
+                                            // leave the tapped star enlarged —
+                                            // clear the selection so the state
+                                            // does not read as "rated".
+                                            ratingStars = 0
+                                            ratingError = true
+                                        }
+                                    } catch (e: CancellationException) {
+                                        // R10-5: a cancelled rating used to
+                                        // leave the tapped star enlarged with
+                                        // no error — same reset as the
+                                        // ok == false path above.
+                                        ratingStars = 0
+                                        ratingError = true
+                                        throw e
+                                    } finally {
+                                        // R9-4: reset on every path — a
+                                        // CancellationException used to leave
+                                        // ratingBusy true with all stars
+                                        // disabled and no retry.
+                                        ratingBusy = false
+                                    }
+                                }
+                            },
+                            enabled = !ratingSaved && !ratingBusy,
+                            modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                        ) {
+                            Text(
+                                "★",
+                                fontSize = if (selected) 28.sp else 20.sp,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
-            }) { Text(stringResource(R.string.live_start)) }
-            if (startError.isNotBlank()) ErrorText(startError)
+                if (ratingSaved) {
+                    SuccessText(stringResource(R.string.live_summary_rated))
+                }
+                if (ratingError) {
+                    ErrorText(stringResource(R.string.live_summary_rate_error))
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { shareWalk(fwSteps, fwKm, finishedDurationSec, fwKcal, estimated = !(gpsReliable && (fw.gpsKm ?: 0.0) > 0.0)) },
+                // L-7: disabled while a share is in flight (guarded in
+                // shareWalk too — the enabled flag alone is not enough
+                // for a same-frame double-tap).
+                enabled = !shareBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null)
+                Text(stringResource(R.string.live_summary_share))
+            }
+            if (shareError) {
+                ErrorText(stringResource(R.string.live_share_error))
+            }
+            // D6: no finishError rendering here — this branch only
+            // renders when finishedWalk != null, which finishWalk sets
+            // only on success, while finishError is only set on
+            // failure (and cleared at the start of every finish
+            // attempt), so the two could never co-exist. The live
+            // finishError renderings in the other branches stay.
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_done)) }
+        } else if (!sessionLoaded || starting || (s == null && !needsStartConfirm && !walkEndedExternally)) {
+            // Loading state first: the confirm UI must never render
+            // before the session is known, and it is gated on
+            // needsStartConfirm (a loaded null session with no confirm
+            // pending is a transient state, not a prompt). A failed
+            // initial load shows a visible error + retry, never an
+            // infinite spinner.
+            Spacer(modifier = Modifier.height(24.dp))
+            if (loadError) {
+                ErrorText(stringResource(R.string.common_error))
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        // D5: synchronous guard — `enabled` only takes
+                        // effect after recomposition, so a same-frame
+                        // double-tap used to reach this onClick twice
+                        // and launch two loadInitial() calls. Check
+                        // first, then set the guard synchronously
+                        // before launching; try/finally releases it on
+                        // every path, including cancellation.
+                        if (loadBusy) return@Button
+                        loadBusy = true
+                        loadError = false
+                        sessionLoaded = false
+                        scope.launch {
+                            try {
+                                loadInitial()
+                            } finally {
+                                loadBusy = false
+                            }
+                        }
+                    },
+                    enabled = !loadBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.retry)) }
+            } else {
+                Text(stringResource(R.string.loading))
+            }
+        } else if (s == null) {
+            // H7: no session — ask before creating anything.
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.live_start_confirm),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.live_start_confirm_body),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { startSoloWalk() },
+                enabled = !starting,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.live_start)) }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_back)) }
+            if (startError == "failed") {
+                ErrorText(stringResource(R.string.live_start_error))
+            }
+            // L-1: a finish failure (e.g. "no-session" from the
+            // Still-walking dialog) must stay visible here after the
+            // dialog closes and the screen falls back to this branch —
+            // it used to vanish with no explanation. It clears when the
+            // user starts a new walk or retries Finish (see finishWalk).
+            if (finishError == "failed") {
+                ErrorText(stringResource(R.string.live_finish_error))
+            } else if (finishError == "no-session") {
+                ErrorText(stringResource(R.string.live_no_session))
+            }
         } else {
             Spacer(modifier = Modifier.height(16.dp))
+
+            // M16: Buddy walks show who this walk is with. The Message
+            // button only exists when Nav threaded onOpenChat — when null
+            // there is no chat to open and no dead button is shown. The
+            // walker id is never displayed raw: without a resolved name
+            // the name line and the button are hidden.
+            if (isBuddyWalk) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        val shownBuddyName = buddyName
+                        if (shownBuddyName != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.live_buddy_with_fmt,
+                                    shownBuddyName
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.live_buddy_chat_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val chatTarget = s.buddyId
+                        val chatOpener = onOpenChat
+                        if (chatOpener != null && shownBuddyName != null && chatTarget != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { chatOpener(chatTarget) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.live_buddy_message_fmt,
+                                        shownBuddyName
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // M17: no sensor, or step permission denied — explain instead
+            // of silently showing "0 steps".
+            if (stepSensorAvailable != null &&
+                (stepSensorAvailable == false || !activityGranted)
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (stepSensorAvailable == false) {
+                                    R.string.live_no_sensor_title
+                                } else {
+                                    R.string.live_no_step_permission_title
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(
+                                if (stepSensorAvailable == false) {
+                                    R.string.live_no_sensor_body
+                                } else {
+                                    R.string.live_no_step_permission_body
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (stepSensorAvailable == true && !activityGranted) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    // M-4: synchronous guard — set before
+                                    // launch(), cleared in the launcher
+                                    // callback (or if launch() throws).
+                                    if (activityPermissionBusy) return@Button
+                                    activityPermissionBusy = true
+                                    try {
+                                        activityPermissionLauncher.launch(
+                                            Manifest.permission.ACTIVITY_RECOGNITION
+                                        )
+                                    } catch (_: Exception) {
+                                        activityPermissionBusy = false
+                                    }
+                                },
+                                enabled = !activityPermissionBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.live_allow_steps)) }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.live_open_settings)) }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // H6: GPS failed — say why, offer retry / enable-location.
+            // Distance stays labelled "estimated" until GPS is reliable (M3).
+            // GPS_ERROR is its own state: it must never read "Location is
+            // off" (the GPS is on — it errored), and "Turn on location"
+            // is the wrong action for it, so only Retry is offered.
+            if (gpsState == TrackingService.GPS_NO_PERMISSION ||
+                gpsState == TrackingService.GPS_OFF ||
+                gpsState == TrackingService.GPS_ERROR
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(
+                                when (gpsState) {
+                                    TrackingService.GPS_NO_PERMISSION -> R.string.live_gps_no_permission
+                                    TrackingService.GPS_ERROR -> R.string.live_gps_error
+                                    else -> R.string.live_gps_off
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(
+                                when (gpsState) {
+                                    TrackingService.GPS_NO_PERMISSION -> R.string.live_gps_no_permission_body
+                                    TrackingService.GPS_ERROR -> R.string.live_gps_error_body
+                                    else -> R.string.live_gps_off_body
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { TrackingService.start(context) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.live_gps_retry)) }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (gpsState == TrackingService.GPS_NO_PERMISSION) {
+                            OutlinedButton(
+                                onClick = {
+                                    // M-4: synchronous guard — set before
+                                    // launch(), cleared in the launcher
+                                    // callback (or if launch() throws).
+                                    if (locationPermissionBusy) return@OutlinedButton
+                                    locationPermissionBusy = true
+                                    try {
+                                        locationPermissionLauncher.launch(
+                                            Manifest.permission.ACCESS_FINE_LOCATION
+                                        )
+                                    } catch (_: Exception) {
+                                        locationPermissionBusy = false
+                                    }
+                                },
+                                enabled = !locationPermissionBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.live_gps_allow)) }
+                        } else if (gpsState == TrackingService.GPS_OFF) {
+                            OutlinedButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.live_gps_enable)) }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             if (s.paused) {
                 Text(
@@ -201,7 +1164,15 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                 )
             }
 
-            // Live steps + timer
+            // L-4: the sensor auto-resume's DB write failed — the walk
+            // stayed paused in the DB while steps arrived. Say so and
+            // point at Resume instead of showing a paused walk that
+            // silently gains steps.
+            if (s.paused && autoResumeFailed) {
+                ErrorText(stringResource(R.string.live_autoresume_failed))
+            }
+
+            // Live steps + timer (timer excludes paused time — H11).
             Text(
                 text = formatNum(steps, arabic),
                 style = MaterialTheme.typography.displayMedium,
@@ -217,11 +1188,12 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Distance: GPS km when present, otherwise estimated km.
+            // Distance: GPS km only once GPS is reliable, otherwise the
+            // step estimate — one consistent display, labelled honestly.
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = if (hasGps) stringResource(R.string.live_gps_distance)
+                        text = if (gpsReliable) stringResource(R.string.live_gps_distance)
                         else stringResource(R.string.live_estimated_distance),
                         style = MaterialTheme.typography.titleSmall
                     )
@@ -236,7 +1208,7 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Calories burned so far, at 0.044 kcal/step (weight-scaled).
+            // Calories burned so far, at the flat 0.044 kcal/step.
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -254,21 +1226,33 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Pause / Resume
+            // H2: live route map (same Canvas polyline approach as the
+            // History mini-map, with the current position marked).
+            Text(
+                text = stringResource(R.string.live_map_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            if (routePoints.size >= 2) {
+                LiveMap(points = routePoints)
+            } else {
+                Text(
+                    text = stringResource(R.string.live_gps_waiting),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Pause / Resume, with a busy state and a visible error (M9).
             Row(modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            if (s.paused) {
-                                repository.setLivePaused(false)
-                                sendServiceAction(context, "RESUME")
-                            } else {
-                                repository.setLivePaused(true)
-                                sendServiceAction(context, "PAUSE")
-                            }
-                            session = repository.getLiveSession()
-                        }
-                    },
+                    onClick = { togglePause() },
+                    enabled = !pauseBusy,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
@@ -276,10 +1260,23 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                         contentDescription = null
                     )
                     Text(
-                        if (s.paused) stringResource(R.string.live_resume)
-                        else stringResource(R.string.live_pause)
+                        if (pauseBusy) {
+                            stringResource(
+                                if (s.paused) R.string.live_resuming
+                                else R.string.live_pausing
+                            )
+                        } else if (s.paused) {
+                            stringResource(R.string.live_resume)
+                        } else {
+                            stringResource(R.string.live_pause)
+                        }
                     )
                 }
+            }
+            if (pauseError == "pause") {
+                ErrorText(stringResource(R.string.live_pause_error))
+            } else if (pauseError == "resume") {
+                ErrorText(stringResource(R.string.live_resume_error))
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -300,13 +1297,37 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
             } else if (finishError == "no-session") {
                 ErrorText(stringResource(R.string.live_no_session))
             }
-            if (finishDone) SuccessText(stringResource(R.string.live_finish_done))
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // H7: discard the walk without saving it (asks first).
+            OutlinedButton(
+                onClick = { showDiscardConfirm = true },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.live_discard)) }
+            if (discardError == "failed") {
+                ErrorText(stringResource(R.string.live_discard_error))
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // SOS
             OutlinedButton(
-                onClick = { sosOpen = true; sosSentNames = ""; sosError = ""; drillResult = "" },
+                onClick = {
+                    sosOpen = true
+                    // M-1: a latched SOS send keeps its confirmation —
+                    // reopening the card must not wipe the sent names
+                    // (which would leave a disabled button with no
+                    // explanation) or re-enable a re-send.
+                    if (!sosSent) {
+                        sosSentNames = ""
+                        sosSkippedNames = ""
+                        sosUnknownNames = ""
+                        sosError = ""
+                    }
+                    drillResult = ""
+                    drillNames = emptyList()
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = null)
@@ -317,24 +1338,88 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                 Spacer(modifier = Modifier.height(12.dp))
                 SosCard(
                     contacts = contacts,
+                    arabic = arabic,
                     sosSentNames = sosSentNames,
+                    sosSkippedNames = sosSkippedNames,
+                    sosUnknownNames = sosUnknownNames,
                     sosSending = sosSending,
+                    // M-1: latched after a confirmed send this walk.
+                    sosSent = sosSent,
                     sosError = sosError,
+                    sosLocationStatus = sosLocationStatus,
+                    smsPermissionAttempted = smsPermissionAttempted,
+                    onSmsPermissionAttemptedChange = { smsPermissionAttempted = it },
                     drillResult = drillResult,
+                    drillNames = drillNames,
+                    drillBusy = drillBusy,
                     onDrill = {
-                        drillResult = "done"
+                        if (drillBusy) return@onDrill
+                        // R10-8: set the busy flag SYNCHRONOUSLY, before
+                        // launching — same pattern as finishWalk.
+                        drillBusy = true
+                        // M6: a real drill — lists who would be alerted.
+                        scope.launch {
+                            try {
+                                val names = SosHelper.drill(context)
+                                // Display exactly the names drill() returned,
+                                // not the contacts Flow (which may have changed
+                                // since the drill ran).
+                                drillNames = names
+                                drillResult = if (names.isEmpty()) "none" else "done"
+                            } catch (e: CancellationException) {
+                                // R8-11: never swallow cancellation.
+                                throw e
+                            } catch (_: Exception) {
+                                // R8-11: a DB error is NOT "no contacts" —
+                                // report it as a distinct failure so the UI
+                                // does not misreport it.
+                                drillNames = emptyList()
+                                drillResult = "failed"
+                            } finally {
+                                drillBusy = false
+                            }
+                        }
                     },
                     onDrillResultChange = { drillResult = it },
                     onSendSos = {
+                        // M-1: latched after a confirmed send — a second
+                        // tap must not send a second full SOS SMS.
+                        if (sosSending || sosSent) return@onSendSos
+                        // R10-1: set the busy flag SYNCHRONOUSLY, before
+                        // launching (finishWalk pattern) — sosSending was
+                        // set inside the launch, so a second tap in the
+                        // same frame launched a second sendSos(): every
+                        // trusted contact got the SOS SMS twice, and the
+                        // second call's clearOutcomes() wiped the first
+                        // call's in-flight sent-confirmations.
+                        sosSending = true
                         scope.launch {
-                            sosSending = true
                             sosError = ""
-                            // Real SOS: an SMS to every trusted contact via
-                            // SosHelper — never just a local notification
-                            // claiming it was sent.
-                            when (val result = SosHelper.sendSos(context)) {
+                            // R7-1: try/finally — sendSos can throw
+                            // (unwrapped DB / notify calls), and without
+                            // it the button stuck on "Sending…" forever
+                            // with no success and no error.
+                            try {
+                                // D1: pass the contacts already confirmed
+                                // for this walk's SOS — a retry texts only
+                                // the still-unreached contacts.
+                                when (val result = SosHelper.sendSos(context, sosConfirmedNames)) {
                                 is SosHelper.Result.Sent -> {
-                                    sosSentNames = result.names.joinToString(", ")
+                                    sosSentNames = joinNames(result.names, arabic)
+                                    sosSkippedNames = joinNames(result.skipped, arabic)
+                                    sosUnknownNames = ""
+                                    sosConfirmedNames = result.names.toSet()
+                                    // M-1: confirmed send — latch the SOS
+                                    // button for the rest of this walk
+                                    // (cleared by the startedAt effect when
+                                    // a new walk starts). The disabled
+                                    // button + the sent line below it are
+                                    // the visible sent state.
+                                    sosSent = true
+                                    // A successful send clears the stale
+                                    // permission-attempt flag, so a later
+                                    // revocation starts from a clean state.
+                                    smsPermissionAttempted = false
                                 }
                                 SosHelper.Result.NoContacts -> {
                                     sosError = "no_contact"
@@ -343,14 +1428,40 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
                                     sosError = "no_permission"
                                 }
                                 is SosHelper.Result.Failed -> {
-                                    sosError = if (result.sent.isNotEmpty()) {
-                                        "partial:${result.sent.joinToString(", ")}"
-                                    } else {
-                                        "failed"
+                                    sosSentNames = joinNames(result.sent, arabic)
+                                    sosSkippedNames = joinNames(result.skipped, arabic)
+                                    sosUnknownNames = ""
+                                    // D1: latch the contacts this SOS
+                                    // already reached, so a retry skips them.
+                                    sosConfirmedNames = result.sent.toSet()
+                                    sosError = when {
+                                        result.sent.isNotEmpty() -> {
+                                            "partial:${joinNames(result.sent, arabic)}"
+                                        }
+                                        result.skipped.isNotEmpty() -> "skipped"
+                                        else -> "failed"
                                     }
                                 }
+                                is SosHelper.Result.Unknown -> {
+                                    sosSentNames = joinNames(result.confirmed, arabic)
+                                    sosUnknownNames = joinNames(result.unknown, arabic)
+                                    sosSkippedNames = joinNames(result.skipped, arabic)
+                                    // D1: latch the confirmed contacts, so
+                                    // a retry skips them.
+                                    sosConfirmedNames = result.confirmed.toSet()
+                                    sosError = ""
+                                }
+                                SosHelper.Result.RegistrationFailed -> {
+                                    sosError = "registration_failed"
+                                }
                             }
-                            sosSending = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                sosError = "failed"
+                            } finally {
+                                sosSending = false
+                            }
                         }
                     },
                     onAddContact = { name, phone ->
@@ -362,68 +1473,209 @@ fun LiveWalkScreen(onWalkFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Live share — labelled as a demo, never presented as a real link.
+            // M1: live share now really shares the live walk stats.
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null)
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Share, contentDescription = null)
+                        Text(
+                            text = stringResource(R.string.live_share_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = stringResource(R.string.live_share_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp)
+                        text = stringResource(R.string.live_share_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { shareWalk(steps, distanceKm, elapsedSec, kcal, estimated = !gpsReliable) },
+                        // L-7: see the summary share button above.
+                        enabled = !shareBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null)
+                        Text(stringResource(R.string.live_summary_share))
+                    }
+                    if (shareError) {
+                        ErrorText(stringResource(R.string.live_share_error))
+                    }
                 }
-                Text(
-                    text = stringResource(R.string.live_share_demo),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)
-                )
             }
         }
     }
 
-    // "Still walking?" dialog on auto-pause.
+    // H7: discard confirmation — nothing is discarded without a tap here.
+    if (showDiscardConfirm) {
+        ConfirmSheet(
+            title = stringResource(R.string.live_discard_title),
+            message = stringResource(R.string.live_discard_message),
+            confirmLabel = stringResource(R.string.live_discard),
+            // R6-8: close the sheet SYNCHRONOUSLY, before the discard
+            // work runs — closing only inside discardWalk's coroutine
+            // left a hung/cancelled coroutine's sheet open with a
+            // permanently disabled Confirm. The one-shot guard resets
+            // when the sheet leaves composition.
+            onConfirm = {
+                showDiscardConfirm = false
+                discardWalk()
+            },
+            onDismiss = { showDiscardConfirm = false }
+        )
+    }
+
+    // H5: "Still walking?" dialog on AUTO-pause only. Back / tap-outside
+    // must NOT consume the prompt for that auto-pause (onDismissRequest
+    // does nothing), and "Yes" only marks it dismissed AFTER the resume
+    // actually succeeds — a failed resume re-prompts instead of losing it.
+    // "No, finish" does NOT dismiss it — the dialog stays until the
+    // finish actually succeeds (finishDone hides it).
     if (showStillWalking && s != null) {
         AlertDialog(
-            onDismissRequest = {
-                showStillWalking = false
-                stillWalkingDismissedFor = s.startedAt
-            },
+            onDismissRequest = { },
             title = { Text(stringResource(R.string.live_still_walking_title)) },
-            text = { Text(stringResource(R.string.live_still_walking_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        repository.setLivePaused(false)
-                        sendServiceAction(context, "RESUME")
-                        session = repository.getLiveSession()
+            text = {
+                Column {
+                    Text(stringResource(R.string.live_still_walking_body))
+                    // R10-6: a finish failure only set finishError, which
+                    // rendered in the column BEHIND this modal dialog — the
+                    // dialog stayed open with no feedback and no visible
+                    // retry cue. Surface it inside the dialog.
+                    if (finishError == "failed") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ErrorText(stringResource(R.string.live_finish_error))
+                    } else if (finishError == "no-session") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ErrorText(stringResource(R.string.live_no_session))
                     }
-                    showStillWalking = false
-                    stillWalkingDismissedFor = s.startedAt
-                }) { Text(stringResource(R.string.live_still_walking_yes)) }
+                }
+            },
+            confirmButton = {
+                // N6: disabled while a pause/resume is in flight — a
+                // tap then cannot silently do nothing (togglePause
+                // early-returns while pauseBusy without invoking onDone).
+                TextButton(
+                    enabled = !pauseBusy,
+                    onClick = {
+                        togglePause(onDone = { ok ->
+                            if (ok) stillWalkingDismissedFor = autoPauseAt
+                        })
+                    }
+                ) { Text(stringResource(R.string.live_still_walking_yes)) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showStillWalking = false
-                    stillWalkingDismissedFor = s.startedAt
-                    finishWalk()
-                }) { Text(stringResource(R.string.live_still_walking_no)) }
+                TextButton(
+                    enabled = !finishing,
+                    onClick = { finishWalk() }
+                ) {
+                    Text(stringResource(R.string.live_still_walking_no))
+                }
             }
         )
+    }
+}
+
+/**
+ * H2: live route polyline, same Canvas approach as HistoryScreen's
+ * RouteMiniMap (points normalised to the canvas, green start / red end),
+ * plus a blue dot for the current position. The scale is uniform on both
+ * axes so the route is not stretched. Under 2 points the caller shows
+ * "waiting for GPS" instead. The current-position dot is drawn offset
+ * from (and smaller than) the red end dot so it never hides it, and a
+ * finished route ([showCurrentPosition] = false) shows no current
+ * position at all — there is no "current" position on a completed route.
+ */
+@Composable
+private fun LiveMap(points: List<Pair<Double, Double>>, showCurrentPosition: Boolean = true) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+    ) {
+        val lats = points.map { it.first }
+        val lngs = points.map { it.second }
+        val minLat = lats.minOrNull() ?: return@Canvas
+        val maxLat = lats.maxOrNull() ?: return@Canvas
+        val minLng = lngs.minOrNull() ?: return@Canvas
+        val maxLng = lngs.maxOrNull() ?: return@Canvas
+        val latRange = (maxLat - minLat).takeIf { it > 0 } ?: 1.0
+        val lngRange = (maxLng - minLng).takeIf { it > 0 } ?: 1.0
+        // R8-14: a degree of longitude is shorter than a degree of
+        // latitude away from the equator (~0.87x at Cairo) — scale
+        // longitude by cos(latitude) so the route is not stretched ~15%.
+        val cosLat = cos(Math.toRadians((minLat + maxLat) / 2.0))
+            .coerceAtLeast(0.1)
+        val lngRangeScaled = lngRange * cosLat
+        val pad = 28f
+        val scale = minOf(
+            (size.width - pad * 2) / lngRangeScaled.toFloat(),
+            (size.height - pad * 2) / latRange.toFloat()
+        )
+        val drawW = (lngRangeScaled * scale).toFloat()
+        val drawH = (latRange * scale).toFloat()
+        val offsetX = (size.width - drawW) / 2f
+        val offsetY = (size.height - drawH) / 2f
+        fun toOffset(point: Pair<Double, Double>): Offset {
+            val x = offsetX + ((point.second - minLng) / lngRange).toFloat() * drawW
+            // Latitude grows upwards; canvas y grows downwards.
+            val y = offsetY + (1f - ((point.first - minLat) / latRange).toFloat()) * drawH
+            return Offset(x, y)
+        }
+        val mapped = points.map(::toOffset)
+        for (i in 0 until mapped.size - 1) {
+            drawLine(
+                color = lineColor,
+                start = mapped[i],
+                end = mapped[i + 1],
+                strokeWidth = 4f
+            )
+        }
+        drawCircle(color = Color.Green, radius = 8f, center = mapped.first())
+        drawCircle(color = Color.Red, radius = 8f, center = mapped.last())
+        if (showCurrentPosition) {
+            // Current position: smaller blue dot with a white ring, offset
+            // up-right from the end so the red end dot stays fully visible.
+            // N9: the dot is clamped inside the canvas (its 9f white ring
+            // plus the 14f offset used to clip at the top/right edge) —
+            // padding alone cannot save a route point already at the edge.
+            val raw = mapped.last() + Offset(14f, -14f)
+            val current = Offset(
+                raw.x.coerceIn(9f, (size.width - 9f).coerceAtLeast(9f)),
+                raw.y.coerceIn(9f, (size.height - 9f).coerceAtLeast(9f))
+            )
+            drawCircle(color = Color.White, radius = 9f, center = current)
+            drawCircle(color = Color.Blue, radius = 6f, center = current)
+        }
     }
 }
 
 @Composable
 private fun SosCard(
     contacts: List<com.mashy.walkers.data.TrustedContactEntity>,
+    arabic: Boolean,
     sosSentNames: String,
+    sosSkippedNames: String,
+    sosUnknownNames: String,
     sosSending: Boolean,
+    // M-1: true after a confirmed SOS send this walk — Send stays
+    // disabled until a new walk starts.
+    sosSent: Boolean,
     sosError: String,
+    sosLocationStatus: String,
+    // R4-7: hoisted from SosCard's own remember — owned by the screen so
+    // the denied-permission error survives closing/reopening the card.
+    smsPermissionAttempted: Boolean,
+    onSmsPermissionAttemptedChange: (Boolean) -> Unit,
     drillResult: String,
+    // Names drill() itself returned (may differ from the contacts Flow).
+    drillNames: List<String>,
+    // R10-8: disables the drill button while a drill is in flight.
+    drillBusy: Boolean,
     onDrill: () -> Unit,
     onDrillResultChange: (String) -> Unit,
     onSendSos: () -> Unit,
@@ -432,7 +1684,52 @@ private fun SosCard(
 ) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    // R9-8: busy guard for the add-contact button (see below).
+    var addBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // H12: SOS can request the SMS permission in-app now; when it is
+    // permanently denied the user is sent to app Settings instead.
+    var smsGranted by remember { mutableStateOf(false) }
+    // M-4: synchronous guard for the SMS permission launcher (see the
+    // buttons below) — set before launch(), cleared in the launcher
+    // callback (or if launch() throws).
+    var smsPermissionBusy by remember { mutableStateOf(false) }
+    // True once the user has actually tried to send: the red
+    // "no permission" error must not appear before that, and the flag
+    // must be re-checked whenever the card resumes (e.g. back from
+    // Settings where the permission was just granted) — not only once.
+    // (The flag itself is hoisted to the screen level — see R4-7.)
+    fun refreshSmsGranted() {
+        smsGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        // The "attempted" flag is stale once the permission is granted —
+        // reset it, so a later revocation starts from a clean state
+        // instead of showing a stale denied error.
+        if (smsGranted) onSmsPermissionAttemptedChange(false)
+    }
+    LaunchedEffect(Unit) { refreshSmsGranted() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshSmsGranted() }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // M-4: release the SMS permission guard (see the buttons below).
+        smsPermissionBusy = false
+        smsGranted = granted
+        if (granted) {
+            onSmsPermissionAttemptedChange(false)
+            onSendSos()
+        }
+    }
+    fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+        context.startActivity(intent)
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -466,14 +1763,42 @@ private fun SosCard(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
+                    // R9-8: busy guard — disabled while an add is in
+                    // flight, with a synchronous guard in onClick so a
+                    // double-tap can never launch two concurrent adds
+                    // (duplicate contacts).
+                    enabled = !addBusy,
                     onClick = {
+                        if (addBusy) return@Button
+                        addBusy = true
                         scope.launch {
-                            val result = onAddContact(name, phone)
-                            if (result.isSuccess) {
-                                name = ""
-                                phone = ""
-                            } else {
-                                onDrillResultChange("contact-error")
+                            try {
+                                // M7: addContact already rejects a blank or
+                                // unparseable phone (7–15 dialable digits) —
+                                // the failure surfaces here, never as a silent skip.
+                                // R7-6: contactDao.insert can still throw on a
+                                // DB error — without this catch the coroutine
+                                // died silently with no error shown.
+                                val result = try {
+                                    onAddContact(name, phone)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    onDrillResultChange("contact-error")
+                                    return@launch
+                                }
+                                if (result.isSuccess) {
+                                    name = ""
+                                    phone = ""
+                                    // R8-12: a successful add clears a stale
+                                    // contact-error — it must not linger until
+                                    // the contacts Flow happens to emit.
+                                    onDrillResultChange("")
+                                } else {
+                                    onDrillResultChange("contact-error")
+                                }
+                            } finally {
+                                addBusy = false
                             }
                         }
                     },
@@ -485,22 +1810,99 @@ private fun SosCard(
                 contacts.forEach { contact ->
                     Text("• ${contact.name} (${contact.phone})")
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                // M5: whether a position will be included in the SMS.
+                if (sosLocationStatus.isNotBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.live_sos_location_fmt,
+                            sosLocationStatus
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(onClick = onDrill, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onDrill,
+                    enabled = !drillBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(stringResource(R.string.live_sos_drill))
                 }
                 if (drillResult == "done") {
                     SuccessText(
                         stringResource(
                             R.string.live_sos_drill_result,
-                            contacts.joinToString(", ") { it.name }
+                            joinNames(drillNames, arabic)
                         )
                     )
+                } else if (drillResult == "none") {
+                    ErrorText(stringResource(R.string.live_sos_no_contact))
+                } else if (drillResult == "failed") {
+                    ErrorText(stringResource(R.string.live_sos_drill_failed))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                if (!smsGranted) {
+                    // Red error only after the user has tried to send —
+                    // never on first opening the card. The request /
+                    // Settings actions stay available before that.
+                    if (smsPermissionAttempted) {
+                        ErrorText(stringResource(R.string.dt2_live_sos_no_permission))
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            // M-4: synchronous guard — set before
+                            // launch(), cleared in the launcher callback
+                            // (or if launch() throws).
+                            if (smsPermissionBusy) return@OutlinedButton
+                            // N12: tapping this button is an attempt too —
+                            // without this, a denied permission showed no
+                            // error after using "Request SMS" (only the
+                            // Send button set smsPermissionAttempted).
+                            onSmsPermissionAttemptedChange(true)
+                            smsPermissionBusy = true
+                            try {
+                                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                            } catch (_: Exception) {
+                                smsPermissionBusy = false
+                            }
+                        },
+                        enabled = !smsPermissionBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.live_sos_request_sms)) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { openAppSettings() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.live_open_settings)) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Button(
-                    onClick = onSendSos,
-                    enabled = !sosSending,
+                    onClick = {
+                        // R10-1: synchronous guard — enabled = !sosSending
+                        // alone only takes effect after recomposition, so a
+                        // second tap in the same frame could still reach
+                        // onSendSos (which now guards too).
+                        // M-1: a latched SOS send never re-sends.
+                        if (sosSending || sosSent) return@Button
+                        if (!smsGranted) {
+                            // M-4: synchronous guard for the permission
+                            // launcher (see the Request SMS button above).
+                            if (smsPermissionBusy) return@Button
+                            onSmsPermissionAttemptedChange(true)
+                            smsPermissionBusy = true
+                            try {
+                                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                            } catch (_: Exception) {
+                                smsPermissionBusy = false
+                            }
+                        } else {
+                            onSendSos()
+                        }
+                    },
+                    enabled = !sosSending && !sosSent && !smsPermissionBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -513,12 +1915,33 @@ private fun SosCard(
                         stringResource(R.string.dt2_live_sos_sent_fmt, sosSentNames)
                     )
                 }
+                if (sosUnknownNames.isNotBlank()) {
+                    // M4: sent but never confirmed — say so, do not claim "sent".
+                    Text(
+                        text = stringResource(
+                            R.string.live_sos_unknown_fmt,
+                            sosUnknownNames
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                if (sosSkippedNames.isNotBlank()) {
+                    ErrorText(
+                        stringResource(R.string.live_sos_skipped_fmt, sosSkippedNames)
+                    )
+                }
                 if (sosError.isNotBlank()) {
                     ErrorText(
                         when {
                             sosError == "no_contact" -> stringResource(R.string.live_sos_no_contact)
                             sosError == "no_permission" -> stringResource(R.string.dt2_live_sos_no_permission)
+                            sosError == "registration_failed" -> stringResource(R.string.live_sos_registration_failed)
                             sosError == "failed" -> stringResource(R.string.dt2_live_sos_failed)
+                            sosError == "skipped" -> stringResource(
+                                R.string.live_sos_skipped_fmt,
+                                sosSkippedNames
+                            )
                             sosError.startsWith("partial:") -> stringResource(
                                 R.string.dt2_live_sos_partial_fmt,
                                 sosError.removePrefix("partial:")

@@ -15,6 +15,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,6 +38,7 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val ARABIC_INDIC = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
 
@@ -47,23 +52,35 @@ fun toArabicDigits(text: String): String =
  */
 fun formatNum(n: Int, arabic: Boolean): String {
     val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
-    return if (arabic) toArabicDigits(grouped) else grouped
+    // Arabic grouping separator is ٫ (same separator as the decimal fix
+    // in formatKm) — a Latin comma must never leak into Arabic numbers.
+    return if (arabic) toArabicDigits(grouped.replace(',', '٫')) else grouped
 }
 
 /** Format a long the same way as [formatNum]. */
 fun formatNum(n: Long, arabic: Boolean): String {
     val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
-    return if (arabic) toArabicDigits(grouped) else grouped
+    return if (arabic) toArabicDigits(grouped.replace(',', '٫')) else grouped
 }
 
-/** Format kilometres with one decimal, e.g. 6.2 km. */
+/** Join names with a locale-correct separator (Arabic uses ، not a Latin comma). */
+fun joinNames(names: List<String>, arabic: Boolean): String =
+    names.joinToString(if (arabic) "، " else ", ")
+
+/**
+ * Format kilometres: two decimals under 1 km (0.42 km, not 0.4 km), one
+ * decimal otherwise. In Arabic mode the decimal separator is ٫, not ".".
+ * R7-7: the sub-1 km value is clamped to 0.99 — "%.2f" rounded 0.999 up
+ * to "1.00", which read as a 1 km value while still labelled sub-1 km.
+ */
 fun formatKm(km: Double, arabic: Boolean): String {
-    val text = "%.1f".format(Locale.US, km)
-    return if (arabic) toArabicDigits(text) else text
+    val text = if (km < 1.0) "%.2f".format(Locale.US, km.coerceIn(0.0, 0.99)) else "%.1f".format(Locale.US, km)
+    return if (arabic) toArabicDigits(text.replace('.', '٫')) else text
 }
 
-/** Format kilocalories as a whole number. */
-fun formatKcal(kcal: Double, arabic: Boolean): String = formatNum(kcal.toInt(), arabic)
+/** Format kilocalories as a whole number, rounded (not truncated). */
+fun formatKcal(kcal: Double, arabic: Boolean): String =
+    formatNum(kcal.roundToInt(), arabic)
 
 /** Format a duration in seconds as HH:MM:SS (or MM:SS under one hour). */
 fun formatDuration(totalSec: Long, arabic: Boolean): String {
@@ -134,25 +151,37 @@ fun StepRing(
             drawArc(
                 color = progressColor,
                 startAngle = -90f,
-                sweepAngle = (360f * progress.coerceIn(0f, 1f)).coerceAtLeast(0.5f),
+                // No minimum sweep: at 0 steps the ring shows no sliver.
+                sweepAngle = 360f * progress.coerceIn(0f, 1f),
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = Size(size.toPx() - stroke, size.toPx() - stroke),
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Centre text shrinks instead of clipping: large goals (20,000)
+        // render a long grouped number, so the top line drops a size and
+        // both lines stay on one line with an ellipsis as a last resort.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        ) {
             Text(
                 text = centreTop,
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (centreTop.length > 7) MaterialTheme.typography.titleLarge
+                else MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Text(
                 text = centreBottom,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }
@@ -198,6 +227,12 @@ fun ConfirmSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // One-shot: the Confirm button disables itself synchronously on the
+    // first tap, so a rapid double-tap can never run onConfirm twice
+    // (two concurrent imports neutering Undo, a double delete showing a
+    // false error). The guard lives here so EVERY ConfirmSheet in the
+    // app is safe regardless of its caller.
+    var confirmed by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -213,7 +248,16 @@ fun ConfirmSheet(
             Spacer(modifier = Modifier.height(8.dp))
             Text(text = message, style = MaterialTheme.typography.bodyMedium)
             Spacer(modifier = Modifier.height(20.dp))
-            Button(onClick = { onConfirm() }, modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    if (!confirmed) {
+                        confirmed = true
+                        onConfirm()
+                    }
+                },
+                enabled = !confirmed,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(confirmLabel)
             }
             Spacer(modifier = Modifier.height(8.dp))

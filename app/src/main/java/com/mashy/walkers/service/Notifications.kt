@@ -6,11 +6,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import kotlinx.coroutines.CancellationException
+import java.util.Locale
 
 /**
  * All system notifications Mashy posts. Two channels exist:
@@ -21,7 +25,23 @@ import com.mashy.walkers.R
  *
  * Storing a row in the in-app notifications table is a separate step done by
  * the caller through [com.mashy.walkers.data.MashyFeatures.notify]; this
- * object only talks to the system NotificationManager.
+ * object only talks to the system NotificationManager, except for
+ * [showAndStore], which does both.
+ *
+ * Mute switches (Profile: muteRequestNotifications) are honoured here,
+ * centrally, for every non-safety notification: a muted notification is
+ * still stored in the in-app table, it is just not posted to the system
+ * tray. Safety alerts (SOS, permission, still-walking, sync) are never
+ * muted. There is no friend/chat notification type and no switch for one.
+ *
+ * Deep links: every notification carries an extra
+ * [EXTRA_DESTINATION] ("buddy", "livewalk", or
+ * "chat/<chatId>/<isGroup>/<title>") on its tap intent, and MainActivity
+ * reads it (including onNewIntent) and navigates to it. The tap intent
+ * brings the existing task forward (SINGLE_TOP) instead of clearing it,
+ * so tapping a notification never destroys a live-walk screen.
+ * Notification IDs are distinct per walk request ([requestNotifId]) so one
+ * acceptance no longer overwrites the previous one.
  */
 object Notifications {
     const val CHANNEL_WALK = "mashy_walk"
@@ -35,33 +55,122 @@ object Notifications {
     const val NOTIF_STILL_WALKING_ID = 1006
     const val NOTIF_PERMISSION_ID = 1007
 
+    /** Intent extra carrying the in-app destination a tap should open. */
+    const val EXTRA_DESTINATION = "mashy_destination"
+    const val DEST_BUDDY = "buddy"
+    const val DEST_LIVE_WALK = "livewalk"
+
+    /** Deep-link destination for a 1:1 or group chat. */
+    // Both the id and the title are encoded: a chatId containing "/"
+    // used to break MainActivity's split("/") / parts.size == 4 parse and
+    // the tap was silently ignored. MainActivity Uri.decodes the id.
+    fun chatDestination(chatId: String, isGroup: Boolean, title: String): String =
+        "chat/${Uri.encode(chatId)}/$isGroup/${Uri.encode(title)}"
+
+    /** A stable, distinct system-notification id per walk request, so
+     * acceptances for different requests never overwrite each other.
+     * The full request id is folded into the int (high bits XORed in),
+     * not taken modulo 10,000 — the old `% 10_000` collided for every
+     * request id 10,000 apart. */
+    fun requestNotifId(requestId: Long): Int {
+        val folded = (requestId xor (requestId ushr 32)).toInt()
+        return 2000 + (folded and 0x0FFF_FFFF)
+    }
+
+    /**
+     * A context whose resources resolve in the profile [language]
+     * ("en"/"ar"), not the device locale. Background workers have no
+     * activity, so the profile locale — applied only to the Activity —
+     * never reaches them; wrapping the application context this way
+     * makes worker notification titles/bodies match the app language.
+     */
+    fun localizedContext(context: Context, language: String): Context {
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(Locale(language))
+        return context.createConfigurationContext(config)
+    }
+
+    /**
+     * Profile-language cache, shared with walkNotification: the
+     * language comes from the same SharedPreferences cache MainActivity
+     * writes for attachBaseContext (last-known profile language), not a
+     * suspend Room read — createChannels/show are not suspend.
+     */
+    private fun cachedProfileLanguage(context: Context): String {
+        return try {
+            context.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
+                .getString("profile_language", "en") ?: "en"
+        } catch (_: Exception) {
+            "en"
+        }
+    }
+
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Channel names/descriptions resolve in the profile language,
+        // not the device locale: they used to be hardcoded English even
+        // in the Arabic app. (Android only applies the name/description
+        // when the channel is first created; an already-created channel
+        // keeps its original name until the app is reinstalled or its
+        // data is cleared.)
+        val ctx = localizedContext(context, cachedProfileLanguage(context))
+        val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_WALK, "Walking", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Live walk tracking status" }
+                CHANNEL_WALK, ctx.getString(R.string.notif_channel_walk_name), NotificationManager.IMPORTANCE_LOW
+            ).apply { description = ctx.getString(R.string.notif_channel_walk_desc) }
         )
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ALERTS, "Alerts", NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Reminders, walk requests, SOS and sync results" }
+                CHANNEL_ALERTS, ctx.getString(R.string.notif_channel_alerts_name), NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = ctx.getString(R.string.notif_channel_alerts_desc) }
         )
+    }
+
+    /**
+     * Stable PendingIntent request code for a destination. A bare
+     * `destination.hashCode()` could collide across destination types,
+     * and FLAG_UPDATE_CURRENT would then overwrite one tap's extra with
+     * another's. The scheme below puts a per-type base in the high bits
+     * ("buddy", "livewalk", "chat/…", anything else) and a mixed hash of
+     * the full destination string in the low 28 bits, so destinations of
+     * different types can never share a code, and two destinations of
+     * the same type differ unless their mixed hashes collide.
+     * String.hashCode is specified stable across runs, so the code is
+     * stable too. Null (no destination) is 0.
+     */
+    fun destinationRequestCode(destination: String?): Int {
+        if (destination == null) return 0
+        val base = when {
+            destination == DEST_BUDDY -> 0x1000_0000
+            destination == DEST_LIVE_WALK -> 0x2000_0000
+            destination.startsWith("chat/") -> 0x3000_0000
+            else -> 0x4000_0000
+        }
+        val h = destination.hashCode()
+        return base or ((h xor (h ushr 16)) and 0x0FFF_FFFF)
     }
 
     /**
      * Intent that opens the app's launcher activity. Resolved through the
      * package manager instead of referencing the Activity class directly,
-     * so the services layer never depends on the UI layer.
+     * so the services layer never depends on the UI layer. The optional
+     * [destination] (see [EXTRA_DESTINATION]) is carried as an extra for
+     * MainActivity to navigate to; the request code is derived from it
+     * (see [destinationRequestCode]) so taps for different destinations
+     * never overwrite each other.
+     * SINGLE_TOP (not CLEAR_TASK): the existing task is brought forward
+     * and the destination is delivered via onNewIntent, so a live-walk
+     * screen is never destroyed by tapping a notification.
      */
-    private fun openAppIntent(context: Context): PendingIntent? {
+    private fun openAppIntent(context: Context, destination: String? = null): PendingIntent? {
         val intent = context.packageManager
             .getLaunchIntentForPackage(context.packageName)?.apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                if (destination != null) putExtra(EXTRA_DESTINATION, destination)
             } ?: return null
         return PendingIntent.getActivity(
-            context, 0, intent,
+            context, destinationRequestCode(destination), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
@@ -88,18 +197,26 @@ object Notifications {
         walking: Boolean
     ): Notification {
         createChannels(context)
+        // Profile locale, not the device locale: the service context
+        // resolves in the device language, so wrap it like
+        // showStillWalkingAlert does. This function is not suspend, so the
+        // language comes from the same SharedPreferences cache MainActivity
+        // writes for attachBaseContext (last-known profile language),
+        // not a suspend Room read.
+        val language = cachedProfileLanguage(context)
+        val ctx = localizedContext(context, language)
         val title = if (walking) {
-            if (paused) context.getString(R.string.notif_walk_paused)
-            else context.getString(R.string.notif_walk_title)
+            if (paused) ctx.getString(R.string.notif_walk_paused)
+            else ctx.getString(R.string.notif_walk_title)
         } else {
-            context.getString(R.string.notif_idle_title)
+            ctx.getString(R.string.notif_idle_title)
         }
         val body = if (walking) {
-            context.getString(R.string.notif_walk_body, steps, km)
+            ctx.getString(R.string.notif_walk_body, steps, km)
         } else {
-            context.getString(R.string.notif_idle_body, steps)
+            ctx.getString(R.string.notif_idle_body, steps)
         }
-        val builder = NotificationCompat.Builder(context, CHANNEL_WALK)
+        val builder = NotificationCompat.Builder(ctx, CHANNEL_WALK)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
@@ -109,51 +226,164 @@ object Notifications {
         if (walking) {
             if (paused) {
                 builder.addAction(
-                    0, context.getString(R.string.notif_resume),
+                    0, ctx.getString(R.string.notif_resume),
                     serviceActionIntent(context, TrackingService.ACTION_RESUME, 11)
                 )
             } else {
                 builder.addAction(
-                    0, context.getString(R.string.notif_pause),
+                    0, ctx.getString(R.string.notif_pause),
                     serviceActionIntent(context, TrackingService.ACTION_PAUSE, 12)
                 )
             }
             builder.addAction(
-                0, context.getString(R.string.notif_stop),
+                0, ctx.getString(R.string.notif_stop),
                 serviceActionIntent(context, TrackingService.ACTION_STOP, 13)
             )
         }
         return builder.build()
     }
 
-    /** Post a one-shot alert notification (no DB row — see [showAndStore]). */
-    fun show(context: Context, id: Int, title: String, body: String) {
-        createChannels(context)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(openAppIntent(context))
-            .setAutoCancel(true)
-            .build()
-        NotificationManagerCompat.from(context).notify(id, notification)
+    /**
+     * True when the user's mute switches cover this notification [type].
+     * "walk_request" follows muteRequestNotifications; "reminder" has no
+     * dedicated switch, so it follows the same walk-alerts switch. There
+     * is no "friend"/"chat" notification type — no caller ever sends one,
+     * and the Profile screen has no switch for it — so unknown types are
+     * never muted here. Safety types ("sos", "permission",
+     * "still_walking", "health_sync") are never muted. On any read error
+     * the notification is NOT muted — failing open, so a DB hiccup never
+     * silently swallows an alert.
+     */
+    suspend fun isMutedForType(type: String): Boolean {
+        return try {
+            val profile = AppContainer.repository.getProfile()
+            when (type) {
+                "walk_request", "reminder" -> profile.muteRequestNotifications
+                else -> false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Post a one-shot alert notification (no DB row — see [showAndStore]).
+     * Returns false when the system post was refused (e.g. notifications
+     * permission missing). This raw path does NOT apply mute switches: it
+     * is used for safety alerts (still-walking, SOS) and the foreground
+     * service, which must always show. */
+    fun show(
+        context: Context,
+        id: Int,
+        title: String,
+        body: String,
+        destination: String? = null
+    ): Boolean {
+        // Build and channel creation are inside the try: Builder.build()
+        // and createChannels() can throw non-security failures too, and
+        // showAndStore's "never throws" contract must hold for those as
+        // well — a failed post returns false, it never propagates.
+        // The context is wrapped in the profile locale (same cache as
+        // walkNotification/createChannels): raw show() used to build
+        // with the caller's context, so any future non-Activity caller
+        // got device-locale strings. Titles/bodies arrive already
+        // localised; the wrap covers channel creation and the builder.
+        return try {
+            val ctx = localizedContext(context, cachedProfileLanguage(context))
+            createChannels(ctx)
+            val notification = NotificationCompat.Builder(ctx, CHANNEL_ALERTS)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(openAppIntent(ctx, destination))
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(ctx).notify(id, notification)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Post a system notification only (no DB row), honouring the mute
+     * switches for [type]. Returns false when muted or when the system
+     * post was refused. Use this when the DB row was already stored by the
+     * caller (e.g. walk-request events in MashyFeatures). */
+    suspend fun showSystemOnly(
+        context: Context,
+        id: Int,
+        type: String,
+        title: String,
+        body: String,
+        destination: String? = null
+    ): Boolean {
+        if (isMutedForType(type)) return false
+        return show(context, id, title, body, destination)
     }
 
     /**
      * Post a system notification and store the same message in the in-app
      * notifications table, so it shows up in the app even if the system
      * notification was dismissed. Returns false when the system post was
-     * refused (e.g. notifications permission missing) — the in-app row is
-     * still stored so the message is never lost silently.
+     * refused or muted (e.g. notifications permission missing) — the in-app
+     * row is still stored so the message is never lost silently; that
+     * stored row is the visible fallback callers should rely on.
      */
-    suspend fun showAndStore(context: Context, id: Int, type: String, title: String, body: String): Boolean {
-        AppContainer.features.notify(type, title, body)
-        return try {
-            show(context, id, title, body)
-            true
-        } catch (_: SecurityException) {
-            false
+    suspend fun showAndStore(
+        context: Context,
+        id: Int,
+        type: String,
+        title: String,
+        body: String,
+        destination: String? = null
+    ): Boolean {
+        try {
+            AppContainer.features.notify(type, title, body)
+        } catch (e: CancellationException) {
+            // Cancellation must propagate, like in notifyEvent.
+            throw e
+        } catch (_: Exception) {
+            // The DB row failed, but the system post below is still
+            // attempted: a DB throw must never silently swallow the
+            // notification itself (the still-walking alert used to
+            // vanish this way — TrackingService swallows the exception).
         }
+        if (isMutedForType(type)) return false
+        return show(context, id, title, body, destination)
+    }
+
+    /**
+     * Still-walking alert, stored in the in-app table AND posted as a
+     * system notification (previously system-only, so it vanished when
+     * dismissed). Returns false when the system post was refused — the
+     * stored row is the fallback. TrackingService.postStillWalkingAlert
+     * should call this instead of [show]; it is a safety alert, so it is
+     * never muted.
+     */
+    suspend fun showStillWalkingAlert(context: Context): Boolean {
+        // Profile locale, not the device locale: the service context
+        // resolves in the device language, so wrap it like the workers do.
+        val language = try {
+            AppContainer.repository.getProfile().language
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            "en"
+        }
+        val ctx = localizedContext(context, language)
+        return showAndStore(
+            ctx,
+            NOTIF_STILL_WALKING_ID,
+            "still_walking",
+            ctx.getString(R.string.notif_still_walking_title),
+            ctx.getString(R.string.notif_still_walking_body),
+            DEST_LIVE_WALK
+        )
     }
 }

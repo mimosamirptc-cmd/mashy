@@ -18,8 +18,17 @@ import androidx.core.content.ContextCompat
  * them through the repository — this class never touches the database.
  * A point is only emitted when it moved at least [MIN_DISTANCE_M] from the
  * previous one, so standing still does not grow the route.
+ *
+ * [onProviderDisabled] fires when the GPS provider is turned off mid-walk:
+ * the old code only cleared [hasFix] (which nobody read), so the route
+ * silently stopped growing and Retry could never recover — the tracker
+ * stayed registered, so the service's startGps() early-returned. The
+ * caller stops the tracker in this callback, so a retry can start fresh.
  */
-class GpsTracker(private val context: Context) {
+class GpsTracker(
+    private val context: Context,
+    private val onProviderDisabled: (() -> Unit)? = null
+) {
 
     private var locationManager: LocationManager? = null
     private var listener: LocationListener? = null
@@ -32,6 +41,11 @@ class GpsTracker(private val context: Context) {
     var hasFix: Boolean = false
         private set
 
+    /** Why the last [start] failed ([FAILURE_NONE] when it succeeded). */
+    @Volatile
+    var startFailure: Int = FAILURE_NONE
+        private set
+
     /**
      * Start listening. Returns false when location permission is missing or
      * the GPS provider is disabled — the caller must surface that to the
@@ -41,19 +55,44 @@ class GpsTracker(private val context: Context) {
         if (ContextCompat.checkSelfPermission(
                 context, Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED
-        ) return false
+        ) {
+            startFailure = FAILURE_NO_PERMISSION
+            // R6-4: clear stale hasFix / lastLocation on a reused instance.
+            resetState()
+            return false
+        }
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return false
+        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            startFailure = FAILURE_GPS_OFF
+            // R6-4: clear stale hasFix / lastLocation on a reused instance.
+            resetState()
+            return false
+        }
         locationManager = manager
-        // Offer the last known fix immediately so the map is never empty
-        // while the first fresh fix is still coming in.
+        // Offer the last known fix immediately — but ONLY when it is fresh
+        // (under 5 minutes old, same rule as the SOS path). A stale fix
+        // must never become point 1, add to gpsKm, or latch gpsReliable:
+        // the first fix was recorded hours ago, not where the user is now.
+        // R4-6: the fix is only CAPTURED here and emitted AFTER the
+        // listener is successfully registered below — emitting it before
+        // requestLocationUpdates (which can throw) left point 1 in the
+        // route of a start() that returned false / GPS_ERROR.
+        var freshFix: Location? = null
         try {
             manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { fix ->
-                lastLocation = fix
-                hasFix = true
-                onPoint(fix.latitude, fix.longitude)
+                if (isFresh(fix)) freshFix = fix
             }
         } catch (_: SecurityException) {
+            startFailure = FAILURE_NO_PERMISSION
+            resetState()
+            return false
+        } catch (_: Exception) {
+            // Any other runtime throw used to propagate to
+            // TrackingService.startGps(), which calls start() with no
+            // try/catch. R6-9: start() is synchronous, so there is no
+            // coroutine to cancel — no CancellationException rethrow.
+            startFailure = FAILURE_OTHER
+            resetState()
             return false
         }
         val listener = object : LocationListener {
@@ -68,6 +107,16 @@ class GpsTracker(private val context: Context) {
 
             override fun onProviderDisabled(provider: String) {
                 hasFix = false
+                // R7-2: surface the loss to the caller (the listener is
+                // only ever registered for GPS, but guard the name anyway).
+                // The caller stops this tracker and reports GPS_OFF, so
+                // the live screen shows the GPS card and Retry can start
+                // a fresh tracker instead of early-returning on the dead
+                // one. stop() is not called here: this callback runs on
+                // the listener, and the caller owns the tracker's lifecycle.
+                if (provider == LocationManager.GPS_PROVIDER) {
+                    onProviderDisabled?.invoke()
+                }
             }
 
             override fun onProviderEnabled(provider: String) = Unit
@@ -78,12 +127,54 @@ class GpsTracker(private val context: Context) {
             manager.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER, MIN_TIME_MS, MIN_DISTANCE_M, listener, Looper.getMainLooper()
             )
+            startFailure = FAILURE_NONE
+            // Listener registered: now the captured fresh fix may become
+            // point 1 (see R4-6 above).
+            freshFix?.let { fix ->
+                lastLocation = fix
+                hasFix = true
+                onPoint(fix.latitude, fix.longitude)
+            }
             true
         } catch (_: SecurityException) {
+            startFailure = FAILURE_NO_PERMISSION
+            resetState()
             false
         } catch (_: IllegalArgumentException) {
+            startFailure = FAILURE_OTHER
+            resetState()
+            false
+        } catch (_: Exception) {
+            // Any other runtime throw from registration must fail the
+            // start cleanly, not propagate to the caller uncaught.
+            // R6-9: start() is synchronous — no CancellationException
+            // rethrow (see the getLastKnownLocation catch above).
+            startFailure = FAILURE_OTHER
+            resetState()
             false
         }
+    }
+
+    /**
+     * Clear all tracking state: on a failed start the listener /
+     * manager were already assigned and hasFix / lastLocation may hold
+     * stale values from a previous start; stop() clears them too, so a
+     * later start never inherits a dead listener or an old fix.
+     */
+    private fun resetState() {
+        // R6-7: remove updates BEFORE nulling the listener — if
+        // requestLocationUpdates threw after partially registering,
+        // nulling first leaked the listener and stop() could never
+        // remove it (reference gone). Guarded: removal itself must
+        // never throw out of a cleanup path.
+        try {
+            listener?.let { locationManager?.removeUpdates(it) }
+        } catch (_: Exception) {
+        }
+        listener = null
+        locationManager = null
+        hasFix = false
+        lastLocation = null
     }
 
     fun stop() {
@@ -91,14 +182,15 @@ class GpsTracker(private val context: Context) {
             listener?.let { locationManager?.removeUpdates(it) }
         } catch (_: Exception) {
         }
-        listener = null
-        locationManager = null
+        resetState()
     }
 
     /**
      * Last known GPS fix without starting tracking (used by SOS so the
      * alert can carry a position even when no walk is running). Returns
-     * null when permission is missing or no fix was ever recorded.
+     * null when permission is missing, no fix was ever recorded, or the
+     * fix is stale (older than [MAX_FIX_AGE_MS]) — a stale position must
+     * never be sent as where the user is now.
      */
     fun lastKnownFix(): Location? {
         if (ContextCompat.checkSelfPermission(
@@ -107,15 +199,35 @@ class GpsTracker(private val context: Context) {
         ) return null
         return try {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            // N7: GPS provider only — a network fix is a coarse estimate,
+            // not a GPS position, and must never be sent as where the user
+            // is (the class doc already promised GPS-only).
+            val fix = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            if (fix != null && isFresh(fix)) fix else null
         } catch (_: Exception) {
             null
         }
     }
 
+    /** True when [fix] was recorded in the last [MAX_FIX_AGE_MS]. */
+    private fun isFresh(fix: Location): Boolean {
+        if (fix.time <= 0L) return false
+        val ageMs = System.currentTimeMillis() - fix.time
+        return ageMs in 0..MAX_FIX_AGE_MS
+    }
+
     companion object {
         const val MIN_TIME_MS = 5_000L
         const val MIN_DISTANCE_M = 5f
+        /** A fix older than this is stale and must never be used as a position. */
+        const val MAX_FIX_AGE_MS = 5 * 60 * 1000L
+        /** [start] succeeded. */
+        const val FAILURE_NONE = 0
+        /** Location permission missing. */
+        const val FAILURE_NO_PERMISSION = 1
+        /** GPS provider disabled. */
+        const val FAILURE_GPS_OFF = 2
+        /** Any other start failure. */
+        const val FAILURE_OTHER = 3
     }
 }

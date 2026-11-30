@@ -67,6 +67,9 @@ interface WalkDao {
     @Query("SELECT COUNT(*) FROM walks")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM walks WHERE startedAt >= :from")
+    suspend fun countSince(from: Long): Int
+
     @Query("SELECT * FROM walks WHERE status = 'RUNNING' LIMIT 1")
     suspend fun runningWalk(): WalkEntity?
 
@@ -91,11 +94,20 @@ interface WalkRequestDao {
     @Query("SELECT * FROM walk_requests ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
     suspend fun page(limit: Int, offset: Int): List<WalkRequestEntity>
 
+    /** Live list of all requests, newest first — the Buddy screen collects
+     * this so an acceptance landing ~20 s later appears without leaving
+     * the tab (previously the list was loaded once and never refreshed). */
+    @Query("SELECT * FROM walk_requests ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<WalkRequestEntity>>
+
     @Query("SELECT * FROM walk_requests WHERE status = 'OPEN' ORDER BY createdAt ASC")
     suspend fun openRequests(): List<WalkRequestEntity>
 
     @Query("SELECT * FROM walk_requests WHERE status = 'ACCEPTED' AND kind = 'NOW' ORDER BY createdAt DESC LIMIT 1")
     suspend fun latestAcceptedNow(): WalkRequestEntity?
+
+    @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'PLANNED' AND status IN ('OPEN', 'ACCEPTED') AND date = :date AND time = :time")
+    suspend fun countOpenPlannedAt(date: String, time: String): Int
 
     @Query("DELETE FROM walk_requests")
     suspend fun clearAll()
@@ -151,6 +163,9 @@ interface PostCommentDao {
     @Query("SELECT * FROM post_comments WHERE postId = :postId ORDER BY id DESC LIMIT :limit")
     suspend fun latest(postId: Long, limit: Int): List<PostCommentEntity>
 
+    @Query("SELECT * FROM post_comments WHERE id = :id")
+    suspend fun get(id: Long): PostCommentEntity?
+
     @Query("SELECT * FROM post_comments WHERE postId = :postId AND id < :beforeId ORDER BY id DESC LIMIT :limit")
     suspend fun earlier(postId: Long, beforeId: Long, limit: Int): List<PostCommentEntity>
 
@@ -159,6 +174,9 @@ interface PostCommentDao {
 
     @Delete
     suspend fun delete(comment: PostCommentEntity)
+
+    @Query("DELETE FROM post_comments WHERE postId = :postId")
+    suspend fun deleteByPost(postId: Long)
 
     @Query("DELETE FROM post_comments")
     suspend fun clearAll()
@@ -294,9 +312,6 @@ interface HealthDayStepDao {
 
     @Query("SELECT * FROM health_day_steps WHERE date = :date")
     suspend fun get(date: String): HealthDayStepEntity?
-
-    @Query("SELECT * FROM health_day_steps ORDER BY date DESC LIMIT 31")
-    suspend fun recent(): List<HealthDayStepEntity>
 
     @Query("DELETE FROM health_day_steps")
     suspend fun clearAll()

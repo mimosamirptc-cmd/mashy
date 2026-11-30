@@ -28,10 +28,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,8 +47,16 @@ import com.mashy.walkers.data.ChallengeEntity
 import com.mashy.walkers.data.ChallengeType
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatNum
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A weekly step total above this is not a plausible human week (50k/day). */
+private const val MAX_WEEKLY_STEPS = 350_000
 
 /**
  * Weekly + monthly challenge presets, a custom-challenge form, the list of
@@ -58,51 +69,160 @@ fun ChallengesScreen(navController: NavController) {
     val features = AppContainer.features
     val scope = rememberCoroutineScope()
 
-    val challenges by features.challengesFlow().collectAsState(initial = emptyList())
+    // collectAsState(initial = null) (M18): the Flow's initial empty list
+    // is indistinguishable from "no challenges", so a null initial lets us
+    // show a loading state until the first emission instead of flashing
+    // "You have not joined any challenges yet" on first paint.
+    val challengesOrNull by features.challengesFlow().collectAsState(initial = null)
+    val challenges = challengesOrNull ?: emptyList()
+    val challengesLoaded = challengesOrNull != null
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
     var customTitle by remember { mutableStateOf("") }
     var customMonthly by remember { mutableStateOf(false) }
     var customTarget by remember { mutableStateOf("") }
-    var formError by remember { mutableStateOf(false) }
+    var formErrorRes by remember { mutableStateOf<Int?>(null) }
+    var formErrorArg by remember { mutableStateOf("") }
     var formStatus by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    var presetError by remember { mutableStateOf(false) }
-    var joiningPreset by remember { mutableStateOf<String?>(null) }
+    // Presets whose last join failed: a SET of preset keys, not a single
+    // bool (same shape as groupErrorIds) — with one bool, one preset's
+    // success cleared another preset's join failure. Each error renders
+    // under its own preset row below.
+    val presetErrorKeys = remember { mutableStateSetOf<String>() }
+    // Presets currently joining: a SET, not a single id (same shape as
+    // CommunityScreen's busyGroupIds) — with one id, tapping Join on a
+    // second preset overwrote the first's busy flag, and the first
+    // coroutine's finally re-enabled the second button while its join
+    // was still in flight, allowing a double-tap duplicate insert
+    // (createChallenge upserts with a generated id, and the dedupe read
+    // the not-yet-updated list).
+    val busyPresetKeys = remember { mutableStateSetOf<String>() }
     var refreshError by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ChallengeEntity?>(null) }
+    var deleteError by remember { mutableStateOf(false) }
+    // Which challenge's delete owns the current deleteError (null when
+    // no error is shown): a delete's success must clear the error only
+    // when it owns it (HistoryScreen's deleteErrorWalkId pattern).
+    // Without this, delete B succeeding cleared delete A's failure
+    // although A's challenge stayed in the list with no error shown.
+    var deleteErrorChallengeId by remember { mutableStateOf<Long?>(null) }
+    fun setDeleteError(challengeId: Long) {
+        deleteError = true
+        deleteErrorChallengeId = challengeId
+    }
+    fun clearDeleteErrorIfOwnedBy(challengeId: Long) {
+        if (deleteErrorChallengeId == challengeId) {
+            deleteError = false
+            deleteErrorChallengeId = null
+        }
+    }
+    // Challenges currently being deleted: a SET, not a single id — two
+    // overlapping deletes must each hold their own indication (same
+    // shape as CommunityScreen's deletingPostIds).
+    val deletingChallengeIds = remember { mutableStateSetOf<Long>() }
     var thisWeekSteps by remember { mutableStateOf<Int?>(null) }
     var lastWeekSteps by remember { mutableStateOf<Int?>(null) }
+    // Week-over-week comparison failed (a rangeSteps failure): the
+    // comparison shows an error instead of "Loading…" forever. The
+    // manual Refresh button below is the retry.
+    var compareError by remember { mutableStateOf(false) }
 
-    val today = Dates.todayLocalDate()
+    // Date state (R7-11): composition-time vals went stale across
+    // midnight — the resume effect below refreshes currentDate, so
+    // preset dedupe, impossible-day checks and sorting all derive
+    // from the current day instead of yesterday's.
+    var currentDate by remember { mutableStateOf(Dates.todayLocalDate()) }
+    val today = currentDate
+    val todayStr = Dates.format(today)
     val weekStart = Dates.weekStart(today)
     val monthStart = Dates.monthStart(today)
     val monthEnd = monthStart.plusMonths(1).minusDays(1)
+    // Days still left in this month, today included (H4).
+    val daysRemainingInMonth = monthEnd.dayOfMonth - today.dayOfMonth + 1
+
+    // Refresh one challenge's progress; a single failure must not abort
+    // the whole refresh (H11). Returns false when that challenge failed.
+    suspend fun refreshOne(ch: ChallengeEntity): Boolean {
+        return try {
+            features.refreshChallengeProgress(ch.id)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // Week-over-week totals. A separate refresh path so both the load
+    // effect and the resume effect recompute them: steps walked after
+    // opening the screen must show when coming back, not only after
+    // re-entry. Computed from the CURRENT day, so a resume across
+    // midnight lands in the right week.
+    suspend fun refreshWeekComparison() {
+        try {
+            val now = Dates.todayLocalDate()
+            val start = Dates.weekStart(now)
+            val lastStart = start.minusDays(7)
+            // Compute both into locals first, then assign both only on
+            // success: assigning this-week before fetching last-week
+            // left a new this-week paired with a stale last-week when
+            // the second call failed or was cancelled.
+            val thisWeek = repository.rangeSteps(
+                Dates.format(start),
+                Dates.format(start.plusDays(6))
+            )
+            val lastWeek = repository.rangeSteps(
+                Dates.format(lastStart),
+                Dates.format(lastStart.plusDays(6))
+            )
+            thisWeekSteps = thisWeek
+            lastWeekSteps = lastWeek
+            compareError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Week comparison is informational; a failure leaves the
+            // comparison in an error state (not "Loading…" forever)
+            // instead of breaking the screen. The values stay as they
+            // were — null on a first-load failure, stale after a
+            // success — and manual Refresh retries.
+            compareError = true
+        }
+    }
 
     // Refresh every joined challenge's progress once when the list loads,
-    // and load the week-over-week comparison.
-    LaunchedEffect(challenges.size) {
+    // and load the week-over-week comparison. Each step is guarded so one
+    // failure does not abort the rest (H11).
+    LaunchedEffect(challenges.size, challengesLoaded) {
+        if (!challengesLoaded) return@LaunchedEffect
+        var anyFailed = false
         for (ch in challenges) {
-            if (ch.joined) features.refreshChallengeProgress(ch.id)
+            if (ch.joined && !refreshOne(ch)) anyFailed = true
         }
-        val thisStart = Dates.format(weekStart)
-        val thisEnd = Dates.format(weekStart.plusDays(6))
-        val lastStartDate = weekStart.minusDays(7)
-        thisWeekSteps = repository.rangeSteps(thisStart, thisEnd)
-        lastWeekSteps = repository.rangeSteps(
-            Dates.format(lastStartDate),
-            Dates.format(lastStartDate.plusDays(6))
-        )
+        refreshError = anyFailed
+        refreshWeekComparison()
     }
 
     // Progress goes stale while the screen is open (steps walked after
-    // opening don't update it) — refresh whenever the screen resumes.
+    // opening don't update it) — refresh whenever the screen resumes, with
+    // the CURRENT list, not the snapshot captured at first composition
+    // (M18: rememberUpdatedState). Per-item guard (H11) + visible error.
+    val challengesRef = rememberUpdatedState(challenges)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
-            for (ch in challenges) {
-                if (ch.joined) features.refreshChallengeProgress(ch.id)
+            // Recompute the date first (see currentDate above).
+            currentDate = Dates.todayLocalDate()
+            var anyFailed = false
+            for (ch in challengesRef.value) {
+                if (ch.joined && !refreshOne(ch)) anyFailed = true
             }
+            refreshError = anyFailed
+            // The week-over-week line is not part of challenge progress:
+            // recompute it here too, or it stays frozen at the values
+            // from when the screen first loaded.
+            refreshWeekComparison()
         }
     }
 
@@ -129,7 +249,16 @@ fun ChallengesScreen(navController: NavController) {
         )
         Spacer(Modifier.height(8.dp))
         if (thisWeekSteps == null || lastWeekSteps == null) {
-            Text(stringResource(R.string.common_loading))
+            if (compareError) {
+                // Reuses the refresh error string: manual Refresh below
+                // retries the comparison along with challenge progress.
+                Text(
+                    stringResource(R.string.dt2_ch_refresh_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(stringResource(R.string.common_loading))
+            }
         } else {
             val diff = thisWeekSteps!! - lastWeekSteps!!
             Text(
@@ -156,6 +285,15 @@ fun ChallengesScreen(navController: NavController) {
                 },
                 style = MaterialTheme.typography.bodyMedium
             )
+            if (compareError) {
+                // Stale values from a previous successful load, with a
+                // failed refresh behind them — say so rather than
+                // presenting them as current.
+                Text(
+                    stringResource(R.string.dt2_ch_refresh_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
 
         // ---- Presets ---------------------------------------------------------
@@ -164,13 +302,6 @@ fun ChallengesScreen(navController: NavController) {
             text = stringResource(R.string.ch_presets),
             style = MaterialTheme.typography.titleMedium
         )
-        if (presetError) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_ch_join_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.ch_weekly),
@@ -181,31 +312,49 @@ fun ChallengesScreen(navController: NavController) {
                 R.string.ch_preset_weekly_fmt,
                 formatNum(target.toLong(), arabic)
             )
+            // Language-independent stored title (H6, same approach as the
+            // dedupe key): the DB stores "preset:weekly:<target>" and the
+            // localised title is rendered at display time, so a preset
+            // joined in EN does not keep an English title in the AR UI.
+            val presetKey = "preset:weekly:$target"
+            // Language-independent dedupe key (H6): kind + target +
+            // startDate. The old check compared the LOCALISED title, so
+            // switching language duplicated the preset.
             val already = joined.any {
-                it.type == ChallengeType.WEEKLY.name && it.title == title &&
+                it.type == ChallengeType.WEEKLY.name && it.targetSteps == target &&
                     it.startDate == Dates.format(weekStart)
             }
             PresetRow(
                 title = title,
                 joined = already,
-                busy = joiningPreset == title,
+                busy = presetKey in busyPresetKeys,
+                showError = presetKey in presetErrorKeys,
                 onJoin = {
-                    joiningPreset = title
+                    // Synchronous in-handler guard (M-10): the button
+                    // disables only after recomposition, so a second tap
+                    // in the same frame still ran onJoin. add() returns
+                    // false when the key is already present, so the
+                    // second tap returns here before launching a second
+                    // createChallenge (same shape as Features.joinGroup's
+                    // groupJoinBusy guard).
+                    if (!busyPresetKeys.add(presetKey)) return@PresetRow
                     scope.launch {
                         try {
                             features.createChallenge(
-                                title = title,
+                                title = presetKey,
                                 type = ChallengeType.WEEKLY,
                                 targetSteps = target,
                                 targetGoalDays = 0,
                                 startDate = Dates.format(weekStart),
                                 endDate = Dates.format(weekStart.plusDays(6))
                             )
-                            presetError = false
+                            presetErrorKeys -= presetKey
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            presetError = true
+                            presetErrorKeys += presetKey
                         } finally {
-                            joiningPreset = null
+                            busyPresetKeys -= presetKey
                         }
                     }
                 }
@@ -221,31 +370,51 @@ fun ChallengesScreen(navController: NavController) {
                 R.string.ch_preset_monthly_fmt,
                 formatNum(target.toLong(), arabic)
             )
+            // Language-independent stored title, as for weekly presets.
+            val presetKey = "preset:monthly:$target"
+            // Language-independent dedupe key (H6), as above.
             val already = joined.any {
-                it.type == ChallengeType.MONTHLY.name && it.title == title &&
+                it.type == ChallengeType.MONTHLY.name && it.targetGoalDays == target &&
                     it.startDate == Dates.format(monthStart)
             }
+            // A monthly preset is impossible when fewer days remain in the
+            // month than the target (H4): show why instead of a Join
+            // button that could never be completed.
+            val impossible = !already && target > daysRemainingInMonth
             PresetRow(
                 title = title,
                 joined = already,
-                busy = joiningPreset == title,
+                busy = presetKey in busyPresetKeys,
+                showError = presetKey in presetErrorKeys,
+                disabledReason = if (impossible) {
+                    stringResource(
+                        R.string.ch_preset_impossible_fmt,
+                        formatNum(daysRemainingInMonth.toLong(), arabic)
+                    )
+                } else null,
                 onJoin = {
-                    joiningPreset = title
+                    // Synchronous in-handler guard (M-10), as for weekly
+                    // presets above: add() returns false when the key is
+                    // already present, so a same-frame second tap returns
+                    // here before launching a second createChallenge.
+                    if (!busyPresetKeys.add(presetKey)) return@PresetRow
                     scope.launch {
                         try {
                             features.createChallenge(
-                                title = title,
+                                title = presetKey,
                                 type = ChallengeType.MONTHLY,
                                 targetSteps = 0,
                                 targetGoalDays = target,
                                 startDate = Dates.format(monthStart),
                                 endDate = Dates.format(monthEnd)
                             )
-                            presetError = false
+                            presetErrorKeys -= presetKey
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            presetError = true
+                            presetErrorKeys += presetKey
                         } finally {
-                            joiningPreset = null
+                            busyPresetKeys -= presetKey
                         }
                     }
                 }
@@ -261,7 +430,8 @@ fun ChallengesScreen(navController: NavController) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = customTitle,
-            onValueChange = { customTitle = it; formError = false },
+            // Clear any stale success/error when a field changes (M10).
+            onValueChange = { customTitle = it; formErrorRes = null; formStatus = null },
             label = { Text(stringResource(R.string.ch_create_title)) },
             placeholder = { Text(stringResource(R.string.ch_title_hint)) },
             singleLine = true,
@@ -271,12 +441,12 @@ fun ChallengesScreen(navController: NavController) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = !customMonthly,
-                onClick = { customMonthly = false },
+                onClick = { customMonthly = false; formErrorRes = null; formStatus = null },
                 label = { Text(stringResource(R.string.ch_type_weekly)) }
             )
             FilterChip(
                 selected = customMonthly,
-                onClick = { customMonthly = true },
+                onClick = { customMonthly = true; formErrorRes = null; formStatus = null },
                 label = { Text(stringResource(R.string.ch_type_monthly)) }
             )
         }
@@ -285,7 +455,8 @@ fun ChallengesScreen(navController: NavController) {
             value = customTarget,
             onValueChange = {
                 customTarget = it.filter { c -> c.isDigit() }
-                formError = false
+                formErrorRes = null
+                formStatus = null
             },
             label = {
                 Text(
@@ -293,59 +464,150 @@ fun ChallengesScreen(navController: NavController) {
                     else stringResource(R.string.ch_target_steps_label)
                 )
             },
-            placeholder = { Text(stringResource(R.string.ch_target_hint)) },
+            // Hint matches the selected kind (M10): steps for weekly,
+            // goal days for monthly — not a steps example under a days label.
+            placeholder = {
+                Text(
+                    stringResource(
+                        if (customMonthly) R.string.ch_target_hint_days
+                        else R.string.ch_target_hint
+                    )
+                )
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
-        if (formError) {
+        formErrorRes?.let { res ->
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(R.string.ch_create_error),
+                text = if (formErrorArg.isNotEmpty()) stringResource(res, formErrorArg)
+                else stringResource(res),
                 color = MaterialTheme.colorScheme.error
             )
-        }
-        formStatus?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it)
         }
         Spacer(Modifier.height(12.dp))
         Button(
             enabled = !creating,
             onClick = {
+                // Synchronous guard (L-18): enabled = !creating only takes
+                // effect after recomposition, so a second tap in the same
+                // frame ran the duplicate check below against the
+                // not-yet-updated list and launched a second create.
+                // creating is set synchronously further below, so the
+                // second tap sees it here and returns.
+                if (creating) return@Button
                 val target = customTarget.toIntOrNull() ?: 0
                 if (customTitle.isBlank() || target <= 0) {
-                    formError = true
+                    formErrorRes = R.string.ch_create_error
+                    formErrorArg = ""
+                    // Clear any stale "created" success: an error and a
+                    // success must never show together.
+                    formStatus = null
+                    return@Button
+                }
+                // Duplicate custom title or target (M10): same title
+                // (case-insensitive) or the same kind + target in the
+                // same window the new challenge would use.
+                val trimmedTitle = customTitle.trim()
+                val customStart = Dates.format(today)
+                val duplicate = challenges.any {
+                    it.title.trim().equals(trimmedTitle, ignoreCase = true) ||
+                        (it.type == ChallengeType.CUSTOM.name &&
+                            it.startDate == customStart &&
+                            (if (customMonthly) it.targetGoalDays == target else it.targetSteps == target))
+                }
+                if (duplicate) {
+                    formErrorRes = R.string.ch_create_duplicate
+                    formErrorArg = ""
+                    formStatus = null
+                    return@Button
+                }
+                // Impossible / implausible targets (H4).
+                if (customMonthly && target > daysRemainingInMonth) {
+                    formErrorRes = R.string.ch_create_too_many_days_fmt
+                    formErrorArg = formatNum(daysRemainingInMonth.toLong(), arabic)
+                    formStatus = null
+                    return@Button
+                }
+                if (!customMonthly && target > MAX_WEEKLY_STEPS) {
+                    formErrorRes = R.string.ch_create_too_many_steps_fmt
+                    formErrorArg = formatNum(MAX_WEEKLY_STEPS.toLong(), arabic)
+                    formStatus = null
                     return@Button
                 }
                 creating = true
                 scope.launch {
                     try {
+                        // Custom challenges start on the CREATION day (M9):
+                        // today, not the past Saturday / 1st of the month —
+                        // otherwise they arrive with retroactive progress
+                        // for days before they existed.
                         val id = if (customMonthly) {
-                            val start = monthStart
-                            val end = monthStart.plusMonths(1).minusDays(1)
                             features.createChallenge(
-                                title = customTitle.trim(),
+                                title = trimmedTitle,
                                 type = ChallengeType.CUSTOM,
                                 targetSteps = 0,
                                 targetGoalDays = target,
-                                startDate = Dates.format(start),
-                                endDate = Dates.format(end)
+                                startDate = Dates.format(today),
+                                endDate = Dates.format(monthEnd)
                             )
                         } else {
                             features.createChallenge(
-                                title = customTitle.trim(),
+                                title = trimmedTitle,
                                 type = ChallengeType.CUSTOM,
                                 targetSteps = target,
                                 targetGoalDays = 0,
-                                startDate = Dates.format(weekStart),
-                                endDate = Dates.format(weekStart.plusDays(6))
+                                startDate = Dates.format(today),
+                                endDate = Dates.format(today.plusDays(6))
                             )
                         }
-                        features.refreshChallengeProgress(id)
+                        // The challenge exists now: clear the form and
+                        // show success BEFORE the progress refresh below,
+                        // so a cancelled refresh cannot leave the form
+                        // dirty (the old title still showing, no
+                        // success) — retrying from that state hit the
+                        // duplicate-title error. The create itself
+                        // already succeeded at this point.
                         customTitle = ""
                         customTarget = ""
                         formStatus = "created"
+                        // The size-change refresh above will also pick the
+                        // new challenge up; refresh it directly as well.
+                        try {
+                            features.refreshChallengeProgress(id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // The next resume refresh will pick it up.
+                        }
+                    } catch (e: CancellationException) {
+                        // The create may have been cancelled AFTER the DB
+                        // insert landed (between insert and return): check
+                        // — in a non-cancellable context, since this
+                        // coroutine is cancelled — whether a challenge with
+                        // this title now exists. If it does, the create
+                        // effectively succeeded: clear the form and report
+                        // success instead of leaving the old title in place
+                        // to hit the duplicate-title error on retry. If it
+                        // does not, or the check itself fails, rethrow and
+                        // keep the form as-is.
+                        val created = try {
+                            withContext(NonCancellable) {
+                                features.challengesFlow().first().any {
+                                    it.title.trim().equals(trimmedTitle, ignoreCase = true)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (created) {
+                            customTitle = ""
+                            customTarget = ""
+                            formStatus = "created"
+                        } else {
+                            throw e
+                        }
                     } catch (e: Exception) {
                         formStatus = "failed"
                     } finally {
@@ -391,13 +653,32 @@ fun ChallengesScreen(navController: NavController) {
             OutlinedButton(
                 enabled = !refreshing,
                 onClick = {
+                    // Synchronous guard (L-18): enabled = !refreshing only
+                    // takes effect after recomposition, so a second tap in
+                    // the same frame started a second concurrent refresh
+                    // loop. refreshing is set synchronously below, so the
+                    // second tap sees it here and returns.
+                    if (refreshing) return@OutlinedButton
                     refreshing = true
                     scope.launch {
+                        // `refreshing` clears only after the week
+                        // comparison finishes (in a finally, so a
+                        // failure cannot leave the button stuck
+                        // disabled): clearing it before the comparison
+                        // let a second tap start a second concurrent
+                        // refresh loop while the comparison still ran.
                         try {
-                            for (ch in joined) features.refreshChallengeProgress(ch.id)
-                            refreshError = false
-                        } catch (e: Exception) {
-                            refreshError = true
+                            // Per-item guard (H11): one failure does not abort
+                            // the refresh of the remaining challenges.
+                            var anyFailed = false
+                            for (ch in joined) {
+                                if (!refreshOne(ch)) anyFailed = true
+                            }
+                            refreshError = anyFailed
+                            // The week-over-week line above is not challenge
+                            // progress: refresh it too, or it stays stale
+                            // after the user just walked and tapped Refresh.
+                            refreshWeekComparison()
                         } finally {
                             refreshing = false
                         }
@@ -418,12 +699,44 @@ fun ChallengesScreen(navController: NavController) {
             )
         }
         Spacer(Modifier.height(8.dp))
-        if (joined.isEmpty()) {
+        if (!challengesLoaded) {
+            // Loading until the Flow emits (M18) — never flash the empty
+            // state on first paint.
+            Text(stringResource(R.string.common_loading))
+        } else if (joined.isEmpty()) {
             Text(stringResource(R.string.ch_no_joined))
         } else {
-            for (ch in joined) {
-                ChallengeCard(ch = ch, arabic = arabic, onDelete = { deleteTarget = ch })
+            // Grouped by kind with Completed / Expired labels (M8).
+            val groups = listOf(
+                stringResource(R.string.ch_weekly) to joined.filter { it.type == ChallengeType.WEEKLY.name },
+                stringResource(R.string.ch_monthly) to joined.filter { it.type == ChallengeType.MONTHLY.name },
+                stringResource(R.string.ch_group_custom) to joined.filter { it.type == ChallengeType.CUSTOM.name }
+            )
+            for ((groupTitle, groupChallenges) in groups) {
+                if (groupChallenges.isEmpty()) continue
+                Text(
+                    text = groupTitle,
+                    style = MaterialTheme.typography.labelLarge
+                )
                 Spacer(Modifier.height(8.dp))
+                val sorted = groupChallenges.sortedWith(
+                    compareBy<ChallengeEntity> { it.endDate < todayStr }
+                        .thenBy { it.endDate }
+                )
+                for (ch in sorted) {
+                    ChallengeCard(
+                        ch = ch,
+                        arabic = arabic,
+                        todayStr = todayStr,
+                        deleting = ch.id in deletingChallengeIds,
+                        // The delete error belongs to this card (M-11):
+                        // the global banner is gone, so a failed delete
+                        // shows under its own challenge instead.
+                        showDeleteError = deleteError && deleteErrorChallengeId == ch.id,
+                        onDelete = { deleteTarget = ch }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -435,7 +748,25 @@ fun ChallengesScreen(navController: NavController) {
             message = stringResource(R.string.ch_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
-                scope.launch { features.deleteChallenge(target.id) }
+                scope.launch {
+                    // Guarded: a failed delete shows a visible error
+                    // instead of silently leaving the challenge in place.
+                    // The row dims + shows "Deleting…" until the delete
+                    // lands (or fails), and its Delete button disables,
+                    // so a second delete cannot start concurrently on
+                    // the same row.
+                    deletingChallengeIds += target.id
+                    try {
+                        features.deleteChallenge(target.id)
+                        clearDeleteErrorIfOwnedBy(target.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        setDeleteError(target.id)
+                    } finally {
+                        deletingChallengeIds -= target.id
+                    }
+                }
                 deleteTarget = null
             },
             onDismiss = { deleteTarget = null }
@@ -444,61 +775,146 @@ fun ChallengesScreen(navController: NavController) {
 }
 
 @Composable
-private fun PresetRow(title: String, joined: Boolean, busy: Boolean = false, onJoin: () -> Unit) {
-    Row(
+private fun PresetRow(
+    title: String,
+    joined: Boolean,
+    busy: Boolean = false,
+    disabledReason: String? = null,
+    showError: Boolean = false,
+    onJoin: () -> Unit
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 4.dp)
     ) {
-        Text(title, modifier = Modifier.weight(1f))
-        if (joined) {
-            Text(
-                text = stringResource(R.string.ch_joined),
-                color = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            // Disabled while the join is running: without this, a double-tap
-            // inserts the same challenge twice (createChallenge upserts
-            // with a generated id, so each tap is a new row).
-            OutlinedButton(onClick = onJoin, enabled = !busy) {
-                Text(stringResource(R.string.ch_join))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, modifier = Modifier.weight(1f))
+            if (joined) {
+                Text(
+                    text = stringResource(R.string.ch_joined),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else if (disabledReason != null) {
+                // Impossible target (H4): explain instead of offering Join.
+                Text(
+                    text = disabledReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                // Disabled while the join is running: without this, a double-tap
+                // inserts the same challenge twice (createChallenge upserts
+                // with a generated id, so each tap is a new row).
+                OutlinedButton(onClick = onJoin, enabled = !busy) {
+                    Text(stringResource(R.string.ch_join))
+                }
             }
+        }
+        // This preset's own join error (M-15): a per-preset flag, so one
+        // preset's success never clears another preset's failure.
+        if (showError) {
+            Text(
+                text = stringResource(R.string.dt2_ch_join_error),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
 
+/**
+ * Display title for a challenge. Presets are stored under a
+ * language-independent key ("preset:weekly:<target>" /
+ * "preset:monthly:<target>") and rendered localised here, from the
+ * challenge's own target — so the title follows the current language.
+ * Custom challenges keep their literal title. Presets stored before this
+ * change already carry a localised title in the DB and display as stored.
+ */
 @Composable
-private fun ChallengeCard(ch: ChallengeEntity, arabic: Boolean, onDelete: () -> Unit) {
+private fun challengeDisplayTitle(ch: ChallengeEntity, arabic: Boolean): String {
+    return when {
+        ch.title.startsWith("preset:weekly:") -> stringResource(
+            R.string.ch_preset_weekly_fmt,
+            formatNum(ch.targetSteps.toLong(), arabic)
+        )
+        ch.title.startsWith("preset:monthly:") -> stringResource(
+            R.string.ch_preset_monthly_fmt,
+            formatNum(ch.targetGoalDays.toLong(), arabic)
+        )
+        else -> ch.title
+    }
+}
+
+@Composable
+private fun ChallengeCard(
+    ch: ChallengeEntity,
+    arabic: Boolean,
+    todayStr: String,
+    deleting: Boolean = false,
+    showDeleteError: Boolean = false,
+    onDelete: () -> Unit
+) {
     val isSteps = ch.targetSteps > 0
     val done = if (isSteps) ch.progressSteps else ch.goalDaysDone
     val target = if (isSteps) ch.targetSteps else ch.targetGoalDays
+    // The bar is clamped to 1.0 for display, but the text below always
+    // shows the real numbers, so over-achievement is never hidden (M8).
     val fraction = if (target > 0) (done.toFloat() / target).coerceIn(0f, 1f) else 0f
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val expired = ch.endDate < todayStr
+    val completed = target > 0 && done >= target
+    Card(modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f)) {
         Column(Modifier.padding(16.dp)) {
+            if (deleting) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.ch_deleting),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = ch.title,
+                    text = challengeDisplayTitle(ch, arabic),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(onClick = onDelete) {
+                OutlinedButton(onClick = onDelete, enabled = !deleting) {
                     Text(stringResource(R.string.common_delete))
                 }
+            }
+            // Completed / Expired state (M8).
+            if (completed || expired) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        if (completed) R.string.ch_completed else R.string.ch_expired
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (completed) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error
+                )
             }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(
                     R.string.ch_period_fmt,
-                    ch.startDate,
-                    ch.endDate
+                    formatDisplayDate(ch.startDate, arabic),
+                    formatDisplayDate(ch.endDate, arabic)
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -524,6 +940,16 @@ private fun ChallengeCard(ch: ChallengeEntity, arabic: Boolean, onDelete: () -> 
                     )
                 }
             )
+            // This card's own delete error (M-11): the global banner is
+            // gone, so a failed delete is shown here, on the challenge
+            // that failed to delete, and nowhere else.
+            if (showDeleteError) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.dt2_ch_delete_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }

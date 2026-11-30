@@ -27,6 +27,8 @@ data class ProfileEntity(
     val authMethod: String = AuthMethod.NONE.name,
     val authId: String = "",
     val avatarUri: String? = null,
+    /** Illustrated avatar 0..5, -1 = none (a photo in avatarUri wins). */
+    val avatarIndex: Int = -1,
     val onboardingDone: Boolean = false
 )
 
@@ -38,7 +40,9 @@ data class DailyStepEntity(
     val goal: Int = Constants.DEFAULT_GOAL,
     val liveWalkSteps: Int = 0,
     val healthSteps: Int = 0,
-    val manualSteps: Int = 0
+    val manualSteps: Int = 0,
+    /** Steps counted by the hardware sensor outside a live walk. */
+    val backgroundSteps: Int = 0
 )
 
 @Entity(tableName = "walks")
@@ -54,6 +58,11 @@ data class WalkEntity(
     val routeJson: String? = null,
     val kind: String = WalkKind.SOLO.name,
     val buddyId: String? = null,
+    /** The walk request this Buddy walk finished, if any (v7). Null for
+     * solo walks and for walks finished before v7; the rating /
+     * completion binding uses this first and only falls back to
+     * closest-startedAt for legacy null rows. */
+    val requestId: Long? = null,
     /** yyyy-MM-dd of the walk start (Africa/Cairo) */
     val date: String,
     val status: String = WalkStatus.RUNNING.name
@@ -183,7 +192,12 @@ data class GroupEntity(
     val name: String,
     val area: String = "",
     val memberCount: Int = 0,
-    val joined: Boolean = false
+    val joined: Boolean = false,
+    /** Comma-separated walker ids of this group's roster (v6 seed
+     * rosters; a blank roster means "not seeded yet"). The roster is
+     * the group's members; [memberCount] stays the displayed headcount
+     * and is NOT derived from this list. */
+    val memberIds: String = ""
 )
 
 @Entity(tableName = "routes")
@@ -224,5 +238,25 @@ data class LiveWalkSessionEntity(
     val routeJson: String = "[]",
     val gpsKm: Double = 0.0,
     val paused: Boolean = false,
-    val lastStepAt: Long = 0L
+    /** True when the current pause was started by the automatic
+     * no-steps pause (TrackingService auto-pause), false for a manual
+     * pause. Cleared on resume. Lets the UI / service tell an
+     * auto-pause apart from a pause the user chose. */
+    val pausedByAuto: Boolean = false,
+    /** Total ms spent paused during this walk (accumulated on pause/resume
+     * via Repository.setLivePaused); finishLiveWalk subtracts it from the
+     * saved duration so paused time is never counted as walking. */
+    val totalPausedMs: Long = 0,
+    /** Epoch ms when the current pause started, 0 when not paused.
+     * Persisted (not in-memory): a pause -> process death -> finish
+     * interval is still counted, because finishLiveWalk banks the open
+     * interval from this field. Set on pause, cleared (0) on resume. */
+    val pausedSinceMs: Long = 0,
+    val lastStepAt: Long = 0L,
+    /** Epoch ms of the most recent step counted into this session (v6).
+     * Distinct from [lastStepAt] only by name contract: both are set to
+     * now whenever [com.mashy.walkers.data.MashyRepository.addLiveSteps]
+     * adds steps. Kept as a separate column so readers that key off
+     * `lastStepAtMs` do not depend on the older field's history. */
+    val lastStepAtMs: Long = 0L
 )

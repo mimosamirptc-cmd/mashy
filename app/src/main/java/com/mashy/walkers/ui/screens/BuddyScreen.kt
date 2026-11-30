@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -33,7 +35,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,7 +42,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,10 +59,11 @@ import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.data.CancelRequestResult
 import com.mashy.walkers.data.WalkRequestEntity
 import com.mashy.walkers.data.WalkerEntity
-import com.mashy.walkers.service.PlannedAcceptWorker
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
@@ -70,8 +75,14 @@ import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
+import com.mashy.walkers.ui.toArabicDigits
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun BuddyScreen(navController: NavController) {
@@ -83,42 +94,191 @@ fun BuddyScreen(navController: NavController) {
     val profile by repository.profileFlow().collectAsState(initial = null)
     val walkers by features.walkersFlow().collectAsState(initial = emptyList())
     val routes by features.routesFlow().collectAsState(initial = emptyList())
+    // Live list: a planned acceptance landing ~20 s later appears without
+    // leaving the tab (previously the list was loaded once and frozen).
+    val requests by features.requestsFlow().collectAsState(initial = emptyList())
     val arabic = profile?.language == "ar"
 
-    var tab by remember { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
-    var requests by remember { mutableStateOf<List<WalkRequestEntity>>(emptyList()) }
-    var blockedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
+    // Saveable list form: on rotation blocked walkers must not flash back
+    // into the list, tappable, until refresh() recompletes. The Set is
+    // derived for lookups.
+    var blockedIdList by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val blockedIds: Set<String> get() = blockedIdList.toSet()
     var loadError by remember { mutableStateOf("") }
     var startFailed by remember { mutableStateOf(false) }
+    // A different walk is already live: starting another one would
+    // hijack it, so the tap is blocked with a visible error instead.
+    var startWrongWalk by remember { mutableStateOf(false) }
+    // In-flight start guard: a double tap must not run two starts (and
+    // push two Live Walk entries) while the first is still starting.
+    // Saveable: a rotation mid-start used to reset the guard to false,
+    // so a second tap could run a second start. A restored true is
+    // stale — the old coroutine's finally writes to the detached
+    // pre-rotation state — so the 8 s grace effect below clears it.
+    var startingWalk by rememberSaveable { mutableStateOf(false) }
+    // In-flight refresh guard: concurrent refresh() calls (entry effect
+    // + manual Refresh + a tab's onRefresh after a send) must not run
+    // overlapping sweeps — each sweep pages all requests and re-reads
+    // every blocked id, so two at once can double-expire /
+    // double-notify. Set synchronously in refresh(), before launching,
+    // so a second call in the same frame sees it. Saveable, same
+    // rotation story as startingWalk: a rotation mid-refresh used to
+    // reset the guard and allow an overlapping sweep.
+    var refreshBusy by rememberSaveable { mutableStateOf(false) }
+    // Banner nonce: banner effects are keyed on (value, nonce) so setting
+    // the same error twice restarts the 8 s auto-clear timer instead of
+    // leaving the first timer to clear the second banner early.
+    var bannerNonce by remember { mutableStateOf(0L) }
+    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
 
     fun refresh() {
+        if (refreshBusy) return
+        refreshBusy = true
         scope.launch {
             try {
-                requests = features.requestsPage(100, 0)
-                blockedIds = walkers.mapNotNull { w ->
+                // Safety net for H7: any accepted request whose Buddy walk
+                // already finished becomes COMPLETED (done/rateable) here,
+                // even if the finish screen never called completeBuddyRequest.
+                // Context is passed so stale expiries also notify.
+                features.completeFinishedBuddyRequests(context)
+                blockedIdList = walkers.mapNotNull { w ->
                     if (features.isBlocked(w.id)) w.id else null
-                }.toSet()
+                }
                 loadError = ""
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                loadError = e.message ?: ""
+                loadError = "failed"
+                touchBanners()
+            } finally {
+                refreshBusy = false
             }
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(walkers) { refresh() }
+    // One entry trigger, not two: LaunchedEffect(Unit) and
+    // LaunchedEffect(walkers) both fired on first composition, so every
+    // entry ran refresh() twice — and each refresh runs the sweeper (page
+    // scans + per-candidate walk scans) plus one isBlocked query per
+    // walker. The walkers-keyed effect is the one to keep: it also
+    // re-runs when the walker list changes later. The isNotEmpty guard
+    // keeps the initial emptyList() emission (collectAsState initial)
+    // from triggering a wasted refresh before the real list arrives.
+    LaunchedEffect(walkers) { if (walkers.isNotEmpty()) refresh() }
+
+    // Blocking from a chat changes no walker row, so the walker-list
+    // effect above never re-fires — a walker blocked from ChatScreen's
+    // members dialog used to stay visible (and tappable) here until a
+    // manual Refresh. Re-read just the blocked ids on every resume:
+    // cheap (one isBlocked query per walker), no sweeper re-run, and
+    // guarded so an empty walker list never wipes the known list.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            if (walkers.isEmpty()) return@launch
+            try {
+                blockedIdList = walkers.mapNotNull { w ->
+                    if (features.isBlocked(w.id)) w.id else null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the last-known blocked list; the next refresh
+                // retries the read.
+            }
+        }
+    }
+
+    // All result/error banners auto-clear after 8 s.
+    LaunchedEffect(loadError, bannerNonce) {
+        if (loadError.isNotBlank()) { delay(8000); loadError = "" }
+    }
+    LaunchedEffect(startFailed, bannerNonce) {
+        if (startFailed) { delay(8000); startFailed = false }
+    }
+    LaunchedEffect(startWrongWalk, bannerNonce) {
+        if (startWrongWalk) { delay(8000); startWrongWalk = false }
+    }
+
+    // Same rotation story as QuickTab `sending` / ScheduledTab
+    // `publishing` / CompletedRequestCard `ratingBusy`: the old
+    // coroutine's finally { ... = false } writes to the detached
+    // pre-rotation state, so a restored true would leave Start /
+    // Refresh dead forever. Clear it after a grace period. In the
+    // normal path the callback clears it first and this never fires.
+    LaunchedEffect(startingWalk) {
+        if (startingWalk) { delay(8000); startingWalk = false }
+    }
+    LaunchedEffect(refreshBusy) {
+        if (refreshBusy) { delay(8000); refreshBusy = false }
+    }
+
+    // Single start path shared by both tabs. startLiveWalk never
+    // overwrites a live session — it returns the session that is already
+    // live, unchanged — so the returned session is checked against the
+    // tapped request: a different live walk blocks with a visible error
+    // instead of silently opening the other walk, and the same walk
+    // reopens its single Live Walk entry (launchSingleTop).
+    fun startBuddyWalk(buddyId: String, requestId: Long) {
+        // Synchronous guard: the check-and-set used to happen inside the
+        // coroutine, so two taps in the same frame both passed the check
+        // before either set the flag. startBuddyWalk is called
+        // synchronously from the tap handler, so checking and setting the
+        // flag here — before launching — makes the second tap see it.
+        if (startingWalk) return
+        startingWalk = true
+        scope.launch {
+            try {
+                val session = repository.startLiveWalk(WalkKind.BUDDY, buddyId, requestId)
+                if (session.buddyId != buddyId || session.requestId != requestId) {
+                    startWrongWalk = true
+                    touchBanners()
+                    return@launch
+                }
+                TrackingService.start(context)
+                startFailed = false
+                // Clear a stale wrong-walk banner: the correct walk just
+                // started, so popping back must not still show "Another
+                // walk is already in progress" until the timer expires.
+                startWrongWalk = false
+                navController.navigate(Routes.LIVE_WALK) {
+                    launchSingleTop = true
+                }
+            } catch (e: CancellationException) {
+                // Cancellation is not a start failure: rethrow so the
+                // scope's cancellation propagates instead of showing a
+                // "failed to start" banner for a cancelled tap.
+                throw e
+            } catch (e: Exception) {
+                // Never leave the tap silent: starting the walk
+                // failed, so the user stays here with an error.
+                startFailed = true
+                touchBanners()
+            } finally {
+                startingWalk = false
+            }
+        }
+    }
 
     val visibleWalkers = walkers
         .filter { it.id !in blockedIds }
         .sortedBy { it.distanceKm }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.buddy_title),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(16.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.buddy_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { refresh() }) {
+                Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.buddy_refresh))
+            }
+        }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }) {
                 Text(stringResource(R.string.buddy_tab_quick), modifier = Modifier.padding(12.dp))
@@ -137,51 +297,36 @@ fun BuddyScreen(navController: NavController) {
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId ->
-                    scope.launch {
-                        try {
-                            repository.startLiveWalk(WalkKind.BUDDY, buddyId, requestId)
-                            TrackingService.start(context)
-                            startFailed = false
-                            navController.navigate(Routes.LIVE_WALK)
-                        } catch (e: Exception) {
-                            // Never leave the tap silent: starting the walk
-                            // failed, so the user stays here with an error.
-                            startFailed = true
-                        }
-                    }
-                }
+                onStartBuddyWalk = { buddyId, requestId -> startBuddyWalk(buddyId, requestId) }
             )
         } else {
             ScheduledTab(
                 arabic = arabic,
                 area = profile?.city ?: Constants.DEFAULT_CITY,
-                requests = requests.filter { it.kind == "PLANNED" },
+                requests = requests.filter { it.kind == RequestKind.PLANNED.name },
                 routes = routes,
                 onRefresh = { refresh() },
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId ->
-                    scope.launch {
-                        try {
-                            repository.startLiveWalk(WalkKind.BUDDY, buddyId, requestId)
-                            TrackingService.start(context)
-                            startFailed = false
-                            navController.navigate(Routes.LIVE_WALK)
-                        } catch (e: Exception) {
-                            startFailed = true
-                        }
-                    }
-                }
+                onStartBuddyWalk = { buddyId, requestId -> startBuddyWalk(buddyId, requestId) }
             )
         }
         if (loadError.isNotBlank()) {
-            ErrorText(loadError, modifier = Modifier.padding(horizontal = 16.dp))
+            ErrorText(
+                stringResource(R.string.buddy_load_error),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
         if (startFailed) {
             ErrorText(
                 stringResource(R.string.dt2_buddy_start_error),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+        if (startWrongWalk) {
+            ErrorText(
+                stringResource(R.string.dt2_buddy_walk_busy),
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -203,25 +348,147 @@ private fun QuickTab(
     val features = AppContainer.features
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Localised fallback name: a raw walker id ("sara") or a blank name
+    // must never reach "Accepted by…" / "…accepted your walk!".
+    val walkerFallback = stringResource(R.string.chat_walker_fallback)
 
-    var rangeKm by remember { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
-    var fallbackOn by remember { mutableStateOf(true) } // default ON
-    var fallbackDate by remember { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
-    var fallbackTime by remember { mutableStateOf("18:00") }
-    var sending by remember { mutableStateOf(false) }
-    var sendResult by remember { mutableStateOf("") }
+    var rangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
+    var fallbackOn by rememberSaveable { mutableStateOf(true) } // default ON
+    var fallbackDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
+    var fallbackTime by rememberSaveable { mutableStateOf("18:00") }
+    var fallbackDurationMin by rememberSaveable { mutableStateOf(45) }
+    var sending by rememberSaveable { mutableStateOf(false) }
+    // In-flight send flag, cleared ONLY by this composition's send
+    // coroutine (its finally): the 8 s stale-clear below clears
+    // `sending` while the coroutine may still be running, so `sending`
+    // alone cannot stop a re-tap from inserting a second NOW row.
+    // Plain remember, not saveable: after a rotation the old coroutine
+    // is dead, so the flag must reset — the live-list guard in the
+    // tap handler covers a row the dead send already inserted.
+    var sendInFlight by remember { mutableStateOf(false) }
+    // Start time of the current send, for the stale-clear
+    // reconciliation below: a row created at/after this time proves the
+    // send landed even though its callback belonged to a dead
+    // composition.
+    var sendStartedAt by rememberSaveable { mutableStateOf(0L) }
+    var sendResult by rememberSaveable { mutableStateOf("") }
     var sendError by remember { mutableStateOf("") }
-    var blockTarget by remember { mutableStateOf<WalkerEntity?>(null) }
-    var cancelTarget by remember { mutableStateOf<WalkRequestEntity?>(null) }
-    var archiveExpanded by remember { mutableStateOf(false) }
+    // Saveable ids (not the entities): rotation must not silently dismiss
+    // an open confirm sheet. Resolved against the live lists below.
+    var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cancelTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val blockTarget = walkers.firstOrNull { it.id == blockTargetId }
+    val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
+    var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by remember { mutableStateOf("") }
     var blockError by remember { mutableStateOf(false) }
-    var cancelError by remember { mutableStateOf(false) }
+    var cancelError by remember { mutableStateOf("") }
+    // Banner nonce: see BuddyScreen — same value twice must restart the
+    // 8 s auto-clear timer.
+    var bannerNonce by remember { mutableStateOf(0L) }
+    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
 
-    val myNowRequests = requests.filter { it.kind == "NOW" }
-    val acceptedNow = myNowRequests.firstOrNull { it.status == RequestStatus.ACCEPTED.name }
+    // Result banners clear themselves after a while instead of sticking
+    // around (and surviving rotation) forever.
+    LaunchedEffect(sendResult, bannerNonce) {
+        if (sendResult.isNotEmpty()) { delay(8000); sendResult = "" }
+    }
+    LaunchedEffect(sendError, bannerNonce) {
+        if (sendError.isNotEmpty()) { delay(8000); sendError = "" }
+    }
+    LaunchedEffect(blockNotice, bannerNonce) {
+        if (blockNotice.isNotBlank()) { delay(8000); blockNotice = "" }
+    }
+    LaunchedEffect(blockError, bannerNonce) {
+        if (blockError) { delay(8000); blockError = false }
+    }
+    LaunchedEffect(cancelError, bannerNonce) {
+        if (cancelError.isNotBlank()) { delay(8000); cancelError = "" }
+    }
+    // Rotation kills this tab's scope, so a send in flight at rotation
+    // never completes its callback in this composition — but the live
+    // requests Flow still shows the inserted row (or its absence). The
+    // restored flag is therefore only ever stale: clear it after a grace
+    // period so the button does not stay disabled forever. The callback
+    // clears it first in the normal path, and a successful accept also
+    // disables the button via acceptedNow.
+    // The clear is NOT silent: first re-read the live requests — a NOW
+    // row (or its fallback PLANNED row) created since this send started
+    // proves the send landed, so the flag just clears and the row
+    // speaks for itself. No such row means the send never resolved:
+    // show the send error instead of leaving the user wondering why
+    // nothing happened. The re-read must be live
+    // (features.requestsFlow().first()): the `requests` parameter is a
+    // snapshot captured when this effect launched, so reading it after
+    // the delay would always see the pre-send list. A failed re-read
+    // counts as not landed — the send is unconfirmed, so the error is
+    // the honest state. (If this composition's own send is somehow
+    // still running past 8 s, sendInFlight keeps the button disabled
+    // until that coroutine really finishes, and a late success clears
+    // the error below — so no second row can be inserted.)
+    LaunchedEffect(sending) {
+        if (sending) {
+            delay(8000)
+            if (!sending) return@LaunchedEffect
+            val landed = try {
+                sendStartedAt > 0L && features.requestsFlow().first().any {
+                    it.createdAt >= sendStartedAt &&
+                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                        (it.kind == RequestKind.NOW.name || it.kind == RequestKind.PLANNED.name)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!landed) {
+                sendError = "failed"
+                touchBanners()
+            }
+            sending = false
+        }
+    }
+
+    val myNowRequests = requests.filter { it.kind == RequestKind.NOW.name }
+    // ALL accepted Walk Now rows, not just the first: a second ACCEPTED
+    // row is reachable via race/restore (the button is disabled while
+    // one is accepted, but nothing enforces that invariant), and
+    // firstOrNull left it in no list with no Message/Start/Cancel UI.
+    // acceptedNow (the first) still drives the send button, the
+    // "already accepted" banner and the name lookup below.
+    val acceptedNowList = myNowRequests.filter { it.status == RequestStatus.ACCEPTED.name }
+    val acceptedNow = acceptedNowList.firstOrNull()
     val openNow = myNowRequests.filter { it.status == RequestStatus.OPEN.name }
-    val cancelled = requests.filter { it.status == RequestStatus.CANCELLED.name }
+    val completedNow = myNowRequests.filter { it.status == RequestStatus.COMPLETED.name }
+    // Past-requests archive: user cancellations plus auto-expired
+    // requests (nobody in range, nobody could accept, time passed) —
+    // expired rows must not vanish from every list, so they live here
+    // with an "Expired" label.
+    // NOW-kind rows only: the Scheduled tab archives PLANNED rows, so an
+    // EXPIRED planned row used to appear in both tabs' archives.
+    val archived = requests.filter {
+        it.kind == RequestKind.NOW.name &&
+            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
+    }
+    var acceptedName by remember { mutableStateOf("") }
+    var acceptedNameError by remember { mutableStateOf(false) }
+    LaunchedEffect(acceptedNow?.acceptedBy) {
+        // (4) Guarded: a Room throw must surface as a visible error,
+        // never propagate out of LaunchedEffect and crash the app.
+        try {
+            acceptedName = if (acceptedNow == null) "" else
+                acceptedNow.acceptedBy?.let { features.getWalker(it)?.name?.takeIf { n -> n.isNotBlank() } }
+                    ?: walkerFallback
+            acceptedNameError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The lookup failed: keep a grammatical name (the fallback)
+            // and show the load error, never a blank name.
+            acceptedName = if (acceptedNow == null) "" else walkerFallback
+            acceptedNameError = true
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -238,14 +505,16 @@ private fun QuickTab(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(stringResource(R.string.buddy_range))
+                    // Distances come from seed data, not live positions —
+                    // labelled approximate, never presented as live GPS.
+                    Text(stringResource(R.string.buddy_range_approx))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Constants.WALK_NOW_RANGES.forEach { km ->
                             FilterChip(
                                 selected = rangeKm == km,
                                 onClick = { rangeKm = km },
                                 label = {
-                                    Text(stringResource(R.string.buddy_range_km, formatNum(km, arabic)))
+                                    Text(stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)))
                                 }
                             )
                         }
@@ -275,49 +544,126 @@ private fun QuickTab(
                                 Text("${stringResource(R.string.buddy_fallback_time)}: ${formatDisplayTime(fallbackTime, arabic)}")
                             }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(stringResource(R.string.buddy_schedule_duration))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 45, 60).forEach { mins ->
+                                FilterChip(
+                                    selected = fallbackDurationMin == mins,
+                                    onClick = { fallbackDurationMin = mins },
+                                    label = {
+                                        Text(stringResource(R.string.buddy_duration_min, formatNum(mins, arabic)))
+                                    }
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
+                            // Synchronous guards, before launching: the
+                            // check-and-set used to happen inside the
+                            // coroutine, so two taps in the same frame
+                            // both passed before either set the flag —
+                            // and a second launch inserts a second NOW
+                            // row (createWalkNow has no duplicate check
+                            // for NOW rows). `sending` alone is not
+                            // enough: the 8 s stale-clear above clears
+                            // it while this coroutine may still be
+                            // running, so sendInFlight — cleared only
+                            // by the coroutine's finally — is the real
+                            // in-flight guard. A live OPEN NOW row (or
+                            // an accepted one) is the duplicate guard
+                            // after a rotation, when the old coroutine
+                            // is dead but its row survived: block with
+                            // an honest error instead of stacking a
+                            // second "Waiting…" card.
+                            if (sending || sendInFlight) return@Button
+                            if (acceptedNow != null || openNow.isNotEmpty()) {
+                                sendError = "already_open"
+                                touchBanners()
+                                return@Button
+                            }
+                            sending = true
+                            sendInFlight = true
+                            sendStartedAt = System.currentTimeMillis()
+                            sendResult = ""
+                            sendError = ""
                             scope.launch {
-                                sending = true
-                                sendResult = ""
-                                sendError = ""
                                 try {
                                     val result = features.createWalkNow(
                                         rangeKm = rangeKm,
                                         fallbackEnabled = fallbackOn,
                                         fallbackDate = if (fallbackOn) fallbackDate else null,
-                                        fallbackTime = if (fallbackOn) fallbackTime else null
+                                        fallbackTime = if (fallbackOn) fallbackTime else null,
+                                        context = context,
+                                        fallbackDurationMin = fallbackDurationMin
                                     )
                                     // The fallback returns the NEW PLANNED request (status
                                     // OPEN), not the cancelled NOW request — so "scheduled"
                                     // must be decided by kind, not by CANCELLED status.
                                     // A cancelled NOW request (nobody in range, no
-                                    // fallback) is "none".
+                                    // fallback) is "none". (The acceptance worker for
+                                    // the fallback PLANNED request is enqueued inside
+                                    // Features, right after the row is inserted.)
                                     sendResult = when {
                                         result.status == RequestStatus.ACCEPTED.name -> {
                                             val name = features.getWalker(result.acceptedBy ?: "")
-                                                ?.name ?: ""
+                                                ?.name?.takeIf { it.isNotBlank() } ?: walkerFallback
                                             "accepted:$name"
                                         }
                                         result.kind == RequestKind.PLANNED.name -> "scheduled"
                                         else -> "none"
                                     }
+                                    // A stale-clear may have shown
+                                    // "failed" while this send was still
+                                    // running past 8 s: the send did land,
+                                    // so the error must not outlive it.
+                                    sendError = ""
                                     onRefresh()
+                                } catch (e: IllegalArgumentException) {
+                                    sendError = when (e.message) {
+                                        "PAST_DATE" -> "past"
+                                        // Walk Now fallback can throw
+                                        // DUPLICATE (same as the
+                                        // Scheduled tab): the user
+                                        // already holds that slot, so say
+                                        // so instead of a generic failure.
+                                        "DUPLICATE" -> "duplicate"
+                                        else -> "failed"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     sendError = "failed"
                                 } finally {
                                     sending = false
+                                    sendInFlight = false
+                                    touchBanners()
                                 }
                             }
                         },
-                        enabled = !sending,
+                        // While an accepted Walk Now exists, sending another
+                        // would orphan it — the button stays disabled and
+                        // the accepted card below is the way forward.
+                        enabled = !sending && !sendInFlight && acceptedNow == null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             if (sending) stringResource(R.string.buddy_sending)
                             else stringResource(R.string.buddy_send_request)
+                        )
+                    }
+                    if (acceptedNameError) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ErrorText(stringResource(R.string.buddy_load_error))
+                    }
+                    if (acceptedNow != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.buddy_already_accepted, acceptedName),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     when {
@@ -337,28 +683,45 @@ private fun QuickTab(
                         sendResult == "none" -> ErrorText(
                             stringResource(R.string.buddy_sent_no_one, formatNum(rangeKm, arabic))
                         )
+                        sendError == "past" -> ErrorText(stringResource(R.string.buddy_past_date))
+                        sendError == "duplicate" -> ErrorText(stringResource(R.string.buddy_duplicate))
+                        sendError == "already_open" -> ErrorText(stringResource(R.string.buddy_now_already_open))
                         sendError == "failed" -> ErrorText(stringResource(R.string.buddy_send_error))
                     }
                 }
             }
         }
 
-        // Accepted panel
-        acceptedNow?.let { req ->
+        // Accepted panel — every ACCEPTED Walk Now row gets the same
+        // Message / Start / Cancel card (see acceptedNowList above).
+        items(acceptedNowList, key = { it.id }) { req ->
+            AcceptedRequestCard(
+                request = req,
+                arabic = arabic,
+                routes = routes,
+                onMessage = { walkerId, name -> onOpenChat(walkerId, false, name) },
+                onStartWalk = { walkerId -> onStartBuddyWalk(walkerId, req.id) },
+                onCancel = { cancelTargetId = req.id }
+            )
+        }
+
+        // Completed (done / rateable) Walk Now requests — never a live
+        // Start button after the walk finished.
+        if (completedNow.isNotEmpty()) {
             item {
-                AcceptedRequestCard(
-                    request = req,
-                    arabic = arabic,
-                    routes = routes,
-                    onMessage = { walkerId, name -> onOpenChat(walkerId, false, name) },
-                    onStartWalk = { walkerId -> onStartBuddyWalk(walkerId, req.id) },
-                    onCancel = { cancelTarget = req }
+                Text(
+                    text = stringResource(R.string.buddy_done_list),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
+            }
+            items(completedNow, key = { it.id }) { req ->
+                CompletedRequestCard(request = req, arabic = arabic)
             }
         }
 
         // Open (waiting) requests
-        items(openNow) { req ->
+        items(openNow, key = { it.id }) { req ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -366,9 +729,9 @@ private fun QuickTab(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text("${req.date} ${req.time} · ${req.area}")
+                    Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}")
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = { cancelTarget = req }) {
+                    OutlinedButton(onClick = { cancelTargetId = req.id }) {
                         Text(stringResource(R.string.buddy_cancel_request))
                     }
                 }
@@ -386,17 +749,18 @@ private fun QuickTab(
         if (walkers.isEmpty()) {
             item { Text(stringResource(R.string.buddy_no_walkers)) }
         }
-        items(walkers) { walker ->
+        items(walkers, key = { it.id }) { walker ->
             WalkerCard(
                 walker = walker,
                 arabic = arabic,
                 onMessage = { onOpenChat(walker.id, false, walker.name) },
-                onBlock = { blockTarget = walker }
+                onBlock = { blockTargetId = walker.id }
             )
         }
 
-        // Cancelled requests archive (collapsed)
-        if (cancelled.isNotEmpty()) {
+        // Past-requests archive (cancelled + expired, collapsed). Capped
+        // at the latest 50 with a note when there are more.
+        if (archived.isNotEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -405,7 +769,7 @@ private fun QuickTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = stringResource(R.string.buddy_cancelled_archive),
+                                text = stringResource(R.string.buddy_archive_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
@@ -418,8 +782,23 @@ private fun QuickTab(
                             }
                         }
                         if (archiveExpanded) {
-                            cancelled.forEach { req ->
-                                Text("${req.date} ${req.time} · ${req.area} · ${req.kind}")
+                            archived.take(50).forEach { req ->
+                                // Localised kind label — never the raw enum
+                                // ("NOW"/"PLANNED") in the UI.
+                                val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
+                                    stringResource(R.string.buddy_kind_planned)
+                                } else {
+                                    stringResource(R.string.buddy_walk_now)
+                                }
+                                // Expired rows are labelled so they are not
+                                // confused with user-cancelled ones.
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                    " · ${stringResource(R.string.ch_expired)}"
+                                } else ""
+                                Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area} · $kindLabel$statusLabel")
+                            }
+                            if (archived.size > 50) {
+                                Text(stringResource(R.string.buddy_archive_more, formatNum(50, arabic)))
                             }
                         }
                     }
@@ -433,8 +812,17 @@ private fun QuickTab(
         if (blockError) {
             item { ErrorText(stringResource(R.string.dt2_buddy_block_error)) }
         }
-        if (cancelError) {
-            item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
+        if (cancelError.isNotBlank()) {
+            item {
+                ErrorText(
+                    when (cancelError) {
+                        "not_found" -> stringResource(R.string.buddy_cancel_not_found)
+                        "already_terminal" -> stringResource(R.string.buddy_cancel_already_terminal)
+                        "already_completed" -> stringResource(R.string.buddy_cancel_already_completed)
+                        else -> stringResource(R.string.dt2_buddy_cancel_error)
+                    }
+                )
+            }
         }
     }
 
@@ -445,44 +833,109 @@ private fun QuickTab(
             message = stringResource(R.string.buddy_block_message, walker.name),
             confirmLabel = stringResource(R.string.buddy_block),
             onConfirm = {
+                // Close synchronously, before the coroutine runs: the
+                // sheet otherwise stays open with a permanently disabled
+                // Confirm if the coroutine hangs or is cancelled.
+                // `walker` is captured, so the work below still runs.
+                blockTargetId = null
                 scope.launch {
                     try {
-                        features.blockWalker(walker.id)
+                        features.blockWalker(walker.id, context)
                         blockNotice = walker.name
                         blockError = false
-                        blockTarget = null
+                        touchBanners()
                         onRefresh()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        blockTarget = null
                         blockError = true
+                        touchBanners()
                     }
                 }
             },
-            onDismiss = { blockTarget = null }
+            onDismiss = { blockTargetId = null }
         )
     }
-    // Cancel confirm sheet
+    // Cancel confirm sheet — names the walker, date and time.
     cancelTarget?.let { req ->
-        ConfirmSheet(
-            title = stringResource(R.string.buddy_cancel_title),
-            message = stringResource(R.string.buddy_cancel_message),
-            confirmLabel = stringResource(R.string.buddy_cancel_request),
-            onConfirm = {
-                scope.launch {
-                    try {
-                        features.cancelRequest(req.id)
-                        cancelError = false
-                        cancelTarget = null
-                        onRefresh()
-                    } catch (e: Exception) {
-                        cancelTarget = null
-                        cancelError = true
-                    }
-                }
-            },
-            onDismiss = { cancelTarget = null }
+        CancelConfirmSheet(
+            request = req,
+            arabic = arabic,
+            scope = scope,
+            onDismiss = { cancelTargetId = null },
+            onDone = { cancelTargetId = null; cancelError = ""; onRefresh() },
+            onError = { cancelTargetId = null; cancelError = it; touchBanners() }
         )
     }
+}
+
+/** Cancel sheet shared by both tabs: names the walker, date and time.
+ * [scope] is the calling tab's scope, NOT this sheet's own: the sheet
+ * closes synchronously in onConfirm (which removes this composable and
+ * would cancel its own rememberCoroutineScope), so the cancel work must
+ * run in a scope that survives the sheet. */
+@Composable
+private fun CancelConfirmSheet(
+    request: WalkRequestEntity,
+    arabic: Boolean,
+    scope: CoroutineScope,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val features = AppContainer.features
+    val context = LocalContext.current
+    var walkerName by remember { mutableStateOf("") }
+    LaunchedEffect(request.acceptedBy) {
+        // Guarded: a Room throw must not crash the app. On failure the
+        // generic (unnamed) cancel message below is used — still honest,
+        // just without the walker name.
+        try {
+            walkerName = request.acceptedBy?.let { features.getWalker(it)?.name } ?: ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            walkerName = ""
+        }
+    }
+    val message = if (walkerName.isNotBlank()) {
+        stringResource(
+            R.string.buddy_cancel_message_named,
+            walkerName,
+            formatDisplayDate(request.date, arabic),
+            formatDisplayTime(request.time, arabic)
+        )
+    } else {
+        stringResource(R.string.buddy_cancel_message)
+    }
+    ConfirmSheet(
+        title = stringResource(R.string.buddy_cancel_title),
+        message = message,
+        confirmLabel = stringResource(R.string.buddy_cancel_request),
+        onConfirm = {
+            // Close synchronously, before the coroutine runs: onDismiss
+            // clears the parent's cancelTarget, so the sheet is gone
+            // even if the coroutine hangs or is cancelled — it must not
+            // stay open with a permanently disabled Confirm. onDone /
+            // onError still run afterwards to report the outcome.
+            onDismiss()
+            scope.launch {
+                try {
+                    when (features.cancelRequestDetailed(request.id, context)) {
+                        CancelRequestResult.CANCELLED -> onDone()
+                        CancelRequestResult.NOT_FOUND -> onError("not_found")
+                        CancelRequestResult.ALREADY_TERMINAL -> onError("already_terminal")
+                        CancelRequestResult.ALREADY_COMPLETED -> onError("already_completed")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onError("failed")
+                }
+            }
+        },
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -496,15 +949,44 @@ private fun AcceptedRequestCard(
 ) {
     val features = AppContainer.features
     var accepter by remember { mutableStateOf<WalkerEntity?>(null) }
+    // Localised fallback: a raw walker id ("sara") or a blank name must
+    // never reach "Accepted by…" / "Start the walk with…".
+    val fallbackName = stringResource(R.string.chat_walker_fallback)
+    var loadFailed by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf(false) }
-    LaunchedEffect(request.acceptedBy) {
-        accepter = request.acceptedBy?.let { features.getWalker(it) }
+    var bannerNonce by remember { mutableStateOf(0L) }
+    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
+    LaunchedEffect(actionError, bannerNonce) {
+        if (actionError) { delay(8000); actionError = false }
     }
-    val name = accepter?.name ?: request.acceptedBy ?: ""
-    // Suggested meeting points: seeded routes in the request area, else any routes.
+    LaunchedEffect(request.acceptedBy) {
+        // Guarded: a Room throw must surface as a visible error, never
+        // propagate out of LaunchedEffect and crash the app.
+        try {
+            accepter = request.acceptedBy?.let { features.getWalker(it) }
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+    val name = accepter?.name?.takeIf { it.isNotBlank() } ?: fallbackName
+    // Suggested meeting points: request.area is the profile CITY ("Giza")
+    // while routes are stored by DISTRICT ("Zamalek"/"Dokki"/"Haram"), so
+    // match through the district→city map — never a raw area equality
+    // that matches nothing. When no route is in the area, nearby routes
+    // are shown only under an explicit "suggestions (outside your area)"
+    // label, never presented as "your meeting point".
     val meetingPoints = remember(routes, request.area) {
-        val inArea = routes.filter { it.area == request.area }
-        (if (inArea.isNotEmpty()) inArea else routes).take(3)
+        routes.filter { cityForDistrict(it.area) == cityForDistrict(request.area) }.take(3)
+    }
+    val suggestedRoutes = remember(routes, request.area, meetingPoints) {
+        if (meetingPoints.isEmpty()) {
+            routes.filter { cityForDistrict(it.area) != cityForDistrict(request.area) }.take(3)
+        } else {
+            emptyList()
+        }
     }
 
     Card(
@@ -519,7 +1001,21 @@ private fun AcceptedRequestCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text("${request.date} ${request.time} · ${request.area}")
+            Text("${formatDisplayDate(request.date, arabic)} · ${formatDisplayTime(request.time, arabic)} · ${request.area}")
+            if (loadFailed) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.buddy_load_error))
+            }
+            if (request.kind == RequestKind.PLANNED.name) {
+                // The 45-minute default (and any chosen duration) is a real
+                // commitment — shown on the card, never hidden.
+                Text(
+                    text = "${stringResource(R.string.buddy_schedule_duration)}: ${
+                        stringResource(R.string.buddy_duration_min, formatNum(request.durationMin, arabic))
+                    }",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             if (meetingPoints.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -530,12 +1026,32 @@ private fun AcceptedRequestCard(
                 meetingPoints.forEach { route ->
                     Text("• ${route.name} (${formatKm(route.distanceKm, arabic)} km)")
                 }
+            } else if (suggestedRoutes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.buddy_meeting_suggestions),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                suggestedRoutes.forEach { route ->
+                    Text("• ${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                }
+            } else {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.buddy_no_meeting_points),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val id = request.acceptedBy
-                    if (id != null) onMessage(id, name) else actionError = true
+                    if (id != null) onMessage(id, name) else {
+                        actionError = true
+                        touchBanners()
+                    }
                 }) { Text(stringResource(R.string.buddy_message)) }
                 OutlinedButton(onClick = onCancel) {
                     Text(stringResource(R.string.buddy_cancel_request))
@@ -545,7 +1061,10 @@ private fun AcceptedRequestCard(
             Button(
                 onClick = {
                     val id = request.acceptedBy
-                    if (id != null) onStartWalk(id) else actionError = true
+                    if (id != null) onStartWalk(id) else {
+                        actionError = true
+                        touchBanners()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -554,6 +1073,203 @@ private fun AcceptedRequestCard(
             if (actionError) {
                 Spacer(modifier = Modifier.height(8.dp))
                 ErrorText(stringResource(R.string.dt2_buddy_action_error))
+            }
+        }
+    }
+}
+
+/** Done state for a finished Buddy walk: no Start button, rateable. */
+@Composable
+private fun CompletedRequestCard(
+    request: WalkRequestEntity,
+    arabic: Boolean
+) {
+    val features = AppContainer.features
+    val scope = rememberCoroutineScope()
+    var walker by remember { mutableStateOf<WalkerEntity?>(null) }
+    var walk by remember { mutableStateOf<WalkEntity?>(null) }
+    // Localised fallback: a raw walker id or a blank name must never
+    // reach "You finished this walk with…" / "Rate …".
+    val fallbackName = stringResource(R.string.chat_walker_fallback)
+    var selectedStars by remember { mutableStateOf(0) }
+    var rated by remember { mutableStateOf(false) }
+    var rateError by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+    // In-flight rating guard: rapid taps on two stars must not fire two
+    // rateWalker calls (the second returns false — already rated — and
+    // used to clear the stars and show an error even though the rating
+    // had succeeded). Saveable: a rotation mid-rating used to re-enable
+    // tapping while the first rating was still in flight.
+    var ratingBusy by rememberSaveable { mutableStateOf(false) }
+    var bannerNonce by remember { mutableStateOf(0L) }
+    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
+    LaunchedEffect(rateError, bannerNonce) {
+        if (rateError) { delay(8000); rateError = false }
+    }
+    // Same rotation story as QuickTab `sending` / ScheduledTab
+    // `publishing`: the old coroutine's finally { ratingBusy = false }
+    // writes to the detached pre-rotation state, so a restored true
+    // would leave the stars disabled forever. Clear it after a grace
+    // period so the button does not stay disabled forever.
+    LaunchedEffect(ratingBusy) {
+        if (ratingBusy) { delay(8000); ratingBusy = false }
+    }
+    // Rotation-mid-rating reconciliation: LaunchedEffect(request.id)
+    // below does not re-run on rotation (this Activity handles config
+    // changes itself), so a rating that landed is otherwise never
+    // reflected. When the card recomposes with a restored ratingBusy,
+    // re-check the DB: if the rating landed, show it and clear the
+    // flag at once. Harmless in the normal path — right after a tap
+    // the rating has not landed yet, so the check is a no-op — and
+    // walker/walk are reloaded here too, since they are plain
+    // (non-saveable) state lost on rotation.
+    LaunchedEffect(ratingBusy) {
+        if (!ratingBusy) return@LaunchedEffect
+        try {
+            val w = walk ?: features.finishedWalkForRequest(request)
+            val wk = walker ?: request.acceptedBy?.let { features.getWalker(it) }
+            if (w != null) walk = w
+            if (wk != null) walker = wk
+            if (w != null && wk != null && features.hasRatedWalk(w.id, wk.id)) {
+                rated = true
+                ratingBusy = false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A failed re-check leaves the flag to the 8 s grace
+            // above; the rating state is re-read on the next refresh.
+        }
+    }
+    LaunchedEffect(request.id) {
+        // Guarded: a Room throw must surface as a visible error, never
+        // propagate out of LaunchedEffect and crash the app.
+        try {
+            walker = request.acceptedBy?.let { features.getWalker(it) }
+            walk = features.finishedWalkForRequest(request)
+            rated = if (walk != null && walker != null) {
+                features.hasRatedWalk(walk!!.id, walker!!.id)
+            } else false
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+    val name = walker?.name?.takeIf { it.isNotBlank() } ?: fallbackName
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.buddy_walk_done),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(stringResource(R.string.buddy_walk_done_with, name))
+            Text(
+                "${formatDisplayDate(request.date, arabic)} · ${formatDisplayTime(request.time, arabic)} · ${request.area}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (loadFailed) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.buddy_load_error))
+            }
+            val w = walk
+            val wk = walker
+            if (w != null && wk != null && !rated) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.buddy_rate_title, name),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (1..5).forEach { star ->
+                        IconButton(
+                            onClick = {
+                                if (ratingBusy) return@IconButton
+                                ratingBusy = true
+                                selectedStars = star
+                                scope.launch {
+                                    try {
+                                        val ok = features.rateWalker(wk.id, w.id, star)
+                                        if (ok) {
+                                            rated = true
+                                            rateError = false
+                                        } else {
+                                            // False can mean the first tap
+                                            // already rated this walk (a
+                                            // lost race): verify before
+                                            // reporting failure — an
+                                            // already-rated walk is a
+                                            // success, not an error, and
+                                            // must not clear the stars.
+                                            // Cancellation is not "not
+                                            // rated": it propagates.
+                                            val alreadyRated = try {
+                                                features.hasRatedWalk(w.id, wk.id)
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                false
+                                            }
+                                            if (alreadyRated) {
+                                                rated = true
+                                                rateError = false
+                                            } else {
+                                                selectedStars = 0
+                                                rateError = true
+                                                touchBanners()
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        // Same re-check as the false path:
+                                        // an insert that succeeded before
+                                        // a later failure (e.g. the
+                                        // average update) must not be
+                                        // reported as a failure with the
+                                        // stars cleared.
+                                        val alreadyRated = try {
+                                            features.hasRatedWalk(w.id, wk.id)
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (_: Exception) {
+                                            false
+                                        }
+                                        if (alreadyRated) {
+                                            rated = true
+                                            rateError = false
+                                        } else {
+                                            selectedStars = 0
+                                            rateError = true
+                                            touchBanners()
+                                        }
+                                    } finally {
+                                        ratingBusy = false
+                                    }
+                                }
+                            },
+                            enabled = !ratingBusy
+                        ) {
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = "$star",
+                                tint = if (star <= selectedStars) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            if (rated) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SuccessText(stringResource(R.string.buddy_rated))
+            }
+            if (rateError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.buddy_rate_error))
             }
         }
     }
@@ -578,7 +1294,7 @@ private fun WalkerCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(walker.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("${walker.area} · ${stringResource(R.string.buddy_distance_away, formatKm(walker.distanceKm, arabic))}")
+            Text("${walker.area} · ${stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))}")
             Text(
                 stringResource(
                     R.string.buddy_total_walked,
@@ -588,10 +1304,14 @@ private fun WalkerCard(
                 style = MaterialTheme.typography.bodySmall
             )
             if (walker.ratingCount > 0) {
+                // Profile locale, never the device locale: format with
+                // Locale.US first, then convert digits for Arabic.
+                val ratingText = "%.1f".format(Locale.US, walker.rating)
+                    .let { if (arabic) toArabicDigits(it) else it }
                 Text(
                     stringResource(
                         R.string.buddy_rating,
-                        "%.1f".format(walker.rating),
+                        ratingText,
                         formatNum(walker.ratingCount, arabic)
                     ),
                     style = MaterialTheme.typography.bodySmall
@@ -626,11 +1346,23 @@ private fun WalkerCard(
 
 // ------------------------------------------------------------------ Scheduled tab
 
-/** A plain, non-clickable tag for achievements and badges. */
+/** A plain, non-clickable tag for achievements and badges. Seed tags are
+ * stored in English, so known ones are localised; anything unknown is
+ * shown as stored rather than dropped. */
 @Composable
 private fun DisplayTag(text: String) {
+    val localized = when (text) {
+        "30-day streak", "streak-30" -> stringResource(R.string.tag_30_day_streak)
+        "14-day streak", "streak-14" -> stringResource(R.string.tag_14_day_streak)
+        "7-day streak", "streak-7" -> stringResource(R.string.tag_7_day_streak)
+        "500 km walked", "km-500" -> stringResource(R.string.tag_500_km)
+        "250 km walked", "km-250" -> stringResource(R.string.tag_250_km)
+        "100 walks", "walks-100" -> stringResource(R.string.tag_100_walks)
+        "50 walks", "walks-50" -> stringResource(R.string.tag_50_walks)
+        else -> text
+    }
     Text(
-        text = text,
+        text = localized,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
@@ -653,16 +1385,79 @@ private fun ScheduledTab(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var date by remember { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
-    var time by remember { mutableStateOf("18:00") }
-    var durationMin by remember { mutableStateOf(45) }
-    var publishing by remember { mutableStateOf(false) }
-    var publishResult by remember { mutableStateOf("") }
-    var cancelTarget by remember { mutableStateOf<WalkRequestEntity?>(null) }
-    var cancelError by remember { mutableStateOf(false) }
+    var date by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
+    var time by rememberSaveable { mutableStateOf("18:00") }
+    var durationMin by rememberSaveable { mutableStateOf(45) }
+    var rangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
+    var publishing by rememberSaveable { mutableStateOf(false) }
+    // Start time of the current publish, for the stale-clear
+    // reconciliation below — same story as QuickTab's sendStartedAt.
+    var publishStartedAt by rememberSaveable { mutableStateOf(0L) }
+    var publishResult by rememberSaveable { mutableStateOf("") }
+    // Saveable id (not the entity): rotation must not silently dismiss an
+    // open confirm sheet. Resolved against the live list below.
+    var cancelTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
+    var cancelError by remember { mutableStateOf("") }
+    // Banner nonce: see BuddyScreen — same value twice must restart the
+    // 8 s auto-clear timer.
+    var bannerNonce by remember { mutableStateOf(0L) }
+    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
+
+    LaunchedEffect(publishResult, bannerNonce) {
+        if (publishResult.isNotEmpty()) { delay(8000); publishResult = "" }
+    }
+    LaunchedEffect(cancelError, bannerNonce) {
+        if (cancelError.isNotBlank()) { delay(8000); cancelError = "" }
+    }
+    // Same rotation story as the Quick tab's `sending`: this tab's scope
+    // dies on rotation, so a publish in flight never completes its
+    // callback here — the live requests Flow still shows the inserted
+    // row. The restored flag is only ever stale: clear it after a grace
+    // period so the button does not stay disabled forever. The callback
+    // clears it first in the normal path.
+    // The clear is NOT silent: first re-read the live requests — a
+    // PLANNED row created since this publish started proves it landed,
+    // so the flag just clears and the row speaks for itself. No such
+    // row means the publish never resolved: show the publish error
+    // instead of leaving the user wondering why nothing happened. The
+    // re-read must be live (features.requestsFlow().first()): the
+    // `requests` parameter is a snapshot captured when this effect
+    // launched. A failed re-read counts as not landed. (A re-tap after
+    // the clear is caught by createPlanned's DUPLICATE check, so no
+    // second booking can be inserted.)
+    LaunchedEffect(publishing) {
+        if (publishing) {
+            delay(8000)
+            if (!publishing) return@LaunchedEffect
+            val landed = try {
+                publishStartedAt > 0L && features.requestsFlow().first().any {
+                    it.kind == RequestKind.PLANNED.name &&
+                        it.createdAt >= publishStartedAt &&
+                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!landed) {
+                publishResult = "failed"
+                touchBanners()
+            }
+            publishing = false
+        }
+    }
 
     val openPlanned = requests.filter { it.status == RequestStatus.OPEN.name }
     val acceptedPlanned = requests.filter { it.status == RequestStatus.ACCEPTED.name }
+    val completedPlanned = requests.filter { it.status == RequestStatus.COMPLETED.name }
+    // Past-requests archive, same as the Quick tab: user cancellations
+    // plus auto-expired requests, with an "Expired" label on expired ones.
+    val archived = requests.filter {
+        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name
+    }
+    var archiveExpanded by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -684,12 +1479,12 @@ private fun ScheduledTab(
                         OutlinedButton(onClick = {
                             showDatePicker(context, date) { date = it }
                         }) {
-                            Text("${stringResource(R.string.buddy_schedule_date)}: $date")
+                            Text("${stringResource(R.string.buddy_schedule_date)}: ${formatDisplayDate(date, arabic)}")
                         }
                         OutlinedButton(onClick = {
                             showTimePicker(context, time) { time = it }
                         }) {
-                            Text("${stringResource(R.string.buddy_schedule_time)}: $time")
+                            Text("${stringResource(R.string.buddy_schedule_time)}: ${formatDisplayTime(time, arabic)}")
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -699,25 +1494,55 @@ private fun ScheduledTab(
                             FilterChip(
                                 selected = durationMin == mins,
                                 onClick = { durationMin = mins },
-                                label = { Text(formatNum(mins, arabic)) }
+                                label = {
+                                    Text(stringResource(R.string.buddy_duration_min, formatNum(mins, arabic)))
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(stringResource(R.string.buddy_range_approx))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Constants.WALK_NOW_RANGES.forEach { km ->
+                            FilterChip(
+                                selected = rangeKm == km,
+                                onClick = { rangeKm = km },
+                                label = {
+                                    Text(stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)))
+                                }
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
+                            // Synchronous check-and-set, before launching:
+                            // setting the flag inside the coroutine let
+                            // two taps in the same frame both launch. A
+                            // re-tap after the 8 s stale-clear is caught
+                            // by createPlanned's DUPLICATE check.
+                            if (publishing) return@Button
+                            publishing = true
+                            publishStartedAt = System.currentTimeMillis()
+                            publishResult = ""
                             scope.launch {
-                                publishing = true
-                                publishResult = ""
                                 try {
-                                    val req = features.createPlanned(date, time, durationMin)
-                                    PlannedAcceptWorker.enqueue(context, req.id)
+                                    features.createPlanned(date, time, durationMin, rangeKm, context)
                                     publishResult = "ok"
                                     onRefresh()
+                                } catch (e: IllegalArgumentException) {
+                                    publishResult = when (e.message) {
+                                        "PAST_DATE" -> "past"
+                                        "DUPLICATE" -> "duplicate"
+                                        else -> "failed"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     publishResult = "failed"
                                 } finally {
                                     publishing = false
+                                    touchBanners()
                                 }
                             }
                         },
@@ -730,12 +1555,14 @@ private fun ScheduledTab(
                         )
                     }
                     if (publishResult == "ok") SuccessText(stringResource(R.string.buddy_published))
+                    if (publishResult == "past") ErrorText(stringResource(R.string.buddy_past_date))
+                    if (publishResult == "duplicate") ErrorText(stringResource(R.string.buddy_duplicate))
                     if (publishResult == "failed") ErrorText(stringResource(R.string.buddy_publish_error))
                 }
             }
         }
 
-        if (acceptedPlanned.isNotEmpty() || openPlanned.isNotEmpty()) {
+        if (acceptedPlanned.isNotEmpty() || openPlanned.isNotEmpty() || completedPlanned.isNotEmpty()) {
             item {
                 Text(
                     text = stringResource(R.string.buddy_scheduled_list),
@@ -744,30 +1571,100 @@ private fun ScheduledTab(
                 )
             }
         }
-        if (cancelError) {
-            item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
+        if (cancelError.isNotBlank()) {
+            item {
+                ErrorText(
+                    when (cancelError) {
+                        "not_found" -> stringResource(R.string.buddy_cancel_not_found)
+                        "already_terminal" -> stringResource(R.string.buddy_cancel_already_terminal)
+                        "already_completed" -> stringResource(R.string.buddy_cancel_already_completed)
+                        else -> stringResource(R.string.dt2_buddy_cancel_error)
+                    }
+                )
+            }
         }
         // Accepted scheduled walks get the same Message / Start / Cancel
         // panel as accepted Walk Now requests — previously they only had
         // Cancel, so an accepted walk was a dead end.
-        items(acceptedPlanned) { req ->
+        items(acceptedPlanned, key = { it.id }) { req ->
             AcceptedRequestCard(
                 request = req,
                 arabic = arabic,
                 routes = routes,
                 onMessage = { walkerId, name -> onOpenChat(walkerId, false, name) },
                 onStartWalk = { walkerId -> onStartBuddyWalk(walkerId, req.id) },
-                onCancel = { cancelTarget = req }
+                onCancel = { cancelTargetId = req.id }
             )
         }
-        items(openPlanned) { req ->
+        if (completedPlanned.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.buddy_done_list),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(completedPlanned, key = { it.id }) { req ->
+                CompletedRequestCard(request = req, arabic = arabic)
+            }
+        }
+        items(openPlanned, key = { it.id }) { req ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("${req.date} ${req.time} · ${req.area}", fontWeight = FontWeight.Bold)
+                    Text(
+                        "${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        stringResource(R.string.buddy_duration_min, formatNum(req.durationMin, arabic)),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Text(stringResource(R.string.buddy_waiting))
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = { cancelTarget = req }) {
+                    OutlinedButton(onClick = { cancelTargetId = req.id }) {
                         Text(stringResource(R.string.buddy_cancel_request))
+                    }
+                }
+            }
+        }
+
+        // Past-requests archive (cancelled + expired, collapsed) — same
+        // section as the Quick tab. Capped at the latest 50 with a note
+        // when there are more.
+        if (archived.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.buddy_archive_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { archiveExpanded = !archiveExpanded }) {
+                                Icon(
+                                    if (archiveExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null
+                                )
+                            }
+                        }
+                        if (archiveExpanded) {
+                            archived.take(50).forEach { req ->
+                                // Expired rows are labelled so they are not
+                                // confused with user-cancelled ones.
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                    " · ${stringResource(R.string.ch_expired)}"
+                                } else ""
+                                Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}$statusLabel")
+                            }
+                            if (archived.size > 50) {
+                                Text(stringResource(R.string.buddy_archive_more, formatNum(50, arabic)))
+                            }
+                        }
                     }
                 }
             }
@@ -775,29 +1672,46 @@ private fun ScheduledTab(
     }
 
     cancelTarget?.let { req ->
-        ConfirmSheet(
-            title = stringResource(R.string.buddy_cancel_title),
-            message = stringResource(R.string.buddy_cancel_message),
-            confirmLabel = stringResource(R.string.buddy_cancel_request),
-            onConfirm = {
-                scope.launch {
-                    try {
-                        features.cancelRequest(req.id)
-                        cancelError = false
-                        cancelTarget = null
-                        onRefresh()
-                    } catch (e: Exception) {
-                        cancelTarget = null
-                        cancelError = true
-                    }
-                }
-            },
-            onDismiss = { cancelTarget = null }
+        CancelConfirmSheet(
+            request = req,
+            arabic = arabic,
+            scope = scope,
+            onDismiss = { cancelTargetId = null },
+            onDone = { cancelTargetId = null; cancelError = ""; onRefresh() },
+            onError = { cancelTargetId = null; cancelError = it; touchBanners() }
         )
     }
 }
 
 // ------------------------------------------------------------------ pickers
+
+/** Districts belong to a city; request.area is the profile city, while
+ * routes and walkers are stored by district. Dokki, Haram,
+ * Mohandessin, Agouza and Imbaba are in Giza, Zamalek, Shubra and
+ * Mokattam are in Cairo; Fifth Settlement / Tagamoa, Rehab and Madinaty
+ * are New Cairo (mapped to Cairo, like "new cairo" itself), as are the
+ * new cities Obour and Shorouk. An unknown area maps to itself, so it
+ * only ever matches itself — never a wrong city. Matching is
+ * case-insensitive and accepts the Arabic names the onboarding hint
+ * suggests (e.g. "الجيزة"), plus common unmapped districts (Faisal →
+ * Giza, Maadi → Cairo). This only normalises for comparison — the
+ * stored profile city is never rewritten. */
+private fun cityForDistrict(area: String): String = when (area.trim().lowercase(Locale.ROOT)) {
+    "dokki", "haram", "giza", "faisal", "mohandessin", "mohandeseen", "el mohandessin",
+    "mohandessin district", "agouza", "imbaba", "6th october", "6th of october", "6 october",
+    "october", "6th october city", "6th of october city", "6 october city", "october city",
+    "zayed", "sheikh zayed", "sheikh zayed city", "zayed city", "الدقي", "الهرم", "الجيزة", "فيصل", "مهندسين",
+    "المهندسين", "العجوزة", "إمبابة", "امبابة",
+    "٦ أكتوبر", "6 أكتوبر", "مدينة 6 أكتوبر", "مدينة ٦ أكتوبر", "أكتوبر", "الشيخ زايد", "مدينة الشيخ زايد" -> "Giza"
+    "zamalek", "cairo", "maadi", "nasr city", "heliopolis", "new cairo", "new cairo city",
+    "shubra", "el shubra", "mokattam", "muqattam", "el mokattam",
+    "fifth settlement", "tagamoa", "el tagamoa", "al tagamoa",
+    "obour", "el obour", "shorouk", "el shorouk", "madinaty", "rehab", "el rehab",
+    "الزمالك", "القاهرة", "المعادي", "مدينة نصر", "مصر الجديدة",
+    "القاهرة الجديدة", "شبرا", "المقطم", "التجمع", "التجمع الخامس",
+    "العبور", "مدينة العبور", "الشروق", "مدينة الشروق", "مدينتي", "الرحاب" -> "Cairo"
+    else -> area.trim().lowercase(Locale.ROOT)
+}
 
 private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
     val parts = current.split("-")

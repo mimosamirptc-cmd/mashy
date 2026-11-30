@@ -7,11 +7,15 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.R
+import com.mashy.walkers.ui.formatNum
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,24 +42,40 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) :
             val today = repository.today()
             if (today.steps < today.goal) {
                 val arabic = profile.language == "ar"
-                val title = if (arabic) "لسه فاضل ${today.goal - today.steps} خطوة" else "Still ${today.goal - today.steps} steps to go"
-                val body = if (arabic) {
-                    "وصلت ${today.steps} من هدف ${today.goal} خطوة النهاردة — تمشية قصيرة تكمل يومك."
-                } else {
-                    "You are at ${today.steps} of your ${today.goal}-step goal today — a short walk finishes the day."
-                }
+                val remaining = today.goal - today.steps
+                // Profile locale, not the device locale: this worker has
+                // no activity, so the Activity-only locale never reaches
+                // it — resolve the strings from a locale-wrapped context.
+                val ctx = Notifications.localizedContext(applicationContext, profile.language)
+                val title = ctx.getString(
+                    R.string.notif_reminder_title, formatNum(remaining, arabic)
+                )
+                val body = ctx.getString(
+                    R.string.notif_reminder_body,
+                    formatNum(today.steps, arabic), formatNum(today.goal, arabic)
+                )
+                // showAndStore stores the in-app row first, then posts the
+                // system notification unless muted (mute switches are read
+                // inside Notifications). A false return means the system
+                // post was refused or muted — the stored row is the visible
+                // fallback, so there is nothing silent left to lose.
                 Notifications.showAndStore(
-                    applicationContext, Notifications.NOTIF_REMINDER_ID, "reminder", title, body
+                    ctx, Notifications.NOTIF_REMINDER_ID, "reminder", title, body
                 )
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            Result.retry()
+            // Capped retries: an end-of-day reminder that keeps failing
+            // must fail visibly instead of retrying forever.
+            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
         }
     }
 
     companion object {
         const val UNIQUE_NAME = "mashy_end_of_day_reminder"
+        private const val MAX_ATTEMPTS = 3
     }
 }
 
@@ -70,25 +90,48 @@ object ReminderScheduler {
      */
     fun schedule(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
-            AppContainer.init(context)
-            val reminderTime = try {
-                AppContainer.repository.getProfile().reminderTime
-            } catch (_: Exception) {
-                "20:00"
+            // The enqueue runs async, so MainActivity's try/catch around
+            // schedule() cannot cover it: a WorkManager throw (e.g. not
+            // initialised) used to be uncaught in this scope and crash
+            // the process. Swallow/log it here instead — a missed reminder
+            // enrolment must never crash the app. Same exposure via
+            // BootReceiver, which also calls schedule().
+            try {
+                AppContainer.init(context)
+                val reminderTime = try {
+                    AppContainer.repository.getProfile().reminderTime
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    "20:00"
+                }
+                val delay = delayUntilNextReminder(reminderTime)
+                val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
+                    .setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+                    .addTag("reminder")
+                    .build()
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    ReminderWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.UPDATE, request
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ReminderScheduler", "Failed to schedule daily reminder", e)
             }
-            val delay = delayUntilNextReminder(reminderTime)
-            val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
-                .setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
-                .addTag("reminder")
-                .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                ReminderWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.UPDATE, request
-            )
         }
     }
 
     fun cancel(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(ReminderWorker.UNIQUE_NAME)
+        // Guarded like schedule(): WorkManager.getInstance can throw (e.g.
+        // not yet initialised). Currently no callers, so latent until one
+        // is added — a cancel that throws must not crash the caller.
+        try {
+            WorkManager.getInstance(context).cancelUniqueWork(ReminderWorker.UNIQUE_NAME)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("ReminderScheduler", "Failed to cancel daily reminder", e)
+        }
     }
 
     /** Delay until the next occurrence of the given reminder time (HH:mm). */

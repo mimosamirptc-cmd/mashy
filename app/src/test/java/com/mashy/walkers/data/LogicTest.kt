@@ -13,7 +13,7 @@ class StreakTest {
     @Test
     fun `perfect 30 days gives streak 30`() {
         val days = (1..30).map { day("2026-11-%02d".format(it), true) }
-        val r = Streak.simulate(days, 1, "2026-11")
+        val r = Streak.simulate(days, 1)
         assertEquals(30, r.currentStreak)
         assertEquals(30, r.longestStreak)
     }
@@ -28,7 +28,7 @@ class StreakTest {
             days += d to (d.dayOfMonth != 15)
             d = d.plusDays(1)
         }
-        val r = Streak.simulate(days, 1, "2026-08")
+        val r = Streak.simulate(days, 1)
         assertEquals(120, r.currentStreak)
         assertEquals(120, r.longestStreak)
         assertEquals(1, r.freezesLeft) // start 1 + 4 grants - 4 consumed
@@ -36,11 +36,11 @@ class StreakTest {
 
     @Test
     fun `missed day with no freeze breaks the streak`() {
-        // One freeze is granted for November (see the startMonth grant rule),
+        // One freeze is granted for November (see the monthly grant in simulate),
         // so the first missed day is covered by it; the second missed day
         // finds no freeze left and breaks the streak.
         val days = (1..10).map { day("2026-11-%02d".format(it), it != 5 && it != 8) }
-        val r = Streak.simulate(days, 0, "2026-11")
+        val r = Streak.simulate(days, 0)
         // Days 1-5 streak 5 (day 5 freeze-covered), days 6-7 streak 7,
         // day 8 missed with no freeze -> break, days 9-10 streak 2.
         assertEquals(2, r.currentStreak)
@@ -50,7 +50,7 @@ class StreakTest {
     @Test
     fun `missed days before any streak do not consume freezes`() {
         val days = listOf(day("2026-11-01", false), day("2026-11-02", true), day("2026-11-03", true))
-        val r = Streak.simulate(days, 1, "2026-11")
+        val r = Streak.simulate(days, 1)
         assertEquals(2, r.currentStreak)
         assertEquals(2, r.freezesLeft)
     }
@@ -70,9 +70,9 @@ class LevelsTest {
     fun `badges generate endlessly past fixed tiers`() {
         val badges = Levels.badgesFor(totalKm = 40_000.0, bestStreakDays = 1600, currentStreakDays = 1600, totalWalks = 800)
         val ids = badges.map { it.id }
-        assertTrue(ids.contains("g-km-37500"))
-        assertTrue(ids.contains("g-streak-1500"))
-        assertTrue(ids.contains("g-walks-750"))
+        assertTrue(ids.contains("km-37500"))
+        assertTrue(ids.contains("streak-1500"))
+        assertTrue(ids.contains("walks-750"))
     }
 
     @Test

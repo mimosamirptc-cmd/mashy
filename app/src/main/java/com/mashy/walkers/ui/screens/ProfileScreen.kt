@@ -1,9 +1,19 @@
 package com.mashy.walkers.ui.screens
 
+import android.app.DatePickerDialog
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,10 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,47 +41,73 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.health.connect.client.HealthConnectClient
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.data.InvalidBackupException
 import com.mashy.walkers.data.Levels
+import com.mashy.walkers.data.NoAutoBackupException
+import com.mashy.walkers.data.ProfileEntity
 import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
+import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.formatDisplayDate
+import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.TextStyle
 import java.util.Locale
 
 private const val HISTORY_PAGE = 20
 
 /**
- * Profile, in this order: header (level + progress from lifetime km),
+ * Profile, in this order: header (avatar, level + progress from lifetime km),
  * badges grid, walk history (paginated, delete with confirm sheet),
  * settings (language, goal presets + slider, weight), Step source,
  * trusted contacts (+ SOS drill), notification preferences, block list,
@@ -82,6 +122,7 @@ fun ProfileScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
 
     val profile by repository.profileFlow().collectAsState(initial = null)
+    val todayRow by repository.todayFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
     val contacts by features.contactsFlow().collectAsState(initial = emptyList())
     val walkers by features.walkersFlow().collectAsState(initial = emptyList())
@@ -97,7 +138,7 @@ fun ProfileScreen(navController: NavController) {
     LaunchedEffect(statsVersion) {
         val rows = repository.daysInRange("2000-01-01", Dates.today())
         lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
-        totalWalks = repository.walksPage(10_000, 0).size
+        totalWalks = repository.totalWalks()
         val streak = repository.computeStreak()
         streakNow = streak.currentStreak
         streakLongest = streak.longestStreak
@@ -107,45 +148,304 @@ fun ProfileScreen(navController: NavController) {
     // ---- walk history (paginated) ---------------------------------------------
     var history by remember { mutableStateOf<List<WalkEntity>>(emptyList()) }
     var historyOffset by remember { mutableIntStateOf(0) }
-    var historyHasMore by remember { mutableStateOf(true) }
+    var historyHasMore by remember { mutableStateOf(false) }
     var historyLoading by remember { mutableStateOf(false) }
+    // Load generation token (same as HistoryScreen.load): each load
+    // captures the generation it started under; only the current
+    // generation may write its result or clear `historyLoading`. A
+    // reset load arriving while a page is in flight is NOT dropped —
+    // it is remembered in historyResetPending and re-run when the
+    // in-flight load finishes, so the in-flight page (fetched before a
+    // delete) cannot append pre-delete rows and resurrect the walk.
+    var historyLoadGen by remember { mutableIntStateOf(0) }
+    var historyResetPending by remember { mutableStateOf(false) }
     var deleteWalk by remember { mutableStateOf<WalkEntity?>(null) }
+    // Synchronous guard for the delete-walk confirm sheet: the sheet's
+    // onConfirm launches the delete in a coroutine and dismisses the
+    // sheet, so a double-tap before recomposition would otherwise run
+    // deleteWalk() twice — the second run returns false and shows a
+    // false delete-error. Set synchronously in onConfirm, cleared when
+    // the delete coroutine finishes.
+    var deleteWalkBusy by remember { mutableStateOf(false) }
     var historyStatus by remember { mutableStateOf<Int?>(null) }
     var historyLoadError by remember { mutableStateOf(false) }
+    // Generation counter for the history banner: the ~8 s auto-clear
+    // timer below is keyed on this, not on the res id — deleting two
+    // walks < 8 s apart sets the same res id twice, and keying on the
+    // id left the banner clearing 8 s after the FIRST delete instead
+    // of the second. Every set goes through setHistoryStatus().
+    var historyStatusGen by remember { mutableIntStateOf(0) }
+    fun setHistoryStatus(res: Int?) {
+        historyStatus = res
+        historyStatusGen += 1
+    }
 
-    fun loadHistory(reset: Boolean) {
+    fun loadHistory(reset: Boolean, clearBanner: Boolean = true) {
+        // A reset load starts from a clean slate, including any stale
+        // "Walk deleted" banner from an earlier delete: it is cleared
+        // here, synchronously, before the new load runs. (The delete
+        // confirm sets its banner AFTER calling this, so its own message
+        // is not erased by its own reload.) The pending re-run in the
+        // finally below passes clearBanner = false: it runs AFTER the
+        // delete set its banner, and clearing there would erase the
+        // just-set "Walk deleted" confirmation.
+        if (reset && clearBanner) historyStatus = null
+        // Busy guard (same as HistoryScreen.load): set synchronously here
+        // (not inside the coroutine) so a second tap before recomposition
+        // sees it — otherwise both loads read the same historyOffset and
+        // append the same page twice. Covers the reset loads fired after
+        // delete/import/undo/clear too, since they all call this function.
+        // A reset dropped here is remembered, not lost: it re-runs when
+        // the in-flight load finishes (see finally below).
+        if (historyLoading) {
+            if (reset) historyResetPending = true
+            return
+        }
+        historyLoading = true
+        val gen = historyLoadGen + 1
+        historyLoadGen = gen
         scope.launch {
-            historyLoading = true
             try {
                 val offset = if (reset) 0 else historyOffset
-                val page = repository.walksPage(HISTORY_PAGE, offset)
-                history = if (reset) page else history + page
-                historyOffset = offset + page.size
-                historyHasMore = page.size == HISTORY_PAGE
-                historyLoadError = false
+                // Fetch one row past the page (HISTORY_PAGE + 1): hasMore
+                // is true only when a further row actually exists, so the
+                // Load-more button never appears for an exact multiple of
+                // HISTORY_PAGE and can never be a dead tap.
+                val fetched = repository.walksPage(HISTORY_PAGE + 1, offset)
+                val page = fetched.take(HISTORY_PAGE)
+                // Generation guard: a stale load must not write anything —
+                // its rows predate a delete (or a newer load) and would
+                // resurrect a deleted walk on screen.
+                if (historyLoadGen == gen) {
+                    history = if (reset) page else history + page
+                    // Offset is derived from the list just written, atomically
+                    // with it: if a delete landed between the fetch and this
+                    // write, the offset still matches the list on screen, so
+                    // the next page neither skips nor re-fetches a row.
+                    historyOffset = history.size
+                    historyHasMore = fetched.size > HISTORY_PAGE
+                    historyLoadError = false
+                }
             } catch (e: Exception) {
-                historyLoadError = true
+                if (historyLoadGen == gen) historyLoadError = true
             } finally {
-                historyLoading = false
+                // Only the current generation may clear the guard: a
+                // stale load's finally must not clear `historyLoading`
+                // while a newer load is running. A reset dropped while
+                // this load was in flight re-runs now, fresh.
+                if (historyLoadGen == gen) {
+                    historyLoading = false
+                    if (historyResetPending) {
+                        historyResetPending = false
+                        loadHistory(reset = true, clearBanner = false)
+                    }
+                }
             }
         }
     }
 
     LaunchedEffect(Unit) { loadHistory(reset = true) }
 
+    // "Walk deleted" (or its delete error) must not stay on screen
+    // indefinitely across Load-more, imports and revisits: auto-clear
+    // ~8 s after it is set, like the other banners in the app. Keyed
+    // on the generation counter (see setHistoryStatus): setting the
+    // same message twice restarts the timer.
+    LaunchedEffect(historyStatusGen) {
+        if (historyStatus != null) {
+            delay(8000)
+            historyStatus = null
+        }
+    }
+
     // ---- settings state ---------------------------------------------------------
-    var goalState by remember { mutableIntStateOf(Constants.DEFAULT_GOAL) }
-    var goalSlider by remember { mutableFloatStateOf(Constants.DEFAULT_GOAL.toFloat()) }
-    var weightText by remember { mutableStateOf("") }
-    var settingsSeeded by remember { mutableStateOf(false) }
+    // Draft texts are rememberSaveable: tapping a language chip
+    // persists the language, MainActivity recreates the activity to
+    // apply the locale, and this screen remounts — plain remember
+    // drafts were silently discarded by the re-seed from the DB on
+    // remount. With saveable drafts the typed-but-unsaved text is
+    // still in the fields after the recreation (see the
+    // LaunchedEffect(profile) below, which seeds only empty fields).
+    var nameText by rememberSaveable { mutableStateOf("") }
+    var cityText by rememberSaveable { mutableStateOf("") }
+    var nameCityError by remember { mutableStateOf<Int?>(null) }
+    // Goal drafts are rememberSaveable too (L-26): the slider only saves
+    // on onValueChangeFinished, so plain remember lost a mid-drag value
+    // on rotation. MutableIntState / MutableFloatState have no built-in
+    // saveable saver (they are not MutableState<Int/Float>), so each
+    // gets an explicit Saver — without one the draft is not restored
+    // and saving may throw at rotation time.
+    var goalState by rememberSaveable(
+        saver = Saver<MutableIntState, Int>(
+            save = { it.value },
+            restore = { mutableIntStateOf(it) }
+        )
+    ) { mutableIntStateOf(Constants.DEFAULT_GOAL) }
+    var goalSlider by rememberSaveable(
+        saver = Saver<MutableFloatState, Float>(
+            save = { it.value },
+            restore = { mutableFloatStateOf(it) }
+        )
+    ) { mutableFloatStateOf(Constants.DEFAULT_GOAL.toFloat()) }
+    var weightText by rememberSaveable { mutableStateOf("") }
+    // Saveable too (L-26): after a recreation the seed effect below is
+    // skipped, so it cannot clobber the restored goal/slider drafts
+    // with the stored profile values.
+    var settingsSeeded by rememberSaveable { mutableStateOf(false) }
     var settingsStatus by remember { mutableStateOf<String?>(null) }
+    // Per-section save status: the name/city Save and the weight Save
+    // used to share settingsStatus, so editing both and tapping one
+    // Save reported "Saved" while the other edit was still unsaved.
+    // Each Save now reports only about its own section; settingsStatus
+    // is left for the avatar / goal / language saves below.
+    var nameCityStatus by remember { mutableStateOf<String?>(null) }
+    var weightStatus by remember { mutableStateOf<String?>(null) }
     var weightError by remember { mutableStateOf(false) }
-    val currentProfile = profile
-    if (currentProfile != null && !settingsSeeded) {
+    // Seed the settings fields from a profile object. Used both when the
+    // profile flow first emits AND after an import/undo: re-seeding from
+    // the restored profile directly avoids the race where re-seeding runs
+    // with the still-cached old profile before Room's flow emits the
+    // imported one (stale name/city/goal/weight until revisit).
+    fun seedSettings(p: ProfileEntity) {
         settingsSeeded = true
-        goalState = currentProfile.goal
-        goalSlider = currentProfile.goal.toFloat()
-        weightText = currentProfile.weightKg.toString()
+        nameText = p.name
+        cityText = p.city
+        goalState = p.goal
+        goalSlider = p.goal.toFloat()
+        weightText = p.weightKg.toString()
+    }
+    // Clear ALL save banners at once: the name/city, weight and shared
+    // (avatar / goal / language) statuses used to go stale independently,
+    // so "Saved" could show under two sections at once after a name save
+    // followed by a goal-preset tap. Every save below clears all three
+    // first, then sets only its own.
+    fun clearSaveStatuses() {
+        settingsStatus = null
+        nameCityStatus = null
+        weightStatus = null
+    }
+    // Seeding runs in an effect keyed on the profile flow, not during
+    // composition: mutating five state vars mid-composition only worked
+    // because of the settingsSeeded guard. Re-seeding after import/undo
+    // still goes through the explicit seedSettings(...) calls at those
+    // sites; the guard stays as a belt-and-braces. settingsSeeded is
+    // rememberSaveable (L-26), so after an activity recreation
+    // (language switch / rotation) the effect is skipped and the
+    // restored drafts survive — the goal slider mid-drag included.
+    // The empty-field seeding below is belt-and-braces for a mount
+    // with no restored state, so typed-but-unsaved text is never
+    // overwritten with the stored values. The goal has no "empty"
+    // value, so it seeds from the profile whenever the effect runs.
+    LaunchedEffect(profile) {
+        val p = profile
+        if (p != null && !settingsSeeded) {
+            settingsSeeded = true
+            if (nameText.isEmpty()) nameText = p.name
+            if (cityText.isEmpty()) cityText = p.city
+            if (weightText.isEmpty()) weightText = p.weightKg.toString()
+            goalState = p.goal
+            goalSlider = p.goal.toFloat()
+        }
+    }
+
+    // ---- avatar (H7): photo upload + 6 illustrated avatars -----------------
+    // Pick-generation token: the photo copy runs on IO and takes time,
+    // so a remove-photo or illustrated-avatar tap landing mid-copy
+    // must win — the stale copy must not overwrite it when it lands.
+    // Every pick bumps the token synchronously; the copy applies only
+    // if its token is still current (see the picker callback below).
+    // Removes and illustrated picks bump it too.
+    var avatarPickGen by remember { mutableIntStateOf(0) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        avatarPickGen += 1
+        val pickGen = avatarPickGen
+        scope.launch {
+            try {
+                // Capture the previous profile BEFORE the copy: the copy
+                // runs on IO and takes time, so reading the previous
+                // photo only after it lets two rapid picks interleave —
+                // the first new file is never the `previous` of either
+                // delete and one file is orphaned per rapid re-pick.
+                val previous = repository.getProfile()
+                // GetContent grants are transient: they vanish after a
+                // restart, and takePersistableUriPermission is swallowed
+                // for providers that do not grant it. Copy the image
+                // into app-private storage and store OUR path instead,
+                // so the photo survives restarts.
+                val stored = withContext(Dispatchers.IO) {
+                    copyPickedAvatarToPrivate(context, uri)
+                }
+                // A newer pick (or a remove / illustrated pick) landed
+                // while this copy was in flight: this result is stale.
+                // Drop it instead of overwriting the user's newer
+                // choice, and delete the file this copy just wrote so
+                // it does not orphan in filesDir/avatars/.
+                if (pickGen != avatarPickGen) {
+                    if (stored != null) {
+                        withContext(Dispatchers.IO) {
+                            deletePrivateAvatarFile(context, stored)
+                        }
+                    }
+                    return@launch
+                }
+                if (stored == null) {
+                    // No nearer (avatar-adjacent) status slot exists —
+                    // the shared bottom status is the only display, so
+                    // the failure still reports there, but the other
+                    // two section banners are cleared with it.
+                    clearSaveStatuses()
+                    settingsStatus = "error"
+                    return@launch
+                }
+                // Keep avatarIndex: the photo wins in display, and the
+                // illustrated avatar stays the fallback when the photo is
+                // removed later (resetting it to -1 left only the initial
+                // letter). Delete the previous private avatar file
+                // BEFORE saving the new one (L-28), so re-picks do not
+                // leak a file per pick under filesDir/avatars/ and a
+                // crash cannot leave the DB updated with the old file
+                // still present.
+                // File I/O off Main (canonicalPath + delete), like the
+                // copy above.
+                withContext(Dispatchers.IO) {
+                    deletePrivateAvatarFile(context, previous.avatarUri)
+                }
+                repository.updateProfileAtomically { it.copy(avatarUri = stored) }
+                clearSaveStatuses()
+                settingsStatus = "saved"
+            } catch (_: Exception) {
+                clearSaveStatuses()
+                settingsStatus = "error"
+            }
+        }
+    }
+
+    fun pickIllustratedAvatar(index: Int) {
+        // Invalidate any photo copy still in flight: the illustrated
+        // choice must not be overwritten when that copy lands.
+        avatarPickGen += 1
+        scope.launch {
+            try {
+                // The previous photo file is about to become
+                // unreferenced: delete it (round 10) BEFORE the save
+                // (L-28) instead of orphaning a full-resolution copy
+                // under filesDir/avatars/ on every switch — a crash
+                // after the save would otherwise leave it behind.
+                val previous = repository.getProfile()
+                withContext(Dispatchers.IO) {
+                    deletePrivateAvatarFile(context, previous.avatarUri)
+                }
+                repository.updateProfileAtomically { it.copy(avatarIndex = index, avatarUri = null) }
+                clearSaveStatuses()
+                settingsStatus = "saved"
+            } catch (_: Exception) {
+                clearSaveStatuses()
+                settingsStatus = "error"
+            }
+        }
     }
 
     fun saveGoal(newGoal: Int) {
@@ -153,42 +453,83 @@ fun ProfileScreen(navController: NavController) {
         goalSlider = newGoal.toFloat()
         scope.launch {
             try {
-                val p = repository.getProfile()
-                repository.updateProfile(p.copy(goal = newGoal))
+                repository.updateProfileAtomically { it.copy(goal = newGoal) }
+                clearSaveStatuses()
                 settingsStatus = "saved"
             } catch (e: Exception) {
+                clearSaveStatuses()
                 settingsStatus = "error"
             }
         }
     }
 
     // ---- step source -------------------------------------------------------------
-    var selectedApp by remember { mutableStateOf<String?>(null) }
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
+    // Sticky "failed" from a blocked replace-confirm (L-23): the
+    // replace sheet sets syncStatus = "failed" while a sync is in
+    // flight, and the in-flight sync's own completion must not
+    // overwrite it — the failed replace stays until the user retries
+    // (connectApp / syncNow clear this on entry) or dismisses it
+    // (disconnect clears it). Plain remember like syncStatus itself.
+    var replaceFailedSticky by remember { mutableStateOf(false) }
+    var sourceStatus by remember { mutableStateOf<String?>(null) }
+    // Synchronous guard for the step-source chips (item 15): the
+    // enabled flag alone does not stop a rapid second tap landing
+    // before recomposition, and the switch status must be derived
+    // from the fresh post-write row, not the composition snapshot.
+    var sourceBusy by remember { mutableStateOf(false) }
+    var hcCanInstall by remember { mutableStateOf(true) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+    var disconnectStatus by remember { mutableStateOf<String?>(null) }
     // App key of the last link attempt, so error states can offer a retry.
     var lastAttemptKey by remember { mutableStateOf<String?>(null) }
+    // App key the user asked to connect while another app is already linked.
+    var pendingReplaceApp by remember { mutableStateOf<String?>(null) }
+    // Samsung Health + Health Connect only: a card for a nameless "Other"
+    // app is a dead end (M4).
     val healthApps = listOf(
         R.string.prof_app_samsung to "Samsung Health",
-        R.string.prof_app_health_connect to "Health Connect",
-        R.string.prof_app_other to "Other"
+        R.string.prof_app_health_connect to "Health Connect"
     )
+    // Manual-entry state (H1). Drafts are rememberSaveable (round 10):
+    // a language switch recreates the activity and remounts this
+    // screen — plain remember drafts were silently discarded, like
+    // name/city/weight before round 9. There is no seeding effect for
+    // these (manualDate just defaults to today), so the restored value
+    // wins automatically.
+    var manualDate by rememberSaveable { mutableStateOf(Dates.today()) }
+    var manualStepsText by rememberSaveable { mutableStateOf("") }
+    var manualStatus by remember { mutableStateOf<String?>(null) }
+    // Synchronous guard for the manual-add button (same as undo /
+    // contact-add): a rapid double-tap used to run addManualSteps
+    // twice with the same value — the text field is only cleared inside
+    // the coroutine after the DB write, so 500 steps became 1000.
+    var manualBusy by remember { mutableStateOf(false) }
 
-    // Runs after the Steps permission is granted: record the source, then
-    // import today's total and report exactly what happened.
+    // Runs after the Steps permission is granted: import today's total
+    // FIRST and report exactly what happened. The source only switches to
+    // Health Connect after a successful sync (Added or NoNewSteps); on
+    // failure the previous source stays untouched (H5).
     suspend fun finishConnect(appKey: String) {
         syncBusy = true
         try {
-            repository.setStepSource(StepSource.HEALTH, appKey)
-            syncStatus = when (val result = HealthConnectManager.syncTodayDetailed(context, appKey)) {
+            val result = HealthConnectManager.syncTodayDetailed(context, appKey)
+            val outcome = when (result) {
                 is SyncResult.Added -> "added:${result.steps}"
                 SyncResult.NoNewSteps -> "none"
                 SyncResult.Unavailable -> "hc_unavailable"
                 SyncResult.NoPermission -> "denied"
                 SyncResult.Failed -> "failed"
             }
+            // L-23: do not overwrite a blocked replace-confirm's
+            // sticky "failed" with this in-flight sync's own outcome.
+            if (!replaceFailedSticky) syncStatus = outcome
+            if (result is SyncResult.Added || result == SyncResult.NoNewSteps) {
+                repository.setStepSource(StepSource.HEALTH, appKey)
+            }
         } catch (_: Exception) {
-            syncStatus = "failed"
+            if (!replaceFailedSticky) syncStatus = "failed"
         } finally {
             syncBusy = false
         }
@@ -209,19 +550,44 @@ fun ProfileScreen(navController: NavController) {
             scope.launch { finishConnect(attemptKey) }
         } else {
             syncBusy = false
-            syncStatus = "denied"
+            // L-23: the in-flight attempt's denial must not overwrite
+            // a blocked replace-confirm's sticky "failed".
+            if (!replaceFailedSticky) syncStatus = "denied"
         }
     }
 
     fun connectApp(appKey: String) {
+        // Synchronous busy guard: syncBusy is set synchronously below
+        // but never CHECKED — a second tap before recomposition
+        // launched a second permission-launcher call. (finishConnect
+        // manages syncBusy itself once the launcher hands off.)
+        if (syncBusy) return
+        // L-23: a fresh connect is a retry — its own outcome may
+        // replace a blocked replace-confirm's sticky "failed".
+        replaceFailedSticky = false
         lastAttemptKey = appKey
         syncBusy = true
         scope.launch {
             var handedOff = false
             try {
-                if (!HealthConnectManager.isAvailable(context)) {
-                    syncStatus = "hc_unavailable"
-                    return@launch
+                // Distinguish "not installed — can install" from "can never
+                // run on this phone — no Play Store dead end" (M3).
+                when (HealthConnectManager.sdkStatus(context)) {
+                    HealthConnectClient.SDK_AVAILABLE -> { /* proceed */ }
+                    HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                        hcCanInstall = true
+                        // L-23: this in-flight attempt's outcome must not
+                        // overwrite a blocked replace-confirm's sticky
+                        // "failed" (same guard on the branch below and
+                        // on the catch).
+                        if (!replaceFailedSticky) syncStatus = "hc_unavailable"
+                        return@launch
+                    }
+                    else -> {
+                        hcCanInstall = false
+                        if (!replaceFailedSticky) syncStatus = "hc_unsupported"
+                        return@launch
+                    }
                 }
                 if (HealthConnectManager.hasStepsPermission(context)) {
                     finishConnect(appKey)
@@ -232,7 +598,7 @@ fun ProfileScreen(navController: NavController) {
                 healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
             } catch (_: Exception) {
-                syncStatus = "failed"
+                if (!replaceFailedSticky) syncStatus = "failed"
             } finally {
                 // finishConnect manages syncBusy itself; the launcher callback
                 // resolves it after the user answers the permission sheet.
@@ -242,7 +608,21 @@ fun ProfileScreen(navController: NavController) {
     }
 
     fun syncNow() {
-        val app = profile?.healthApp ?: selectedApp ?: "Health Connect"
+        // Synchronous busy guard: syncBusy is set synchronously below
+        // but never CHECKED — a second tap before recomposition
+        // launched a second syncTodayDetailed whose "No new steps"
+        // could overwrite the first run's "Added: N".
+        if (syncBusy) return
+        // L-23: a fresh Sync Now is a retry — its own outcome may
+        // replace a blocked replace-confirm's sticky "failed".
+        replaceFailedSticky = false
+        // Only the STORED linked app is ever synced; if nothing is linked,
+        // say so instead of syncing under an invented label (M7).
+        val app = profile?.healthApp
+        if (app == null || profile?.healthConnected != true) {
+            syncStatus = "no_linked_app"
+            return
+        }
         syncBusy = true
         scope.launch {
             try {
@@ -253,29 +633,70 @@ fun ProfileScreen(navController: NavController) {
                     syncStatus = "denied"
                     return@launch
                 }
-                syncStatus = when (val result = HealthConnectManager.syncTodayDetailed(context, app)) {
+                val outcome = when (val result = HealthConnectManager.syncTodayDetailed(context, app)) {
                     is SyncResult.Added -> "added:${result.steps}"
                     SyncResult.NoNewSteps -> "none"
                     SyncResult.Unavailable -> "hc_unavailable"
                     SyncResult.NoPermission -> "denied"
                     SyncResult.Failed -> "failed"
                 }
+                // L-23: do not overwrite a blocked replace-confirm's
+                // sticky "failed" (set while this sync was in flight)
+                // with this sync's own outcome.
+                if (!replaceFailedSticky) syncStatus = outcome
             } catch (_: Exception) {
-                syncStatus = "failed"
+                if (!replaceFailedSticky) syncStatus = "failed"
             } finally {
                 syncBusy = false
             }
         }
     }
 
+    fun openSamsungHealth() {
+        try {
+            val launch = context.packageManager
+                .getLaunchIntentForPackage("com.sec.android.app.shealth")
+            if (launch != null) {
+                context.startActivity(launch)
+            } else {
+                val market = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=com.sec.android.app.shealth")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                try {
+                    context.startActivity(market)
+                } catch (_: Exception) {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.sec.android.app.shealth")
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // L-23 guard, like the sync paths above: do not overwrite a
+            // blocked replace-confirm's sticky "failed".
+            if (!replaceFailedSticky) syncStatus = "failed"
+        }
+    }
+
     // ---- trusted contacts --------------------------------------------------------
-    var contactName by remember { mutableStateOf("") }
-    var contactPhone by remember { mutableStateOf("") }
+    // Drafts are rememberSaveable (round 10): a language switch
+    // recreates the activity and remounts this screen — plain remember
+    // drafts were silently discarded, like name/city/weight before
+    // round 9.
+    var contactName by rememberSaveable { mutableStateOf("") }
+    var contactPhone by rememberSaveable { mutableStateOf("") }
     var contactBusy by remember { mutableStateOf(false) }
     var contactStatus by remember { mutableStateOf<String?>(null) }
     var deleteContact by remember { mutableStateOf<TrustedContactEntity?>(null) }
     var contactDeleteError by remember { mutableStateOf(false) }
     var drillStatus by remember { mutableStateOf<String?>(null) }
+    // Synchronous guard for the SOS drill button (same as contact-add /
+    // manual-add): a rapid double-tap used to launch two drill
+    // coroutines. Set synchronously in onClick, cleared in finally.
+    var drillBusy by remember { mutableStateOf(false) }
 
     // ---- blocked walkers -----------------------------------------------------------
     var blockedIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -291,28 +712,54 @@ fun ProfileScreen(navController: NavController) {
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
+    // True while a picked backup file is still being read: the Import
+    // button stays disabled until the read finishes, so a re-pick cannot
+    // launch a second read whose result silently discards the first file.
+    // Set synchronously in the picker callback, cleared when the read ends.
+    var importReading by remember { mutableStateOf(false) }
+    // Undo runs its own import (with its own pre-import auto-backup), so
+    // it needs its own busy guard: two rapid taps used to run two
+    // concurrent undo imports, and the second one's auto-backup could
+    // capture the first import's already-replaced data.
+    var undoBusy by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        importReading = true
         scope.launch {
             try {
-                val text = context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader()?.readText()
-                if (text.isNullOrBlank()) {
+                // File I/O off Main: the read runs on Dispatchers.IO.
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.readText()
+                }
+                if (text == null) {
+                    // The file was never read (e.g. the provider
+                    // returned no stream): a read failure, not a
+                    // malformed backup — report a failed restore.
+                    backupStatus = "import_failed"
+                } else if (text.isBlank()) {
                     backupStatus = "import_error"
                 } else {
                     pendingImport = text
                 }
             } catch (_: Exception) {
-                backupStatus = "import_error"
+                // Read failure (revoked provider permission, I/O
+                // error): the file was never read, so it cannot be
+                // called an invalid backup — generic restore failure.
+                backupStatus = "import_failed"
+            } finally {
+                importReading = false
             }
         }
     }
 
     // ---- clear test walks --------------------------------------------------------------
     var clearArmed by remember { mutableStateOf(false) }
+    // The arm is per-session: leaving the screen disarms it (L6).
+    DisposableEffect(Unit) { onDispose { clearArmed = false } }
     var clearBusy by remember { mutableStateOf(false) }
     var clearStatus by remember { mutableStateOf<String?>(null) }
 
@@ -323,10 +770,15 @@ fun ProfileScreen(navController: NavController) {
             (nextLevel.thresholdKm - level.thresholdKm)).toFloat().coerceIn(0f, 1f)
     } else 0f
     val earnedBadges = if (statsLoaded) {
-        Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks)
+        Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
     } else emptyList()
     val earnedIds = earnedBadges.map { it.id }.toSet()
-    val allBadges = Levels.allFixedBadges()
+    val allBadges = Levels.allFixedBadges(arabic)
+    // badgesFor also returns endless generated tiers whose ids are NOT in
+    // the fixed list: count only earned badges that are in it, so the
+    // header can never read "31 of 29".
+    val fixedBadgeIds = allBadges.map { it.id }.toSet()
+    val earnedFixedCount = earnedBadges.count { it.id in fixedBadgeIds }
 
     Column(
         modifier = Modifier
@@ -345,6 +797,13 @@ fun ProfileScreen(navController: NavController) {
         if (p == null) {
             Text(stringResource(R.string.common_loading))
         } else {
+            AvatarView(
+                uri = p.avatarUri,
+                index = p.avatarIndex,
+                name = p.name,
+                size = 72.dp
+            )
+            Spacer(Modifier.height(8.dp))
             Text(p.name, style = MaterialTheme.typography.titleLarge)
             Text(p.city, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
@@ -352,7 +811,7 @@ fun ProfileScreen(navController: NavController) {
                 stringResource(
                     R.string.prof_level_fmt,
                     level.index + 1,
-                    level.name
+                    levelName(level.index, arabic)
                 )
             )
             Spacer(Modifier.height(4.dp))
@@ -366,7 +825,7 @@ fun ProfileScreen(navController: NavController) {
                     R.string.prof_level_progress_fmt,
                     formatKm(lifetimeKm, arabic),
                     formatKm(nextLevel.thresholdKm, arabic),
-                    nextLevel.name
+                    levelName(nextLevel.index, arabic)
                 ),
                 style = MaterialTheme.typography.bodySmall
             )
@@ -389,7 +848,7 @@ fun ProfileScreen(navController: NavController) {
         Text(
             stringResource(
                 R.string.prof_badges_earned_fmt,
-                earnedIds.size,
+                earnedFixedCount,
                 allBadges.size
             ),
             style = MaterialTheme.typography.bodySmall
@@ -409,14 +868,15 @@ fun ProfileScreen(navController: NavController) {
                     ) {
                         Column(Modifier.padding(8.dp)) {
                             Text(
-                                badge.name,
+                                if (badge.nameResId != 0) stringResource(badge.nameResId, badge.arg) else badge.name,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (earned) MaterialTheme.colorScheme.onSurface
                                 else Color.Gray
                             )
                             Text(
-                                if (earned) badge.description
-                                else stringResource(R.string.prof_locked),
+                                if (earned) {
+                                    if (badge.descResId != 0) stringResource(badge.descResId, badge.arg) else badge.description
+                                } else stringResource(R.string.prof_locked),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.Gray
                             )
@@ -453,6 +913,7 @@ fun ProfileScreen(navController: NavController) {
                 walk = walk,
                 arabic = arabic,
                 weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+                deleteEnabled = !deleteWalkBusy,
                 onDelete = { deleteWalk = walk }
             )
             Spacer(Modifier.height(8.dp))
@@ -491,6 +952,106 @@ fun ProfileScreen(navController: NavController) {
             style = MaterialTheme.typography.titleMedium
         )
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = nameText,
+            onValueChange = { nameText = it; nameCityError = null; nameCityStatus = null },
+            label = { Text(stringResource(R.string.ob_name_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = cityText,
+            onValueChange = { cityText = it; nameCityError = null; nameCityStatus = null },
+            label = { Text(stringResource(R.string.ob_city_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                // This Save reports only about name/city (nameCityStatus).
+                // The banners are cleared INSIDE the coroutine, just
+                // before this save's own banner is set (as the avatar /
+                // goal / language saves do): clearing them synchronously
+                // here let a goal/avatar/language save completing in
+                // the window set its "Saved" first, and this save then
+                // set its own — two "Saved" banners at once.
+                when {
+                    nameText.isBlank() -> nameCityError = R.string.ob_name_required
+                    cityText.isBlank() -> nameCityError = R.string.ob_city_required
+                    else -> {
+                        nameCityError = null
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically {
+                                    it.copy(
+                                        name = nameText.trim(),
+                                        city = cityText.trim()
+                                    )
+                                }
+                                clearSaveStatuses()
+                                nameCityStatus = "saved"
+                            } catch (e: Exception) {
+                                clearSaveStatuses()
+                                nameCityStatus = "error"
+                            }
+                        }
+                    }
+                }
+            }
+        ) {
+            Text(stringResource(R.string.common_save))
+        }
+        nameCityError?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+        }
+        if (nameCityStatus == "saved") {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.prof_saved))
+        }
+        if (nameCityStatus == "error") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_save_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        AvatarPicker(
+            avatarUri = profile?.avatarUri,
+            avatarIndex = profile?.avatarIndex ?: -1,
+            onPickPhoto = { photoPickerLauncher.launch("image/*") },
+            onRemovePhoto = {
+                // Invalidate any photo copy still in flight: the
+                // removal must not be undone when that copy lands.
+                avatarPickGen += 1
+                scope.launch {
+                    try {
+                        // Keep avatarIndex: removing the photo only drops
+                        // the photo; the illustrated avatar is the fallback.
+                        val previous = repository.getProfile()
+                        // The removed photo is about to become
+                        // unreferenced: delete its private file BEFORE
+                        // the save (L-28) instead of orphaning it — a
+                        // crash after the save would leave it behind.
+                        // File I/O off Main (canonicalPath + delete).
+                        withContext(Dispatchers.IO) {
+                            deletePrivateAvatarFile(context, previous.avatarUri)
+                        }
+                        repository.updateProfileAtomically { it.copy(avatarUri = null) }
+                        clearSaveStatuses()
+                        settingsStatus = "saved"
+                    } catch (e: Exception) {
+                        clearSaveStatuses()
+                        settingsStatus = "error"
+                    }
+                }
+            },
+            onPickIllustrated = { pickIllustratedAvatar(it) }
+        )
+        Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.prof_language), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -498,9 +1059,11 @@ fun ProfileScreen(navController: NavController) {
                 onClick = {
                     scope.launch {
                         try {
-                            repository.updateProfile(repository.getProfile().copy(language = "en"))
+                            repository.updateProfileAtomically { it.copy(language = "en") }
+                            clearSaveStatuses()
                             settingsStatus = "saved"
                         } catch (e: Exception) {
+                            clearSaveStatuses()
                             settingsStatus = "error"
                         }
                     }
@@ -512,9 +1075,11 @@ fun ProfileScreen(navController: NavController) {
                 onClick = {
                     scope.launch {
                         try {
-                            repository.updateProfile(repository.getProfile().copy(language = "ar"))
+                            repository.updateProfileAtomically { it.copy(language = "ar") }
+                            clearSaveStatuses()
                             settingsStatus = "saved"
                         } catch (e: Exception) {
+                            clearSaveStatuses()
                             settingsStatus = "error"
                         }
                     }
@@ -561,6 +1126,7 @@ fun ProfileScreen(navController: NavController) {
             onValueChange = {
                 weightText = it.filter { c -> c.isDigit() }
                 weightError = false
+                weightStatus = null
             },
             label = { Text(stringResource(R.string.prof_weight)) },
             placeholder = { Text(stringResource(R.string.prof_weight_hint)) },
@@ -571,17 +1137,23 @@ fun ProfileScreen(navController: NavController) {
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
-                val weight = weightText.toIntOrNull()
+                // This Save reports only about weight (weightStatus).
+                // The banners are cleared INSIDE the coroutine, just
+                // before this save's own banner is set (as the avatar /
+                // goal / language saves do) — see the name/city Save
+                // above for why a synchronous clear shows two "Saved"
+                // banners at once.
+                val weight = normaliseDigits(weightText).toIntOrNull()
                 if (weight != null && weight in 30..300) {
                     scope.launch {
                         try {
-                            repository.updateProfile(
-                                repository.getProfile().copy(weightKg = weight)
-                            )
-                            settingsStatus = "saved"
+                            repository.updateProfileAtomically { it.copy(weightKg = weight) }
+                            clearSaveStatuses()
+                            weightStatus = "saved"
                             weightError = false
                         } catch (e: Exception) {
-                            settingsStatus = "error"
+                            clearSaveStatuses()
+                            weightStatus = "error"
                         }
                     }
                 } else {
@@ -599,6 +1171,19 @@ fun ProfileScreen(navController: NavController) {
                 color = MaterialTheme.colorScheme.error
             )
         }
+        if (weightStatus == "saved") {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.prof_saved))
+        }
+        if (weightStatus == "error") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_save_error),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        // Shared status for the avatar / goal / language saves only —
+        // the two Save buttons above report through their own states.
         if (settingsStatus == "saved") {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.prof_saved))
@@ -618,6 +1203,28 @@ fun ProfileScreen(navController: NavController) {
             style = MaterialTheme.typography.titleMedium
         )
         Spacer(Modifier.height(8.dp))
+        // Today's per-source breakdown: live walks, background sensor steps,
+        // Health Connect imports and manual entries are separate buckets (H11).
+        todayRow?.let { row ->
+            if (row.steps > 0) {
+                Text(
+                    stringResource(R.string.prof_breakdown_title),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    stringResource(
+                        R.string.prof_breakdown_fmt,
+                        formatNum(row.liveWalkSteps, arabic),
+                        formatNum(row.backgroundSteps, arabic),
+                        formatNum(row.healthSteps, arabic),
+                        formatNum(row.manualSteps, arabic)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
         val source = profile?.stepSource ?: StepSource.BUILTIN.name
         for ((labelRes, noteRes, value) in listOf(
             Triple(
@@ -638,12 +1245,46 @@ fun ProfileScreen(navController: NavController) {
         )) {
             FilterChip(
                 selected = source == value,
+                enabled = !sourceBusy,
                 onClick = {
+                    // Synchronous busy guard: the enabled flag alone
+                    // does not stop a second tap landing before
+                    // recomposition — two concurrent setStepSource
+                    // calls would each report from the composition-time
+                    // snapshot, so the losing tap's text could claim
+                    // the wrong switch.
+                    if (sourceBusy) return@FilterChip
                     if (value == StepSource.HEALTH.name) {
-                        // Health needs an app + a sync; the app cards below do it.
-                        selectedApp = profile?.healthApp
+                        // Health needs an app + a sync; the app cards below
+                        // do it. The tap is never a silent no-op (M1).
+                        sourceStatus = if (profile?.healthConnected == true) {
+                            "health_linked"
+                        } else {
+                            "health_hint"
+                        }
                     } else {
-                        scope.launch { repository.setStepSource(StepSource.valueOf(value)) }
+                        sourceBusy = true
+                        scope.launch {
+                            try {
+                                repository.setStepSource(StepSource.valueOf(value))
+                                // Derive the status from the FRESH
+                                // post-write row, not the composition-time
+                                // source/profile snapshots: the link-kept
+                                // suffix must describe the state after
+                                // THIS switch, not the state when the
+                                // chip was composed.
+                                val fresh = repository.getProfile()
+                                sourceStatus = if (fresh.healthConnected) {
+                                    "switched_link_kept:$value"
+                                } else {
+                                    "switched:$value"
+                                }
+                            } catch (_: Exception) {
+                                sourceStatus = "error"
+                            } finally {
+                                sourceBusy = false
+                            }
+                        }
                     }
                 },
                 label = { Text(stringResource(labelRes)) }
@@ -653,6 +1294,143 @@ fun ProfileScreen(navController: NavController) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(8.dp))
+        }
+        sourceStatus?.let { status ->
+            // Unknown / empty status renders nothing at all (no Spacer,
+            // no empty Text): the old else -> "" still emitted both.
+            val sourceText = when {
+                    status == "health_hint" -> stringResource(R.string.prof_health_chip_hint)
+                    status == "health_linked" -> stringResource(R.string.prof_health_chip_linked)
+                    status == "error" -> stringResource(R.string.dt2_prof_save_error)
+                    status.startsWith("switched_link_kept:") -> stringResource(
+                        R.string.prof_source_switched_fmt,
+                        stringResource(
+                            if (status.removePrefix("switched_link_kept:") == StepSource.MANUAL.name) {
+                                R.string.prof_source_manual
+                            } else {
+                                R.string.prof_source_builtin
+                            }
+                        )
+                    ) + " " + stringResource(R.string.prof_source_link_kept)
+                    status.startsWith("switched:") -> stringResource(
+                        R.string.prof_source_switched_fmt,
+                        stringResource(
+                            if (status.removePrefix("switched:") == StepSource.MANUAL.name) {
+                                R.string.prof_source_manual
+                            } else {
+                                R.string.prof_source_builtin
+                            }
+                        )
+                    )
+                    else -> null
+                }
+            if (sourceText != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    sourceText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (status == "error") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        // Manual entry (H1): date + steps, wired to addManualSteps().
+        if (source == StepSource.MANUAL.name) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.prof_manual_title),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = manualDate,
+                onValueChange = { manualDate = it; manualStatus = null },
+                label = { Text(stringResource(R.string.prof_manual_date)) },
+                placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    showDatePicker(context, normaliseDigits(manualDate.trim())) {
+                        manualDate = it
+                        manualStatus = null
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.prof_manual_pick_date))
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = manualStepsText,
+                onValueChange = {
+                    manualStepsText = it.filter { c -> c.isDigit() }
+                    manualStatus = null
+                },
+                label = { Text(stringResource(R.string.prof_manual_steps)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                enabled = !manualBusy,
+                onClick = {
+                    // Synchronous guard: the enabled flag alone does not
+                    // stop a second tap landing before recomposition.
+                    if (manualBusy) return@Button
+                    val steps = normaliseDigits(manualStepsText).toIntOrNull()
+                    val parsed = try {
+                        // Arabic-Indic digits in the date field normalise
+                        // just like steps/weight (previously only those did).
+                        Dates.parse(normaliseDigits(manualDate.trim()))
+                    } catch (_: Exception) {
+                        null
+                    }
+                    // 0 steps is not a successful entry: it used to report
+                    // "added" while adding nothing.
+                    if (steps == null || steps <= 0 || parsed == null ||
+                        parsed.isAfter(Dates.todayLocalDate())
+                    ) {
+                        manualStatus = "error"
+                    } else {
+                        manualBusy = true
+                        scope.launch {
+                            try {
+                                repository.addManualSteps(Dates.format(parsed), steps)
+                                manualStatus = "added:$steps:${Dates.format(parsed)}"
+                                manualStepsText = ""
+                            } catch (_: Exception) {
+                                manualStatus = "error"
+                            } finally {
+                                manualBusy = false
+                            }
+                        }
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.prof_manual_add))
+            }
+            manualStatus?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when {
+                        it.startsWith("added:") -> {
+                            val parts = it.removePrefix("added:").split(":")
+                            stringResource(
+                                R.string.prof_manual_added_fmt,
+                                formatNum(parts.getOrNull(0)?.toIntOrNull() ?: 0, arabic),
+                                formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
+                            )
+                        }
+                        else -> stringResource(R.string.prof_manual_error)
+                    },
+                    color = if (it == "error") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface
+                )
+            }
             Spacer(Modifier.height(8.dp))
         }
         Text(
@@ -679,12 +1457,32 @@ fun ProfileScreen(navController: NavController) {
                             Button(
                                 enabled = !syncBusy,
                                 onClick = {
-                                    selectedApp = appKey
-                                    connectApp(appKey)
+                                    // Another app already linked: confirm
+                                    // before replacing the link (M6).
+                                    if (profile?.healthConnected == true) {
+                                        pendingReplaceApp = appKey
+                                    } else {
+                                        connectApp(appKey)
+                                    }
                                 }
                             ) {
                                 Text(stringResource(R.string.prof_connect_app_fmt, appLabel))
                             }
+                        }
+                    }
+                    // Samsung Health shares steps through Health Connect:
+                    // the switch lives inside Samsung Health, and the card
+                    // itself opens the app (M5).
+                    if (appKey == "Samsung Health") {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.prof_hc_samsung_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { openSamsungHealth() }) {
+                            Text(stringResource(R.string.prof_samsung_open))
                         }
                     }
                 }
@@ -696,10 +1494,7 @@ fun ProfileScreen(navController: NavController) {
             Text(
                 stringResource(
                     R.string.prof_connected_fmt,
-                    if (lastSync > 0) {
-                        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en"))
-                            .format(Date(lastSync))
-                    } else "-"
+                    if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
                 )
             )
             Spacer(Modifier.height(8.dp))
@@ -711,30 +1506,35 @@ fun ProfileScreen(navController: NavController) {
                     )
                 }
                 OutlinedButton(
-                    onClick = {
-                        scope.launch { repository.disconnectHealth() }
-                    }
+                    onClick = { showDisconnectConfirm = true }
                 ) {
                     Text(stringResource(R.string.prof_disconnect))
                 }
             }
-        } else if ((profile?.healthLastSync ?: 0L) > 0L) {
-            Text(stringResource(R.string.prof_connected_before))
+        }
+        // Disconnect feedback lives OUTSIDE the healthConnected block:
+        // inside it, the text un-composed the moment disconnect succeeded
+        // (healthConnected became false) and the user saw nothing.
+        disconnectStatus?.let {
+            Spacer(Modifier.height(4.dp))
             Text(
-                stringResource(
-                    R.string.prof_last_sync_fmt,
-                    SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en"))
-                        .format(Date(profile!!.healthLastSync))
-                ),
-                style = MaterialTheme.typography.bodySmall
+                if (it == "done") stringResource(R.string.prof_disconnected)
+                else stringResource(R.string.dt2_prof_save_error),
+                color = if (it == "done") MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.error
             )
         }
+        // No "Connected before / Last sync: <old date>" branch: disconnect
+        // fully clears the link (H12), so a stale last-sync date can never
+        // be shown here.
         syncStatus?.let { status ->
-            Spacer(Modifier.height(8.dp))
             val isError = status == "failed" || status == "denied" ||
-                status == "hc_unavailable"
-            Text(
-                when {
+                status == "hc_unavailable" || status == "hc_unsupported"
+            // Unknown / empty status renders nothing at all (no Spacer,
+            // no empty Text): the old else -> "" still emitted both.
+            // The retry blocks below only match known statuses, so they
+            // are unaffected.
+            val syncText = when {
                     status.startsWith("added:") -> stringResource(
                         R.string.prof_synced_fmt,
                         formatNum(status.removePrefix("added:").toLongOrNull() ?: 0L, arabic)
@@ -743,32 +1543,33 @@ fun ProfileScreen(navController: NavController) {
                     status == "failed" -> stringResource(R.string.prof_sync_failed)
                     status == "denied" -> stringResource(R.string.prof_hc_denied)
                     status == "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
-                    else -> ""
-                },
-                color = if (isError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface
-            )
-            // Linked but nothing new arrived from Samsung Health: the usual
-            // cause is that Samsung Health is not sharing with Health
-            // Connect yet — that switch lives inside Samsung Health.
-            if (status == "none" && lastAttemptKey == "Samsung Health") {
-                Spacer(Modifier.height(4.dp))
+                    status == "hc_unsupported" -> stringResource(R.string.prof_hc_unsupported)
+                    status == "no_linked_app" -> stringResource(R.string.prof_no_linked_app)
+                    else -> null
+                }
+            if (syncText != null) {
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    stringResource(R.string.prof_hc_samsung_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    syncText,
+                    color = if (isError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
             if (status == "hc_unavailable") {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
-                    ) {
-                        Text(stringResource(R.string.prof_hc_install))
+                    // Install is offered only when the phone can actually
+                    // run Health Connect (M3); otherwise there is no
+                    // Play Store dead end.
+                    if (hcCanInstall) {
+                        Button(
+                            onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
+                        ) {
+                            Text(stringResource(R.string.prof_hc_install))
+                        }
                     }
                     OutlinedButton(
-                        enabled = lastAttemptKey != null,
+                        enabled = lastAttemptKey != null && !syncBusy,
                         onClick = { lastAttemptKey?.let { connectApp(it) } }
                     ) {
                         Text(stringResource(R.string.common_retry))
@@ -777,7 +1578,7 @@ fun ProfileScreen(navController: NavController) {
             } else if (status == "denied" || status == "failed") {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
-                    enabled = lastAttemptKey != null,
+                    enabled = lastAttemptKey != null && !syncBusy,
                     onClick = { lastAttemptKey?.let { connectApp(it) } }
                 ) {
                     Text(stringResource(R.string.common_retry))
@@ -847,6 +1648,9 @@ fun ProfileScreen(navController: NavController) {
         Button(
             enabled = !contactBusy,
             onClick = {
+                // Synchronous guard: the enabled flag alone does not stop
+                // a second tap landing before recomposition.
+                if (contactBusy) return@Button
                 contactBusy = true
                 scope.launch {
                     try {
@@ -854,7 +1658,7 @@ fun ProfileScreen(navController: NavController) {
                         if (result.isSuccess) {
                             contactName = ""
                             contactPhone = ""
-                            contactStatus = null
+                            contactStatus = "added"
                         } else {
                             contactStatus = "error"
                         }
@@ -876,19 +1680,33 @@ fun ProfileScreen(navController: NavController) {
                 color = MaterialTheme.colorScheme.error
             )
         }
+        if (contactStatus == "added") {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.prof_contact_added))
+        }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
+            enabled = !drillBusy,
             onClick = {
-                if (contacts.isEmpty()) {
-                    drillStatus = "no_contact"
-                } else {
-                    scope.launch {
-                        features.notify(
-                            "sos_drill",
-                            "SOS drill",
-                            "Test SOS drill — no real alert was sent."
-                        )
-                        drillStatus = "done"
+                // Synchronous guard: the enabled flag alone does not stop
+                // a second tap landing before recomposition.
+                if (drillBusy) return@OutlinedButton
+                drillBusy = true
+                scope.launch {
+                    try {
+                        // Real drill path: lists who a real SOS would alert
+                        // right now and sends nothing (M11). No hardcoded
+                        // English notification text is written anywhere.
+                        val names = SosHelper.drill(context)
+                        drillStatus = if (names.isEmpty()) {
+                            "no_contact"
+                        } else {
+                            "done:" + names.joinToString(", ")
+                        }
+                    } catch (_: Exception) {
+                        drillStatus = "error"
+                    } finally {
+                        drillBusy = false
                     }
                 }
             }
@@ -898,8 +1716,14 @@ fun ProfileScreen(navController: NavController) {
         drillStatus?.let {
             Spacer(Modifier.height(4.dp))
             Text(
-                if (it == "done") stringResource(R.string.prof_sos_drill_done)
-                else stringResource(R.string.prof_sos_drill_no_contact)
+                when {
+                    it.startsWith("done:") -> stringResource(
+                        R.string.prof_sos_drill_done_fmt,
+                        it.removePrefix("done:")
+                    )
+                    it == "no_contact" -> stringResource(R.string.prof_sos_drill_no_contact)
+                    else -> stringResource(R.string.common_error)
+                }
             )
         }
 
@@ -909,31 +1733,11 @@ fun ProfileScreen(navController: NavController) {
             text = stringResource(R.string.prof_notifications),
             style = MaterialTheme.typography.titleMedium
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.prof_mute_friends),
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = profile?.muteFriendNotifications == true,
-                onCheckedChange = { checked ->
-                    scope.launch {
-                        try {
-                            repository.updateProfile(
-                                repository.getProfile().copy(muteFriendNotifications = checked)
-                            )
-                            notifError = false
-                        } catch (e: Exception) {
-                            notifError = true
-                        }
-                    }
-                }
-            )
-        }
+        // (No "mute friend notifications" switch: the profile field exists
+        // and is backed up, but no friend/chat notification type exists
+        // anywhere, so the switch was a placebo. Removed, not wired to an
+        // invented notification type. The mute-requests switch below is
+        // real — walk-request notifications exist.)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -948,9 +1752,7 @@ fun ProfileScreen(navController: NavController) {
                 onCheckedChange = { checked ->
                     scope.launch {
                         try {
-                            repository.updateProfile(
-                                repository.getProfile().copy(muteRequestNotifications = checked)
-                            )
+                            repository.updateProfileAtomically { it.copy(muteRequestNotifications = checked) }
                             notifError = false
                         } catch (e: Exception) {
                             notifError = true
@@ -1021,20 +1823,53 @@ fun ProfileScreen(navController: NavController) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = !backupBusy,
+                // Disabled while an import, an undo, a clear or a walk
+                // delete runs too (round 10): import/undo replace the
+                // whole database and a clear deletes rows, so an export
+                // running concurrently would read torn data; a delete
+                // in flight changes the rows being exported. Since H-6
+                // the clear snapshot goes to its own file
+                // (mashy-clear-auto-backup.json), not the import undo
+                // file — no file collision remains. Same guard on
+                // Export / Clear / Import-confirm / Undo.
+                enabled = !backupBusy && !importBusy && !undoBusy && !clearBusy && !deleteWalkBusy,
                 onClick = {
+                    // Synchronous guard: the enabled flag alone does not
+                    // stop a second tap landing before recomposition —
+                    // two rapid taps used to launch two concurrent
+                    // exports and two share sheets.
+                    if (backupBusy || importBusy || undoBusy || clearBusy || deleteWalkBusy) return@Button
                     backupBusy = true
                     scope.launch {
                         try {
-                            val json = repository.exportBackupJson()
+                            // JSON encode + file write off Main: the whole
+                            // export (DAO reads dispatch internally, the
+                            // encode and writeText do not) runs on IO.
+                            val file = withContext(Dispatchers.IO) {
+                                val json = repository.exportBackupJson()
+                                // Share a real file (EXTRA_STREAM via the
+                                // FileProvider), not the whole JSON as intent
+                                // text — the text form is truncated by some
+                                // share targets and has no success feedback.
+                                val dir = File(context.cacheDir, "backup").apply { mkdirs() }
+                                File(dir, "mashy-backup.json")
+                                    .apply { writeText(json) }
+                            }
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "application/json"
+                                putExtra(Intent.EXTRA_STREAM, uri)
                                 putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
-                                putExtra(Intent.EXTRA_TEXT, json)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(
                                 Intent.createChooser(intent, "mashy-backup.json")
                             )
+                            backupStatus = "export_ready"
                         } catch (e: Exception) {
                             backupStatus = "export_error"
                         } finally {
@@ -1043,44 +1878,129 @@ fun ProfileScreen(navController: NavController) {
                     }
                 }
             ) {
-                Text(
-                    if (backupBusy) stringResource(R.string.prof_exporting)
-                    else stringResource(R.string.prof_export)
-                )
+                if (backupBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .padding(end = 8.dp)
+                    )
+                    Text(stringResource(R.string.prof_exporting))
+                } else {
+                    Text(stringResource(R.string.prof_export))
+                }
             }
-            OutlinedButton(onClick = { importLauncher.launch("application/json") }) {
-                Text(stringResource(R.string.prof_import))
+            OutlinedButton(
+                // Disabled while an import, an undo, an export, a clear
+                // or a walk delete runs (L-22): import replaces the
+                // whole database, export reads it, a clear deletes rows
+                // while the import writes (and its snapshot/fingerprint
+                // would trip on the import's writes), and a delete in
+                // flight changes the rows being imported. Since H-6 the
+                // clear snapshot goes to its own file
+                // (mashy-clear-auto-backup.json), not the import undo
+                // file. Also disabled while a picked file is still
+                // being read.
+                enabled = !importBusy && !undoBusy && !importReading && !backupBusy && !clearBusy && !deleteWalkBusy,
+                onClick = { importLauncher.launch("application/json") }
+            ) {
+                // While a picked backup file is still being read the
+                // button is disabled but must still show busy feedback
+                // (spinner + importing label), like the importBusy state
+                // — not a plain "Import" that looks like a dead tap.
+                if (importBusy || importReading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .padding(end = 8.dp)
+                    )
+                    Text(stringResource(R.string.prof_importing))
+                } else {
+                    Text(stringResource(R.string.prof_import))
+                }
             }
         }
         backupStatus?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                when (it) {
+            // Unknown / empty status renders nothing at all (no Spacer,
+            // no empty Text): the old else -> "" still emitted both.
+            val backupText = when (it) {
                     "import_error" -> stringResource(R.string.prof_import_error)
+                    "import_failed" -> stringResource(R.string.prof_restore_failed)
                     "import_done" -> stringResource(R.string.prof_import_done)
                     "undo_done" -> stringResource(R.string.prof_undo_done)
                     "undo_error" -> stringResource(R.string.prof_undo_error)
+                    "undo_failed" -> stringResource(R.string.prof_restore_failed)
                     "export_error" -> stringResource(R.string.dt2_prof_export_error)
-                    else -> ""
-                },
-                color = if (it == "import_error" || it == "undo_error" || it == "export_error") {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+                    "export_ready" -> stringResource(R.string.prof_export_ready)
+                    else -> null
                 }
-            )
+            if (backupText != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    backupText,
+                    color = if (it == "import_error" || it == "import_failed" ||
+                        it == "undo_error" || it == "undo_failed" || it == "export_error") {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
+            // Same five-way guard as Export / Clear / Import-confirm:
+            // an undo launched while an import, an export, a clear or
+            // a walk delete runs would have its pre-import auto-backup
+            // capture already-replaced data, silently destroying the
+            // undo chain (or export/delete torn data).
+            enabled = !undoBusy && !importBusy && !backupBusy && !clearBusy && !deleteWalkBusy,
             onClick = {
+                // Synchronous guard: the enabled flag alone does not stop
+                // a second tap landing before recomposition. It checks
+                // all five flags (see enabled above).
+                if (undoBusy || importBusy || backupBusy || clearBusy || deleteWalkBusy) return@OutlinedButton
+                undoBusy = true
                 scope.launch {
-                    val result = repository.undoLastImport()
-                    backupStatus = if (result.isSuccess) "undo_done" else "undo_error"
-                    if (result.isSuccess) statsVersion += 1
+                    try {
+                        // JSON decode + auto-backup file read + DB replace
+                        // off Main: the undo runs on Dispatchers.IO.
+                        val result = withContext(Dispatchers.IO) {
+                            repository.undoLastImport()
+                        }
+                        backupStatus = when {
+                            result.isSuccess -> "undo_done"
+                            // Only "no auto-backup exists" gets the
+                            // "no backup to undo to" text: a corrupt
+                            // auto-backup or a DB error mid-undo is a
+                            // failed restore, not an absent backup.
+                            result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
+                            else -> "undo_failed"
+                        }
+                        if (result.isSuccess) {
+                            statsVersion += 1
+                            loadHistory(reset = true)
+                            // Seed from the restored profile directly —
+                            // do not wait on the flow emission timing.
+                            result.getOrNull()?.let { seedSettings(it) }
+                        }
+                    } catch (_: Exception) {
+                        backupStatus = "undo_failed"
+                    } finally {
+                        undoBusy = false
+                    }
                 }
             }
         ) {
-            Text(stringResource(R.string.prof_undo_import))
+            if (undoBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .padding(end = 8.dp)
+                )
+                Text(stringResource(R.string.prof_undoing))
+            } else {
+                Text(stringResource(R.string.prof_undo_import))
+            }
         }
 
         // ---- clear test walks -------------------------------------------------------------------------------
@@ -1100,8 +2020,38 @@ fun ProfileScreen(navController: NavController) {
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
-            enabled = !clearBusy,
+            // Disabled while an import, an undo, an export or a walk
+            // delete runs (round 10): import/undo replace the whole
+            // database, export reads it, and the deletions would then
+            // apply to post-import data while the backup may be
+            // pre-import. A delete in flight changes the rows being
+            // cleared (and would trip clearTestWalks' fingerprint
+            // abort). Since H-6 clearTestWalks writes its snapshot to
+            // its OWN file (mashy-clear-auto-backup.json), not the
+            // import's pre-import backup (mashy-auto-backup.json), so
+            // a clear can no longer overwrite the import undo path —
+            // the guard stays for the DB consistency above, not for a
+            // file collision. Same five-way guard as Export / Undo /
+            // Import-confirm.
+            enabled = !clearBusy && !importBusy && !undoBusy && !backupBusy && !deleteWalkBusy,
             onClick = {
+                // Synchronous guard, including clearBusy itself: the
+                // enabled flag alone does not stop a second tap on the
+                // armed button landing before recomposition — the first
+                // tap sets clearBusy = true synchronously, but without
+                // the check here the second tap would launch a SECOND
+                // concurrent clearTestWalks, both writing the same
+                // clear-auto-backup file (mashy-clear-auto-backup.json,
+                // H-6 — its own file, not the import undo file) and
+                // both deleting.
+                // L-25: disarm on a blocked attempt — returning here
+                // with the arm still set would let the next tap after
+                // the blocking op finishes delete with no fresh
+                // confirmation.
+                if (clearBusy || importBusy || undoBusy || backupBusy || deleteWalkBusy) {
+                    clearArmed = false
+                    return@OutlinedButton
+                }
                 if (!clearArmed) {
                     clearArmed = true
                     clearStatus = null
@@ -1111,7 +2061,13 @@ fun ProfileScreen(navController: NavController) {
                 clearBusy = true
                 scope.launch {
                     try {
-                        val removed = repository.clearTestWalks()
+                        // Export + file write off Main: clearTestWalks
+                        // writes a full pretty-printed backup of the
+                        // whole DB before deleting, which must never run
+                        // on the Main dispatcher.
+                        val removed = withContext(Dispatchers.IO) {
+                            repository.clearTestWalks()
+                        }
                         clearStatus = if (removed > 0) "removed:$removed" else "none"
                         if (removed > 0) {
                             statsVersion += 1
@@ -1131,18 +2087,21 @@ fun ProfileScreen(navController: NavController) {
             )
         }
         if (clearStatus != null) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                when {
+            // Unknown / empty status renders nothing at all (no Spacer,
+            // no empty Text): the old else -> "" still emitted both.
+            val clearText = when {
                     clearStatus!!.startsWith("removed:") -> stringResource(
                         R.string.prof_clear_test_done_fmt,
                         clearStatus!!.removePrefix("removed:").toIntOrNull() ?: 0
                     )
                     clearStatus == "none" -> stringResource(R.string.prof_clear_test_none)
                     clearStatus == "error" -> stringResource(R.string.dt2_prof_clear_test_error)
-                    else -> ""
+                    else -> null
                 }
-            )
+            if (clearText != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(clearText)
+            }
         }
 
         Spacer(Modifier.height(24.dp))
@@ -1155,19 +2114,114 @@ fun ProfileScreen(navController: NavController) {
     }
 
     // ---- confirm sheets (only after an explicit tap) ------------------------------------------------------
+    if (showDisconnectConfirm) {
+        ConfirmSheet(
+            title = stringResource(R.string.prof_disconnect_title),
+            message = stringResource(R.string.prof_disconnect_msg),
+            confirmLabel = stringResource(R.string.prof_disconnect),
+            onConfirm = {
+                showDisconnectConfirm = false
+                scope.launch {
+                    try {
+                        repository.disconnectHealth()
+                        // Clear the stale sync feedback too: it described
+                        // the link that has just been removed.
+                        syncStatus = null
+                        // L-23: disconnecting dismisses a sticky failed
+                        // replace as well.
+                        replaceFailedSticky = false
+                        disconnectStatus = "done"
+                    } catch (e: Exception) {
+                        disconnectStatus = "error"
+                    }
+                }
+            },
+            onDismiss = { showDisconnectConfirm = false }
+        )
+    }
+    pendingReplaceApp?.let { appKey ->
+        ConfirmSheet(
+            title = stringResource(R.string.prof_replace_title),
+            message = stringResource(
+                R.string.prof_replace_msg_fmt,
+                profile?.healthApp ?: "",
+                if (appKey == "Samsung Health") {
+                    stringResource(R.string.prof_app_samsung)
+                } else {
+                    stringResource(R.string.prof_app_health_connect)
+                }
+            ),
+            confirmLabel = stringResource(R.string.common_confirm),
+            onConfirm = {
+                // Round 10: connectApp returns silently when a sync is
+                // already in flight, so confirming a replace during a
+                // sync used to do nothing with no feedback. Report it
+                // through the existing sync-failed status instead: the
+                // link was not replaced and the user can retry. (The
+                // ConfirmSheet has no enabled param, so the button
+                // cannot be disabled while syncBusy.)
+                if (syncBusy) {
+                    pendingReplaceApp = null
+                    // L-23: sticky — the in-flight sync's own completion
+                    // must not overwrite this "failed": the replace did
+                    // not happen, and only a retry or a dismiss clears it.
+                    replaceFailedSticky = true
+                    syncStatus = "failed"
+                    return@ConfirmSheet
+                }
+                pendingReplaceApp = null
+                connectApp(appKey)
+            },
+            onDismiss = { pendingReplaceApp = null }
+        )
+    }
     deleteWalk?.let { walk ->
         ConfirmSheet(
             title = stringResource(R.string.prof_delete_walk_title),
             message = stringResource(R.string.prof_delete_walk_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
+                // Defense-in-depth alongside the shared ConfirmSheet
+                // one-shot fix: a second confirm before recomposition
+                // dismisses the sheet must not re-run the delete — the
+                // second deleteWalk() returns false and would show a
+                // false delete-error. Dismiss the sheet here too: the
+                // sheet has already marked itself confirmed and disabled
+                // its Confirm button, so returning without dismissing
+                // would leave a sheet whose Confirm is permanently dead.
+                if (deleteWalkBusy) {
+                    deleteWalk = null
+                    return@ConfirmSheet
+                }
+                // Round 10, reverse direction of the same guard: a delete
+                // confirmed while an import / undo / clear / export runs
+                // would subtract from restored day rows or delete a
+                // restored walk whose regenerated id collides. Dismiss
+                // and report it instead of deleting against replaced data.
+                if (importBusy || undoBusy || clearBusy || backupBusy) {
+                    deleteWalk = null
+                    setHistoryStatus(R.string.dt2_prof_walk_delete_error)
+                    return@ConfirmSheet
+                }
+                deleteWalkBusy = true
                 scope.launch {
-                    if (repository.deleteWalk(walk.id)) {
-                        historyStatus = R.string.prof_walk_deleted
-                        statsVersion += 1
-                        loadHistory(reset = true)
-                    } else {
-                        historyStatus = R.string.dt2_prof_walk_delete_error
+                    try {
+                        if (repository.deleteWalk(walk.id)) {
+                            statsVersion += 1
+                            // Reload FIRST, then set the banner: a reset
+                            // load clears any stale historyStatus, and
+                            // setting the banner after the call keeps
+                            // this delete's own message visible (until
+                            // its ~8 s auto-clear). Set through
+                            // setHistoryStatus so the auto-clear timer
+                            // restarts even for a repeat message.
+                            loadHistory(reset = true)
+                            setHistoryStatus(R.string.prof_walk_deleted)
+                        } else {
+                            setHistoryStatus(R.string.dt2_prof_walk_delete_error)
+                        }
+                    } finally {
+                        deleteWalkBusy = false
                     }
                 }
                 deleteWalk = null
@@ -1200,17 +2254,54 @@ fun ProfileScreen(navController: NavController) {
             message = stringResource(R.string.prof_import_confirm_msg),
             confirmLabel = stringResource(R.string.common_confirm),
             onConfirm = {
+                // Defense-in-depth alongside the shared ConfirmSheet
+                // one-shot fix: a second confirm before recomposition
+                // must not launch a second concurrent import. Checks
+                // ALL five flags (round 10): an import launched while
+                // an undo, a clear, an export or a walk delete runs
+                // would have its pre-import auto-backup capture the
+                // other operation's already-replaced data, silently
+                // destroying the undo chain, or delete a restored walk
+                // whose regenerated id collides. Dismiss the sheet here
+                // too, mirroring the delete guard: the sheet has already
+                // marked itself confirmed and disabled its Confirm
+                // button, so returning without dismissing would leave a
+                // sheet whose Confirm is permanently dead.
+                if (importBusy || undoBusy || clearBusy || backupBusy || deleteWalkBusy) {
+                    pendingImport = null
+                    // M-17: report the blocked import instead of
+                    // dismissing silently — mirroring the delete-walk
+                    // busy branch above, which reports through its own
+                    // status. import_failed renders prof_restore_failed.
+                    backupStatus = "import_failed"
+                    return@ConfirmSheet
+                }
                 pendingImport = null
                 importBusy = true
                 scope.launch {
                     try {
-                        val result = repository.importBackupJson(raw)
-                        backupStatus = if (result.isSuccess) {
-                            "import_done"
-                        } else {
-                            "import_error"
+                        // JSON decode + auto-backup file write + DB replace
+                        // off Main: the import runs on Dispatchers.IO.
+                        val result = withContext(Dispatchers.IO) {
+                            repository.importBackupJson(raw)
                         }
-                        if (result.isSuccess) statsVersion += 1
+                        backupStatus = when {
+                            result.isSuccess -> "import_done"
+                            // Only a parse/validation failure gets the
+                            // "not a valid backup" text: a DB/IO failure
+                            // mid-import is a failed restore instead.
+                            result.exceptionOrNull() is InvalidBackupException -> "import_error"
+                            else -> "import_failed"
+                        }
+                        if (result.isSuccess) {
+                            statsVersion += 1
+                            loadHistory(reset = true)
+                            // Seed from the restored profile directly —
+                            // do not wait on the flow emission timing.
+                            result.getOrNull()?.let { seedSettings(it) }
+                        }
+                    } catch (_: Exception) {
+                        backupStatus = "import_failed"
                     } finally {
                         importBusy = false
                     }
@@ -1223,13 +2314,15 @@ fun ProfileScreen(navController: NavController) {
 }
 
 @Composable
-private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, onDelete: () -> Unit) {
-    val dateText = remember(walk.startedAt) {
-        SimpleDateFormat("d MMM yyyy, HH:mm", Locale(if (arabic) "ar" else "en")).format(Date(walk.startedAt))
+private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteEnabled: Boolean, onDelete: () -> Unit) {
+    val dateText = remember(walk.startedAt, arabic) {
+        formatDateTimeLocal(walk.startedAt, arabic)
     }
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    // A walk under a minute used to read "0 min" — show at least 1 min.
-    val mins = if (walk.durationSec > 0) (walk.durationSec / 60).coerceAtLeast(1) else 0
+    // Round like HistoryScreen ((durationSec + 30) / 60): a 90 s walk reads
+    // "2 min" in both places, not "1 min" here and "2 min" there.
+    // A walk under a minute still reads at least 1 min, never "0 min".
+    val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(
@@ -1238,7 +2331,10 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, onDelet
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(dateText, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = onDelete) {
+                // Disabled while a walk delete is in flight: confirming a
+                // second walk's delete mid-flight would otherwise leave a
+                // sheet whose Confirm button is permanently dead.
+                OutlinedButton(enabled = deleteEnabled, onClick = onDelete) {
                     Text(stringResource(R.string.common_delete))
                 }
             }
@@ -1247,8 +2343,8 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, onDelet
                     R.string.his_steps_fmt,
                     formatNum(walk.steps.toLong(), arabic)
                 ) + " · " + stringResource(
-                    R.string.his_duration_fmt,
-                    mins
+                    R.string.his_duration_min_fmt,
+                    formatNum(mins.toLong(), arabic)
                 ) + " · " + stringResource(
                     R.string.his_distance_fmt,
                     formatKm(km, arabic)
@@ -1260,4 +2356,256 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, onDelet
             )
         }
     }
+}
+
+/** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
+private fun normaliseDigits(text: String): String {
+    val sb = StringBuilder()
+    for (c in text) {
+        when (c) {
+            in '٠'..'٩' -> sb.append('0' + (c - '٠'))
+            in '۰'..'۹' -> sb.append('0' + (c - '۰'))
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+/** Epoch ms -> "30 Nov 2026, 14:05" in the profile locale, digits run through
+ * formatNum/formatDisplayTime so Arabic UI gets Arabic-Indic digits (L7). */
+private fun formatDateTimeLocal(epochMs: Long, arabic: Boolean): String {
+    return try {
+        val dt = LocalDateTime.ofInstant(
+            Instant.ofEpochMilli(epochMs), ZoneId.of("Africa/Cairo")
+        )
+        val month = dt.month.getDisplayName(
+            TextStyle.FULL, Locale(if (arabic) "ar" else "en")
+        )
+        "${formatNum(dt.dayOfMonth, arabic)} $month ${formatNum(dt.year, arabic)}, " +
+            formatDisplayTime("%02d:%02d".format(dt.hour, dt.minute), arabic)
+    } catch (_: Exception) {
+        ""
+    }
+}
+
+/** The 6 illustrated avatars (res/drawable/avatar_1..6.xml). */
+private val AVATAR_DRAWABLES = listOf(
+    R.drawable.avatar_1,
+    R.drawable.avatar_2,
+    R.drawable.avatar_3,
+    R.drawable.avatar_4,
+    R.drawable.avatar_5,
+    R.drawable.avatar_6
+)
+
+/** Photo (wins when set) / illustrated avatar / first-letter fallback. */
+@Composable
+private fun AvatarView(uri: String?, index: Int, name: String, size: Dp) {
+    val context = LocalContext.current
+    // Decoded off the main thread and downsampled: a full-resolution
+    // camera photo must never be decoded on the UI thread.
+    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
+        value = withContext(Dispatchers.Default) { decodeAvatarBitmap(context, uri) }
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            index in AVATAR_DRAWABLES.indices -> Image(
+                painter = painterResource(AVATAR_DRAWABLES[index]),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> Text(
+                text = name.firstOrNull()?.toString() ?: "?",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+    }
+}
+
+/** Photo upload + 6 illustrated avatars (H7). Saving is the caller's job:
+ * [onPickPhoto] launches the picker, [onPickIllustrated] persists the pick. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AvatarPicker(
+    avatarUri: String?,
+    avatarIndex: Int,
+    onPickPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onPickIllustrated: (Int) -> Unit
+) {
+    Column {
+        Text(
+            stringResource(R.string.prof_avatar_title),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AvatarView(
+                uri = avatarUri,
+                index = avatarIndex,
+                name = "",
+                size = 56.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                OutlinedButton(onClick = onPickPhoto) {
+                    Text(stringResource(R.string.prof_avatar_upload))
+                }
+                if (!avatarUri.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onRemovePhoto) {
+                        Text(stringResource(R.string.prof_avatar_remove_photo))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.prof_avatar_illustrated),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in AVATAR_DRAWABLES.indices) {
+                Image(
+                    painter = painterResource(AVATAR_DRAWABLES[i]),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = if (avatarIndex == i && avatarUri.isNullOrBlank()) 3.dp else 0.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape
+                        )
+                        .clickable { onPickIllustrated(i) }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Level name from the single Levels.kt source of truth (no local copy):
+ * the named levels resolve via [Levels.levelNameResId]; past the table
+ * the eternal format takes the already locale-formatted "+N" number.
+ * (The old claim that Levels.kt had no localised accessor was wrong —
+ * see Levels.kt's localisation docs.)
+ */
+@Composable
+private fun levelName(index: Int, arabic: Boolean): String {
+    val resId = Levels.levelNameResId(index)
+    return if (index < 11) stringResource(resId)
+    else stringResource(resId, formatNum((index - 10).toLong(), arabic))
+}
+
+/** Copy a picked image into app-private storage and return its absolute
+ * path, or null on failure. The stored path — not the provider URI — is
+ * what gets saved, so the photo survives app restarts (GetContent grants
+ * are transient). Previous avatar files are deleted by the caller before
+ * the new photo is saved ([deletePrivateAvatarFile]), not here: if this
+ * copy fails, the previous photo is still the one shown. A failed copy
+ * also deletes the destination file it just created, so an empty or
+ * partial file never orphans in filesDir/avatars/ forever. */
+private fun copyPickedAvatarToPrivate(context: Context, uri: Uri): String? {
+    val dir = File(context.filesDir, "avatars").apply { mkdirs() }
+    // nanoTime suffix: two picks in the same millisecond used to
+    // collide on the same filename and overwrite each other.
+    val file = File(dir, "avatar_${System.currentTimeMillis()}_${System.nanoTime()}.jpg")
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            file.outputStream().use { output -> input.copyTo(output) }
+        } ?: return null
+        file.absolutePath
+    } catch (_: Exception) {
+        // The stream was null after the file was created, or the copy
+        // threw mid-way: delete the empty/partial file instead of
+        // leaving an orphan behind. Best effort only.
+        try {
+            if (file.exists()) file.delete()
+        } catch (_: Exception) {
+        }
+        null
+    }
+}
+
+/** Delete a previously stored private avatar file. Only files this app
+ * created under filesDir/avatars/ are ever deleted (canonical-path check,
+ * so ".." cannot escape the directory); arbitrary URIs, content:// URIs
+ * and pre-private-copy paths are left alone. Best effort: a failed delete
+ * just leaves an orphaned file, never an error, and it never throws, so
+ * it cannot fail the save that follows. Call BEFORE the save that
+ * unreferences the file (L-28), so a crash cannot leave the DB updated
+ * with the file still present: the residual risk (file deleted, save
+ * then fails) only shows the illustrated/letter fallback, since a
+ * missing file decodes to null. */
+private fun deletePrivateAvatarFile(context: Context, path: String?) {
+    if (path.isNullOrBlank()) return
+    try {
+        val dir = File(context.filesDir, "avatars")
+        val file = File(path)
+        if (file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+            if (file.exists()) file.delete()
+        }
+    } catch (_: Exception) {
+        // Best effort only.
+    }
+}
+
+/** Decode an avatar bitmap downsampled to at most [maxSize] px on its
+ * longest side. Accepts app-private file paths, file:// URIs and
+ * content:// URIs (photos stored before the private-copy fix). */
+private fun decodeAvatarBitmap(context: Context, uriString: String?, maxSize: Int = 512): Bitmap? {
+    if (uriString.isNullOrBlank()) return null
+    return try {
+        val filePath = when {
+            uriString.startsWith("/") -> uriString
+            uriString.startsWith("file://") -> Uri.parse(uriString).path
+            else -> null
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        if (filePath != null) {
+            BitmapFactory.decodeFile(filePath, bounds)
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(uriString))
+                ?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        }
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / sample > maxSize) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        if (filePath != null) {
+            BitmapFactory.decodeFile(filePath, opts)
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(uriString))
+                ?.use { BitmapFactory.decodeStream(it, null, opts) }
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Date picker (same shape as BuddyScreen's): picks a yyyy-MM-dd date. */
+private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
+    val normalised = normaliseDigits(current.trim())
+    val parts = normalised.split("-")
+    val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+    val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+    val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
+    DatePickerDialog(context, { _, year, month, day ->
+        onPicked("%04d-%02d-%02d".format(year, month + 1, day))
+    }, y, m, d).show()
 }

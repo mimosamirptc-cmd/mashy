@@ -14,6 +14,7 @@ import com.mashy.walkers.AppContainer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 
 /**
  * Automatic Health Connect sync — the step source when the user links a
@@ -45,6 +46,10 @@ object HealthConnectManager {
     fun isAvailable(context: Context): Boolean {
         return try {
             HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
+        } catch (e: CancellationException) {
+            // A cancelled call is not "unavailable": propagate it so a
+            // cancelled Home sync is not misreported as failed.
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -84,6 +89,8 @@ object HealthConnectManager {
             val client = HealthConnectClient.getOrCreate(context)
             val granted = client.permissionController.getGrantedPermissions()
             hasStepsPermission(granted)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -133,6 +140,8 @@ object HealthConnectManager {
             val total = readDayTotal(context, today)
             val added = AppContainer.repository.healthSync(app, total.toInt(), today.toString())
             if (added > 0) SyncResult.Added(added) else SyncResult.NoNewSteps
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             SyncResult.Failed
         }
@@ -162,28 +171,6 @@ object HealthConnectManager {
                 // No Play Store or browser to open: the UI already explains it.
             }
         }
-    }
-
-    /**
-     * Backfill the last [days] days (at most 31 per call, matching the web
-     * import limit). Returns the total steps added across all days.
-     */
-    suspend fun syncRange(context: Context, app: String, days: Int): Int {
-        val capped = days.coerceIn(1, 31)
-        if (!isAvailable(context)) return 0
-        if (!hasStepsPermission(context)) return 0
-        var added = 0
-        val today = LocalDate.now(CAIRO)
-        for (i in 0 until capped) {
-            val date = today.minusDays(i.toLong())
-            try {
-                val total = readDayTotal(context, date)
-                added += AppContainer.repository.healthSync(app, total.toInt(), date.toString())
-            } catch (_: Exception) {
-                // One bad day must not abort the rest of the range.
-            }
-        }
-        return added
     }
 
     /** The total steps Health Connect reports for one calendar day (Cairo). */
