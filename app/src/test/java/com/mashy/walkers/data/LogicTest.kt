@@ -88,8 +88,9 @@ class ConstantsTest {
         assertEquals(0.7, Constants.kmForSteps(900), 0.05)
         assertEquals(0.00078, Constants.KM_PER_STEP, 0.0)
         assertEquals(0.044, Constants.KCAL_PER_STEP_AT_70KG, 0.0)
-        // 824 steps at 75 kg -> ~39 kcal (weight-adjusted)
-        assertEquals(39.0, Constants.kcalForSteps(824, 75), 1.0)
+        // R48: 824 steps -> 36.256 kcal (flat 0.044 kcal/step for
+        // everyone; weightKg is ignored by design — see Constants.kt).
+        assertEquals(36.256, Constants.kcalForSteps(824, 75), 0.001)
         assertEquals(8000, Constants.GOAL_PRESETS[1])
     }
 
