@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -180,8 +181,6 @@ fun HomeScreen(
         }.invokeOnCompletion { retryBusy = false }
     }
 
-    LaunchedEffect(Unit) { refresh() }
-
     // L-2: first-load stall guard — if the profile / today row still
     // has not arrived after 10 s, the spinner below gives way to the
     // error + Retry instead of spinning forever. A later successful
@@ -201,6 +200,9 @@ fun HomeScreen(
     // Refresh on return: a walk finished on the Live screen must clear
     // the resume banner ("Walk in progress" for a finished walk) and a
     // walk started elsewhere must appear — Home never shows stale data.
+    // A1-3: ON_RESUME also fires on first launch, so there is no
+    // separate LaunchedEffect(Unit) { refresh() } — the two used to
+    // fire together on initial resume and refresh twice.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // L-3: re-derive today on resume — a screen left open across
         // midnight must switch to the new day's row, not yesterday's.
@@ -351,7 +353,10 @@ fun HomeScreen(
         StepRing(
             progress = progress,
             centreTop = formatNum(steps, arabic),
-            centreBottom = stringResource(R.string.home_steps_of_goal, formatNum(goal, arabic))
+            // A1-5: plural — the goal count selects one/other (EN) or
+            // one/two/few/many/other (AR); the formatted number is the
+            // display arg, the raw goal is the quantity.
+            centreBottom = pluralStringResource(R.plurals.home_steps_of_goal, goal, formatNum(goal, arabic))
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -459,8 +464,12 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = stringResource(
-                            R.string.home_walk_detail_fmt,
+                        // A1-5: plural — session.steps is the quantity
+                        // selecting the steps form; the other args are
+                        // display-only.
+                        text = pluralStringResource(
+                            R.plurals.home_walk_detail_fmt,
+                            session.steps,
                             formatDuration(
                                 ((nowMs - session.startedAt - session.totalPausedMs - openPausedMs) / 1000).coerceAtLeast(0),
                                 arabic

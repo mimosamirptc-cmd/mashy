@@ -11,6 +11,7 @@
     <string name="common_load_more">عرض المزيد</string>
     <string name="common_retry">حاول مرة أخرى</string>
     <string name="common_error">حصل خطأ. حاول مرة أخرى.</string>
+    <string name="main_seed_error">تعذّر إعداد Mashy. حاول مرة أخرى.</string>
     <string name="common_steps">خطوة</string>
     <string name="common_km">كم</string>
     <string name="common_kcal">سعر حراري</string>
@@ -38,6 +39,7 @@
     <string name="ob_weight_hint">مثال: 75</string>
     <string name="ob_finish">ابدأ المشي</string>
     <string name="ob_hc_pending">Health Connect جاهز — سيتم استيراد خطواتك عند الانتهاء.</string>
+    <string name="ob_hc_permission_granted">تم منح الإذن — سيتم استيراد الخطوات عند الانتهاء</string>
     <string name="ob_hc_finish_failed_retry">تعذّرت مزامنة Health Connect — ولم يُحفَظ أي شيء بعد. اضغط «إنهاء» مرة أخرى لإعادة المحاولة، أو اختر مصدر خطوات آخر أعلاه.</string>
     <string name="ob_hc_fallback_builtin">لم يتم ربط أي تطبيق صحي، لذا سيتم حساب الخطوات على هذا الهاتف بدلًا من ذلك. اضغط «إنهاء» مرة أخرى للمتابعة، أو اختر تطبيقًا صحيًا أعلاه.</string>
     <string name="ob_saving">جارٍ الحفظ…</string>
@@ -45,7 +47,6 @@
     <string name="ob_city_required">من فضلك اكتب مدينتك.</string>
     <string name="ob_weight_invalid">من فضلك اكتب وزناً بين 30 و300 كجم، أو اتركه فارغاً.</string>
 
-    <!-- تسجيل الدخول -->
 
     <!-- التحديات -->
     <string name="ch_title">التحديات</string>
@@ -60,7 +61,7 @@
     <string name="ch_custom">أنشئ تحديك الخاص</string>
     <string name="ch_create_title">عنوان التحدي</string>
     <string name="ch_title_hint">مثال: المشي كل صباح</string>
-    <string name="ch_type_weekly">أسبوعي · 7 أيام</string>
+    <string name="ch_type_weekly">أسبوعي · ٧ أيام</string>
     <string name="ch_type_monthly">شهري</string>
     <string name="ch_target_steps_label">الهدف من الخطوات</string>
     <string name="ch_target_days_label">الهدف من أيام الهدف</string>
@@ -195,6 +196,7 @@
     <string name="prof_mute_requests">كتم إشعارات طلبات المشي</string>
     <string name="prof_block_list">المحظورون</string>
     <string name="prof_no_blocks">لا يوجد أحد محظور.</string>
+    <string name="prof_blocked_walker_unknown">ماشٍ محظور</string>
     <string name="prof_unblock">إلغاء الحظر</string>
     <string name="prof_unblocked_fmt">تم إلغاء حظر %1$s.</string>
     <string name="prof_view_history">عرض السجل الكامل</string>
@@ -202,6 +204,7 @@
     <string name="prof_backup">النسخة الاحتياطية</string>
     <string name="prof_export">تصدير نسخة احتياطية</string>
     <string name="prof_exporting">جارٍ تجهيز النسخة الاحتياطية…</string>
+    <string name="prof_export_share_title">مشاركة نسخة Mashy الاحتياطية</string>
     <string name="prof_import">استيراد نسخة احتياطية</string>
     <string name="prof_importing">جارٍ الاستيراد…</string>
     <string name="prof_import_done">تم استيراد النسخة الاحتياطية.</string>
@@ -273,6 +276,7 @@
     <string name="his_map_end">النهاية</string>
     <string name="his_share">مشاركة</string>
     <string name="his_share_title">مشاركة المشية</string>
+    <string name="his_share_error">تعذّرت المشاركة. حاول مرة أخرى.</string>
     <string name="his_kcal_note">السعرات محسوبة على وزنك الحالي.</string>
     <string name="his_no_gps_single">كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.</string>
     <string name="his_duration_min_fmt">%1$s دقيقة</string>

@@ -337,6 +337,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     // so the old separate title Text below is gone.
                     val viewedMonthDate = LocalDate.of(viewedMonthYear, viewedMonth, 1)
                     Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {

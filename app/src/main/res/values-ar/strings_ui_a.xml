@@ -20,7 +20,15 @@
     <string name="greeting_morning">صباح الخير</string>
     <string name="greeting_afternoon">مساء الخير</string>
     <string name="greeting_evening">مساء الخير</string>
-    <string name="home_steps_of_goal">من %1$s خطوة</string>
+    <!-- A1-5: صيغ الجمع العربية — one (1)، two (2)، few (3–10)،
+         many (11–99)، other (100+). -->
+    <plurals name="home_steps_of_goal">
+        <item quantity="one">من %1$s خطوة</item>
+        <item quantity="two">من %1$s خطوتين</item>
+        <item quantity="few">من %1$s خطوات</item>
+        <item quantity="many">من %1$s خطوة</item>
+        <item quantity="other">من %1$s خطوة</item>
+    </plurals>
     <string name="home_km">كم مشيت</string>
     <string name="home_kcal">السعرات الحرارية المحروقة</string>
     <string name="home_find_buddy">ابحث عن رفيق مشي</string>
@@ -197,6 +205,7 @@
     <string name="live_sos_location_just_now">الآن</string>
     <string name="live_sos_skipped_fmt">تم التخطي (لا يوجد رقم صالح): %1$s</string>
     <string name="live_sos_unknown_fmt">حالة الرسالة غير معروفة لـ %1$s — تم الإرسال لكن الهاتف لم يؤكد ذلك.</string>
+    <string name="live_sos_unknown_retry">حالة الرسالة ما زالت غير معروفة. اضغط «إرسال SOS» مرة أخرى لإعادة المحاولة.</string>
     <string name="live_sos_failed_fmt">فشل إرسال الرسالة النصية إلى %1$s — حاول مرة أخرى لهم.</string>
     <string name="live_pause_error">تعذّر إيقاف المشي مؤقتاً. حاول مرة أخرى.</string>
     <string name="live_resume_error">تعذّر استئناف المشي. حاول مرة أخرى.</string>
@@ -207,7 +216,14 @@
     <string name="home_challenge_done">اكتمل التحدي — أحسنت!</string>
     <string name="home_walk_paused">المشي متوقف مؤقتاً</string>
     <string name="home_walk_active">المشي جارٍ</string>
-    <string name="home_walk_detail_fmt">%1$s · %2$s · %3$s خطوة</string>
+    <!-- A1-5: صيغ الجمع العربية — عدد الخطوات (%3$s) يحدد الصيغة. -->
+    <plurals name="home_walk_detail_fmt">
+        <item quantity="one">%1$s · %2$s · %3$s خطوة</item>
+        <item quantity="two">%1$s · %2$s · %3$s خطوتان</item>
+        <item quantity="few">%1$s · %2$s · %3$s خطوات</item>
+        <item quantity="many">%1$s · %2$s · %3$s خطوة</item>
+        <item quantity="other">%1$s · %2$s · %3$s خطوة</item>
+    </plurals>
     <string name="home_walk_buddy_fmt">مع %1$s</string>
     <string name="home_walk_solo">مشي فردي</string>
     <string name="setup_health_last_sync_fmt">آخر مزامنة: %1$s</string>

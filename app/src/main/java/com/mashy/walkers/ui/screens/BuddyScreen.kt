@@ -104,12 +104,16 @@ fun BuddyScreen(navController: NavController) {
     // into the list, tappable, until refresh() recompletes. The Set is
     // derived for lookups.
     var blockedIdList by rememberSaveable { mutableStateOf(listOf<String>()) }
-    val blockedIds: Set<String> get() = blockedIdList.toSet()
-    var loadError by remember { mutableStateOf("") }
-    var startFailed by remember { mutableStateOf(false) }
+    // Plain derived value (recomputed on every recomposition): a local
+    // property cannot have a custom getter in Kotlin — `val x get() = ...`
+    // inside a function body is a compile error ("Unexpected tokens" at
+    // `get`), which broke the CI builds for commits a7261533 and 0b9e3a35.
+    val blockedIds: Set<String> = blockedIdList.toSet()
+    var loadError by rememberSaveable { mutableStateOf("") }
+    var startFailed by rememberSaveable { mutableStateOf(false) }
     // A different walk is already live: starting another one would
     // hijack it, so the tap is blocked with a visible error instead.
-    var startWrongWalk by remember { mutableStateOf(false) }
+    var startWrongWalk by rememberSaveable { mutableStateOf(false) }
     // In-flight start guard: a double tap must not run two starts (and
     // push two Live Walk entries) while the first is still starting.
     // Saveable: a rotation mid-start used to reset the guard to false,
@@ -374,6 +378,17 @@ private fun QuickTab(
     // send landed even though its callback belonged to a dead
     // composition.
     var sendStartedAt by rememberSaveable { mutableStateOf(0L) }
+    // Snapshot of the send's picker values, taken at send start
+    // (A2-8): the pickers/chips stay enabled during a send, so the
+    // stale-clear below and the "none"/"scheduled" banners must read
+    // the send's values, not whatever the pickers say 8 s later.
+    // Saveable, so a rotation mid-send keeps the snapshot with the
+    // restored `sending` flag. Defaults match the live pickers, so a
+    // stale-clear that somehow runs with no snapshot behaves as before.
+    var sentRangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
+    var sentFallbackOn by rememberSaveable { mutableStateOf(true) }
+    var sentFallbackDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
+    var sentFallbackTime by rememberSaveable { mutableStateOf("18:00") }
     var sendResult by rememberSaveable { mutableStateOf("") }
     // Saveable: an error set before a rotation must survive it — a
     // plain remember used to drop the banner on rotation.
@@ -385,8 +400,8 @@ private fun QuickTab(
     val blockTarget = walkers.firstOrNull { it.id == blockTargetId }
     val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
-    var blockNotice by remember { mutableStateOf("") }
-    var blockError by remember { mutableStateOf(false) }
+    var blockNotice by rememberSaveable { mutableStateOf("") }
+    var blockError by rememberSaveable { mutableStateOf(false) }
     // Saveable, like sendError above: a cancel error set before a
     // rotation must survive it instead of vanishing with the banner.
     var cancelError by rememberSaveable { mutableStateOf("") }
@@ -440,7 +455,11 @@ private fun QuickTab(
     //   on a fallback DUPLICATE — so an expired row IS a landed send,
     //   not a failure. "none" when nobody was in range; "duplicate"
     //   when the fallback slot was already held (an OPEN/ACCEPTED
-    //   PLANNED row already exists at the fallback date/time).
+    //   PLANNED row already exists at the fallback date/time);
+    //   "failed" when the row carries the lookupFailed marker —
+    //   the walker lookup threw, so it is a failure, not "none".
+    //   The duplicate check reads the send's snapshot
+    //   (sentFallback*, A2-8), not the live pickers.
     // - none of the above: the send never resolved — "failed".
     // Clearing sendInFlight here too is safe now that createWalkNow
     // has a DB-level duplicate guard: a re-tap while this
@@ -480,11 +499,22 @@ private fun QuickTab(
                     touchBanners()
                 }
                 sinceSend.any { it.kind == RequestKind.NOW.name && it.status == RequestStatus.EXPIRED.name } -> {
-                    val duplicate = fallbackOn && live.any {
-                        it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
-                            it.date == fallbackDate && it.time == fallbackTime
+                    // A2-6: an EXPIRED row whose walker lookup threw
+                    // carries lookupFailed in the DB — it is a send
+                    // failure, not "nobody in range", even though the
+                    // row looks identical to a no-walkers expiry.
+                    val lookupFailed = sinceSend.any {
+                        it.kind == RequestKind.NOW.name && it.status == RequestStatus.EXPIRED.name && it.lookupFailed
                     }
-                    if (duplicate) {
+                    // A2-8: the duplicate check reads the SEND's
+                    // fallback snapshot, not the live pickers.
+                    val duplicate = !lookupFailed && sentFallbackOn && live.any {
+                        it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
+                            it.date == sentFallbackDate && it.time == sentFallbackTime
+                    }
+                    if (lookupFailed) {
+                        sendError = "failed"
+                    } else if (duplicate) {
                         sendError = "duplicate"
                     } else {
                         sendResult = "none"
@@ -649,6 +679,12 @@ private fun QuickTab(
                             sending = true
                             sendInFlight = true
                             sendStartedAt = System.currentTimeMillis()
+                            // A2-8: snapshot the send's picker values
+                            // now, before the coroutine runs.
+                            sentRangeKm = rangeKm
+                            sentFallbackOn = fallbackOn
+                            sentFallbackDate = fallbackDate
+                            sentFallbackTime = fallbackTime
                             sendResult = ""
                             sendError = ""
                             scope.launch {
@@ -744,12 +780,12 @@ private fun QuickTab(
                         sendResult == "scheduled" -> SuccessText(
                             stringResource(
                                 R.string.buddy_sent_scheduled,
-                                formatDisplayDate(fallbackDate, arabic),
-                                formatDisplayTime(fallbackTime, arabic)
+                                formatDisplayDate(sentFallbackDate, arabic),
+                                formatDisplayTime(sentFallbackTime, arabic)
                             )
                         )
                         sendResult == "none" -> ErrorText(
-                            stringResource(R.string.buddy_sent_no_one, formatNum(rangeKm, arabic))
+                            stringResource(R.string.buddy_sent_no_one, formatNum(sentRangeKm, arabic))
                         )
                         sendError == "past" -> ErrorText(stringResource(R.string.buddy_past_date))
                         sendError == "duplicate" -> ErrorText(stringResource(R.string.buddy_duplicate))
@@ -1469,6 +1505,14 @@ private fun ScheduledTab(
     // Start time of the current publish, for the stale-clear
     // reconciliation below — same story as QuickTab's sendStartedAt.
     var publishStartedAt by rememberSaveable { mutableStateOf(0L) }
+    // Snapshot of the publish's date/time, taken at publish start
+    // (A2-8): the pickers stay enabled during a publish, so the
+    // stale-clear duplicate check below must read the publish's
+    // values, not whatever the pickers say 8 s later. Saveable, so
+    // a rotation mid-publish keeps the snapshot with the restored
+    // `publishing` flag. Defaults match the live pickers.
+    var publishedDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
+    var publishedTime by rememberSaveable { mutableStateOf("18:00") }
     var publishResult by rememberSaveable { mutableStateOf("") }
     // Saveable id (not the entity): rotation must not silently dismiss an
     // open confirm sheet. Resolved against the live list below.
@@ -1531,9 +1575,11 @@ private fun ScheduledTab(
                     it.createdAt >= publishStartedAt && isOpenOrAccepted(it)
             }
             if (!landed) {
-                val duplicate = !isPastSlot(date, time) && live.any {
+                // A2-8: the duplicate check reads the PUBLISH's
+                // snapshot, not the live pickers.
+                val duplicate = !isPastSlot(publishedDate, publishedTime) && live.any {
                     it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
-                        it.date == date && it.time == time
+                        it.date == publishedDate && it.time == publishedTime
                 }
                 publishResult = if (duplicate) "duplicate" else "failed"
                 touchBanners()
@@ -1633,6 +1679,9 @@ private fun ScheduledTab(
                             publishing = true
                             publishInFlight = true
                             publishStartedAt = System.currentTimeMillis()
+                            // A2-8: snapshot the publish's date/time now.
+                            publishedDate = date
+                            publishedTime = time
                             publishResult = ""
                             scope.launch {
                                 try {

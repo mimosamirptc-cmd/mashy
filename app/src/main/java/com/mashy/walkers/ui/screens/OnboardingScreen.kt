@@ -117,7 +117,15 @@ fun OnboardingScreen(navController: NavController) {
     var city by rememberSaveable { mutableStateOf("") }
     var goal by rememberSaveable { mutableStateOf(Constants.DEFAULT_GOAL) }
     var weightText by rememberSaveable { mutableStateOf("") }
-    var errorRes by remember { mutableStateOf<Int?>(null) }
+    var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Interleave guard for the language chips (A4-23): rapid ar->en taps
+    // used to launch two concurrent updateProfileAtomically calls, and the
+    // second chip's `previous` captured the first tap's un-persisted value,
+    // so a failed second persist reverted the UI to a language the DB does
+    // not hold. Same shape as the syncBusy guard: set synchronously on tap,
+    // checked synchronously, cleared in finally. Plain remember — a save in
+    // flight is transient, never restored state.
+    var languageSaving by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var seeded by rememberSaveable { mutableStateOf(false) }
     // Avatar (H7, step 1) and step source (M13, step 3): local only until finish.
@@ -131,7 +139,7 @@ fun OnboardingScreen(navController: NavController) {
     var seededAvatarUri by rememberSaveable { mutableStateOf<String?>(null) }
     var obSource by rememberSaveable(saver = stepSourceSaver) { mutableStateOf(StepSource.BUILTIN) }
     var syncBusy by remember { mutableStateOf(false) }
-    var syncStatus by remember { mutableStateOf<String?>(null) }
+    var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Sticky "failed" from a blocked replace-confirm (L-23, same as
     // ProfileScreen): the replace sheet sets syncStatus = "failed"
     // while a link is in flight, and the in-flight link's own
@@ -139,7 +147,7 @@ fun OnboardingScreen(navController: NavController) {
     // overwrite it — the failed replace stays until the user retries
     // (connectObApp clears this on entry) or dismisses it (the
     // BUILTIN/MANUAL chips and the Finish fallback clear it).
-    var replaceFailedSticky by remember { mutableStateOf(false) }
+    var replaceFailedSticky by rememberSaveable { mutableStateOf(false) }
     var lastAttemptKey by remember { mutableStateOf<String?>(null) }
     // Health Connect choice recorded locally only until Finish (never
     // persisted or imported here): the app key the user picked once the
@@ -267,6 +275,8 @@ fun OnboardingScreen(navController: NavController) {
                 }
                 obHealthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 if (!replaceFailedSticky) syncStatus = "failed"
             } finally {
@@ -428,6 +438,7 @@ fun OnboardingScreen(navController: NavController) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FilterChip(
                         selected = language == "ar",
+                        enabled = !languageSaving,
                         // The language is the user's explicit choice: it
                         // is persisted immediately, and MainActivity
                         // applies it at once (profile flow + recreate),
@@ -441,6 +452,8 @@ fun OnboardingScreen(navController: NavController) {
                             // below the step content), so the user can retry
                             // instead of the screen silently reverting on
                             // recreation.
+                            if (languageSaving) return@FilterChip
+                            languageSaving = true
                             val previous = language
                             language = "ar"; errorRes = null
                             scope.launch {
@@ -451,6 +464,8 @@ fun OnboardingScreen(navController: NavController) {
                                 } catch (_: Exception) {
                                     language = previous
                                     errorRes = R.string.dt2_ob_save_error
+                                } finally {
+                                    languageSaving = false
                                 }
                             }
                         },
@@ -458,11 +473,14 @@ fun OnboardingScreen(navController: NavController) {
                     )
                     FilterChip(
                         selected = language == "en",
+                        enabled = !languageSaving,
                         onClick = {
                             // Same A4-N3 handling as the Arabic chip: a
                             // failed persist reverts the local choice and
                             // shows the save error instead of silently
                             // diverging from the stored language.
+                            if (languageSaving) return@FilterChip
+                            languageSaving = true
                             val previous = language
                             language = "en"; errorRes = null
                             scope.launch {
@@ -473,6 +491,8 @@ fun OnboardingScreen(navController: NavController) {
                                 } catch (_: Exception) {
                                     language = previous
                                     errorRes = R.string.dt2_ob_save_error
+                                } finally {
+                                    languageSaving = false
                                 }
                             }
                         },
@@ -652,8 +672,14 @@ fun OnboardingScreen(navController: NavController) {
                     ) {
                         Text(appLabel, modifier = Modifier.weight(1f))
                         if (obPendingHealthApp == appKey) {
+                            // Permission granted only — nothing has synced
+                            // yet (the sync runs at Finish). Saying
+                            // "Connected" here lied when the Finish sync
+                            // then failed (A4-22); Profile shows
+                            // prof_connected_short only once
+                            // healthConnected is actually true.
                             Text(
-                                stringResource(R.string.prof_connected_short),
+                                stringResource(R.string.ob_hc_permission_granted),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else {
@@ -857,6 +883,8 @@ fun OnboardingScreen(navController: NavController) {
                                                 SyncResult.NoNewSteps -> { /* linked */ }
                                                 else -> healthSyncFailed = true
                                             }
+                                        } catch (e: CancellationException) {
+                                            throw e
                                         } catch (_: Exception) {
                                             healthSyncFailed = true
                                         }
@@ -928,6 +956,8 @@ fun OnboardingScreen(navController: NavController) {
                                     navController.navigate(Routes.HOME) {
                                         popUpTo(Routes.ONBOARDING) { inclusive = true }
                                     }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     errorRes = R.string.dt2_ob_save_error
                                 } finally {

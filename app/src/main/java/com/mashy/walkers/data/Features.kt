@@ -131,6 +131,19 @@ class MashyFeatures(
     private val acceptedNowGraceMin = 30
 
     /**
+     * Minimum age before the sweeper may expire an OPEN Walk Now row
+     * (A2-7): a NOW row's date/time is its creation time, so isPast is
+     * true within its creation minute — without a floor, a Refresh
+     * during a send could expire the row mid-send and post "walk
+     * expired", and the accept path would then resurrect it. A send
+     * takes seconds, so 5 minutes is far outside any in-flight send
+     * while still letting a genuinely orphaned OPEN NOW row expire
+     * as a backstop. Legacy rows with createdAt == 0 are far older
+     * than this, so they stay eligible.
+     */
+    private val openNowMinAgeMs = 5 * 60 * 1000L
+
+    /**
      * True when an ACCEPTED request's walk window has fully passed, so
      * the sweeper may expire it as stale. A Walk Now request's time is
      * its creation time, so isPast is true within the same minute — an
@@ -223,14 +236,17 @@ class MashyFeatures(
      * also fails the exception propagates, so the caller shows a failure
      * instead of the row sitting OPEN with no worker and no notice.
      * Cancellation is never retried — it propagates immediately.
+     * [lookupFailed] marks the row as expired because the walker
+     * lookup threw (A2-6), not because nobody was in range — the
+     * stale-clear reads it to report "failed" instead of "none".
      */
-    private suspend fun expireRequestWithRetry(req: WalkRequestEntity) {
+    private suspend fun expireRequestWithRetry(req: WalkRequestEntity, lookupFailed: Boolean = false) {
         try {
-            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name))
+            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = lookupFailed))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name))
+            requestDao.update(req.copy(status = RequestStatus.EXPIRED.name, lookupFailed = lookupFailed))
         }
     }
 
@@ -330,7 +346,10 @@ class MashyFeatures(
             throw e
         } catch (e: Exception) {
             try {
-                expireRequestWithRetry(req)
+                // A2-6: mark the expired row as a lookup failure, so
+                // the stale-clear (which only sees the EXPIRED row)
+                // reports "failed" instead of "no walkers in range".
+                expireRequestWithRetry(req, lookupFailed = true)
             } catch (_: Exception) {
             }
             throw e
@@ -814,8 +833,12 @@ class MashyFeatures(
      * nothing else ever expires it. Expired here, with a notification
      * like the acceptPlannedRequest expiry path:
      * - OPEN PLANNED rows whose date/time is past;
-     * - OPEN NOW rows whose date/time is past (an acceptWalkNow failure
-     *   could previously leave one with nothing that ever resolves it);
+     * - OPEN NOW rows whose date/time is past AND which are older
+     *   than [openNowMinAgeMs] (an acceptWalkNow failure could
+     *   previously leave one with nothing that ever resolves it;
+     *   the age floor keeps a Refresh during a send from expiring
+     *   the still-in-flight row — its date/time is its creation
+     *   time, so isPast is true within its creation minute);
      * - ACCEPTED PLANNED rows whose walk window (start + durationMin)
      *   has fully passed and which were not completed above — the walk
      *   never started, so the request is stale, not completable.
@@ -941,7 +964,13 @@ class MashyFeatures(
             if (req.id in scanFailed || req.id in completionFailed) return@filter false
             when {
                 req.status == RequestStatus.OPEN.name &&
-                    (req.kind == RequestKind.PLANNED.name || req.kind == RequestKind.NOW.name) -> isPast(req.date, req.time)
+                    req.kind == RequestKind.PLANNED.name -> isPast(req.date, req.time)
+                // A2-7: OPEN NOW rows get the age floor above — isPast
+                // alone is true within the row's creation minute.
+                req.status == RequestStatus.OPEN.name &&
+                    req.kind == RequestKind.NOW.name ->
+                    isPast(req.date, req.time) &&
+                        System.currentTimeMillis() - req.createdAt >= openNowMinAgeMs
                 // Completed above already covers the ACCEPTED rows with a
                 // finished walk; the rest are stale only once their walk
                 // window has fully passed (see isAcceptanceStale) —
@@ -1401,6 +1430,10 @@ class MashyFeatures(
 
     suspend fun unblockWalker(walkerId: String) = blockDao.unblock(walkerId)
     suspend fun isBlocked(walkerId: String): Boolean = blockDao.isBlocked(walkerId)
+
+    /** All blocked walker ids in one read (A4-26): callers must not
+     * run one isBlocked query per walker. */
+    suspend fun allBlockedIds(): List<String> = blockDao.allBlocked()
 
     /** Ratings are only allowed after a finished Buddy walk with that walker.
      * Verified against the finish flow: LiveWalkScreen finishes via

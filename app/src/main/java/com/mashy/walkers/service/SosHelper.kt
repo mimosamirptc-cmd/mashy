@@ -144,8 +144,8 @@ object SosHelper {
      * and no other app can intercept it. (If the app process dies
      * during the
      * 2.5 s wait the dynamic receiver dies with it and the outcome stays
-     * Unknown — a manifest declaration would survive that; see the
-     * report. This fix makes callbacks work without any manifest change.)
+     * Unknown — a manifest declaration would survive that. This fix
+     * makes callbacks work without any manifest change.)
      * No delivery PendingIntent is attached (see the class doc): delivery
      * receipts are not tracked.
      */

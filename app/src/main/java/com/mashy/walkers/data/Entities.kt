@@ -85,7 +85,12 @@ data class WalkRequestEntity(
     val fallbackEnabled: Boolean = false,
     val fallbackDate: String? = null,
     val fallbackTime: String? = null,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** v8: true when the walker lookup threw and the row was expired
+     * because the lookup failed — not because nobody was in range.
+     * Lets the stale-clear tell a lookup failure ("failed") apart
+     * from genuinely no walkers in range ("none"). */
+    val lookupFailed: Boolean = false
 )
 
 @Entity(tableName = "messages")

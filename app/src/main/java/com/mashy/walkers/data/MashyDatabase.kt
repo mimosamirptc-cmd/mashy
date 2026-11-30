@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BlockEntity::class,
         LiveWalkSessionEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 /**
@@ -43,6 +43,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * the walk request a finished Buddy walk belongs to, so the
  * rating / completion binding can match by id instead of by
  * closest start time.
+ * v7 -> v8: walker-lookup-failure marker on walk requests
+ * ([WalkRequestEntity.lookupFailed]) — an EXPIRED NOW row whose
+ * lookup threw is a send failure, not "no walkers in range".
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -109,6 +112,14 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
         // Nullable, no default: walks finished before v7 (and solo
         // walks) have no request, so the column stores NULL for them.
         db.addColumnIfMissing("walks", "requestId", "INTEGER")
+    }
+}
+
+val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // False for every pre-v8 row: no expired row predating the
+        // marker can claim to be a lookup failure.
+        db.addColumnIfMissing("walk_requests", "lookupFailed", "INTEGER NOT NULL DEFAULT 0")
     }
 }
 

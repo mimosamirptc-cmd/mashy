@@ -11,6 +11,7 @@
     <string name="common_load_more">Load more</string>
     <string name="common_retry">Try again</string>
     <string name="common_error">Something went wrong. Please try again.</string>
+    <string name="main_seed_error">Mashy could not be set up. Please try again.</string>
     <string name="common_steps">steps</string>
     <string name="common_km">km</string>
     <string name="common_kcal">kcal</string>
@@ -38,6 +39,7 @@
     <string name="ob_weight_hint">e.g. 75</string>
     <string name="ob_finish">Start walking</string>
     <string name="ob_hc_pending">Health Connect ready — your steps will import when you finish.</string>
+    <string name="ob_hc_permission_granted">Permission granted — steps import when you finish</string>
     <string name="ob_hc_finish_failed_retry">Health Connect sync failed — nothing was saved yet. Tap Finish again to retry, or choose a different step source above.</string>
     <string name="ob_hc_fallback_builtin">No health app was linked, so steps will be counted on this phone instead. Tap Finish again to continue, or pick a health app above.</string>
     <string name="ob_saving">Saving…</string>
@@ -45,7 +47,6 @@
     <string name="ob_city_required">Please enter your city.</string>
     <string name="ob_weight_invalid">Please enter a weight between 30 and 300 kg, or leave it empty.</string>
 
-    <!-- Login -->
 
     <!-- Challenges -->
     <string name="ch_title">Challenges</string>
@@ -195,6 +196,7 @@
     <string name="prof_mute_requests">Mute walk-request notifications</string>
     <string name="prof_block_list">Blocked walkers</string>
     <string name="prof_no_blocks">Nobody is blocked.</string>
+    <string name="prof_blocked_walker_unknown">Blocked walker</string>
     <string name="prof_unblock">Unblock</string>
     <string name="prof_unblocked_fmt">%1$s unblocked.</string>
     <string name="prof_view_history">View full history</string>
@@ -202,6 +204,7 @@
     <string name="prof_backup">Backup</string>
     <string name="prof_export">Export backup</string>
     <string name="prof_exporting">Preparing backup…</string>
+    <string name="prof_export_share_title">Share Mashy backup</string>
     <string name="prof_import">Import backup</string>
     <string name="prof_importing">Importing…</string>
     <string name="prof_import_done">Backup imported.</string>
@@ -273,6 +276,7 @@
     <string name="his_map_end">End</string>
     <string name="his_share">Share</string>
     <string name="his_share_title">Share walk</string>
+    <string name="his_share_error">Sharing failed. Try again.</string>
     <string name="his_kcal_note">Calories are calculated at your current weight.</string>
     <string name="his_no_gps_single">All recorded points are in the same place, so there is no route to draw.</string>
     <string name="his_duration_min_fmt">%1$s min</string>

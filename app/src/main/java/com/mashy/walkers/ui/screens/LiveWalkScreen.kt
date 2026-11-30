@@ -737,8 +737,35 @@ fun LiveWalkScreen(
     // exited), with no retry and no in-UI back button. Treat it as
     // "no session": the screen falls through to the start-confirm UI
     // below, which has Start + Back.
+    // M1: loadError is excluded — a failed load is not an externally
+    // ended walk. Without this the load-error state fell through to
+    // the start-confirm branch, which never rendered loadError, so
+    // the user saw "Start a solo walk now?" as if nothing had failed.
     val walkEndedExternally = sessionLoaded && s == null && !needsStartConfirm &&
-        !finishDone && finishedWalk == null
+        !finishDone && finishedWalk == null && !loadError
+
+    // M1: shared load retry — the loading branch and the no-session
+    // branch both offer it. D5: synchronous guard — `enabled` only
+    // takes effect after recomposition, so a same-frame double-tap
+    // used to reach the handler twice and launch two loadInitial()
+    // calls. Check first, then set the guard synchronously before
+    // launching; try/finally releases it on every path, including
+    // cancellation. A1-N2: re-arms the stall guard for this attempt.
+    val retryLoad: () -> Unit = {
+        if (!loadBusy) {
+            loadBusy = true
+            loadError = false
+            sessionLoaded = false
+            loadAttempt++
+            scope.launch {
+                try {
+                    loadInitial()
+                } finally {
+                    loadBusy = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -952,28 +979,8 @@ fun LiveWalkScreen(
                 ErrorText(stringResource(R.string.common_error))
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
-                    onClick = {
-                        // D5: synchronous guard — `enabled` only takes
-                        // effect after recomposition, so a same-frame
-                        // double-tap used to reach this onClick twice
-                        // and launch two loadInitial() calls. Check
-                        // first, then set the guard synchronously
-                        // before launching; try/finally releases it on
-                        // every path, including cancellation.
-                        if (loadBusy) return@Button
-                        loadBusy = true
-                        loadError = false
-                        sessionLoaded = false
-                        // A1-N2: re-arm the stall guard for this attempt.
-                        loadAttempt++
-                        scope.launch {
-                            try {
-                                loadInitial()
-                            } finally {
-                                loadBusy = false
-                            }
-                        }
-                    },
+                    // M1: shared retry (see retryLoad above).
+                    onClick = retryLoad,
                     enabled = !loadBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.retry)) }
@@ -983,6 +990,21 @@ fun LiveWalkScreen(
         } else if (s == null) {
             // H7: no session — ask before creating anything.
             Spacer(modifier = Modifier.height(24.dp))
+            // M1: backstop — a failed load must never render as a plain
+            // start-confirm with no error. The loading branch is the
+            // primary render (walkEndedExternally now excludes
+            // loadError); this covers the state if it ever reaches
+            // this branch, including a Retry that then throws again.
+            if (loadError) {
+                ErrorText(stringResource(R.string.common_error))
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = retryLoad,
+                    enabled = !loadBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.retry)) }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
             Text(
                 text = stringResource(R.string.live_start_confirm),
                 style = MaterialTheme.typography.titleMedium,
@@ -1165,22 +1187,30 @@ fun LiveWalkScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = {
-                                // A1-N3: synchronous guard — start() fires
-                                // an intent with no callback, so a second
-                                // tap in the same frame used to re-enter
-                                // startTracking() (a fresh polling
-                                // coroutine each call). The guard clears
-                                // itself after 2 s (see the effect above).
-                                if (gpsRetryBusy) return@Button
-                                gpsRetryBusy = true
-                                TrackingService.start(context)
-                            },
-                            enabled = !gpsRetryBusy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.live_gps_retry)) }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        // A1-2: no Retry in GPS_NO_PERMISSION — start()
+                        // deterministically fails again without the
+                        // permission, so the button would be a silent
+                        // no-op. "Allow location" below is the action
+                        // for this state; Retry stays for GPS_OFF and
+                        // GPS_ERROR.
+                        if (gpsState != TrackingService.GPS_NO_PERMISSION) {
+                            Button(
+                                onClick = {
+                                    // A1-N3: synchronous guard — start() fires
+                                    // an intent with no callback, so a second
+                                    // tap in the same frame used to re-enter
+                                    // startTracking() (a fresh polling
+                                    // coroutine each call). The guard clears
+                                    // itself after 2 s (see the effect above).
+                                    if (gpsRetryBusy) return@Button
+                                    gpsRetryBusy = true
+                                    TrackingService.start(context)
+                                },
+                                enabled = !gpsRetryBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.live_gps_retry)) }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         if (gpsState == TrackingService.GPS_NO_PERMISSION) {
                             OutlinedButton(
                                 onClick = {
@@ -1520,7 +1550,13 @@ fun LiveWalkScreen(
                                     // D1: latch the confirmed contacts, so
                                     // a retry skips them.
                                     sosConfirmedNames = result.confirmed.toSet()
-                                    sosError = ""
+                                    // A1-1: the pure-Unknown case used to
+                                    // leave sosError = "", so only the
+                                    // tertiary status line rendered and
+                                    // nothing told the user to retry.
+                                    // "unknown" renders the explicit retry
+                                    // cue below, same pattern as Failed.
+                                    sosError = "unknown"
                                 }
                                 SosHelper.Result.RegistrationFailed -> {
                                     sosError = "registration_failed"
@@ -2023,6 +2059,7 @@ private fun SosCard(
                             sosError == "no_permission" -> stringResource(R.string.dt2_live_sos_no_permission)
                             sosError == "registration_failed" -> stringResource(R.string.live_sos_registration_failed)
                             sosError == "failed" -> stringResource(R.string.dt2_live_sos_failed)
+                            sosError == "unknown" -> stringResource(R.string.live_sos_unknown_retry)
                             sosError == "skipped" -> stringResource(
                                 R.string.live_sos_skipped_fmt,
                                 sosSkippedNames

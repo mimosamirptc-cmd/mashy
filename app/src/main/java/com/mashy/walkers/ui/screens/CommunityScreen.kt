@@ -431,16 +431,23 @@ fun CommunityScreen(navController: NavController) {
     // this, so it needs no second Delete tap + confirm — the user
     // already confirmed this comment's delete once.
     fun deleteCommentNow(postId: Long, comment: PostCommentEntity) {
+        // Synchronous guard (M-10 shape, mirroring Challenges'
+        // deleteChallengeNow): the add() runs BEFORE the launch, so a
+        // same-frame second tap — e.g. a double-tap on the inline
+        // Retry — returns before launching a second delete for the
+        // same comment. Adding inside the launch was too late: both
+        // launches ran, the second deleteComment returned false for
+        // an already-deleted comment, and set a spurious error.
+        if (!deletingCommentIds.add(comment.id)) return
         scope.launch {
             // Guarded: a failed or not-found delete shows a visible
             // error instead of silently leaving the comment in
             // place. deleteComment now deletes by id directly, so
             // comments older than the latest 500 are covered too.
-            // The per-comment deleting indicator is added BEFORE
-            // the delete call, so the row shows "Deleting…"
+            // The per-comment deleting indicator was added by the
+            // guard above, so the row shows "Deleting…"
             // while the delete is in flight; the finally below
             // clears it on every path.
-            deletingCommentIds += comment.id
             try {
                 val deleted = features.deleteComment(comment.id, postId)
                 if (deleted) {
@@ -463,13 +470,14 @@ fun CommunityScreen(navController: NavController) {
     // inline Retry on a failed post (A3-D4): Retry re-runs exactly
     // this, so it needs no second Delete tap + confirm.
     fun deletePostNow(post: PostEntity) {
+        // Synchronous guard (M-10 shape, mirroring Challenges'
+        // deleteChallengeNow): the add() runs BEFORE the launch, so a
+        // same-frame second tap — e.g. a double-tap on the inline
+        // Retry — returns before launching a second delete for the
+        // same post. Adding inside the launch was too late.
+        if (!deletingPostIds.add(post.id)) return
         scope.launch {
             try {
-                // Added BEFORE the delete call (M-13): adding it
-                // after deletePost() returned left the row with
-                // no "Deleting…" indication while the delete
-                // was in flight.
-                deletingPostIds += post.id
                 features.deletePost(post.id)
                 // Clear the delete error only once the refresh
                 // below has actually succeeded: clearing it
@@ -497,6 +505,16 @@ fun CommunityScreen(navController: NavController) {
                         // once the refresh confirms it is gone —
                         // another post's delete error survives.
                         postDeleteErrorIds -= post.id
+                    } else {
+                        // A3-17: the delete itself succeeded but the
+                        // refresh failed, so the deleted post is
+                        // still listed with only the generic posts
+                        // error and no indication which post failed.
+                        // Attach the failure to this post: its card
+                        // shows its own delete error + inline Retry
+                        // (PostCard, deleteError), and the generic
+                        // posts-error Retry still self-heals the list.
+                        postDeleteErrorIds += post.id
                     }
                     deletingPostIds -= post.id
                 }
@@ -925,7 +943,16 @@ fun CommunityScreen(navController: NavController) {
                             // itself is Features-side (another agent).
                             enabled = group.id !in busyGroupIds,
                             onClick = {
-                                busyGroupIds += group.id
+                                // Synchronous guard: enabled = ... only
+                                // takes effect after recomposition, so a
+                                // second same-frame tap ran before the
+                                // button disabled and launched a second
+                                // coroutine whose finally removed the id
+                                // while the first join was still in
+                                // flight. add() returns false when the
+                                // id is already present, so the second
+                                // tap returns here.
+                                if (!busyGroupIds.add(group.id)) return@OutlinedButton
                                 scope.launch {
                                     try {
                                         features.joinGroup(group.id, !group.joined)

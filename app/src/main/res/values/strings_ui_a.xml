@@ -20,7 +20,11 @@
     <string name="greeting_morning">Good morning</string>
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
-    <string name="home_steps_of_goal">of %1$s steps</string>
+    <!-- A1-5: plurals, not a fixed "steps" — the count selects the form. -->
+    <plurals name="home_steps_of_goal">
+        <item quantity="one">of %1$s step</item>
+        <item quantity="other">of %1$s steps</item>
+    </plurals>
     <string name="home_km">km walked</string>
     <string name="home_kcal">Calories burned</string>
     <string name="home_find_buddy">Find a Walking Buddy</string>
@@ -197,6 +201,7 @@
     <string name="live_sos_location_just_now">just now</string>
     <string name="live_sos_skipped_fmt">Skipped (no usable number): %1$s</string>
     <string name="live_sos_unknown_fmt">SMS status unknown for %1$s — it was sent, but the phone did not confirm it.</string>
+    <string name="live_sos_unknown_retry">The SMS status is still unknown. Tap Send SOS again to retry.</string>
     <string name="live_sos_failed_fmt">SMS failed for %1$s — try again for them.</string>
     <string name="live_pause_error">Could not pause the walk. Try again.</string>
     <string name="live_resume_error">Could not resume the walk. Try again.</string>
@@ -207,7 +212,11 @@
     <string name="home_challenge_done">Challenge complete — well done!</string>
     <string name="home_walk_paused">Walk paused</string>
     <string name="home_walk_active">Walk in progress</string>
-    <string name="home_walk_detail_fmt">%1$s · %2$s · %3$s steps</string>
+    <!-- A1-5: plurals — the steps count (%3$s) selects the form. -->
+    <plurals name="home_walk_detail_fmt">
+        <item quantity="one">%1$s · %2$s · %3$s step</item>
+        <item quantity="other">%1$s · %2$s · %3$s steps</item>
+    </plurals>
     <string name="home_walk_buddy_fmt">With %1$s</string>
     <string name="home_walk_solo">Solo walk</string>
     <string name="setup_health_last_sync_fmt">Last synced: %1$s</string>

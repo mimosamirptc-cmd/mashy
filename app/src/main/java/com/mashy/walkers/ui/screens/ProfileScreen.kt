@@ -92,6 +92,7 @@ import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -139,7 +140,7 @@ fun ProfileScreen(navController: NavController) {
         val rows = repository.lifetimeDailySteps()
         lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
         totalWalks = repository.totalWalks()
-        val streak = repository.computeStreak()
+        val streak = repository.computeStreak(rows)
         streakNow = streak.currentStreak
         streakLongest = streak.longestStreak
         statsLoaded = true
@@ -167,8 +168,8 @@ fun ProfileScreen(navController: NavController) {
     // false delete-error. Set synchronously in onConfirm, cleared when
     // the delete coroutine finishes.
     var deleteWalkBusy by remember { mutableStateOf(false) }
-    var historyStatus by remember { mutableStateOf<Int?>(null) }
-    var historyLoadError by remember { mutableStateOf(false) }
+    var historyStatus by rememberSaveable { mutableStateOf<Int?>(null) }
+    var historyLoadError by rememberSaveable { mutableStateOf(false) }
     // Generation counter for the history banner: the ~8 s auto-clear
     // timer below is keyed on this, not on the res id — deleting two
     // walks < 8 s apart sets the same res id twice, and keying on the
@@ -226,6 +227,8 @@ fun ProfileScreen(navController: NavController) {
                     historyHasMore = fetched.size > HISTORY_PAGE
                     historyLoadError = false
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (historyLoadGen == gen) historyLoadError = true
             } finally {
@@ -268,7 +271,7 @@ fun ProfileScreen(navController: NavController) {
     // LaunchedEffect(profile) below, which seeds only empty fields).
     var nameText by rememberSaveable { mutableStateOf("") }
     var cityText by rememberSaveable { mutableStateOf("") }
-    var nameCityError by remember { mutableStateOf<Int?>(null) }
+    var nameCityError by rememberSaveable { mutableStateOf<Int?>(null) }
     // Goal drafts are rememberSaveable too (L-26): the slider only saves
     // on onValueChangeFinished, so plain remember lost a mid-drag value
     // on rotation. MutableIntState / MutableFloatState have no built-in
@@ -292,15 +295,15 @@ fun ProfileScreen(navController: NavController) {
     // skipped, so it cannot clobber the restored goal/slider drafts
     // with the stored profile values.
     var settingsSeeded by rememberSaveable { mutableStateOf(false) }
-    var settingsStatus by remember { mutableStateOf<String?>(null) }
+    var settingsStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Per-section save status: the name/city Save and the weight Save
     // used to share settingsStatus, so editing both and tapping one
     // Save reported "Saved" while the other edit was still unsaved.
     // Each Save now reports only about its own section; settingsStatus
     // is left for the avatar / goal / language saves below.
-    var nameCityStatus by remember { mutableStateOf<String?>(null) }
-    var weightStatus by remember { mutableStateOf<String?>(null) }
-    var weightError by remember { mutableStateOf(false) }
+    var nameCityStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    var weightStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    var weightError by rememberSaveable { mutableStateOf(false) }
     // Seed the settings fields from a profile object. Used both when the
     // profile flow first emits AND after an import/undo: re-seeding from
     // the restored profile directly avoids the race where re-seeding runs
@@ -416,6 +419,8 @@ fun ProfileScreen(navController: NavController) {
                 repository.updateProfileAtomically { it.copy(avatarUri = stored) }
                 clearSaveStatuses()
                 settingsStatus = "saved"
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 clearSaveStatuses()
                 settingsStatus = "error"
@@ -441,6 +446,8 @@ fun ProfileScreen(navController: NavController) {
                 repository.updateProfileAtomically { it.copy(avatarIndex = index, avatarUri = null) }
                 clearSaveStatuses()
                 settingsStatus = "saved"
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 clearSaveStatuses()
                 settingsStatus = "error"
@@ -456,6 +463,8 @@ fun ProfileScreen(navController: NavController) {
                 repository.updateProfileAtomically { it.copy(goal = newGoal) }
                 clearSaveStatuses()
                 settingsStatus = "saved"
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 clearSaveStatuses()
                 settingsStatus = "error"
@@ -465,15 +474,15 @@ fun ProfileScreen(navController: NavController) {
 
     // ---- step source -------------------------------------------------------------
     var syncBusy by remember { mutableStateOf(false) }
-    var syncStatus by remember { mutableStateOf<String?>(null) }
+    var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Sticky "failed" from a blocked replace-confirm (L-23): the
     // replace sheet sets syncStatus = "failed" while a sync is in
     // flight, and the in-flight sync's own completion must not
     // overwrite it — the failed replace stays until the user retries
     // (connectApp / syncNow clear this on entry) or dismisses it
     // (disconnect clears it). Plain remember like syncStatus itself.
-    var replaceFailedSticky by remember { mutableStateOf(false) }
-    var sourceStatus by remember { mutableStateOf<String?>(null) }
+    var replaceFailedSticky by rememberSaveable { mutableStateOf(false) }
+    var sourceStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Synchronous guard for the step-source chips (item 15): the
     // enabled flag alone does not stop a rapid second tap landing
     // before recomposition, and the switch status must be derived
@@ -481,7 +490,7 @@ fun ProfileScreen(navController: NavController) {
     var sourceBusy by remember { mutableStateOf(false) }
     var hcCanInstall by remember { mutableStateOf(true) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
-    var disconnectStatus by remember { mutableStateOf<String?>(null) }
+    var disconnectStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // App key of the last link attempt, so error states can offer a retry.
     var lastAttemptKey by remember { mutableStateOf<String?>(null) }
     // App key the user asked to connect while another app is already linked.
@@ -500,7 +509,7 @@ fun ProfileScreen(navController: NavController) {
     // wins automatically.
     var manualDate by rememberSaveable { mutableStateOf(Dates.today()) }
     var manualStepsText by rememberSaveable { mutableStateOf("") }
-    var manualStatus by remember { mutableStateOf<String?>(null) }
+    var manualStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Synchronous guard for the manual-add button (same as undo /
     // contact-add): a rapid double-tap used to run addManualSteps
     // twice with the same value — the text field is only cleared inside
@@ -528,6 +537,8 @@ fun ProfileScreen(navController: NavController) {
             if (result is SyncResult.Added || result == SyncResult.NoNewSteps) {
                 repository.setStepSource(StepSource.HEALTH, appKey)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             if (!replaceFailedSticky) syncStatus = "failed"
         } finally {
@@ -597,6 +608,8 @@ fun ProfileScreen(navController: NavController) {
                 // The launcher callback above finishes the link.
                 healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 if (!replaceFailedSticky) syncStatus = "failed"
             } finally {
@@ -644,6 +657,8 @@ fun ProfileScreen(navController: NavController) {
                 // sticky "failed" (set while this sync was in flight)
                 // with this sync's own outcome.
                 if (!replaceFailedSticky) syncStatus = outcome
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 if (!replaceFailedSticky) syncStatus = "failed"
             } finally {
@@ -689,10 +704,10 @@ fun ProfileScreen(navController: NavController) {
     var contactName by rememberSaveable { mutableStateOf("") }
     var contactPhone by rememberSaveable { mutableStateOf("") }
     var contactBusy by remember { mutableStateOf(false) }
-    var contactStatus by remember { mutableStateOf<String?>(null) }
+    var contactStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteContact by remember { mutableStateOf<TrustedContactEntity?>(null) }
-    var contactDeleteError by remember { mutableStateOf(false) }
-    var drillStatus by remember { mutableStateOf<String?>(null) }
+    var contactDeleteError by rememberSaveable { mutableStateOf(false) }
+    var drillStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Synchronous guard for the SOS drill button (same as contact-add /
     // manual-add): a rapid double-tap used to launch two drill
     // coroutines. Set synchronously in onClick, cleared in finally.
@@ -700,16 +715,19 @@ fun ProfileScreen(navController: NavController) {
 
     // ---- blocked walkers -----------------------------------------------------------
     var blockedIds by remember { mutableStateOf<List<String>>(emptyList()) }
-    var blockError by remember { mutableStateOf(false) }
-    var unblockNotice by remember { mutableStateOf("") }
-    var notifError by remember { mutableStateOf(false) }
+    var blockError by rememberSaveable { mutableStateOf(false) }
+    var unblockNotice by rememberSaveable { mutableStateOf("") }
+    var notifError by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(walkers) {
-        blockedIds = walkers.filter { features.isBlocked(it.id) }.map { it.id }
+        // One allBlocked() read (A4-26), not one isBlocked query per
+        // walker. Blocked ids with no walker row (e.g. restored backup)
+        // are kept — they render with the generic label below (A4-25).
+        blockedIds = features.allBlockedIds()
     }
 
     // ---- backup ----------------------------------------------------------------------
     var backupBusy by remember { mutableStateOf(false) }
-    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
     // True while a picked backup file is still being read: the Import
@@ -745,6 +763,8 @@ fun ProfileScreen(navController: NavController) {
                 } else {
                     pendingImport = text
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Read failure (revoked provider permission, I/O
                 // error): the file was never read, so it cannot be
@@ -761,7 +781,7 @@ fun ProfileScreen(navController: NavController) {
     // The arm is per-session: leaving the screen disarms it (L6).
     DisposableEffect(Unit) { onDispose { clearArmed = false } }
     var clearBusy by remember { mutableStateOf(false) }
-    var clearStatus by remember { mutableStateOf<String?>(null) }
+    var clearStatus by rememberSaveable { mutableStateOf<String?>(null) }
 
     val level = Levels.levelFor(lifetimeKm)
     val nextLevel = Levels.nextLevelFor(lifetimeKm)
@@ -992,6 +1012,8 @@ fun ProfileScreen(navController: NavController) {
                                 }
                                 clearSaveStatuses()
                                 nameCityStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 clearSaveStatuses()
                                 nameCityStatus = "error"
@@ -1043,6 +1065,8 @@ fun ProfileScreen(navController: NavController) {
                         repository.updateProfileAtomically { it.copy(avatarUri = null) }
                         clearSaveStatuses()
                         settingsStatus = "saved"
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         clearSaveStatuses()
                         settingsStatus = "error"
@@ -1062,6 +1086,8 @@ fun ProfileScreen(navController: NavController) {
                             repository.updateProfileAtomically { it.copy(language = "en") }
                             clearSaveStatuses()
                             settingsStatus = "saved"
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             clearSaveStatuses()
                             settingsStatus = "error"
@@ -1078,6 +1104,8 @@ fun ProfileScreen(navController: NavController) {
                             repository.updateProfileAtomically { it.copy(language = "ar") }
                             clearSaveStatuses()
                             settingsStatus = "saved"
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             clearSaveStatuses()
                             settingsStatus = "error"
@@ -1124,7 +1152,7 @@ fun ProfileScreen(navController: NavController) {
         OutlinedTextField(
             value = weightText,
             onValueChange = {
-                weightText = it.filter { c -> c.isDigit() }
+                weightText = it.filter { c -> isNormalisableDigit(c) }
                 weightError = false
                 weightStatus = null
             },
@@ -1151,6 +1179,8 @@ fun ProfileScreen(navController: NavController) {
                             clearSaveStatuses()
                             weightStatus = "saved"
                             weightError = false
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             clearSaveStatuses()
                             weightStatus = "error"
@@ -1279,6 +1309,8 @@ fun ProfileScreen(navController: NavController) {
                                 } else {
                                     "switched:$value"
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 sourceStatus = "error"
                             } finally {
@@ -1366,7 +1398,7 @@ fun ProfileScreen(navController: NavController) {
             OutlinedTextField(
                 value = manualStepsText,
                 onValueChange = {
-                    manualStepsText = it.filter { c -> c.isDigit() }
+                    manualStepsText = it.filter { c -> isNormalisableDigit(c) }
                     manualStatus = null
                 },
                 label = { Text(stringResource(R.string.prof_manual_steps)) },
@@ -1402,6 +1434,8 @@ fun ProfileScreen(navController: NavController) {
                                 repository.addManualSteps(Dates.format(parsed), steps)
                                 manualStatus = "added:$steps:${Dates.format(parsed)}"
                                 manualStepsText = ""
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 manualStatus = "error"
                             } finally {
@@ -1703,6 +1737,8 @@ fun ProfileScreen(navController: NavController) {
                         } else {
                             "done:" + names.joinToString(", ")
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         drillStatus = "error"
                     } finally {
@@ -1754,6 +1790,8 @@ fun ProfileScreen(navController: NavController) {
                         try {
                             repository.updateProfileAtomically { it.copy(muteRequestNotifications = checked) }
                             notifError = false
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             notifError = true
                         }
@@ -1789,12 +1827,16 @@ fun ProfileScreen(navController: NavController) {
         }
         for (walkerId in blockedIds) {
             val walker = walkers.firstOrNull { it.id == walkerId }
+            // A blocked walker with no walker row must never leak its
+            // raw internal id into the UI (A4-25): generic label instead.
+            val blockedName = walker?.name
+                ?: stringResource(R.string.prof_blocked_walker_unknown)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(walker?.name ?: walkerId, modifier = Modifier.weight(1f))
+                Text(blockedName, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = {
                         scope.launch {
@@ -1802,7 +1844,9 @@ fun ProfileScreen(navController: NavController) {
                                 features.unblockWalker(walkerId)
                                 blockedIds = blockedIds - walkerId
                                 blockError = false
-                                unblockNotice = walker?.name ?: walkerId
+                                unblockNotice = blockedName
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 blockError = true
                             }
@@ -1867,9 +1911,14 @@ fun ProfileScreen(navController: NavController) {
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(
-                                Intent.createChooser(intent, "mashy-backup.json")
+                                Intent.createChooser(
+                                    intent,
+                                    context.getString(R.string.prof_export_share_title)
+                                )
                             )
                             backupStatus = "export_ready"
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             backupStatus = "export_error"
                         } finally {
@@ -1983,6 +2032,8 @@ fun ProfileScreen(navController: NavController) {
                             // do not wait on the flow emission timing.
                             result.getOrNull()?.let { seedSettings(it) }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         backupStatus = "undo_failed"
                     } finally {
@@ -2069,6 +2120,8 @@ fun ProfileScreen(navController: NavController) {
                             statsVersion += 1
                             loadHistory(reset = true)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         clearStatus = "error"
                     } finally {
@@ -2127,6 +2180,8 @@ fun ProfileScreen(navController: NavController) {
                         // replace as well.
                         replaceFailedSticky = false
                         disconnectStatus = "done"
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         disconnectStatus = "error"
                     }
@@ -2235,6 +2290,8 @@ fun ProfileScreen(navController: NavController) {
                     try {
                         features.deleteContact(contact)
                         contactDeleteError = false
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         contactDeleteError = true
                     }
@@ -2296,6 +2353,8 @@ fun ProfileScreen(navController: NavController) {
                             // do not wait on the flow emission timing.
                             result.getOrNull()?.let { seedSettings(it) }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         backupStatus = "import_failed"
                     } finally {
@@ -2353,6 +2412,14 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
         }
     }
 }
+
+/** Digits normaliseDigits actually converts: ASCII, Arabic-Indic and
+ * Extended Arabic-Indic. Any other Unicode digit (e.g. Devanagari) is NOT
+ * converted, so the input filters below must reject it at the door —
+ * Char.isDigit() accepts it, normaliseDigits leaves it, and toIntOrNull()
+ * then fails (A3-19). */
+private fun isNormalisableDigit(c: Char): Boolean =
+    c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
 
 /** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
 private fun normaliseDigits(text: String): String {

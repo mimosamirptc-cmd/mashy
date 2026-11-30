@@ -149,26 +149,30 @@ fun ChatScreen(
     var earlierPages by rememberSaveable(chatId, isGroup) { mutableStateOf(0) }
     var loading by remember(chatId, isGroup) { mutableStateOf(true) }
     var loadError by remember(chatId, isGroup) { mutableStateOf("") }
-    var showMembers by remember(chatId, isGroup) { mutableStateOf(false) }
+    var showMembers by rememberSaveable(chatId, isGroup) { mutableStateOf(false) }
     var members by remember(chatId, isGroup) { mutableStateOf<List<WalkerEntity>>(emptyList()) }
     // Members load state: loading / empty / error are distinct — the dialog
     // used to show "No members" while loading AND on load failure.
     var membersLoading by remember(chatId, isGroup) { mutableStateOf(false) }
     var membersError by remember(chatId, isGroup) { mutableStateOf(false) }
     var membersRetryNonce by remember(chatId, isGroup) { mutableStateOf(0) }
-    var memberNotice by remember(chatId, isGroup) { mutableStateOf("") }
+    var memberNotice by rememberSaveable(chatId, isGroup) { mutableStateOf("") }
     // A block/report that failed (not cancelled): shown in the dialog so
     // the tap is never silently a no-op — the member stays listed and the
     // user can retry. Cleared when the dialog reopens or an action
     // succeeds.
-    var memberActionError by remember(chatId, isGroup) { mutableStateOf(false) }
+    var memberActionError by rememberSaveable(chatId, isGroup) { mutableStateOf(false) }
     // Members already reported this session — a second tap must not stack
     // another identical report row. Saveable list form (a Set is not
     // Bundle-saveable): plain remember lost the list on rotation, so a
     // re-report after rotation stored a duplicate report row. Same
     // pattern as BuddyScreen's blockedIdList.
     var reportedIdList by rememberSaveable(chatId, isGroup) { mutableStateOf(listOf<String>()) }
-    val reportedIds: Set<String> get() = reportedIdList.toSet()
+    // Plain derived value (recomputed on every recomposition): a local
+    // property cannot have a custom getter in Kotlin — `val x get() = ...`
+    // inside a function body is a compile error ("Unexpected tokens" at
+    // `get`), which broke the CI builds for commits a7261533 and 0b9e3a35.
+    val reportedIds: Set<String> = reportedIdList.toSet()
     // Keyed by (chatId, isGroup) like the rest: a reused composition
     // must not hand the new chat the old chat's scroll index.
     // rememberSaveable (not plain remember) with LazyListState.Saver,
@@ -457,7 +461,16 @@ fun ChatScreen(
             membersLoading = true
             membersError = false
             try {
-                members = features.groupMembers(chatId)
+                // A2-10: a 1:1 chat has one member — the walker
+                // itself — so the same block/report dialog works
+                // for it. A blocked walker is filtered out, like
+                // groupMembers filters blocked roster members.
+                members = if (isGroup) {
+                    features.groupMembers(chatId)
+                } else {
+                    val walker = features.getWalker(chatId)
+                    if (walker == null || features.isBlocked(walker.id)) emptyList() else listOf(walker)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -469,7 +482,10 @@ fun ChatScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header with back (+ members info for group chats)
+        // Header with back (+ members info for group chats, and
+        // block/report info for 1:1 chats — A2-10: the Info button
+        // is shown for both, and the dialog below loads the single
+        // walker for a 1:1 chat instead of a group roster.)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -489,10 +505,8 @@ fun ChatScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (isGroup) {
-                IconButton(onClick = { showMembers = true }) {
-                    Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_members_title))
-                }
+            IconButton(onClick = { showMembers = true }) {
+                Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_members_title))
             }
         }
 
@@ -730,7 +744,9 @@ fun ChatScreen(
         Spacer(modifier = Modifier.height(4.dp))
     }
 
-    // Group members / info sheet: real member list with block and report.
+    // Members / info sheet: real member list with block and report —
+    // the group roster for a group chat, the single walker for a
+    // 1:1 chat (A2-10).
     if (showMembers) {
         AlertDialog(
             onDismissRequest = { showMembers = false },

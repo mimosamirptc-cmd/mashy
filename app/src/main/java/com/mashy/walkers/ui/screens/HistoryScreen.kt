@@ -397,6 +397,11 @@ private fun WalkHistoryCard(
 ) {
     val repository = AppContainer.repository
     val context = LocalContext.current
+    // A3-18: a failed share (no app to handle the intent, or the
+    // chooser failing) used to crash silently with no message —
+    // startActivity was unguarded. The error shows under this row's
+    // buttons; tapping Share again retries and clears it first.
+    var shareError by remember { mutableStateOf(false) }
     val points = remember(walk.routeJson) { repository.decodePoints(walk.routeJson) }
     // Locale date (M4): formatDisplayDate for the day, locale digits for
     // the time. WalkEntity.date is the yyyy-MM-dd start date (Cairo).
@@ -494,13 +499,18 @@ private fun WalkHistoryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        shareError = false
+                        try {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(
+                                Intent.createChooser(intent, context.getString(R.string.his_share_title))
+                            )
+                        } catch (_: Exception) {
+                            shareError = true
                         }
-                        context.startActivity(
-                            Intent.createChooser(intent, context.getString(R.string.his_share_title))
-                        )
                     }
                 ) {
                     Text(stringResource(R.string.his_share))
@@ -520,6 +530,13 @@ private fun WalkHistoryCard(
                     }
                     Text(stringResource(R.string.common_delete))
                 }
+            }
+            // A3-18: share failure is attached to this row, like the
+            // delete error below — the user sees which walk failed to
+            // share, and Share itself is the retry.
+            if (shareError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.his_share_error))
             }
             // L-19: the delete error is attached to this row, not a
             // global banner — it says which walk failed to delete.

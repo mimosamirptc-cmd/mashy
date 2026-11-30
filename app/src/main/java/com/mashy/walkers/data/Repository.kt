@@ -314,8 +314,12 @@ class MashyRepository(
     }
 
     // ------------------------------------------------------------------ streak
-    suspend fun computeStreak(): Streak.Result {
-        val rows = lifetimeDailySteps()
+    suspend fun computeStreak(): Streak.Result = computeStreak(lifetimeDailySteps())
+
+    /** Streak over already-loaded rows, so a caller that already read
+     * the lifetime table (e.g. Profile's stats load) does not re-read
+     * the same rows a second time (A4-20). */
+    suspend fun computeStreak(rows: List<DailyStepEntity>): Streak.Result {
         val today = Dates.todayLocalDate()
         // Simulation always starts from the fixed initial grant (1); the
         // monthly grants inside the simulation reproduce the stored balance.

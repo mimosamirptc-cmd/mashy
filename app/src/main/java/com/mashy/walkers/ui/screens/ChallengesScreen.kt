@@ -514,7 +514,16 @@ fun ChallengesScreen(navController: NavController) {
         OutlinedTextField(
             value = customTarget,
             onValueChange = {
-                customTarget = it.filter { c -> c.isDigit() }
+                // A3-19: only the digit ranges normaliseDigits
+                // actually converts (ASCII + Arabic-Indic +
+                // Extended Arabic-Indic). Char.isDigit() is true
+                // for any Unicode digit — e.g. Devanagari — which
+                // normaliseDigits leaves untouched, so toIntOrNull()
+                // failed, the target parsed as 0, and Create always
+                // hit ch_create_error.
+                customTarget = it.filter { c ->
+                    c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
+                }
                 formErrorRes = null
                 formStatus = null
             },
@@ -745,6 +754,12 @@ fun ChallengesScreen(navController: NavController) {
                             // progress: refresh it too, or it stays stale
                             // after the user just walked and tapped Refresh.
                             refreshWeekComparison()
+                            // Banked goal days are not challenge progress
+                            // either, but the monthly gate reads them: a
+                            // manual Refresh that skips them leaves the
+                            // gate stale after the user just walked.
+                            // The load and resume paths already do this.
+                            refreshBankedGoalDays()
                         } finally {
                             refreshing = false
                         }

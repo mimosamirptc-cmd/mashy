@@ -13,9 +13,17 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
@@ -112,6 +122,29 @@ class MainActivity : ComponentActivity() {
         if (destination != null) pendingDestinations = pendingDestinations + destination
     }
 
+    /** True once seeding has failed (A4-24): while profile == null the UI
+     * is otherwise only a spinner, so a seed failure used to look like an
+     * infinite load with no error and no retry. Set false again on retry,
+     * so the retry shows the spinner while it runs. */
+    private var seedFailed by mutableStateOf(false)
+
+    /** Seed the database, reporting failure instead of swallowing it. */
+    private fun runSeed() {
+        seedFailed = false
+        lifecycleScope.launch {
+            try {
+                AppContainer.repository.ensureSeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Seeding failure must not block the UI, but it must be
+                // VISIBLE: with no profile the screens below are never
+                // reached, so nothing else can show this error.
+                seedFailed = true
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -148,13 +181,9 @@ class MainActivity : ComponentActivity() {
         }
 
         // Seed the database (first launch creates profile, walkers, groups…).
-        lifecycleScope.launch {
-            try {
-                AppContainer.repository.ensureSeeded()
-            } catch (_: Exception) {
-                // Seeding failure must not block the UI; screens show their own errors.
-            }
-        }
+        // A failure surfaces as an error + retry below (A4-24) instead of
+        // being swallowed into an endless spinner.
+        runSeed()
 
         // L-28: sweep orphan avatar files (a photo replaced or removed
         // while the app died mid-save leaves a file no profile points
@@ -244,8 +273,25 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (profile == null) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    if (seedFailed) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                stringResource(R.string.main_seed_error),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { runSeed() }) {
+                                Text(stringResource(R.string.common_retry))
+                            }
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
                     }
                 } else {
                     val navController = rememberNavController()
