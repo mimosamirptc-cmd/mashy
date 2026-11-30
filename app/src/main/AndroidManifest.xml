@@ -26,6 +26,23 @@
     <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
+    <!-- D8: Android 11+ package visibility — without these, Mashy cannot
+         SEE either health app even when it is installed:
+         getLaunchIntentForPackage("com.sec.android.app.shealth") returns
+         null (so "Open Samsung Health" falls back to the Samsung Health
+         Play Store page instead of launching the app), and
+         getPackageInfo("com.google.android.apps.healthdata") throws
+         (so HealthConnectManager.isProviderInstalled reports an installed,
+         updated Health Connect as "not installed"). The entries are
+         per-package (no QUERY_ALL_PACKAGES) and must stay in sync with
+         HealthConnectManager.PROVIDER_PACKAGE and both openSamsungHealth()
+         copies. Must be a direct child of <manifest>, outside
+         <application>. -->
+    <queries>
+        <package android:name="com.sec.android.app.shealth" />
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
+
     <application
         android:name=".MashyApp"
         android:allowBackup="true"

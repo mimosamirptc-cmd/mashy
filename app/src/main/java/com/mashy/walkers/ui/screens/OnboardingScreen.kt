@@ -58,9 +58,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.HealthConnectClient
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
@@ -103,7 +103,10 @@ fun OnboardingScreen(navController: NavController) {
     // remember drafts were silently discarded by the re-seed from the
     // DB on remount (a name/city typed on step 1, then Back to step 0
     // and a language tap, was lost, and name re-seeded to the stored
-    // "Mahmoud Samir"). Rotation lost it too. With saveable drafts the
+    // value — on a fresh install the stored value used to be a
+    // pre-filled name (D6, round 51: the fresh-install profile is now
+    // blank, so the re-seed seeds blank and the user types their own).
+    // Rotation lost it too. With saveable drafts the
     // typed-but-unsaved text survives the recreation; the seeding
     // effect below seeds each draft only when empty, and `seeded`
     // itself is saveable, so a remount never re-seeds over restored
@@ -160,7 +163,6 @@ fun OnboardingScreen(navController: NavController) {
     var obPendingHealthApp by rememberSaveable { mutableStateOf<String?>(null) }
     // App key the user asked to link while another app is already pending.
     var pendingReplaceApp by remember { mutableStateOf<String?>(null) }
-    var hcCanInstall by remember { mutableStateOf(true) }
 
     // Pick-generation token (same shape as ProfileScreen): the photo
     // copy runs on IO, so a remove-photo or illustrated-avatar tap
@@ -268,28 +270,42 @@ fun OnboardingScreen(navController: NavController) {
         scope.launch {
             var handedOff = false
             try {
-                when (HealthConnectManager.sdkStatus(context)) {
-                    HealthConnectClient.SDK_AVAILABLE -> { /* proceed */ }
-                    HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
-                        hcCanInstall = true
-                        // L-23: this in-flight attempt's outcome must not
-                        // overwrite a blocked replace-confirm's sticky
-                        // "failed" (same guard on the branch below and
-                        // on the catch).
-                        if (!replaceFailedSticky) syncStatus = "hc_unavailable"
+                // D4 (round 51): branch on the resolved providerState,
+                // never on the raw SDK status — UPDATE_REQUIRED alone
+                // cannot tell "not installed" from "installed but too
+                // old", and the PackageManager check inside providerState
+                // is what separates them.
+                when (HealthConnectManager.providerState(context)) {
+                    HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
+                    HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
+                        if (!replaceFailedSticky) syncStatus = "hc_update_required"
                         return@launch
                     }
-                    else -> {
-                        hcCanInstall = false
+                    HealthConnectManager.ProviderState.NOT_INSTALLED -> {
+                        if (!replaceFailedSticky) syncStatus = "hc_not_installed"
+                        return@launch
+                    }
+                    HealthConnectManager.ProviderState.UNSUPPORTED -> {
                         if (!replaceFailedSticky) syncStatus = "hc_unsupported"
                         return@launch
                     }
                 }
-                if (HealthConnectManager.hasStepsPermission(context)) {
-                    // Permission already granted: record the choice, do
-                    // NOT sync yet — the import happens at Finish.
-                    markObLinked(appKey)
-                    return@launch
+                // D4 (round 51, case (b)): probe the permission state
+                // instead of a boolean check — a provider that cannot be
+                // reached at all must show "could not reach it", never
+                // launch a permission sheet that cannot open.
+                when (HealthConnectManager.permissionProbe(context)) {
+                    HealthConnectManager.PermissionProbe.Granted -> {
+                        // Permission already granted: record the choice, do
+                        // NOT sync yet — the import happens at Finish.
+                        markObLinked(appKey)
+                        return@launch
+                    }
+                    HealthConnectManager.PermissionProbe.NotGranted -> { /* fall through to the sheet */ }
+                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
+                        if (!replaceFailedSticky) syncStatus = "hc_unreachable"
+                        return@launch
+                    }
                 }
                 obHealthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
@@ -648,7 +664,11 @@ fun OnboardingScreen(navController: NavController) {
                     style = MaterialTheme.typography.titleLarge
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // R50: FlowRow, not Row — "Built-in step sensor" +
+                // "Manual entry" barely fit on the M51 at an enlarged
+                // font (16dp spare); a plain Row would crush the second
+                // chip at a larger scale.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((labelRes, value) in listOf(
                         R.string.prof_source_builtin to StepSource.BUILTIN,
                         R.string.prof_source_manual to StepSource.MANUAL
@@ -663,7 +683,14 @@ fun OnboardingScreen(navController: NavController) {
                                 replaceFailedSticky = false
                                 obPendingHealthApp = null
                             },
-                            label = { Text(stringResource(labelRes)) }
+                            label = {
+                                Text(
+                                    stringResource(labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -741,8 +768,15 @@ fun OnboardingScreen(navController: NavController) {
                         "pending" -> stringResource(R.string.ob_hc_pending)
                         "failed" -> stringResource(R.string.prof_sync_failed)
                         "denied" -> stringResource(R.string.prof_hc_denied)
-                        "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
+                        // D4 (round 51): "hc_not_installed" is the honest
+                        // not-installed message (Install button below);
+                        // "hc_unavailable" is kept only as a legacy alias
+                        // for a pre-round-51 saved syncStatus, and renders
+                        // the same message + Install button.
+                        "hc_not_installed", "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
+                        "hc_update_required" -> stringResource(R.string.prof_hc_update_required)
                         "hc_unsupported" -> stringResource(R.string.prof_hc_unsupported)
+                        "hc_unreachable" -> stringResource(R.string.prof_hc_unreachable)
                         else -> null
                     }
                     if (statusText != null) {
@@ -750,31 +784,54 @@ fun OnboardingScreen(navController: NavController) {
                         Text(
                             statusText,
                             color = if (status == "failed" || status == "denied" ||
-                                status == "hc_unavailable" || status == "hc_unsupported"
+                                status == "hc_not_installed" || status == "hc_unavailable" ||
+                                status == "hc_update_required" ||
+                                status == "hc_unsupported" || status == "hc_unreachable"
                             ) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    if (status == "hc_unavailable") {
+                    if (status == "hc_not_installed" || status == "hc_unavailable" ||
+                        status == "hc_update_required"
+                    ) {
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Install only when the phone can actually run
-                            // Health Connect; otherwise no Play Store dead end.
-                            if (hcCanInstall) {
-                                Button(
-                                    onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
-                                ) {
-                                    Text(stringResource(R.string.prof_hc_install))
-                                }
+                        // R50: FlowRow, not Row — "Install/Update Health
+                        // Connect" + "Try again" barely fit on the M51 at
+                        // an enlarged font; a plain Row would crush the
+                        // Retry button at a larger scale.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // D4 (round 51): the button is derived from
+                            // the status itself, never from a stored
+                            // hcCanInstall flag (removed — D4-4): a
+                            // not-installed status always offers Install,
+                            // an outdated provider always offers Update,
+                            // so no stale flag can ever hide the button.
+                            Button(
+                                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (status == "hc_update_required") R.string.prof_hc_update
+                                        else R.string.prof_hc_install
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             OutlinedButton(
                                 enabled = lastAttemptKey != null && !syncBusy,
                                 onClick = { lastAttemptKey?.let { connectObApp(it) } }
                             ) {
-                                Text(stringResource(R.string.common_retry))
+                                Text(
+                                    stringResource(R.string.common_retry),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    } else if (status == "denied" || status == "failed") {
+                    } else if (status == "denied" || status == "failed" || status == "hc_unreachable") {
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             enabled = lastAttemptKey != null && !syncBusy,
@@ -893,19 +950,60 @@ fun OnboardingScreen(navController: NavController) {
                                     // step-3 chips clear the pending app)
                                     // drops the HEALTH choice.
                                     var healthSyncFailed = false
+                                    var finishFailedGeneric = false
                                     if (obSource == StepSource.HEALTH && obPendingHealthApp != null) {
                                         try {
-                                            when (HealthConnectManager.syncTodayDetailed(
+                                            // D4-3 (round 51): the Finish
+                                            // sync keeps the specific
+                                            // outcome instead of collapsing
+                                            // everything into "failed" —
+                                            // same status values (and
+                                            // Install/Update buttons) as
+                                            // the connect path above, so an
+                                            // update that became due between
+                                            // connect and Finish still shows
+                                            // the update guidance. The
+                                            // `when` stays exhaustive over
+                                            // SyncResult: a new outcome
+                                            // cannot silently fall through
+                                            // to a generic failure.
+                                            when (val finishResult = HealthConnectManager.syncTodayDetailed(
                                                 context, obPendingHealthApp!!
                                             )) {
                                                 is SyncResult.Added,
                                                 SyncResult.NoNewSteps -> { /* linked */ }
-                                                else -> healthSyncFailed = true
+                                                SyncResult.UpdateRequired -> {
+                                                    if (!replaceFailedSticky) syncStatus = "hc_update_required"
+                                                    healthSyncFailed = true
+                                                }
+                                                SyncResult.NotInstalled -> {
+                                                    if (!replaceFailedSticky) syncStatus = "hc_not_installed"
+                                                    healthSyncFailed = true
+                                                }
+                                                SyncResult.Unavailable -> {
+                                                    if (!replaceFailedSticky) syncStatus = "hc_unsupported"
+                                                    healthSyncFailed = true
+                                                }
+                                                SyncResult.Unreachable -> {
+                                                    if (!replaceFailedSticky) syncStatus = "hc_unreachable"
+                                                    healthSyncFailed = true
+                                                }
+                                                SyncResult.NoPermission -> {
+                                                    if (!replaceFailedSticky) syncStatus = "denied"
+                                                    healthSyncFailed = true
+                                                }
+                                                SyncResult.Failed -> {
+                                                    if (!replaceFailedSticky) syncStatus = "failed"
+                                                    healthSyncFailed = true
+                                                    finishFailedGeneric = true
+                                                }
                                             }
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
+                                            if (!replaceFailedSticky) syncStatus = "failed"
                                             healthSyncFailed = true
+                                            finishFailedGeneric = true
                                         }
                                         if (healthSyncFailed) {
                                             // Area-4 L3: same
@@ -914,8 +1012,18 @@ fun OnboardingScreen(navController: NavController) {
                                             // a Finish sync failure must not
                                             // overwrite a sticky "failed"
                                             // from a blocked replace-confirm.
-                                            if (!replaceFailedSticky) syncStatus = "failed"
-                                            errorRes = R.string.ob_hc_finish_failed_retry
+                                            // Only a true failure gets the
+                                            // generic retry line: the
+                                            // specific statuses above
+                                            // already explain themselves
+                                            // (with the Install/Update
+                                            // button where one applies),
+                                            // and "sync failed" would be
+                                            // the wrong words for e.g. an
+                                            // update that became due.
+                                            if (finishFailedGeneric) {
+                                                errorRes = R.string.ob_hc_finish_failed_retry
+                                            }
                                             return@launch
                                         }
                                     }

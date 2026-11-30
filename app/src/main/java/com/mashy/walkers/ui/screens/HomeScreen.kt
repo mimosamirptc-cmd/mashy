@@ -211,7 +211,10 @@ fun HomeScreen(
                 liveSession = repository.getLiveSession()
                 val buddyId = liveSession?.buddyId
                 buddyName = if (buddyId != null) {
-                    features.getWalker(buddyId)?.name
+                    // R51/D6: a blank walker name is null here, so the
+                    // "With …" line below falls back to "Walking buddy"
+                    // instead of rendering "With " with a blank hole.
+                    features.getWalker(buddyId)?.name?.takeIf { it.isNotBlank() }
                 } else {
                     null
                 }
@@ -382,7 +385,9 @@ fun HomeScreen(
                     liveSession = repository.getLiveSession()
                     val buddyId = liveSession?.buddyId
                     buddyName = if (buddyId != null) {
-                        features.getWalker(buddyId)?.name
+                        // R51/D6: blank walker name → null → "Walking buddy"
+                        // fallback (same as the refresh() assignment above).
+                        features.getWalker(buddyId)?.name?.takeIf { it.isNotBlank() }
                     } else {
                         null
                     }
@@ -489,8 +494,12 @@ fun HomeScreen(
             }
         } else {
         // Greeting + date + city
+        // R51/D6: a blank profile name (fresh install / restored
+        // blank-name backup) renders the bare greeting — never
+        // "Good morning, " with a dangling comma and a blank hole.
         Text(
-            text = "${stringResource(greetingRes)}, ${profile?.name ?: ""}",
+            text = profile?.name?.takeIf { it.isNotBlank() }?.let { "${stringResource(greetingRes)}, $it" }
+                ?: stringResource(greetingRes),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth()
@@ -501,12 +510,16 @@ fun HomeScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth()
         )
-        Text(
-            text = profile?.city ?: "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        )
+        // R51/D6: a blank city renders no line at all — an empty Text
+        // would leave a blank gap under the date.
+        if (!profile?.city.isNullOrBlank()) {
+            Text(
+                text = profile?.city ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -901,7 +914,13 @@ private fun QuickSetupContent(
         healthMessage = when (result) {
             is SyncResult.Added -> { if (onConnectHealth()) "connected" else "failed" }
             SyncResult.NoNewSteps -> { if (onConnectHealth()) "connected" else "failed" }
-            SyncResult.Unavailable -> "unavailable"
+            // D4 (round 51): one status → one message, same as Onboarding
+            // and Profile — Unavailable is truly-unsupported (no button),
+            // NotInstalled offers Install, UpdateRequired offers Update.
+            SyncResult.Unavailable -> "unsupported"
+            SyncResult.NotInstalled -> "not_installed"
+            SyncResult.UpdateRequired -> "update_required"
+            SyncResult.Unreachable -> "unreachable"
             SyncResult.NoPermission -> "denied"
             SyncResult.Failed -> "failed"
         }
@@ -941,13 +960,38 @@ private fun QuickSetupContent(
         scope.launch {
             var handedOff = false
             try {
-                if (!HealthConnectManager.isAvailable(context)) {
-                    healthMessage = "unavailable"
-                    return@launch
+                // D4 (round 51): branch on the resolved providerState,
+                // never on the raw SDK status — see OnboardingScreen
+                // connectObApp for why the raw value cannot separate
+                // "not installed" from "installed but too old".
+                when (HealthConnectManager.providerState(context)) {
+                    HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
+                    HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
+                        healthMessage = "update_required"
+                        return@launch
+                    }
+                    HealthConnectManager.ProviderState.NOT_INSTALLED -> {
+                        healthMessage = "not_installed"
+                        return@launch
+                    }
+                    HealthConnectManager.ProviderState.UNSUPPORTED -> {
+                        healthMessage = "unsupported"
+                        return@launch
+                    }
                 }
-                if (HealthConnectManager.hasStepsPermission(context)) {
-                    finishHomeConnect()
-                    return@launch
+                // D4 (round 51, case (b)): probe, do not boolean-check —
+                // an unreachable provider shows "could not reach it"
+                // instead of launching a permission sheet that cannot open.
+                when (HealthConnectManager.permissionProbe(context)) {
+                    HealthConnectManager.PermissionProbe.Granted -> {
+                        finishHomeConnect()
+                        return@launch
+                    }
+                    HealthConnectManager.PermissionProbe.NotGranted -> { /* fall through to the sheet */ }
+                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
+                        healthMessage = "unreachable"
+                        return@launch
+                    }
                 }
                 healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
@@ -1093,7 +1137,11 @@ private fun QuickSetupContent(
     when (healthMessage) {
         "connected" -> SuccessText(stringResource(R.string.setup_hc_connected))
         "denied" -> ErrorText(stringResource(R.string.setup_hc_denied))
-        "unavailable" -> {
+        "not_installed" -> {
+            // D4 (round 51): the provider app is missing — Install.
+            // (The old "unavailable" value mapped here too, so a truly
+            // unsupported phone was offered a dead-end Install button;
+            // that value no longer exists — see "unsupported" below.)
             ErrorText(stringResource(R.string.setup_hc_unavailable))
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
@@ -1101,6 +1149,31 @@ private fun QuickSetupContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.setup_hc_install))
+            }
+        }
+        "unsupported" -> {
+            // D4 (round 51): this phone cannot run Health Connect — no
+            // button, no Play Store dead end. The Connect button above
+            // stays available as the retry if the phone changes.
+            ErrorText(stringResource(R.string.setup_hc_unsupported))
+        }
+        "unreachable" -> {
+            // D4 (round 51, case (b)): installed and current, but Mashy
+            // could not reach it. No Install/Update button — neither is
+            // honest. The Connect button above is the retry.
+            ErrorText(stringResource(R.string.setup_hc_unreachable))
+        }
+        "update_required" -> {
+            // D4 (round 50): installed but outdated — offer an Update,
+            // never an Install. Tapping Connect again re-checks the
+            // status (connectHealth reads providerState fresh each time).
+            ErrorText(stringResource(R.string.setup_hc_update_required))
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.setup_hc_update))
             }
         }
         "failed" -> ErrorText(stringResource(R.string.setup_hc_failed))

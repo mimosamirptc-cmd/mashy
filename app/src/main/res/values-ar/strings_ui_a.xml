@@ -10,8 +10,9 @@
     <string name="retry">حاول مرة أخرى</string>
 
     <!-- شريط التنقل السفلي -->
+    <!-- R50: مثل الإنجليزية — "رفيق المشي" لا تتسع في تبويب واحد عند تكبير الخط. -->
     <string name="nav_today">الرئيسية</string>
-    <string name="nav_buddy">رفيق المشي</string>
+    <string name="nav_buddy">رفيق</string>
     <string name="nav_challenges">التحديات</string>
     <string name="nav_community">المجتمع</string>
     <string name="nav_profile">الملف الشخصي</string>
@@ -82,9 +83,13 @@
     <string name="setup_health_not_connected">غير متصل بعد</string>
     <string name="setup_health_never_synced">لا توجد مزامنة بعد</string>
     <string name="setup_hc_connected">تم الاتصال — ستتم مزامنة الخطوات من Health Connect.</string>
-    <string name="setup_hc_denied">لم يتم منح الإذن، لذا لا يمكن قراءة الخطوات. اضغط «اتصال» مرة أخرى للسماح بذلك.</string>
-    <string name="setup_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="setup_hc_denied">لم يتم منح الإذن في Health Connect by Android، لذا لا يمكن قراءة الخطوات. اضغط «اتصال» مرة أخرى للسماح بذلك.</string>
+    <string name="setup_hc_unavailable">تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
     <string name="setup_hc_install">تثبيت Health Connect</string>
+    <string name="setup_hc_update_required">تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.</string>
+    <string name="setup_hc_update">تحديث Health Connect</string>
+    <string name="setup_hc_unsupported">لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.</string>
+    <string name="setup_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول مرة أخرى.</string>
     <string name="setup_hc_failed">تعذّر الاتصال. حاول مرة أخرى.</string>
 
     <!-- المشي المباشر -->

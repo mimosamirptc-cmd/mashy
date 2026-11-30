@@ -9,7 +9,9 @@ import java.io.File
 /**
  * Full JSON backup export / import (web parity, hardened):
  * - every table is included, notifications included
- * - an import with an empty/missing profile is refused BEFORE anything changes
+ * - an import with a missing profile is refused BEFORE anything changes
+ *   (R51/D6: a blank profile NAME is legitimate — a fresh install starts
+ *   with an empty name — so blank names import verbatim, not refused)
  * - the current data is auto-backed-up to a file before any replace
  */
 object Backup {
@@ -67,9 +69,7 @@ object Backup {
 
     fun fromJson(raw: String): BackupData = json.decodeFromString(raw)
 
-    /** File used for the automatic backup taken before an import replaces data.
-     * The clear-test-walks snapshot has its own file (see
-     * [clearAutoBackupFile]) so a clear can no longer overwrite this one. */
+    /** File used for the automatic backup taken before an import replaces data. */
     fun autoBackupFile(context: Context): File = File(context.filesDir, "mashy-auto-backup.json")
 
     fun writeAutoBackup(context: Context, jsonText: String) {
@@ -81,26 +81,6 @@ object Backup {
         return if (f.exists()) f.readText() else null
     }
 
-    /**
-     * Separate auto-backup file for the clear-test-walks path (H-6).
-     * clearTestWalks used to write its snapshot to the same
-     * mashy-auto-backup.json the import path uses, so import → clear →
-     * Undo restored the pre-clear state instead of the pre-import
-     * state. The clear snapshot now lives here; undoLastImport still
-     * reads only the import file, so an intervening clear can no
-     * longer destroy the import undo. Nothing restores this file yet
-     * — it is kept for a future undo-clear.
-     */
-    fun clearAutoBackupFile(context: Context): File = File(context.filesDir, "mashy-clear-auto-backup.json")
-
-    fun writeClearAutoBackup(context: Context, jsonText: String) {
-        clearAutoBackupFile(context).writeText(jsonText)
-    }
-
-    fun readClearAutoBackup(context: Context): String? {
-        val f = clearAutoBackupFile(context)
-        return if (f.exists()) f.readText() else null
-    }
 }
 
 /**

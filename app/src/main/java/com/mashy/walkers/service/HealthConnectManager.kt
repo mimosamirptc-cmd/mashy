@@ -2,6 +2,7 @@ package com.mashy.walkers.service
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.HealthConnectClient
@@ -33,10 +34,20 @@ import kotlinx.coroutines.CancellationException
  * 0 and the UI reports "nothing added" instead of pretending it synced.
  *
  * Linking flow (the UI must follow it — calling [syncToday] alone never
- * links anything): check [isAvailable], launch [permissionContract] with
+ * links anything): check [providerState], launch [permissionContract] with
  * [requiredPermissions], then call [syncTodayDetailed] and show its result.
  * Until the permission is granted, every sync reports [SyncResult.NoPermission]
  * instead of failing silently.
+ *
+ * D4 (round 51): `getSdkStatus` alone cannot tell "provider not installed"
+ * apart from "provider installed but too old" — both come back as
+ * SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED. [providerState] resolves the
+ * ambiguity with a PackageManager check for the provider app
+ * (`com.google.android.apps.healthdata`), so the UI never tells a user
+ * whose provider is missing that it "is installed but needs an update",
+ * and never tells an installed user to install it. A provider that IS
+ * installed and current but still cannot be reached (getOrCreate throwing)
+ * is reported as [SyncResult.Unreachable], never as "denied" or "failed".
  */
 object HealthConnectManager {
 
@@ -57,15 +68,82 @@ object HealthConnectManager {
 
     /**
      * Raw Health Connect SDK status (HealthConnectClient.SDK_AVAILABLE,
-     * SDK_UNAVAILABLE, SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED). The UI uses
-     * it to tell "not installed — can install from the Play Store" apart from
-     * "this phone cannot run Health Connect at all".
+     * SDK_UNAVAILABLE, SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED). Prefer
+     * [providerState]: SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED means
+     * EITHER "provider not installed" OR "provider installed but too old",
+     * and this raw value cannot tell the two apart.
      */
     fun sdkStatus(context: Context): Int {
         return try {
             HealthConnectClient.getSdkStatus(context)
         } catch (_: Exception) {
             HealthConnectClient.SDK_UNAVAILABLE
+        }
+    }
+
+    /** Play Store package of the standalone "Health Connect by Android" app. */
+    const val PROVIDER_PACKAGE: String = "com.google.android.apps.healthdata"
+
+    /**
+     * What the provider check actually found. AVAILABLE means Mashy may
+     * proceed; the other three are mutually exclusive reasons it may not.
+     */
+    enum class ProviderState {
+        /** SDK_AVAILABLE — the provider is present and current. */
+        AVAILABLE,
+        /** UPDATE_REQUIRED and the provider app is not installed at all. */
+        NOT_INSTALLED,
+        /** UPDATE_REQUIRED and the provider app IS installed — it is too old. */
+        UPDATE_REQUIRED,
+        /** SDK_UNAVAILABLE (or the status check itself failed): this phone
+         * cannot run Health Connect, so there is no Play Store page that
+         * fixes it. */
+        UNSUPPORTED
+    }
+
+    /**
+     * True when the standalone provider app is installed (any version).
+     * Only consulted when the SDK status is UPDATE_REQUIRED: on Android 14+
+     * Health Connect is a system service and the standalone app need not be
+     * installed at all, so an installed-check on its own would mislabel a
+     * working Android 14+ phone as "not installed" — the SDK status stays
+     * the authority there (AVAILABLE short-circuits in [providerState]).
+     * A disabled provider still reports installed here; its Play Store page
+     * then offers Enable rather than Install, which is still the honest
+     * next step. Never throws.
+     */
+    @Suppress("DEPRECATION") // getPackageInfo(String, Int) is deprecated in
+    // API 33 but remains the only form available at minSdk 26; the
+    // PackageInfoFlags overload needs API 33+.
+    fun isProviderInstalled(context: Context): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(PROVIDER_PACKAGE, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * The resolved provider state: the SDK status, disambiguated by the
+     * PackageManager check where the SDK status is ambiguous. This is the
+     * single source of truth for every connect/sync path in the app — no UI
+     * path may branch on the raw [sdkStatus] value on its own. Never throws.
+     *
+     * Note on versions: the installed version is deliberately NOT compared
+     * against anything here — the SDK publishes no minimum provider version
+     * to compare with, so getSdkStatus is the only authority on whether the
+     * installed provider is too old. The version is readable via
+     * PackageManager, but it cannot answer "too old?", so it must not drive
+     * the branch.
+     */
+    fun providerState(context: Context): ProviderState {
+        return when (sdkStatus(context)) {
+            HealthConnectClient.SDK_AVAILABLE -> ProviderState.AVAILABLE
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                if (isProviderInstalled(context)) ProviderState.UPDATE_REQUIRED
+                else ProviderState.NOT_INSTALLED
+            else -> ProviderState.UNSUPPORTED
         }
     }
 
@@ -77,23 +155,74 @@ object HealthConnectManager {
         object NoNewSteps : SyncResult
         /** Health Connect is not present on this device at all. */
         object Unavailable : SyncResult
+        /**
+         * Health Connect is installed but its provider is too old for
+         * this SDK (SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED, confirmed
+         * installed by the PackageManager check in [providerState]). It
+         * must be reported apart from [Unavailable] and [NotInstalled]:
+         * the fix is an update, not an install — telling an installed
+         * user to "install" sends them in a circle (D4, round 50).
+         */
+        object UpdateRequired : SyncResult
+        /**
+         * The provider app itself is not installed
+         * (SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED, confirmed absent by
+         * the PackageManager check in [providerState]). The fix is an
+         * install from the Play Store — never "needs an update" (D4,
+         * round 51). This is NOT Samsung Health: the missing app is the
+         * separate "Health Connect by Android" app, and the UI must name
+         * it as such.
+         */
+        object NotInstalled : SyncResult
+        /**
+         * The provider reports SDK_AVAILABLE, yet Health Connect cannot
+         * be reached at all — `HealthConnectClient.getOrCreate` (or the
+         * permission read) throws. The provider IS installed and current,
+         * so neither "install" nor "update" is honest, and it is not a
+         * permission denial either: the permission sheet may never have
+         * appeared. The UI must say the link could not be opened and
+         * offer a retry (D4, round 51, case (b)).
+         */
+        object Unreachable : SyncResult
         /** The user has not granted the Steps read permission. */
         object NoPermission : SyncResult
         /** The read itself failed (unexpected error). */
         object Failed : SyncResult
     }
 
-    /** True when the user has granted the Steps read permission. */
-    suspend fun hasStepsPermission(context: Context): Boolean {
+    /**
+     * What probing the permission state found, without launching anything.
+     * [Granted] / [NotGranted] are the normal outcomes; [ProviderBroken]
+     * means `getOrCreate` (or the granted-permissions read) threw, i.e.
+     * the provider cannot be reached at all even though the SDK status
+     * said AVAILABLE. Callers must NOT treat [ProviderBroken] as
+     * "permission denied" and launch the permission sheet — the sheet
+     * cannot open against an unreachable provider, and the user would see
+     * a denial they never made (D4, round 51, case (b)).
+     */
+    sealed interface PermissionProbe {
+        data object Granted : PermissionProbe
+        data object NotGranted : PermissionProbe
+        data object ProviderBroken : PermissionProbe
+    }
+
+    /** Probe the Steps permission state; see [PermissionProbe]. Never throws except on cancellation. */
+    suspend fun permissionProbe(context: Context): PermissionProbe {
         return try {
             val client = HealthConnectClient.getOrCreate(context)
             val granted = client.permissionController.getGrantedPermissions()
-            hasStepsPermission(granted)
+            if (hasStepsPermission(granted)) PermissionProbe.Granted
+            else PermissionProbe.NotGranted
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            false
+            PermissionProbe.ProviderBroken
         }
+    }
+
+    /** True when the user has granted the Steps read permission. */
+    suspend fun hasStepsPermission(context: Context): Boolean {
+        return permissionProbe(context) == PermissionProbe.Granted
     }
 
     /** True when the Steps read permission is in a granted-permission set (e.g. a permission-request result). */
@@ -128,14 +257,34 @@ object HealthConnectManager {
     /**
      * Sync today's total and report exactly what happened: [SyncResult.Added]
      * with the steps added, [SyncResult.NoNewSteps] when linked but already
-     * up to date, [SyncResult.Unavailable] when Health Connect is missing,
-     * [SyncResult.NoPermission] when the Steps permission was not granted,
-     * [SyncResult.Failed] on an unexpected error. Never throws.
+     * up to date, [SyncResult.Unavailable] when this phone cannot run Health
+     * Connect at all, [SyncResult.NotInstalled] when the provider app is
+     * missing, [SyncResult.UpdateRequired] when the installed provider is
+     * too old, [SyncResult.Unreachable] when the provider is installed and
+     * current but cannot be reached, [SyncResult.NoPermission] when the
+     * Steps permission was not granted, [SyncResult.Failed] on an unexpected
+     * error. Never throws.
      */
     suspend fun syncTodayDetailed(context: Context, app: String): SyncResult {
         return try {
-            if (!isAvailable(context)) return SyncResult.Unavailable
-            if (!hasStepsPermission(context)) return SyncResult.NoPermission
+            // D4 (round 51): providerState — not the raw SDK status —
+            // decides the branch, so "not installed" and "too old" are
+            // never confused.
+            when (providerState(context)) {
+                ProviderState.AVAILABLE -> { /* proceed */ }
+                ProviderState.UPDATE_REQUIRED -> return SyncResult.UpdateRequired
+                ProviderState.NOT_INSTALLED -> return SyncResult.NotInstalled
+                ProviderState.UNSUPPORTED -> return SyncResult.Unavailable
+            }
+            // D4 (round 51, case (b)): a throwing getOrCreate is
+            // Unreachable, not "no permission" — the old code swallowed
+            // the throw to false and the UI then launched a permission
+            // sheet against a provider that cannot answer it.
+            when (permissionProbe(context)) {
+                PermissionProbe.Granted -> { /* proceed */ }
+                PermissionProbe.NotGranted -> return SyncResult.NoPermission
+                PermissionProbe.ProviderBroken -> return SyncResult.Unreachable
+            }
             val today = LocalDate.now(CAIRO)
             val total = readDayTotal(context, today)
             val added = AppContainer.repository.healthSync(app, total.toInt(), today.toString())
@@ -150,21 +299,24 @@ object HealthConnectManager {
     /**
      * Open the Health Connect app in the Play Store so the user can install
      * it (needed on Android 13 and below, where Health Connect is a separate
-     * app rather than a system service). Falls back to the web Play Store
-     * page. Never throws.
+     * app rather than a system service) or update it. The same page serves
+     * both: the Play Store shows Install / Update / Open according to what
+     * is on the phone, which is why the UI must label the button from the
+     * resolved [ProviderState] instead of guessing. Falls back to the web
+     * Play Store page. Never throws.
      */
     fun openHealthConnectInPlayStore(context: Context) {
         try {
             val market = Intent(
                 Intent.ACTION_VIEW,
-                Uri.parse("market://details?id=com.google.android.apps.healthdata")
+                Uri.parse("market://details?id=$PROVIDER_PACKAGE")
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             context.startActivity(market)
         } catch (_: Exception) {
             try {
                 val web = Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
+                    Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 context.startActivity(web)
             } catch (_: Exception) {

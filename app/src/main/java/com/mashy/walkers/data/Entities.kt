@@ -6,8 +6,23 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "profile")
 data class ProfileEntity(
     @PrimaryKey val id: Int = 1,
-    val name: String = "Mahmoud Samir",
-    val city: String = Constants.DEFAULT_CITY,
+    /**
+     * D6 (round 51): blank by default. The old default was Mahmoud's
+     * own name ("Mahmoud Samir") baked into every fresh install, so a
+     * stranger opening the app found his name pre-filled in
+     * onboarding. The user types their own name; onboarding honestly
+     * requires a non-blank name to proceed (ob_name_required) and
+     * never re-inserts a default.
+     */
+    val name: String = "",
+    /**
+     * D6 (round 51): blank by default, same reason as [name] — the old
+     * default was DEFAULT_CITY ("Giza"), his city. The user types
+     * their own city; onboarding honestly requires a non-blank city
+     * (ob_city_required — the city is the Walk Now request area) and
+     * never re-inserts a default.
+     */
+    val city: String = "",
     val goal: Int = Constants.DEFAULT_GOAL,
     val weightKg: Int = Constants.DEFAULT_WEIGHT_KG,
     /** "en" or "ar" */

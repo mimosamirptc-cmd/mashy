@@ -169,8 +169,9 @@ fun ChallengesScreen(navController: NavController) {
     // midnight lands in the right month. On the 1st there is no earlier
     // day in the month, so banked is 0. A load failure keeps the
     // previous value; null on first load hides the gate (R15 C-3),
-    // so Join stays available instead of wrongly disabling a
-    // reachable preset.
+    // so no preset flashes as impossible — Join is disabled while the
+    // count is null (D9) instead of staying available, so the hidden
+    // gate can no longer be joined through.
     suspend fun refreshBankedGoalDays() {
         val now = Dates.todayLocalDate()
         val start = Dates.monthStart(now)
@@ -478,16 +479,29 @@ fun ChallengesScreen(navController: NavController) {
             // days-remaining alone wrongly hid Join — e.g. on 30 Nov a
             // 15-day preset with 14 banked days needs just 1 more day.
             // While the banked count is still loading (null) the gate
-            // is hidden (R15 C-3): Join stays available until the count
-            // lands, so a reachable preset never flashes as impossible.
+            // is hidden (R15 C-3): no "no longer reachable" note is
+            // shown, so a reachable preset never flashes as impossible.
+            // D9: the note is NOT suppressed for already-joined presets
+            // any more — the old `!already` hid it forever on a preset
+            // joined during the loading window (see below), so a joined
+            // preset that is now impossible shows "Joined" + the note.
+            // And Join is DISABLED (not merely un-gated) while the
+            // count is loading: the old "Join stays available until the
+            // count lands" left a window in which an impossible preset
+            // could be joined, then never show the note.
             // The custom-monthly gate below is NOT changed: custom
             // challenges start today, so they bank nothing.
             val banked = bankedGoalDays
-            val impossible = banked != null && !already && target > banked + daysRemainingInMonth
+            val impossible = banked != null && target > banked + daysRemainingInMonth
             PresetRow(
                 title = title,
                 joined = already,
                 busy = presetKey in busyPresetKeys.value,
+                // D9: Join disabled while the banked count is still
+                // loading — a brief disabled button, never a flash of
+                // "impossible" (R15 C-3). The onJoin re-check below is
+                // the second half of the same guard.
+                joinDisabled = banked == null,
                 showError = presetKey in presetErrorKeys.value,
                 disabledReason = if (impossible) {
                     // R15 sweep: plurals — the days remaining govern.
@@ -498,6 +512,21 @@ fun ChallengesScreen(navController: NavController) {
                     )
                 } else null,
                 onJoin = {
+                    // D9: re-check impossibility at tap time, against
+                    // the CURRENT banked count (a state read at call
+                    // time, not the value captured when this row was
+                    // composed): a tap that lands in the frame after
+                    // the count loaded — or after a resume refresh
+                    // moved it — must not create a preset the loaded
+                    // count proves impossible. Refusing here needs no
+                    // error flag: with the count loaded, `impossible`
+                    // above is true, so the row already renders the
+                    // same "no longer reachable" note instead of Join.
+                    // A null count refuses too (safe direction); the
+                    // button is disabled while loading, so this arm is
+                    // belt-and-braces for a stale-composition tap.
+                    val bankedNow = bankedGoalDays
+                    if (bankedNow == null || target > bankedNow + daysRemainingInMonth) return@PresetRow
                     // Synchronous in-handler guard (M-10), as for weekly
                     // presets above: the contains check + synchronous add
                     // run before the launch, so a same-frame second tap
@@ -507,6 +536,22 @@ fun ChallengesScreen(navController: NavController) {
                     busyPresetKeys.value += presetKey
                     scope.launch {
                         try {
+                            // D9, second half: re-check immediately
+                            // before the insert — the count can land (or
+                            // a resume refresh can move it) between the
+                            // tap-time check above and this insert, and
+                            // a join must never land for a preset the
+                            // loaded count proves impossible. Reads the
+                            // current state again; on refusal the
+                            // finally below clears the busy flag, and
+                            // the row shows the "no longer reachable"
+                            // note (the count is loaded by then). This
+                            // composes with the M-10 mutex/dedupe in
+                            // Features.createChallenge: the check runs
+                            // before the call, the mutex still serialises
+                            // the dedupe-check+upsert inside it.
+                            val bankedAtInsert = bankedGoalDays
+                            if (bankedAtInsert == null || target > bankedAtInsert + daysRemainingInMonth) return@launch
                             features.createChallenge(
                                 title = presetKey,
                                 type = ChallengeType.MONTHLY,
@@ -950,6 +995,11 @@ private fun PresetRow(
     title: String,
     joined: Boolean,
     busy: Boolean = false,
+    // D9: Join disabled while a gating count is still loading (monthly
+    // presets pass banked == null). The button renders disabled — never
+    // hidden, and never replaced by the "impossible" note, which stays
+    // hidden until the count lands (R15 C-3).
+    joinDisabled: Boolean = false,
     disabledReason: String? = null,
     showError: Boolean = false,
     onJoin: () -> Unit
@@ -974,7 +1024,9 @@ private fun PresetRow(
                 // Disabled while the join is running: without this, a double-tap
                 // inserts the same challenge twice (createChallenge upserts
                 // with a generated id, so each tap is a new row).
-                OutlinedButton(onClick = onJoin, enabled = !busy) {
+                // D9: also disabled while a gating count is still loading
+                // (joinDisabled) — the tap must not reach onJoin at all.
+                OutlinedButton(onClick = onJoin, enabled = !busy && !joinDisabled) {
                     Text(stringResource(R.string.ch_join))
                 }
             }

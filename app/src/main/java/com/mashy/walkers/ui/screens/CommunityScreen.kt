@@ -853,7 +853,16 @@ fun CommunityScreen(navController: NavController) {
                 )
             }
         }
-        items(visiblePosts, key = { it.id }) { post ->
+        // Crash fix (R52): keys must be unique across the WHOLE
+        // LazyColumn, not just within one items() block. Posts and
+        // routes are different tables whose autoGenerate id sequences
+        // both start at 1 — on a fresh install the 3 seed posts are
+        // ids 1,2,3 AND the 3 seed routes are ids 1,2,3, so the bare
+        // Long keys collided and Compose threw
+        // "Key <N> was already used" the moment scrolling first
+        // measured a route row. Namespaced String keys make a
+        // collision impossible by construction.
+        items(visiblePosts, key = { "post-${it.id}" }) { post ->
             PostCard(
                 post = post,
                 arabic = arabic,
@@ -1091,7 +1100,7 @@ fun CommunityScreen(navController: NavController) {
                 Text(stringResource(R.string.com_no_groups))
             }
         }
-        items(groups, key = { it.id }) { group ->
+        items(groups, key = { "group-${it.id}" }) { group ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(group.name, style = MaterialTheme.typography.titleMedium)
@@ -1201,7 +1210,7 @@ fun CommunityScreen(navController: NavController) {
                 Text(stringResource(R.string.com_no_routes))
             }
         }
-        items(routes, key = { it.id }) { route ->
+        items(routes, key = { "route-${it.id}" }) { route ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1260,7 +1269,7 @@ fun CommunityScreen(navController: NavController) {
         } else if (board.isEmpty()) {
             item { Text(stringResource(R.string.com_no_board)) }
         }
-        items(board.withIndex().toList(), key = { it.value.walkerId }) { (index, entry) ->
+        items(board.withIndex().toList(), key = { "board-${it.value.walkerId}" }) { (index, entry) ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1396,8 +1405,15 @@ private fun PostCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Own posts are labelled "You" (L6).
+                // R51/D6: a blank author (post made while the profile name
+                // is empty) reads bare "You" for own posts, and the generic
+                // "Walking buddy" for others' — never " · You" with a blank
+                // hole before it.
                 Text(
-                    text = post.author +
+                    text = if (post.author.isBlank()) {
+                        if (post.isMine) stringResource(R.string.common_you)
+                        else stringResource(R.string.chat_walker_fallback)
+                    } else post.author +
                         if (post.isMine) " · " + stringResource(R.string.common_you) else "",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
@@ -1572,8 +1588,14 @@ private fun PostCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // Own comments are labelled "You" (L6).
+                                // R51/D6: blank author — bare "You" for own
+                                // comments, generic "Walking buddy" for
+                                // others' (same as posts above).
                                 Text(
-                                    text = comment.author +
+                                    text = if (comment.author.isBlank()) {
+                                        if (comment.isMine) stringResource(R.string.common_you)
+                                        else stringResource(R.string.chat_walker_fallback)
+                                    } else comment.author +
                                         if (comment.isMine) " · " + stringResource(R.string.common_you) else "",
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f)

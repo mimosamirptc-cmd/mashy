@@ -20,7 +20,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Stable debug signing key (app/keystore/debug.keystore — see its
+    // README). Without this, every CI runner signs with a fresh temporary
+    // debug key and Android refuses to install the new APK over the old
+    // one, forcing an uninstall that wipes the user's data. This is a
+    // DEBUG key only (standard debug credentials); never use it for a
+    // release / Play Store build.
+    signingConfigs {
+        create("debug") {
+            storeFile = file("keystore/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

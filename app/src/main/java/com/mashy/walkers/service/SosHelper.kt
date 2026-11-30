@@ -211,10 +211,16 @@ object SosHelper {
             .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
             .let { if (arabic) toArabicDigits(it) else it }
         val locationText = lastKnownLocationText(context, arabic)
+        // R51/D6: a blank profile name (fresh install / restored
+        // blank-name backup) omits "from <name>" — contacts must never
+        // receive "SOS alert from  — I need help now".
+        val sender = profile.name.takeIf { it.isNotBlank() }
         val message = if (arabic) {
-            "تنبيه SOS من ${profile.name} — أحتاج مساعدة الآن ($time). $locationText"
+            if (sender != null) "تنبيه SOS من $sender — أحتاج مساعدة الآن ($time). $locationText"
+            else "تنبيه SOS — أحتاج مساعدة الآن ($time). $locationText"
         } else {
-            "SOS alert from ${profile.name} — I need help now ($time). $locationText"
+            if (sender != null) "SOS alert from $sender — I need help now ($time). $locationText"
+            else "SOS alert — I need help now ($time). $locationText"
         }
 
         val appContext = context.applicationContext

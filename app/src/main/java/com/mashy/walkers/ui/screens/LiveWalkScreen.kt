@@ -582,7 +582,11 @@ fun LiveWalkScreen(
             // awaiting-session poll: the walk keeps working without
             // the buddy name.
             try {
-                buddyName = features.getWalker(id)?.name
+                // R51/D6: a blank walker name is null here, so every
+                // downstream use (finish name, rate title, "Walking with …"
+                // card) takes its null branch — generic title / hidden line —
+                // instead of rendering a blank hole.
+                buddyName = features.getWalker(id)?.name?.takeIf { it.isNotBlank() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -691,7 +695,7 @@ fun LiveWalkScreen(
                     // matching both sibling guards.
                     finishedBuddyName = try {
                         buddyName
-                            ?: buddyIdAtFinish?.let { features.getWalker(it)?.name }
+                            ?: buddyIdAtFinish?.let { features.getWalker(it)?.name?.takeIf { n -> n.isNotBlank() } }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

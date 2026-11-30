@@ -678,11 +678,10 @@ class MashyRepository(
 
     /**
      * Subtract a walk's per-day step shares and delete its row. Call ONLY
-     * while holding [pauseMutex] (deleteWalk and clearTestWalks already
-     * do — pauseMutex is not re-entrant, so this must never take it
-     * itself). The caller provides the Room transaction when one is
-     * needed; deleteWalk wraps this in one, clearTestWalks wraps its
-     * whole delete loop in one.
+     * while holding [pauseMutex] (deleteWalk already does — pauseMutex
+     * is not re-entrant, so this must never take it itself). The caller
+     * provides the Room transaction when one is needed; deleteWalk wraps
+     * this in one.
      */
     private suspend fun deleteWalkLocked(walk: WalkEntity) {
         // The per-day subtraction is a read-modify-write on daily_steps
@@ -736,78 +735,6 @@ class MashyRepository(
 
     /** Walks started at or after [fromMillis] (epoch ms). */
     suspend fun countWalksSince(fromMillis: Long): Int = walkDao.countSince(fromMillis)
-
-    /** Remove test walks (<=30 s and <=100 steps) with a backup file first. */
-    suspend fun clearTestWalks(): Int {
-        // The test-walk collection, the snapshot and the fingerprint are
-        // captured together, under pauseMutex inside one transaction:
-        // collecting first and snapshotting later (the old shape)
-        // missed a walk finishing mid-loop, and paging by offset while
-        // rows were being added could skip a row. Paging inside the
-        // lock is safe — no writer can interleave while it is held.
-        // The snapshot and the deletes are still not one step, because
-        // the auto-backup file write is blocking I/O and the lock cannot
-        // be held across it: (1) capture snapshot + fingerprint under
-        // the lock; (2) release the lock and write the auto-backup file;
-        // (3) re-acquire the lock and recompute the fingerprint — if
-        // anything changed in the window (a finish / health-sync /
-        // manual add landing between the snapshot and the deletes),
-        // ABORT without deleting anything and throw, so the UI reports
-        // an error and the user can retry — deleting would drop data the
-        // backup lacks, and the backup file left behind is a consistent
-        // snapshot of the un-changed DB, so restoring it later is a
-        // no-op; (4) otherwise delete every test walk under the same
-        // lock, in one Room transaction, via the locked delete variant.
-        val (testWalks, snapshot, fingerprint) = pauseMutex.withLock {
-            db.withTransaction {
-                Triple(
-                    allWalks().filter { it.durationSec <= 30 && it.steps <= 100 },
-                    exportBackupJsonUnchecked(),
-                    dataFingerprint()
-                )
-            }
-        }
-        if (testWalks.isEmpty()) return 0
-        // H-6: the clear snapshot goes to its OWN auto-backup file, not
-        // the import-undo file — writing here used to overwrite the
-        // pre-import snapshot, so import → clear → Undo restored the
-        // pre-clear state instead of the pre-import state.
-        Backup.writeClearAutoBackup(context, snapshot)
-        return pauseMutex.withLock {
-            db.withTransaction {
-                if (dataFingerprint() != fingerprint) {
-                    throw IllegalStateException("clear aborted: walks changed during backup")
-                }
-                for (w in testWalks) deleteWalkLocked(w)
-                testWalks.size
-            }
-        }
-    }
-
-    /**
-     * Cheap fingerprint of the walks + daily-step rows, used by
-     * [clearTestWalks] to detect a concurrent write between its backup
-     * snapshot and its deletes. Any finish / sync / manual add / delete
-     * changes a walk row or a day total, so it changes this value.
-     * Must be computed inside the same transaction as the snapshot it
-     * is compared against. Pages through ALL walks (L-24): the old
-     * 10,000-row cap let a concurrent write past row 10,000 go
-     * undetected.
-     */
-    private suspend fun dataFingerprint(): Int {
-        var h = 17
-        for (w in allWalks()) {
-            h = 31 * h + w.id.hashCode()
-            h = 31 * h + w.steps
-            h = 31 * h + w.startedAt.hashCode()
-        }
-        for (d in dayDao.range("2000-01-01", "2100-01-01")) {
-            h = 31 * h + d.date.hashCode()
-            h = 31 * h + d.steps
-            h = 31 * h + d.liveWalkSteps
-        }
-        return h
-    }
 
     // ------------------------------------------------------------------ Health Connect (delta-only)
     /**
@@ -897,10 +824,9 @@ class MashyRepository(
 
     /**
      * Page through an entire table, no cap (L-24): a 10,000-row cap
-     * silently truncated exports, fingerprints and totals once a
+     * silently truncated exports and totals once a
      * lifetime of walks passed it. Page size 500. Callers run under
-     * [pauseMutex] inside a transaction (export / clear /
-     * fingerprint), so no concurrent writer can shift offsets
+     * [pauseMutex] inside a transaction (export), so no concurrent writer can shift offsets
      * mid-scan; the import path pages its restore the same way.
      */
     private suspend fun allWalks(): List<WalkEntity> {
@@ -953,30 +879,30 @@ class MashyRepository(
 
     /**
      * Standalone export (H-1): the whole export runs under [pauseMutex]
-     * inside one Room transaction, exactly like the import and clear
-     * paths' snapshots — a walk finishing or a sync landing mid-export
-     * can no longer tear the backup (steps without their walk or vice
-     * versa). Callers that already hold the lock and a transaction
-     * (importBackupJson, clearTestWalks) must use
-     * [exportBackupJsonUnchecked] instead: [pauseMutex] is not
-     * re-entrant, so calling this one there would deadlock. The
-     * ProfileScreen call site is untouched — the lock lives here.
+     * inside one Room transaction, exactly like the import path's
+     * snapshot — a walk finishing or a sync landing mid-export can no
+     * longer tear the backup (steps without their walk or vice versa).
+     * Callers that already hold the lock and a transaction
+     * (importBackupJson) must use [exportBackupJsonUnchecked] instead:
+     * [pauseMutex] is not re-entrant, so calling this one there would
+     * deadlock. The ProfileScreen call site is untouched — the lock
+     * lives here.
      */
     suspend fun exportBackupJson(): String =
         pauseMutex.withLock { db.withTransaction { exportBackupJsonUnchecked() } }
 
     /** The export itself, with no locking: call only while holding
      * [pauseMutex] inside a transaction (exportBackupJson provides
-     * both for standalone callers; the import / clear paths already
-     * hold them when they snapshot). */
+     * both for standalone callers; the import path already holds
+     * them when it snapshots). */
     private suspend fun exportBackupJsonUnchecked(): String {
         // Raw queries below (allHealthDaySteps, messages, comments,
         // ratings) use db.openHelper.readableDatabase. That returns the
         // SAME underlying SQLiteDatabase instance as the writable
         // database Room's withTransaction() begins its transaction on
         // (one helper, one cached connection), so when this export runs
-        // inside db.withTransaction — the import path and clearTestWalks'
-        // auto-backup snapshot — the raw queries join that transaction
+        // inside db.withTransaction — the import path's auto-backup
+        // snapshot — the raw queries join that transaction
         // and read the same consistent snapshot as the DAO calls. No
         // separate connection is involved; do not switch them to
         // writableDatabase (identical object) or to a new helper.
@@ -1098,7 +1024,13 @@ class MashyRepository(
             return Result.failure(InvalidBackupException())
         }
         val profile = parsed.profile
-        if (profile == null || profile.name.isBlank()) {
+        // R51/D6: only a MISSING profile refuses the import. A blank name
+        // is legitimate now — a fresh install starts with an empty name,
+        // so its own backup carries one — and rejecting it would make the
+        // user's own backup unrestorable. The blank name restores
+        // verbatim below; every display site falls back to "You" /
+        // "Walking buddy" instead of showing it raw.
+        if (profile == null) {
             return Result.failure(InvalidBackupException())
         }
         return try {
@@ -1215,7 +1147,13 @@ class MashyRepository(
             // leave a goal <= 0 (every day goal-met in Streak) or a
             // language / step source with no chip selected.
             goal = profile.goal.coerceIn(3000, 20000),
-            weightKg = profile.weightKg.coerceIn(30, 300),
+            // D6 (round 51): 0 means "no weight set" (DEFAULT_WEIGHT_KG)
+            // — a fresh install stores 0, and a backup of it must
+            // restore 0, not invent a weight. coerceIn(30, 300) would
+            // turn that 0 into 30 kg. Only clamp a weight that was
+            // actually set; a backup that already holds a real weight
+            // (e.g. 75 from the owner's own data) is clamped as before.
+            weightKg = if (profile.weightKg == Constants.DEFAULT_WEIGHT_KG) Constants.DEFAULT_WEIGHT_KG else profile.weightKg.coerceIn(30, 300),
             language = if (profile.language == "en" || profile.language == "ar") profile.language else "en",
             stepSource = runCatching { StepSource.valueOf(profile.stepSource) }.getOrDefault(StepSource.BUILTIN).name,
             healthApp = profile.healthApp,

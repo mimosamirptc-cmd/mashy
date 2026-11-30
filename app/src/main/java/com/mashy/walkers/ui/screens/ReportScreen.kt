@@ -53,6 +53,7 @@ import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.parseStrictIsoDate
 import java.time.LocalDate
 import java.time.Month
@@ -373,7 +374,9 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                                     TextStyle.FULL,
                                     Locale(if (arabic) "ar" else "en")
                                 ),
-                                formatNum(viewedMonthYear.toLong(), arabic)
+                                // D2 (round 50): a year is not a count —
+                                // formatNum's grouping turned 2026 into "2,026".
+                                formatPlainInt(viewedMonthYear, arabic)
                             )
                         )
                         OutlinedButton(
@@ -440,7 +443,9 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.rep_year_prev)) }
                         Text(
                             text = stringResource(R.string.rep_year_label) + ": " +
-                                formatNum(year.toLong(), arabic)
+                                // D2 (round 50): a year is not a count —
+                                // formatNum's grouping turned 2026 into "2,026".
+                                formatPlainInt(year, arabic)
                         )
                         OutlinedButton(
                             enabled = year < today.year,

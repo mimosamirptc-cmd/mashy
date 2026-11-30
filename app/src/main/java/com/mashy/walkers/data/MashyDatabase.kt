@@ -10,6 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * illustrated-avatar column on profile and without the background-steps
  * bucket on daily_steps (both were added in the v2 entities); the defaults
  * match the entity defaults (-1 = no illustrated avatar, 0 steps).
+ * D5 (round 51): the same migration also guards onboardingDone, and when
+ * it adds that column it sets it to 1 for the rows already present —
+ * they predate onboarding tracking, so an install-over upgrade must not
+ * send their owners back through onboarding. See MIGRATION_1_2.
  * v2 -> v3: live-walk pause accounting ([LiveWalkSessionEntity.totalPausedMs]).
  * v3 -> v4: persisted pause start ([LiveWalkSessionEntity.pausedSinceMs]).
  * v4 -> v5: auto-pause flag ([LiveWalkSessionEntity.pausedByAuto]).
@@ -32,19 +36,21 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * migration, or upgrading a DB that already has the column, must be a
  * no-op instead of a crash.
  */
-/** Add [column] to [table] only when it is not already there. */
+/** Add [column] to [table] only when it is not already there.
+ * Returns true when the column was actually added (i.e. it was missing). */
 private fun SupportSQLiteDatabase.addColumnIfMissing(
     table: String,
     column: String,
     definition: String
-) {
+): Boolean {
     query("PRAGMA table_info($table)").use { c ->
         val nameIndex = c.getColumnIndex("name")
         while (c.moveToNext()) {
-            if (nameIndex >= 0 && c.getString(nameIndex) == column) return
+            if (nameIndex >= 0 && c.getString(nameIndex) == column) return false
         }
     }
     execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+    return true
 }
 
 val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -55,7 +61,29 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         // snapshot exists to prove v1 had it: if a v1 profile table lacked
         // it, Room's schema check would crash the upgrade the same way a
         // duplicate column would. Guard it too (a no-op when present).
-        db.addColumnIfMissing("profile", "onboardingDone", "INTEGER NOT NULL DEFAULT 0")
+        // D5 (round 51): when this migration ADDS the column, every row
+        // present predates onboarding tracking — the pre-v2 app had no
+        // such column, so those users were already using the app and an
+        // install-over upgrade must not send them back through
+        // onboarding (MainActivity gates on onboardingDone, and the ADD
+        // COLUMN DEFAULT 0 above would otherwise leave them false).
+        // The UPDATE runs ONLY when the column was just added: when the
+        // column already exists this is a no-op and a stored false — a
+        // user who genuinely never finished onboarding — is left
+        // untouched. This is not a blanket "set all false to true" on
+        // every launch; it runs once, inside this migration, and never
+        // again for this DB. The column definition itself is unchanged
+        // (DEFAULT 0, matching the entity default), so Room's schema
+        // validation sees exactly what it saw before — only row values
+        // change. DB version stays 8: no new migration version is
+        // needed, because a v8->v9 migration could not tell a row the
+        // 1->2 step just gave the column from a row that already had a
+        // genuine false. (No device has ever executed this migration —
+        // every install so far was a fresh v8 create — so editing it in
+        // place cannot strand a half-migrated DB.)
+        if (db.addColumnIfMissing("profile", "onboardingDone", "INTEGER NOT NULL DEFAULT 0")) {
+            db.execSQL("UPDATE profile SET onboardingDone = 1")
+        }
     }
 }
 

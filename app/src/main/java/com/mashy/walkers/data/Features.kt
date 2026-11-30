@@ -1146,7 +1146,13 @@ class MashyFeatures(
                 val blocked = blockDao.allBlocked().toSet()
                 val members = groupMembers(chatId).filter { it.id != "me" && it.id !in blocked }
                 if (members.isEmpty()) return
-                members.random().name to groupList.random()
+                // R51/D6: a blank roster name (restored blank walker) must
+                // never be stored as the sender — ChatScreen renders the
+                // sender as a bold label, so blank would leave a blank
+                // line above the message. Same fallback as the 1:1 branch.
+                (members.random().name.takeIf { it.isNotBlank() }
+                    ?: context?.getString(R.string.chat_walker_fallback)
+                    ?: if (arabic) "رفيق المشي" else "Walking buddy") to groupList.random()
             } else {
                 if (blockDao.isBlocked(chatId)) return
                 val walker = walkerDao.get(chatId)
@@ -1156,7 +1162,8 @@ class MashyFeatures(
                 // chat_walker_fallback values ("Walking buddy" /
                 // "رفيق المشي"), never a hardcoded English string in
                 // Arabic UI. Same pattern as groupMembers() below.
-                val name = walker?.name
+                // R51/D6: blank (not just missing) walker name → fallback.
+                val name = walker?.name?.takeIf { it.isNotBlank() }
                     ?: context?.getString(R.string.chat_walker_fallback)
                     ?: if (arabic) "رفيق المشي" else "Walking buddy"
                 name to buddyList.random()

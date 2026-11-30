@@ -39,12 +39,12 @@
     <string name="ob_profile_title">Set up your profile</string>
     <string name="ob_city_only_note">We only ask for your city — never your exact location.</string>
     <string name="ob_name_label">Your name</string>
-    <string name="ob_name_hint">e.g. Mahmoud</string>
+    <string name="ob_name_hint">e.g. Ahmed</string>
     <string name="ob_city_label">City</string>
-    <string name="ob_city_hint">e.g. Giza</string>
+    <string name="ob_city_hint">e.g. Cairo</string>
     <string name="ob_goal_title">Your daily step goal</string>
     <string name="ob_weight_label">Your weight (kg)</string>
-    <string name="ob_weight_hint">e.g. 75</string>
+    <string name="ob_weight_hint">e.g. 70</string>
     <string name="ob_finish">Start walking</string>
     <string name="ob_hc_pending">Health Connect ready — your steps will import when you finish.</string>
     <string name="ob_hc_permission_granted">Permission granted — steps import when you finish</string>
@@ -230,7 +230,7 @@
     <string name="prof_lang_note">The language applies immediately.</string>
     <string name="prof_goal">Daily step goal</string>
     <string name="prof_weight">Weight (kg)</string>
-    <string name="prof_weight_hint">e.g. 75</string>
+    <string name="prof_weight_hint">e.g. 70</string>
     <string name="prof_saved">Saved.</string>
     <string name="prof_step_source">Step source</string>
     <string name="prof_source_builtin">Built-in step sensor</string>
@@ -241,7 +241,7 @@
     <string name="prof_source_manual_note">You add steps yourself.</string>
     <string name="prof_health_app">Health app</string>
     <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_health_connect">Health Connect</string>
+    <string name="prof_app_health_connect">Health Connect by Android</string>
     <string name="prof_connect_app_fmt">Connect %1$s</string>
     <string name="prof_connected_fmt">Connected · last sync %1$s</string>
     <string name="prof_connected_short">Connected</string>
@@ -256,9 +256,11 @@
     <string name="prof_sync_failed">Sync failed. Please try again.</string>
     <string name="prof_disconnect">Disconnect</string>
     <string name="prof_sync_note">In this build, sync is a manual day-total import: only the steps above what is already counted are added, so nothing is counted twice.</string>
-    <string name="prof_hc_denied">Health Connect permission was not granted, so Mashy cannot read your steps. Tap the Connect button for your health app again to allow it.</string>
-    <string name="prof_hc_unavailable">Health Connect is not available on this phone. Install the Health Connect app from the Play Store, then tap Connect again.</string>
+    <string name="prof_hc_denied">Health Connect by Android permission was not granted, so Mashy cannot read your steps. Tap the Connect button for your health app again to allow it.</string>
+    <string name="prof_hc_unavailable">The separate "Health Connect by Android" app is not installed on this phone — this is not Samsung Health. Install it from the Play Store, then tap Connect again.</string>
     <string name="prof_hc_install">Install Health Connect</string>
+    <string name="prof_hc_update_required">"Health Connect by Android" is installed but needs an update — this is a separate app from Samsung Health. Update it from the Play Store, then tap Connect again. If the Play Store offers no update, this phone cannot run the version Mashy needs.</string>
+    <string name="prof_hc_update">Update Health Connect</string>
     <string name="prof_hc_samsung_hint">If Samsung Health is not sharing steps yet, open Samsung Health → Settings → Health Connect, turn on step sharing, then sync again.</string>
     <string name="prof_contacts">Trusted contacts</string>
     <string name="prof_no_contacts">No trusted contacts yet. Add one so SOS can reach someone.</string>
@@ -270,8 +272,6 @@
     <string name="prof_contact_error">Enter a name and a dialable phone number (7–15 digits).</string>
     <string name="prof_contact_delete_title">Remove contact?</string>
     <string name="prof_contact_delete_msg">This trusted contact will be removed.</string>
-    <string name="prof_sos_drill">SOS drill (test only)</string>
-    <string name="prof_sos_drill_no_contact">Add a trusted contact first to run an SOS drill.</string>
     <string name="prof_notifications">Notifications</string>
     <string name="prof_mute_requests">Mute walk-request notifications</string>
     <string name="prof_block_list">Blocked walkers</string>
@@ -296,15 +296,6 @@
     <string name="prof_undoing">Undoing…</string>
     <string name="prof_undo_done">Last import undone.</string>
     <string name="prof_undo_error">There is no backup to undo to.</string>
-    <string name="prof_clear_test">Clear test walks</string>
-    <string name="prof_clear_test_note">Removes walks of 30 seconds or less with 100 steps or fewer. A backup is made first.</string>
-    <string name="prof_clear_test_armed">Tap again to confirm clearing test walks.</string>
-    <!-- R15 sweep: plurals — the removed-walk count governs. -->
-    <plurals name="prof_clear_test_done_fmt">
-        <item quantity="one">Removed %1$d test walk.</item>
-        <item quantity="other">Removed %1$d test walks.</item>
-    </plurals>
-    <string name="prof_clear_test_none">No test walks found.</string>
     <string name="prof_version">Version 1.0.0 (native)</string>
 
     <!-- Levels -->
@@ -478,7 +469,6 @@
     <string name="dt2_prof_unblock_error">Could not unblock. Try again.</string>
     <string name="dt2_prof_delete_error">Could not remove it. Try again.</string>
     <string name="dt2_prof_export_error">Could not export the backup. Try again.</string>
-    <string name="dt2_prof_clear_test_error">Could not clear test walks. Try again.</string>
     <string name="dt2_prof_walk_delete_error">Could not delete the walk. Try again.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
@@ -508,8 +498,8 @@
     <string name="prof_disconnect_msg">Mashy will stop importing steps from your health app. Your already-imported steps stay.</string>
     <string name="prof_disconnected">Disconnected from Health Connect.</string>
     <string name="prof_no_linked_app">No health app is linked yet. Connect one below first.</string>
-    <string name="prof_hc_unsupported">Health Connect cannot run on this phone, so it cannot be installed.</string>
-    <string name="prof_sos_drill_done_fmt">Drill done — SOS would alert: %1$s. No real alert was sent.</string>
+    <string name="prof_hc_unsupported">"Health Connect by Android" cannot run on this phone, so it cannot be installed.</string>
+    <string name="prof_hc_unreachable">"Health Connect by Android" is installed, but Mashy could not reach it. Open the app once, then tap Connect again. If it still does not link, restart the phone and try again.</string>
     <string name="prof_export_ready">Backup file ready — choose where to send it.</string>
     <string name="prof_samsung_open">Open Samsung Health</string>
     <string name="prof_replace_title">Replace the linked app?</string>

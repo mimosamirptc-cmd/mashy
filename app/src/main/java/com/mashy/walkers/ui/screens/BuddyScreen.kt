@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -395,6 +396,7 @@ fun BuddyScreen(navController: NavController) {
 
 // ------------------------------------------------------------------ Quick tab
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickTab(
     arabic: Boolean,
@@ -661,13 +663,24 @@ private fun QuickTab(
                     // Distances come from seed data, not live positions —
                     // labelled approximate, never presented as live GPS.
                     Text(stringResource(R.string.buddy_range_approx))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // R50: FlowRow, not Row — at an enlarged font the
+                    // three chips' widths exceed the card, and a plain
+                    // Row crushed the last chip into a vertical letter
+                    // column ("5 / km / (app / rox.)"). A chip that does
+                    // not fit now flows to the next line whole, and the
+                    // label can never wrap mid-word.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Constants.WALK_NOW_RANGES.forEach { km ->
                             FilterChip(
                                 selected = rangeKm == km,
                                 onClick = { rangeKm = km },
                                 label = {
-                                    Text(stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)))
+                                    Text(
+                                        stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             )
                         }
@@ -685,27 +698,54 @@ private fun QuickTab(
                         Switch(checked = fallbackOn, onCheckedChange = { fallbackOn = it })
                     }
                     if (fallbackOn) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                showDatePicker(context, fallbackDate) { fallbackDate = it }
-                            }) {
-                                Text("${stringResource(R.string.buddy_fallback_date)}: ${formatDisplayDate(fallbackDate, arabic)}")
+                        // R50: stacked full-width buttons, not a Row —
+                        // the time button was crushed into a vertical
+                        // letter column ("Fa / llb / ac / k ...").
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    showDatePicker(context, fallbackDate) { fallbackDate = it }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "${stringResource(R.string.buddy_fallback_date)}: ${formatDisplayDate(fallbackDate, arabic)}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            OutlinedButton(onClick = {
-                                showTimePicker(context, fallbackTime) { fallbackTime = it }
-                            }) {
-                                Text("${stringResource(R.string.buddy_fallback_time)}: ${formatDisplayTime(fallbackTime, arabic)}")
+                            OutlinedButton(
+                                onClick = {
+                                    showTimePicker(context, fallbackTime) { fallbackTime = it }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "${stringResource(R.string.buddy_fallback_time)}: ${formatDisplayTime(fallbackTime, arabic)}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(stringResource(R.string.buddy_schedule_duration))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // R50: FlowRow, not Row — same vertical-crush
+                        // shape as the range chips (short labels, but a
+                        // large font scale can still squeeze the last one).
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(30, 45, 60).forEach { mins ->
                                 FilterChip(
                                     selected = fallbackDurationMin == mins,
                                     onClick = { fallbackDurationMin = mins },
                                     label = {
-                                        Text(pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)))
+                                        Text(
+                                            pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 )
                             }
@@ -907,7 +947,7 @@ private fun QuickTab(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}")
+                    Text(requestDateLine(req.date, req.time, req.area, arabic))
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(onClick = { cancelTargetId = req.id }) {
                         Text(stringResource(R.string.buddy_cancel_request))
@@ -992,7 +1032,7 @@ private fun QuickTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area} · $kindLabel$statusLabel")
+                                Text("${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel")
                             }
                             if (archived.size > ARCHIVE_PAGE_SIZE) {
                                 Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
@@ -1025,9 +1065,13 @@ private fun QuickTab(
 
     // Block confirm sheet
     blockTarget?.let { walker ->
+        // R51/D6: a blank walker name must never reach "Block ?" /
+        // "…blocked." — the generic "Walking buddy" label, same
+        // fallback as the walker cards (walkerFallback, :416).
+        val blockName = walker.name.takeIf { it.isNotBlank() } ?: walkerFallback
         ConfirmSheet(
-            title = stringResource(R.string.buddy_block_title, walker.name),
-            message = stringResource(R.string.buddy_block_message, walker.name),
+            title = stringResource(R.string.buddy_block_title, blockName),
+            message = stringResource(R.string.buddy_block_message, blockName),
             confirmLabel = stringResource(R.string.buddy_block),
             onConfirm = {
                 // Close synchronously, before the coroutine runs: the
@@ -1038,7 +1082,7 @@ private fun QuickTab(
                 scope.launch {
                     try {
                         features.blockWalker(walker.id, context)
-                        blockNotice = walker.name
+                        blockNotice = blockName
                         blockError = false
                         touchBanners()
                         onRefresh()
@@ -1198,7 +1242,7 @@ private fun AcceptedRequestCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text("${formatDisplayDate(request.date, arabic)} · ${formatDisplayTime(request.time, arabic)} · ${request.area}")
+            Text(requestDateLine(request.date, request.time, request.area, arabic))
             if (loadFailed) {
                 Spacer(modifier = Modifier.height(8.dp))
                 ErrorText(stringResource(R.string.buddy_load_error))
@@ -1264,16 +1308,53 @@ private fun AcceptedRequestCard(
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // D50-A2-1: this Row must stay single-line at 2x font scale.
+            // Width math (M3 ButtonDefaults.ContentPadding = 24dp/side,
+            // labelLarge 14sp, mean advance ≈0.5em Latin / ≈0.55em Arabic,
+            // available = 411dp M51 − 2×16 screen padding − 2×16 card
+            // padding = 347dp; gap 8dp):
+            //   EN 2x: Message 7×14+48 = 146; Cancel request 14×14+48 = 244;
+            //     total 146+8+244 = 398dp > 347 — Cancel wrapped to two
+            //     lines. (Round 50's "fits at 2x" used M2's 16dp padding.)
+            //   AR 2x: مراسلة 6×15.4+48 ≈ 140; إلغاء الطلب 11×15.4+48 ≈ 217;
+            //     total ≈ 365dp > 347 — also over.
+            //   EN 1.3x (the real Settings maximum): 112+8+175 = 295dp —
+            //     fits, so the fix must NOT break 1.3x. An equal weight(1f)
+            //     split would give Cancel only (347−8)/2 = 169.5dp and
+            //     truncate it at 1.3x (needs 175dp). Instead only Cancel
+            //     flexes (weight 1f, fill=false): at 1x/1.3x it keeps its
+            //     natural width (150/175dp ≤ 227dp share), at 2x it is
+            //     capped at 347−8−146 = 193dp and the text ellipsises to
+            //     one line. Both labels are maxLines=1 + Ellipsis so a
+            //     wrap can never recur at any scale.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(onClick = {
                     val id = request.acceptedBy
                     if (id != null) onMessage(id, name) else {
                         actionError = true
                         touchBanners()
                     }
-                }) { Text(stringResource(R.string.buddy_message)) }
-                OutlinedButton(onClick = onCancel) {
-                    Text(stringResource(R.string.buddy_cancel_request))
+                }) {
+                    Text(
+                        stringResource(R.string.buddy_message),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Text(
+                        stringResource(R.string.buddy_cancel_request),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -1386,7 +1467,7 @@ private fun CompletedRequestCard(
             )
             Text(stringResource(R.string.buddy_walk_done_with, name))
             Text(
-                "${formatDisplayDate(request.date, arabic)} · ${formatDisplayTime(request.time, arabic)} · ${request.area}",
+                requestDateLine(request.date, request.time, request.area, arabic),
                 style = MaterialTheme.typography.bodySmall
             )
             if (loadFailed) {
@@ -1512,8 +1593,20 @@ private fun WalkerCard(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(walker.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("${walker.area} · ${stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))}")
+            // R51/D6: a blank walker name/area (e.g. restored from a
+            // hand-edited backup) must never render a blank title or a
+            // leading " · " — generic "Walking buddy" title, and the area
+            // segment is omitted when blank.
+            val displayName = walker.name.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.chat_walker_fallback)
+            Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                if (walker.area.isBlank()) {
+                    stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))
+                } else {
+                    "${walker.area} · ${stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))}"
+                }
+            )
             Text(
                 // R15 sweep: plurals — the lifetime step total governs;
                 // toInt is safe: a lifetime total cannot reach 2^31.
@@ -1596,6 +1689,7 @@ private fun DisplayTag(text: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduledTab(
     arabic: Boolean,
@@ -1741,42 +1835,80 @@ private fun ScheduledTab(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("${stringResource(R.string.buddy_schedule_area)}: $area")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            showDatePicker(context, date) { date = it }
-                        }) {
-                            Text("${stringResource(R.string.buddy_schedule_date)}: ${formatDisplayDate(date, arabic)}")
+                    // R51/D6: blank area (empty profile city) — omit the
+                    // "Area: " line entirely rather than "Area: " with
+                    // nothing after it.
+                    if (area.isNotBlank()) {
+                        Text("${stringResource(R.string.buddy_schedule_area)}: $area")
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    // R50: stacked full-width buttons, not a Row —
+                    // same vertical-crush fix as the Quick tab fallback
+                    // pair.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                showDatePicker(context, date) { date = it }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "${stringResource(R.string.buddy_schedule_date)}: ${formatDisplayDate(date, arabic)}",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        OutlinedButton(onClick = {
-                            showTimePicker(context, time) { time = it }
-                        }) {
-                            Text("${stringResource(R.string.buddy_schedule_time)}: ${formatDisplayTime(time, arabic)}")
+                        OutlinedButton(
+                            onClick = {
+                                showTimePicker(context, time) { time = it }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "${stringResource(R.string.buddy_schedule_time)}: ${formatDisplayTime(time, arabic)}",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(stringResource(R.string.buddy_schedule_duration))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // R50: FlowRow, not Row — same vertical-crush fix
+                    // as the Quick tab duration chips.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(30, 45, 60).forEach { mins ->
                             FilterChip(
                                 selected = durationMin == mins,
                                 onClick = { durationMin = mins },
                                 label = {
-                                    Text(pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)))
+                                    Text(
+                                        pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(stringResource(R.string.buddy_range_approx))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // R50: FlowRow, not Row — same vertical-crush fix
+                    // as the Quick tab range chips.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Constants.WALK_NOW_RANGES.forEach { km ->
                             FilterChip(
                                 selected = rangeKm == km,
                                 onClick = { rangeKm = km },
                                 label = {
-                                    Text(stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)))
+                                    Text(
+                                        stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             )
                         }
@@ -1901,7 +2033,7 @@ private fun ScheduledTab(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        "${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}",
+                        requestDateLine(req.date, req.time, req.area, arabic),
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -1948,7 +2080,7 @@ private fun ScheduledTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${formatDisplayDate(req.date, arabic)} · ${formatDisplayTime(req.time, arabic)} · ${req.area}$statusLabel")
+                                Text("${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel")
                             }
                             if (archived.size > ARCHIVE_PAGE_SIZE) {
                                 Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
@@ -1973,6 +2105,13 @@ private fun ScheduledTab(
 }
 
 // ------------------------------------------------------------------ pickers
+
+/** Date · time line for a walk request. R51/D6: a blank area (empty
+ * profile city) is omitted, never rendered as a trailing " · ". */
+private fun requestDateLine(date: String, time: String, area: String, arabic: Boolean): String {
+    val base = "${formatDisplayDate(date, arabic)} · ${formatDisplayTime(time, arabic)}"
+    return if (area.isBlank()) base else "$base · ${area.trim()}"
+}
 
 /** Districts belong to a city; request.area is the profile city, while
  * routes and walkers are stored by district. Dokki, Haram,

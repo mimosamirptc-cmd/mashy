@@ -19,7 +19,23 @@ object Constants {
     /** Goal presets */
     val GOAL_PRESETS = listOf(5_000, 8_000, 10_000, 15_000, 20_000)
     const val DEFAULT_GOAL = 8_000
-    const val DEFAULT_WEIGHT_KG = 75
+    /**
+     * D6 (round 51): 0 = no weight set. Weight is optional (onboarding
+     * and Profile both accept a blank weight) and kcal is a flat
+     * 0.044/step regardless of weight, so the stored value is only
+     * ever displayed back to its owner. The old default 75 was
+     * Mahmoud's own weight baked into every fresh install — a
+     * stranger's fresh install must not carry it. Callers treat 0 as
+     * "unset": Onboarding only seeds the weight field when the stored
+     * weight differs from this, and Profile shows a blank field.
+     */
+    const val DEFAULT_WEIGHT_KG = 0
+    /**
+     * Seed-directory city for the fictional walkers in [Seed] — never
+     * the user's city. The fresh-install profile defaults its city to
+     * "" (ProfileEntity) so onboarding starts blank; do not reuse
+     * this as a profile default.
+     */
     const val DEFAULT_CITY = "Giza"
     const val MAX_STREAK_FREEZES = 3
 

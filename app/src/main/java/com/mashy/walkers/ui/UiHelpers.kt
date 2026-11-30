@@ -65,6 +65,15 @@ fun formatNum(n: Long, arabic: Boolean): String {
     return if (arabic) toArabicDigits(grouped.replace(',', '٫')) else grouped
 }
 
+/**
+ * Plain digits with NO grouping, for numbers that are not counts: years,
+ * days of month. Grouping would turn 2026 into "2,026" (D2, round 50 —
+ * the fallback date showed "1 December 2,026"). Counts (steps, kcal,
+ * goals) still go through [formatNum]; years and days go through here.
+ */
+fun formatPlainInt(n: Int, arabic: Boolean): String =
+    if (arabic) toArabicDigits(n.toString()) else n.toString()
+
 /** Join names with a locale-correct separator (Arabic uses ، not a Latin comma). */
 fun joinNames(names: List<String>, arabic: Boolean): String =
     names.joinToString(if (arabic) "، " else ", ")
@@ -122,7 +131,9 @@ fun formatDisplayDate(isoDate: String, arabic: Boolean): String {
     val d = parseStrictIsoDate(isoDate) ?: return isoDate
     return try {
         val month = d.month.getDisplayName(TextStyle.FULL, Locale(if (arabic) "ar" else "en"))
-        "${formatNum(d.dayOfMonth, arabic)} $month ${formatNum(d.year, arabic)}"
+        // D2 (round 50): day and year are NOT counts — formatNum's
+        // grouping turned 2026 into "2,026".
+        "${formatPlainInt(d.dayOfMonth, arabic)} $month ${formatPlainInt(d.year, arabic)}"
     } catch (_: Exception) {
         isoDate
     }

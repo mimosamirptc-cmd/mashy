@@ -42,12 +42,12 @@
     <string name="ob_profile_title">جهّز ملفك الشخصي</string>
     <string name="ob_city_only_note">نطلب المدينة فقط — وليس موقعك الدقيق أبداً.</string>
     <string name="ob_name_label">اسمك</string>
-    <string name="ob_name_hint">مثال: محمود</string>
+    <string name="ob_name_hint">مثال: أحمد</string>
     <string name="ob_city_label">المدينة</string>
-    <string name="ob_city_hint">مثال: الجيزة</string>
+    <string name="ob_city_hint">مثال: القاهرة</string>
     <string name="ob_goal_title">هدفك اليومي من الخطوات</string>
     <string name="ob_weight_label">وزنك (كجم)</string>
-    <string name="ob_weight_hint">مثال: 75</string>
+    <string name="ob_weight_hint">مثال: 70</string>
     <string name="ob_finish">ابدأ المشي</string>
     <string name="ob_hc_pending">Health Connect جاهز — سيتم استيراد خطواتك عند الانتهاء.</string>
     <string name="ob_hc_permission_granted">تم منح الإذن — سيتم استيراد الخطوات عند الانتهاء</string>
@@ -275,7 +275,7 @@
     <string name="prof_lang_note">تُطبَّق اللغة فوراً.</string>
     <string name="prof_goal">هدف الخطوات اليومي</string>
     <string name="prof_weight">الوزن (كجم)</string>
-    <string name="prof_weight_hint">مثال: 75</string>
+    <string name="prof_weight_hint">مثال: 70</string>
     <string name="prof_saved">تم الحفظ.</string>
     <string name="prof_step_source">مصدر الخطوات</string>
     <string name="prof_source_builtin">حساس الخطوات المدمج</string>
@@ -286,7 +286,7 @@
     <string name="prof_source_manual_note">أنت تضيف الخطوات بنفسك.</string>
     <string name="prof_health_app">تطبيق الصحة</string>
     <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_health_connect">Health Connect</string>
+    <string name="prof_app_health_connect">Health Connect by Android</string>
     <string name="prof_connect_app_fmt">ربط %1$s</string>
     <string name="prof_connected_fmt">متصل · آخر مزامنة %1$s</string>
     <string name="prof_connected_short">متصل</string>
@@ -304,9 +304,11 @@
     <string name="prof_sync_failed">فشلت المزامنة. حاول مرة أخرى.</string>
     <string name="prof_disconnect">قطع الاتصال</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
-    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
-    <string name="prof_hc_unavailable">تطبيق Health Connect غير متاح على هذا الهاتف. ثبّت تطبيق Health Connect من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
+    <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
+    <string name="prof_hc_update_required">تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.</string>
+    <string name="prof_hc_update">تحديث Health Connect</string>
     <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
@@ -318,8 +320,6 @@
     <string name="prof_contact_error">اكتب اسماً ورقم هاتف قابلاً للاتصال (7–15 رقماً).</string>
     <string name="prof_contact_delete_title">إزالة جهة الاتصال؟</string>
     <string name="prof_contact_delete_msg">سيتم حذف جهة الاتصال الموثوقة هذه.</string>
-    <string name="prof_sos_drill">تمرين SOS (تجريبي فقط)</string>
-    <string name="prof_sos_drill_no_contact">أضف جهة اتصال موثوقة أولاً لتشغيل تمرين SOS.</string>
     <string name="prof_notifications">الإشعارات</string>
     <string name="prof_mute_requests">كتم إشعارات طلبات المشي</string>
     <string name="prof_block_list">المحظورون</string>
@@ -344,18 +344,6 @@
     <string name="prof_undoing">جارٍ التراجع…</string>
     <string name="prof_undo_done">تم التراجع عن آخر استيراد.</string>
     <string name="prof_undo_error">لا توجد نسخة يمكن التراجع إليها.</string>
-    <string name="prof_clear_test">مسح المشيات التجريبية</string>
-    <string name="prof_clear_test_note">يحذف المشيات التي مدتها 30 ثانية أو أقل وخطواتها 100 أو أقل. تُؤخَذ نسخة احتياطية أولاً.</string>
-    <string name="prof_clear_test_armed">اضغط مرة أخرى لتأكيد مسح المشيات التجريبية.</string>
-    <!-- R15 sweep: صيغ الجمع — عدد المشيات المحذوفة يحدد الصيغة. -->
-    <plurals name="prof_clear_test_done_fmt">
-        <item quantity="one">تم حذف %1$d مشية تجريبية.</item>
-        <item quantity="two">تم حذف %1$d مشيتين تجريبيتين.</item>
-        <item quantity="few">تم حذف %1$d مشيات تجريبية.</item>
-        <item quantity="many">تم حذف %1$d مشية تجريبية.</item>
-        <item quantity="other">تم حذف %1$d مشية تجريبية.</item>
-    </plurals>
-    <string name="prof_clear_test_none">لا توجد مشيات تجريبية.</string>
     <string name="prof_version">الإصدار 1.0.0 (native)</string>
 
     <!-- المستويات -->
@@ -564,7 +552,6 @@
     <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول مرة أخرى.</string>
     <string name="dt2_prof_delete_error">تعذّر الحذف. حاول مرة أخرى.</string>
     <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول مرة أخرى.</string>
-    <string name="dt2_prof_clear_test_error">تعذّر مسح المشيات التجريبية. حاول مرة أخرى.</string>
     <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول مرة أخرى.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
@@ -597,8 +584,8 @@
     <string name="prof_disconnect_msg">سيتوقف ماشي عن استيراد الخطوات من تطبيق الصحة. الخطوات المستوردة بالفعل ستبقى.</string>
     <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
     <string name="prof_no_linked_app">لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.</string>
-    <string name="prof_hc_unsupported">لا يمكن تشغيل Health Connect على هذا الهاتف، لذا لا يمكن تثبيته.</string>
-    <string name="prof_sos_drill_done_fmt">تم التمرين — كان سيتم تنبيه: %1$s. لم يُرسَل أي تنبيه حقيقي.</string>
+    <string name="prof_hc_unsupported">لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.</string>
+    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول مرة أخرى.</string>
     <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
     <string name="prof_samsung_open">فتح Samsung Health</string>
     <string name="prof_replace_title">استبدال التطبيق المرتبط؟</string>
