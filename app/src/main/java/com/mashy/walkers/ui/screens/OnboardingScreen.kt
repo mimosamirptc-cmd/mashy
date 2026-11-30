@@ -138,7 +138,11 @@ fun OnboardingScreen(navController: NavController) {
     // Finish, once its removal has actually been saved — abandoning
     // onboarding must not delete the photo the profile still points at.
     var seededAvatarUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var obSource by rememberSaveable(saver = stepSourceSaver) { StepSource.BUILTIN }
+    // R47: `stateSaver` (not `saver`) + mutableStateOf — the `saver`
+    // overloads return the plain value, which has no getValue/setValue
+    // for `by` (CI run 46453925208). The `stateSaver` overload returns
+    // MutableState, so `by` works.
+    var obSource by rememberSaveable(stateSaver = stepSourceSaver) { mutableStateOf(StepSource.BUILTIN) }
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Sticky "failed" from a blocked replace-confirm (L-23, same as

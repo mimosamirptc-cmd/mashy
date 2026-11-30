@@ -1647,7 +1647,7 @@ fun LiveWalkScreen(
                     drillNames = drillNames,
                     drillBusy = drillBusy,
                     onDrill = {
-                        if (drillBusy) return@onDrill
+                        if (drillBusy) return@SosCard
                         // R10-8: set the busy flag SYNCHRONOUSLY, before
                         // launching — same pattern as finishWalk.
                         drillBusy = true
@@ -1678,7 +1678,7 @@ fun LiveWalkScreen(
                     onSendSos = {
                         // M-1: latched after a confirmed send — a second
                         // tap must not send a second full SOS SMS.
-                        if (sosSending || sosSent) return@onSendSos
+                        if (sosSending || sosSent) return@SosCard
                         // R10-1: set the busy flag SYNCHRONOUSLY, before
                         // launching (finishWalk pattern) — sosSending was
                         // set inside the launch, so a second tap in the

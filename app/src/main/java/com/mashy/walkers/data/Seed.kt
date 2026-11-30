@@ -1,5 +1,6 @@
 package com.mashy.walkers.data
 
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
