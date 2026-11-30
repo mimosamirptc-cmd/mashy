@@ -27,7 +27,11 @@ android {
     // DEBUG key only (standard debug credentials); never use it for a
     // release / Play Store build.
     signingConfigs {
-        create("debug") {
+        // NOTE: AGP already creates a built-in signing config named
+        // "debug" — create("debug") throws at configuration time
+        // ("Cannot add a SigningConfig with name 'debug' … already
+        // exists", CI run 46524072008). Configure the existing one.
+        getByName("debug") {
             storeFile = file("keystore/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
