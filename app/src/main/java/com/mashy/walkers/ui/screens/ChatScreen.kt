@@ -424,7 +424,7 @@ fun ChatScreen(
                     // this page is in flight, so `older` can overlap
                     // messages already loaded — without it the stale
                     // firstId above would re-prepend duplicates.
-                    val addedRows = buildRows(newMessages).size - buildRows(currentMessages).size
+                    val addedRows = buildRows(newMessages.map { it.toChatMsg() }).size - buildRows(currentMessages.map { it.toChatMsg() }).size
                     messages = newMessages
                     // Re-read the viewport anchor HERE, at scroll time:
                     // the user may have scrolled during the load, so the

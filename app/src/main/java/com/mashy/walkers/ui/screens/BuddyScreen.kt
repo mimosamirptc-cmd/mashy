@@ -321,41 +321,6 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     var bannerNonce by remember { mutableStateOf(0L) }
     fun touchBanners() { bannerNonce = System.currentTimeMillis() }
 
-    fun refresh() {
-        if (refreshBusy) return
-        refreshBusy = true
-        scope.launch {
-            try {
-                // Safety net for H7, local rows only: any accepted LOCAL
-                // request whose Buddy walk already finished becomes
-                // COMPLETED here, even if the finish screen never called
-                // completeBuddyRequest. The pending cloud-request link
-                // stored at walk start is reconciled too (see
-                // reconcilePendingCloudRequest), which completes the
-                // cloud request when its walk finished.
-                features.completeFinishedBuddyRequests(context)
-                reconcilePendingCloudRequest()
-                // One read for all blocked ids (A4-26): never one
-                // isBlocked query per walker. BlockDao stores plain id
-                // strings, so cloud uids block exactly like local ids.
-                blockedIdList = features.allBlockedIds()
-                loadError = ""
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                loadError = "failed"
-                touchBanners()
-            } finally {
-                refreshBusy = false
-                // A2-2: first blocked-read complete (see the latch
-                // declaration) — success or failure.
-                blockedLoaded = true
-            }
-        }
-        // A manual Refresh also retries failed Firestore streams.
-        if (cloudError) cloudRetryNonce++
-    }
-
     /**
      * Resolve the pending cloud-request link stored at walk start (m7).
      * - Live session still exists: the walk is still going; leave it.
@@ -461,6 +426,41 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
             throw e
         } catch (_: Exception) {
         }
+    }
+
+    fun refresh() {
+        if (refreshBusy) return
+        refreshBusy = true
+        scope.launch {
+            try {
+                // Safety net for H7, local rows only: any accepted LOCAL
+                // request whose Buddy walk already finished becomes
+                // COMPLETED here, even if the finish screen never called
+                // completeBuddyRequest. The pending cloud-request link
+                // stored at walk start is reconciled too (see
+                // reconcilePendingCloudRequest), which completes the
+                // cloud request when its walk finished.
+                features.completeFinishedBuddyRequests(context)
+                reconcilePendingCloudRequest()
+                // One read for all blocked ids (A4-26): never one
+                // isBlocked query per walker. BlockDao stores plain id
+                // strings, so cloud uids block exactly like local ids.
+                blockedIdList = features.allBlockedIds()
+                loadError = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loadError = "failed"
+                touchBanners()
+            } finally {
+                refreshBusy = false
+                // A2-2: first blocked-read complete (see the latch
+                // declaration) — success or failure.
+                blockedLoaded = true
+            }
+        }
+        // A manual Refresh also retries failed Firestore streams.
+        if (cloudError) cloudRetryNonce++
     }
 
     // One entry trigger: refresh() once, on first composition.
