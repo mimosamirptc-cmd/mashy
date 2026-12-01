@@ -148,27 +148,50 @@ class MashyRepository(
                 routeDao.upsert(RouteEntity(name = name, area = area, distanceKm = km))
             }
         }
-        if (challengeDao.observeAll().first().isEmpty()) {
-            val today = Dates.todayLocalDate()
-            val weekStart = Dates.weekStart(today)
-            challengeDao.upsert(
-                ChallengeEntity(
-                    title = "Weekly steps",
-                    type = ChallengeType.WEEKLY.name,
-                    targetSteps = 56_000,
-                    startDate = Dates.format(weekStart),
-                    endDate = Dates.format(weekStart.plusDays(6))
-                )
-            )
-            challengeDao.upsert(
-                ChallengeEntity(
-                    title = "Monthly goal days",
-                    type = ChallengeType.MONTHLY.name,
-                    targetGoalDays = 20,
-                    startDate = Dates.format(Dates.monthStart(today)),
-                    endDate = Dates.format(Dates.monthStart(today).plusMonths(1).minusDays(1))
-                )
-            )
+        // D19: the two challenge presets are gone — presets are now
+        // GOALS in Profile (daily / weekly / monthly), so nothing is
+        // seeded here any more. The seed inserts are REMOVED, not
+        // kept: re-seeding them would re-create the exact "Joined"
+        // rows this defect is about.
+        //
+        // Upgrade cleanup for existing installs: phones that ran an
+        // older build already hold the two seeded rows (joined=true)
+        // in their DB, and removing the inserts above only fixes
+        // fresh installs. Delete those rows once, here in
+        // ensureSeeded() (runs on app start), and never again —
+        // a second run finds nothing to delete (idempotent).
+        //
+        // PROOF it cannot delete a real join — the predicate is the
+        // full seed shape, all five fields at once:
+        //   title == "Weekly steps" AND type == WEEKLY
+        //     AND targetSteps == 56_000 AND targetGoalDays == 0
+        //     AND joined == true
+        //   — or the monthly twin ("Monthly goal days", MONTHLY,
+        //     targetGoalDays == 20, targetSteps == 0, joined == true).
+        // A genuine preset join can never match: tapping Join stored
+        // the language-independent key "preset:weekly:<target>" /
+        // "preset:monthly:<target>" as the title (ChallengesScreen),
+        // never "Weekly steps" / "Monthly goal days", so the title
+        // test alone already excludes every real join — those rows
+        // stay joined and keep showing in the joined list. A custom
+        // challenge can never match either: custom rows are created
+        // with type CUSTOM, never WEEKLY / MONTHLY, so even a custom
+        // challenge literally titled "Weekly steps" with target
+        // 56_000 is excluded by the type test. startDate is
+        // deliberately NOT matched: the seed's startDate was the
+        // week/month start on the day that phone first seeded, so
+        // no single date identifies it — and the five matched
+        // fields already identify it uniquely.
+        for (ch in challengeDao.observeAll().first()) {
+            val isWeeklySeed = ch.title == "Weekly steps" &&
+                ch.type == ChallengeType.WEEKLY.name &&
+                ch.targetSteps == 56_000 && ch.targetGoalDays == 0 && ch.joined
+            val isMonthlySeed = ch.title == "Monthly goal days" &&
+                ch.type == ChallengeType.MONTHLY.name &&
+                ch.targetGoalDays == 20 && ch.targetSteps == 0 && ch.joined
+            if (isWeeklySeed || isMonthlySeed) {
+                challengeDao.delete(ch)
+            }
         }
         // H-3 backfill (see backfillContactPhones): normalise stored
         // contact phones to the canonical +20 form. Idempotent — after
@@ -782,8 +805,9 @@ class MashyRepository(
         // checked the Steps permission and read a real total before calling
         // here), so the link may be recorded — but "last sync = now" is only
         // stamped when steps were actually imported. A 0-step sync must not
-        // present as a fresh import. The active step source is the UI's
-        // decision (set only after a successful sync); it is not forced here.
+        // present as a fresh import. D17: no step source is switched here
+        // (or anywhere) — Built-in is always on and this import only ever
+        // adds on top of it, so there is no "active source" to set.
         if (delta > 0) {
             updateProfileAtomically { it.copy(healthLastSync = System.currentTimeMillis(), healthApp = app, healthConnected = true) }
         } else {
@@ -792,19 +816,18 @@ class MashyRepository(
         return delta
     }
 
-    suspend fun setStepSource(source: StepSource, healthApp: String? = null) {
-        // Switching the ACTIVE source never disconnects Health Connect: the
-        // link (healthConnected / healthApp / last sync) stays, only the
-        // source used for counting changes. Background Health Connect sync
-        // pauses while another source is active and resumes on switch-back.
-        updateProfileAtomically { it.copy(stepSource = source.name, healthApp = healthApp ?: it.healthApp) }
-    }
-
+    // D17: setStepSource is deleted — there is no step-source mode to
+    // switch any more. Built-in is always on, Health Connect is an
+    // additional import on top of it (healthSync, delta-only), and
+    // Manual is an additional add-on (addManualSteps). The stepSource
+    // column stays for backup compat only; see the restore fallback
+    // below, which maps a stored MANUAL back to BUILTIN.
     suspend fun disconnectHealth() {
         // Clear ONLY the link (connected flag / app / last sync) so Profile
         // stops showing a stale "Connected before / Last sync" forever
-        // after a disconnect. The step source is deliberately left alone:
-        // forcing it to BUILTIN discarded a prior MANUAL preference.
+        // after a disconnect. The stepSource column is deliberately left
+        // alone: it no longer selects a counting source (D17), so there
+        // is nothing to reset here.
         updateProfileAtomically { it.copy(healthConnected = false, healthApp = null, healthLastSync = 0L) }
     }
 
@@ -1155,7 +1178,12 @@ class MashyRepository(
             // (e.g. 75 from the owner's own data) is clamped as before.
             weightKg = if (profile.weightKg == Constants.DEFAULT_WEIGHT_KG) Constants.DEFAULT_WEIGHT_KG else profile.weightKg.coerceIn(30, 300),
             language = if (profile.language == "en" || profile.language == "ar") profile.language else "en",
-            stepSource = runCatching { StepSource.valueOf(profile.stepSource) }.getOrDefault(StepSource.BUILTIN).name,
+            // D17: a stored MANUAL falls back to BUILTIN — MANUAL no
+            // longer selects a counting source (Built-in is always on;
+            // Manual is only an additional add-on in Profile), so a
+            // restored MANUAL must not linger as a stored mode. A bare
+            // getOrDefault is NOT enough: valueOf(MANUAL) succeeds.
+            stepSource = runCatching { StepSource.valueOf(profile.stepSource) }.getOrDefault(StepSource.BUILTIN).let { if (it == StepSource.MANUAL) StepSource.BUILTIN else it }.name,
             healthApp = profile.healthApp,
             healthConnected = profile.healthConnected, healthLastSync = profile.healthLastSync,
             // Round 25: a hand-edited backup can carry a negative freeze

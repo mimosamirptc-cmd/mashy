@@ -2,7 +2,6 @@ package com.mashy.walkers.service
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.HealthConnectClient
@@ -26,7 +25,18 @@ import kotlinx.coroutines.CancellationException
  * The sync is delta-only and delegates to
  * [com.mashy.walkers.data.MashyRepository.healthSync], so steps already
  * counted by live walks or a previous import are never counted twice:
- * a 9,000-step day total after a 3,600-step live walk adds exactly 5,400.
+ * a 9,000-step day total synced AFTER a 3,600-step live walk has
+ * finished adds exactly 5,400 (the finished walk already banked its
+ * 3,600 into the day total, so the delta is 9,000 − 3,600).
+ *
+ * Major 2 (D18): a sync is SKIPPED while a live walk is in progress
+ * ([syncTodayDetailed] returns [SyncResult.NoNewSteps] without reading
+ * or importing anything). Live-walk steps live only in the session row
+ * until Finish banks them, so a mid-walk import would compute its delta
+ * against a day total that does not contain them yet and bank them a
+ * second time on Finish (6,000 + 6,000 = 12,000). The skipped sync is
+ * NOT rescheduled — the next periodic run, or a manual sync after the
+ * walk finishes, imports the delta then.
  *
  * Nothing here is automatic in the OS-permission sense: the user must have
  * granted the Steps read permission in Health Connect first. When the
@@ -257,7 +267,9 @@ object HealthConnectManager {
     /**
      * Sync today's total and report exactly what happened: [SyncResult.Added]
      * with the steps added, [SyncResult.NoNewSteps] when linked but already
-     * up to date, [SyncResult.Unavailable] when this phone cannot run Health
+     * up to date — or when the sync was skipped because a live walk is in
+     * progress (Major 2, D18: the walk's steps are counted exactly once, on
+     * Finish, and the delta is imported by a later sync), [SyncResult.Unavailable] when this phone cannot run Health
      * Connect at all, [SyncResult.NotInstalled] when the provider app is
      * missing, [SyncResult.UpdateRequired] when the installed provider is
      * too old, [SyncResult.Unreachable] when the provider is installed and
@@ -285,6 +297,26 @@ object HealthConnectManager {
                 PermissionProbe.NotGranted -> return SyncResult.NoPermission
                 PermissionProbe.ProviderBroken -> return SyncResult.Unreachable
             }
+            // Major 2 (D18): SKIP the sync while a live walk is in
+            // progress — return NoNewSteps before any steps are read
+            // or imported, and before any audit write or stamp. (The
+            // providerState + permissionProbe calls above are Health
+            // Connect SDK / permission checks, not steps reads — they
+            // run before this guard.) Live-walk steps live only in the
+            // session row until Finish banks them into the day total,
+            // so a mid-walk import would bank them here (delta against
+            // a day total that does not contain them yet) and again on
+            // Finish.
+            // This read MUST happen here, before healthSync: getLiveSession()
+            // takes pauseMutex and healthSync takes it too (non-reentrant),
+            // so calling it inside healthSync would deadlock. No lock is
+            // held at this point, so this call is safe. A walk that starts
+            // after this check holds 0 steps, so a delta computed after
+            // it is still correct; a walk that finishes after it has
+            // already banked its steps before healthSync's locked delta.
+            if (AppContainer.repository.getLiveSession() != null) {
+                return SyncResult.NoNewSteps
+            }
             val today = LocalDate.now(CAIRO)
             val total = readDayTotal(context, today)
             val added = AppContainer.repository.healthSync(app, total.toInt(), today.toString())
@@ -303,15 +335,18 @@ object HealthConnectManager {
      * both: the Play Store shows Install / Update / Open according to what
      * is on the phone, which is why the UI must label the button from the
      * resolved [ProviderState] instead of guessing. Falls back to the web
-     * Play Store page. Never throws.
+     * Play Store page. Never throws. Returns true if an app was launched,
+     * false if neither the Play Store nor a browser could open it — the
+     * caller uses that to clear its left-for-external-app flag.
      */
-    fun openHealthConnectInPlayStore(context: Context) {
+    fun openHealthConnectInPlayStore(context: Context): Boolean {
         try {
             val market = Intent(
                 Intent.ACTION_VIEW,
                 Uri.parse("market://details?id=$PROVIDER_PACKAGE")
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             context.startActivity(market)
+            return true
         } catch (_: Exception) {
             try {
                 val web = Intent(
@@ -319,8 +354,10 @@ object HealthConnectManager {
                     Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 context.startActivity(web)
+                return true
             } catch (_: Exception) {
                 // No Play Store or browser to open: the UI already explains it.
+                return false
             }
         }
     }

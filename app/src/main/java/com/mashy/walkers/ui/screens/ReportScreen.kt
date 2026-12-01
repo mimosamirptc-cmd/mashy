@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -269,7 +270,9 @@ fun ReportScreen(navController: NavController, period: String = "week") {
         Spacer(Modifier.height(12.dp))
 
         // Period switcher (H2) — always visible, even while loading/error.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A3-Low-2: horizontal scroll so the Year chip is never pushed
+        // off-screen at an enlarged font scale.
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = selectedPeriod == "week",
                 onClick = { selectedPeriod = "week" },
@@ -681,9 +684,16 @@ private fun BarChart(values: List<Float>, labels: List<String>, arabic: Boolean)
                     // Above the bar (headroom above guarantees room even
                     // for the tallest bar), never drawn over it.
                     val y = (size.height - h - 8f).coerceAtLeast(paint.textSize)
+                    // Clamp the centred label inside the canvas: the
+                    // first/last bars sit near the edges, so an
+                    // unclamped wide value would overhang and clip
+                    // its leading/trailing digits (month + year views).
+                    val label = formatNum(value.toLong(), arabic)
+                    val halfW = paint.measureText(label) / 2f
+                    val cx = x.coerceIn(halfW, size.width - halfW)
                     drawContext.canvas.nativeCanvas.drawText(
-                        formatNum(value.toLong(), arabic),
-                        x,
+                        label,
+                        cx,
                         y,
                         paint
                     )
@@ -703,6 +713,8 @@ private fun BarChart(values: List<Float>, labels: List<String>, arabic: Boolean)
                     color = labelColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }

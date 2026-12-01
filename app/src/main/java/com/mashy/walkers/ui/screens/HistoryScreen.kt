@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -551,6 +552,9 @@ private fun WalkHistoryCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            // D12: both labels stay one line (maxLines=1 + Ellipsis) —
+            // at an enlarged font the second button used to be squeezed
+            // and its label wrapped.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -568,9 +572,18 @@ private fun WalkHistoryCard(
                         }
                     }
                 ) {
-                    Text(stringResource(R.string.his_share))
+                    Text(
+                        stringResource(R.string.his_share),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
+                    // A3-Low-3: weighted (unfilled) so the row never sizes
+                    // past the card and clips Delete at the card edge at
+                    // an enlarged font scale; Share stays unweighted.
+                    modifier = Modifier.weight(1f, fill = false),
                     // L-19: Delete is disabled while this row deletes —
                     // a second tap used to open a second confirm sheet
                     // for a walk already being deleted.
@@ -583,7 +596,12 @@ private fun WalkHistoryCard(
                         CircularProgressIndicator(modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text(stringResource(R.string.common_delete))
+                    Text(
+                        stringResource(R.string.common_delete),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             // A3-18: share failure is attached to this row, like the

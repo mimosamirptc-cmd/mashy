@@ -1,7 +1,6 @@
 package com.mashy.walkers.ui.screens
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -46,7 +45,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -66,9 +63,6 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.StepSource
-import com.mashy.walkers.service.HealthConnectManager
-import com.mashy.walkers.service.HealthConnectManager.SyncResult
-import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
@@ -79,14 +73,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * Welcome / onboarding: language chooser, then profile setup asking for
- * CITY ONLY (name + city) plus an avatar, goal presets, optional weight,
- * and finally a step-source + Health Connect step.
- * Nothing is persisted until the user finishes — EXCEPT the language
- * choice, which is the user's explicit choice and is saved (and applied
- * at once, via MainActivity watching the profile language) the moment a
- * chip is tapped, so the onboarding UI itself switches language. The
- * Health Connect link + import are likewise deferred: step 3 only
- * records the choice locally and applies it at Finish. On finish the
+ * CITY ONLY (name + city) plus an avatar, goal presets and optional
+ * weight — 3 steps, no step-source choice (D15/D17): Built-in is the
+ * default and always on, so Finish saves stepSource = BUILTIN and
+ * Health Connect linking lives only in Profile. Nothing is persisted
+ * until the user finishes — EXCEPT the language choice, which is the
+ * user's explicit choice and is saved (and applied at once, via
+ * MainActivity watching the profile language) the moment a chip is
+ * tapped, so the onboarding UI itself switches language. On finish the
  * profile is saved with onboardingDone = true and we go to Routes.HOME.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -110,7 +104,7 @@ fun OnboardingScreen(navController: NavController) {
     // typed-but-unsaved text survives the recreation; the seeding
     // effect below seeds each draft only when empty, and `seeded`
     // itself is saveable, so a remount never re-seeds over restored
-    // drafts. Transient sync/launch state stays plain remember.
+    // drafts. Transient state stays plain remember.
     // L-26: the Int drafts use mutableStateOf, not mutableIntStateOf —
     // MutableIntState has no rememberSaveable saver, so the old form
     // could not survive rotation (and could throw at save time). Int
@@ -126,13 +120,13 @@ fun OnboardingScreen(navController: NavController) {
     // used to launch two concurrent updateProfileAtomically calls, and the
     // second chip's `previous` captured the first tap's un-persisted value,
     // so a failed second persist reverted the UI to a language the DB does
-    // not hold. Same shape as the syncBusy guard: set synchronously on tap,
-    // checked synchronously, cleared in finally. Plain remember — a save in
-    // flight is transient, never restored state.
+    // not hold. Set synchronously on tap, checked synchronously, cleared
+    // in finally. Plain remember — a save in flight is transient, never
+    // restored state.
     var languageSaving by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var seeded by rememberSaveable { mutableStateOf(false) }
-    // Avatar (H7, step 1) and step source (M13, step 3): local only until finish.
+    // Avatar (H7, step 1): local only until finish.
     var avatarUri by rememberSaveable { mutableStateOf<String?>(null) }
     var avatarIndex by rememberSaveable { mutableStateOf(-1) }
     // The avatar photo the existing profile already had when this screen
@@ -141,28 +135,6 @@ fun OnboardingScreen(navController: NavController) {
     // Finish, once its removal has actually been saved — abandoning
     // onboarding must not delete the photo the profile still points at.
     var seededAvatarUri by rememberSaveable { mutableStateOf<String?>(null) }
-    // R47: `stateSaver` (not `saver`) + mutableStateOf — the `saver`
-    // overloads return the plain value, which has no getValue/setValue
-    // for `by` (CI run 46453925208). The `stateSaver` overload returns
-    // MutableState, so `by` works.
-    var obSource by rememberSaveable(stateSaver = stepSourceSaver) { mutableStateOf(StepSource.BUILTIN) }
-    var syncBusy by remember { mutableStateOf(false) }
-    var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    // Sticky "failed" from a blocked replace-confirm (L-23, same as
-    // ProfileScreen): the replace sheet sets syncStatus = "failed"
-    // while a link is in flight, and the in-flight link's own
-    // completion (markObLinked's "pending", or its "denied") must not
-    // overwrite it — the failed replace stays until the user retries
-    // (connectObApp clears this on entry) or dismisses it (the
-    // BUILTIN/MANUAL chips and the Finish fallback clear it).
-    var replaceFailedSticky by rememberSaveable { mutableStateOf(false) }
-    var lastAttemptKey by remember { mutableStateOf<String?>(null) }
-    // Health Connect choice recorded locally only until Finish (never
-    // persisted or imported here): the app key the user picked once the
-    // Steps permission was granted.
-    var obPendingHealthApp by rememberSaveable { mutableStateOf<String?>(null) }
-    // App key the user asked to link while another app is already pending.
-    var pendingReplaceApp by remember { mutableStateOf<String?>(null) }
 
     // Pick-generation token (same shape as ProfileScreen): the photo
     // copy runs on IO, so a remove-photo or illustrated-avatar tap
@@ -173,21 +145,27 @@ fun OnboardingScreen(navController: NavController) {
 
     val arabic = language == "ar"
 
-    // P-3: system Back on steps 1-3 goes to the previous step (same as
+    // P-3: system Back on steps 1-2 goes to the previous step (same as
     // the in-app Back button) instead of popping the start destination
     // and finishing the activity, which discarded the rememberSaveable
     // drafts. On step 0 the handler is disabled, so system Back keeps
     // its default behaviour (exit onboarding as before).
     BackHandler(enabled = step > 0) { step -= 1; errorRes = null }
 
+    // D15: onboarding is 3 steps now (the old step 3 was the step-source
+    // choice). A rememberSaveable step restored from the old 4-step build
+    // could still be 3 — clamp it to the goal step instead of rendering
+    // a step with no content.
+    LaunchedEffect(Unit) { if (step > 2) step = 2 }
+
     // Seed the form from any existing profile values once, in an effect
     // keyed on the profile flow — never during composition: mutating
-    // eleven state vars mid-composition is the exact pattern the
+    // nine state vars mid-composition is the exact pattern the
     // ProfileScreen fix removed. The seeded guard stays as a
     // belt-and-braces. Draft texts seed ONLY when empty, so a
     // rememberSaveable-restored draft is never overwritten with the
     // stored values (the effect runs after saveable restore, as in
-    // ProfileScreen). goal / avatarIndex / obSource have no "empty"
+    // ProfileScreen). goal / avatarIndex have no "empty"
     // value, so they seed only inside the !seeded block: a restored
     // draft implies seeded was restored true too, so this block is
     // skipped on a remount and they keep the restored values.
@@ -208,145 +186,9 @@ fun OnboardingScreen(navController: NavController) {
             if (avatarUri == null) avatarUri = existing.avatarUri
             avatarIndex = existing.avatarIndex
             seededAvatarUri = existing.avatarUri
-            obSource = try {
-                StepSource.valueOf(existing.stepSource)
-            } catch (_: Exception) {
-                StepSource.BUILTIN
-            }
-            // Seed the pending app too when the profile already uses HEALTH:
-            // otherwise Finish would skip the re-sync (obPendingHealthApp ==
-            // null) yet persist stepSource = HEALTH with no fresh import.
-            if (obSource == StepSource.HEALTH) {
-                if (obPendingHealthApp == null) obPendingHealthApp = existing.healthApp
-            }
             if (weightText.isEmpty() && existing.weightKg != Constants.DEFAULT_WEIGHT_KG) {
                 weightText = existing.weightKg.toString()
             }
-        }
-    }
-
-    // ---- Health Connect choice for step 3: record it locally ONLY.
-    // The link + import are applied at Finish. Nothing here calls
-    // healthSync()/setStepSource(): step 3 must not persist anything
-    // (the old code linked and imported the moment step 3 was shown).
-    fun markObLinked(appKey: String) {
-        obPendingHealthApp = appKey
-        obSource = StepSource.HEALTH
-        // L-23: the in-flight link's "pending" must not overwrite a
-        // blocked replace-confirm's sticky "failed" (a fresh connect
-        // clears the flag on entry, so a retry still reports).
-        if (!replaceFailedSticky) syncStatus = "pending"
-        syncBusy = false
-    }
-
-    val obHealthPermissionLauncher = rememberLauncherForActivityResult(
-        HealthConnectManager.permissionContract()
-    ) { granted ->
-        val attemptKey = lastAttemptKey
-        if (attemptKey == null) {
-            syncBusy = false
-            return@rememberLauncherForActivityResult
-        }
-        if (HealthConnectManager.hasStepsPermission(granted)) {
-            markObLinked(attemptKey)
-        } else {
-            syncBusy = false
-            // L-23: the in-flight attempt's denial must not overwrite
-            // a blocked replace-confirm's sticky "failed".
-            if (!replaceFailedSticky) syncStatus = "denied"
-        }
-    }
-
-    fun connectObApp(appKey: String) {
-        // Synchronous busy guard: syncBusy is set synchronously below
-        // but never CHECKED — a second tap before recomposition
-        // launched a second permission-launcher call.
-        if (syncBusy) return
-        // L-23: a fresh connect is a retry — its own outcome may
-        // replace a blocked replace-confirm's sticky "failed".
-        replaceFailedSticky = false
-        lastAttemptKey = appKey
-        syncBusy = true
-        scope.launch {
-            var handedOff = false
-            try {
-                // D4 (round 51): branch on the resolved providerState,
-                // never on the raw SDK status — UPDATE_REQUIRED alone
-                // cannot tell "not installed" from "installed but too
-                // old", and the PackageManager check inside providerState
-                // is what separates them.
-                when (HealthConnectManager.providerState(context)) {
-                    HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
-                    HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_update_required"
-                        return@launch
-                    }
-                    HealthConnectManager.ProviderState.NOT_INSTALLED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_not_installed"
-                        return@launch
-                    }
-                    HealthConnectManager.ProviderState.UNSUPPORTED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_unsupported"
-                        return@launch
-                    }
-                }
-                // D4 (round 51, case (b)): probe the permission state
-                // instead of a boolean check — a provider that cannot be
-                // reached at all must show "could not reach it", never
-                // launch a permission sheet that cannot open.
-                when (HealthConnectManager.permissionProbe(context)) {
-                    HealthConnectManager.PermissionProbe.Granted -> {
-                        // Permission already granted: record the choice, do
-                        // NOT sync yet — the import happens at Finish.
-                        markObLinked(appKey)
-                        return@launch
-                    }
-                    HealthConnectManager.PermissionProbe.NotGranted -> { /* fall through to the sheet */ }
-                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_unreachable"
-                        return@launch
-                    }
-                }
-                obHealthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
-                handedOff = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                if (!replaceFailedSticky) syncStatus = "failed"
-            } finally {
-                if (!handedOff) syncBusy = false
-            }
-        }
-    }
-
-    fun openSamsungHealth() {
-        try {
-            val launch = context.packageManager
-                .getLaunchIntentForPackage("com.sec.android.app.shealth")
-            if (launch != null) {
-                context.startActivity(launch)
-            } else {
-                val market = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=com.sec.android.app.shealth")
-                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                try {
-                    context.startActivity(market)
-                } catch (_: Exception) {
-                    context.startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=com.sec.android.app.shealth")
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            // Area-4 L3: same !replaceFailedSticky guard as the other
-            // syncStatus writes — a failed Samsung Health launch must
-            // not overwrite a sticky "failed" from a blocked
-            // replace-confirm.
-            if (!replaceFailedSticky) syncStatus = "failed"
         }
     }
 
@@ -446,7 +288,7 @@ fun OnboardingScreen(navController: NavController) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.ob_step_of, step + 1, 4),
+            text = stringResource(R.string.ob_step_of, (step + 1).coerceAtMost(3), 3),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -657,191 +499,6 @@ fun OnboardingScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            else -> {
-                // Step source + Health Connect, one compact step (M13).
-                Text(
-                    text = stringResource(R.string.ob_source_title),
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Spacer(Modifier.height(16.dp))
-                // R50: FlowRow, not Row — "Built-in step sensor" +
-                // "Manual entry" barely fit on the M51 at an enlarged
-                // font (16dp spare); a plain Row would crush the second
-                // chip at a larger scale.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((labelRes, value) in listOf(
-                        R.string.prof_source_builtin to StepSource.BUILTIN,
-                        R.string.prof_source_manual to StepSource.MANUAL
-                    )) {
-                        FilterChip(
-                            selected = obSource == value,
-                            onClick = {
-                                obSource = value
-                                syncStatus = null
-                                // L-23: changing source dismisses a sticky
-                                // failed replace as well.
-                                replaceFailedSticky = false
-                                obPendingHealthApp = null
-                            },
-                            label = {
-                                Text(
-                                    stringResource(labelRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.prof_source_health_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.prof_health_app),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.height(8.dp))
-                for ((appRes, appKey) in listOf(
-                    R.string.prof_app_samsung to "Samsung Health",
-                    R.string.prof_app_health_connect to "Health Connect"
-                )) {
-                    val appLabel = stringResource(appRes)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(appLabel, modifier = Modifier.weight(1f))
-                        if (obPendingHealthApp == appKey) {
-                            // Permission granted only — nothing has synced
-                            // yet (the sync runs at Finish). Saying
-                            // "Connected" here lied when the Finish sync
-                            // then failed (A4-22); Profile shows
-                            // prof_connected_short only once
-                            // healthConnected is actually true.
-                            Text(
-                                stringResource(R.string.ob_hc_permission_granted),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Button(
-                                enabled = !syncBusy,
-                                onClick = {
-                                    // Another app already pending: confirm
-                                    // before replacing the choice.
-                                    if (obPendingHealthApp != null) {
-                                        pendingReplaceApp = appKey
-                                    } else {
-                                        connectObApp(appKey)
-                                    }
-                                }
-                            ) {
-                                Text(stringResource(R.string.prof_connect_app_fmt, appLabel))
-                            }
-                        }
-                    }
-                    if (appKey == "Samsung Health") {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.prof_hc_samsung_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { openSamsungHealth() }) {
-                            Text(stringResource(R.string.prof_samsung_open))
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                syncStatus?.let { status ->
-                    // Area-4 L4: unknown values render nothing at all —
-                    // the old `else -> ""` still emitted an empty Text
-                    // plus its Spacer. Known statuses only; the retry
-                    // buttons below are already gated on known statuses.
-                    val statusText = when (status) {
-                        "pending" -> stringResource(R.string.ob_hc_pending)
-                        "failed" -> stringResource(R.string.prof_sync_failed)
-                        "denied" -> stringResource(R.string.prof_hc_denied)
-                        // D4 (round 51): "hc_not_installed" is the honest
-                        // not-installed message (Install button below);
-                        // "hc_unavailable" is kept only as a legacy alias
-                        // for a pre-round-51 saved syncStatus, and renders
-                        // the same message + Install button.
-                        "hc_not_installed", "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
-                        "hc_update_required" -> stringResource(R.string.prof_hc_update_required)
-                        "hc_unsupported" -> stringResource(R.string.prof_hc_unsupported)
-                        "hc_unreachable" -> stringResource(R.string.prof_hc_unreachable)
-                        else -> null
-                    }
-                    if (statusText != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            statusText,
-                            color = if (status == "failed" || status == "denied" ||
-                                status == "hc_not_installed" || status == "hc_unavailable" ||
-                                status == "hc_update_required" ||
-                                status == "hc_unsupported" || status == "hc_unreachable"
-                            ) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    if (status == "hc_not_installed" || status == "hc_unavailable" ||
-                        status == "hc_update_required"
-                    ) {
-                        Spacer(Modifier.height(8.dp))
-                        // R50: FlowRow, not Row — "Install/Update Health
-                        // Connect" + "Try again" barely fit on the M51 at
-                        // an enlarged font; a plain Row would crush the
-                        // Retry button at a larger scale.
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // D4 (round 51): the button is derived from
-                            // the status itself, never from a stored
-                            // hcCanInstall flag (removed — D4-4): a
-                            // not-installed status always offers Install,
-                            // an outdated provider always offers Update,
-                            // so no stale flag can ever hide the button.
-                            Button(
-                                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (status == "hc_update_required") R.string.prof_hc_update
-                                        else R.string.prof_hc_install
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                enabled = lastAttemptKey != null && !syncBusy,
-                                onClick = { lastAttemptKey?.let { connectObApp(it) } }
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_retry),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else if (status == "denied" || status == "failed" || status == "hc_unreachable") {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            enabled = lastAttemptKey != null && !syncBusy,
-                            onClick = { lastAttemptKey?.let { connectObApp(it) } }
-                        ) {
-                            Text(stringResource(R.string.common_retry))
-                        }
-                    }
-                }
-            }
         }
 
         errorRes?.let {
@@ -882,10 +539,6 @@ fun OnboardingScreen(navController: NavController) {
                                 errorRes = R.string.ob_weight_invalid
                                 return@Button
                             }
-                            errorRes = null
-                            step = 3
-                        }
-                        else -> {
                             // A stale failure from the previous Finish
                             // attempt must not sit next to the saving
                             // spinner during the retry: clear it when the
@@ -894,144 +547,19 @@ fun OnboardingScreen(navController: NavController) {
                             // Synchronous guard: enabled = !saving alone
                             // does not stop a second tap landing before
                             // recomposition — two Finish coroutines would
-                            // duplicate the sync, the profile save and the
+                            // duplicate the profile save and the
                             // navigate(HOME).
                             if (saving) return@Button
                             saving = true
                             scope.launch {
                                 try {
-                                    // HEALTH with no linked app is a dead
-                                    // source: disconnectHealth leaves
-                                    // stepSource alone, and a seeded
-                                    // profile can already hold HEALTH with
-                                    // a null healthApp (the seed copies
-                                    // the nullable healthApp). Do NOT
-                                    // persist that — fall back to on-phone
-                                    // counting and stay on this step with
-                                    // a visible message, so the user sees
-                                    // the fallback instead of completing
-                                    // onboarding with a dead source. The
-                                    // next Finish tap saves with BUILTIN.
-                                    if (obSource == StepSource.HEALTH && obPendingHealthApp == null) {
-                                        obSource = StepSource.BUILTIN
-                                        // A stale syncStatus from a
-                                        // failed link attempt must not
-                                        // stay rendered next to the
-                                        // fallback message (the
-                                        // BUILTIN/MANUAL chips already
-                                        // clear it when the source changes).
-                                        syncStatus = null
-                                        // L-23: the fallback dismisses a
-                                        // sticky failed replace as well.
-                                        replaceFailedSticky = false
-                                        errorRes = R.string.ob_hc_fallback_builtin
-                                        return@launch
-                                    }
-                                    // The deferred Health Connect link +
-                                    // import runs BEFORE the profile is
-                                    // saved with HEALTH as the source: the
-                                    // sync does not need the source set
-                                    // first (healthSync records the link
-                                    // itself), and persisting HEALTH +
-                                    // onboardingDone = true first would
-                                    // leave a dead HEALTH source if the
-                                    // process died before the fallback —
-                                    // or if the fallback itself threw.
-                                    // Only a successful sync persists
-                                    // HEALTH. A failure saves NOTHING and
-                                    // stays on this step: the HEALTH choice
-                                    // is kept pending (obSource is NOT
-                                    // downgraded, obPendingHealthApp is NOT
-                                    // cleared), so a second Finish tap
-                                    // retries the sync instead of
-                                    // completing onboarding with BUILTIN
-                                    // while the failure is still on screen.
-                                    // Only an explicit source change (the
-                                    // step-3 chips clear the pending app)
-                                    // drops the HEALTH choice.
-                                    var healthSyncFailed = false
-                                    var finishFailedGeneric = false
-                                    if (obSource == StepSource.HEALTH && obPendingHealthApp != null) {
-                                        try {
-                                            // D4-3 (round 51): the Finish
-                                            // sync keeps the specific
-                                            // outcome instead of collapsing
-                                            // everything into "failed" —
-                                            // same status values (and
-                                            // Install/Update buttons) as
-                                            // the connect path above, so an
-                                            // update that became due between
-                                            // connect and Finish still shows
-                                            // the update guidance. The
-                                            // `when` stays exhaustive over
-                                            // SyncResult: a new outcome
-                                            // cannot silently fall through
-                                            // to a generic failure.
-                                            when (val finishResult = HealthConnectManager.syncTodayDetailed(
-                                                context, obPendingHealthApp!!
-                                            )) {
-                                                is SyncResult.Added,
-                                                SyncResult.NoNewSteps -> { /* linked */ }
-                                                SyncResult.UpdateRequired -> {
-                                                    if (!replaceFailedSticky) syncStatus = "hc_update_required"
-                                                    healthSyncFailed = true
-                                                }
-                                                SyncResult.NotInstalled -> {
-                                                    if (!replaceFailedSticky) syncStatus = "hc_not_installed"
-                                                    healthSyncFailed = true
-                                                }
-                                                SyncResult.Unavailable -> {
-                                                    if (!replaceFailedSticky) syncStatus = "hc_unsupported"
-                                                    healthSyncFailed = true
-                                                }
-                                                SyncResult.Unreachable -> {
-                                                    if (!replaceFailedSticky) syncStatus = "hc_unreachable"
-                                                    healthSyncFailed = true
-                                                }
-                                                SyncResult.NoPermission -> {
-                                                    if (!replaceFailedSticky) syncStatus = "denied"
-                                                    healthSyncFailed = true
-                                                }
-                                                SyncResult.Failed -> {
-                                                    if (!replaceFailedSticky) syncStatus = "failed"
-                                                    healthSyncFailed = true
-                                                    finishFailedGeneric = true
-                                                }
-                                            }
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            if (!replaceFailedSticky) syncStatus = "failed"
-                                            healthSyncFailed = true
-                                            finishFailedGeneric = true
-                                        }
-                                        if (healthSyncFailed) {
-                                            // Area-4 L3: same
-                                            // !replaceFailedSticky guard as
-                                            // the other syncStatus writes —
-                                            // a Finish sync failure must not
-                                            // overwrite a sticky "failed"
-                                            // from a blocked replace-confirm.
-                                            // Only a true failure gets the
-                                            // generic retry line: the
-                                            // specific statuses above
-                                            // already explain themselves
-                                            // (with the Install/Update
-                                            // button where one applies),
-                                            // and "sync failed" would be
-                                            // the wrong words for e.g. an
-                                            // update that became due.
-                                            if (finishFailedGeneric) {
-                                                errorRes = R.string.ob_hc_finish_failed_retry
-                                            }
-                                            return@launch
-                                        }
-                                    }
-                                    // Save atomically from the FRESH
-                                    // post-sync row: the sync writes
-                                    // healthLastSync / healthConnected /
-                                    // healthApp, and saving from a
-                                    // pre-sync copy would clobber them.
+                                    // D15/D17: no step-source choice in
+                                    // onboarding — Built-in is the default
+                                    // and always on. The stored default is
+                                    // BUILTIN too (Entities.kt), so a fresh
+                                    // install can never finish without a
+                                    // step source. Health Connect linking
+                                    // lives only in Profile.
                                     // The transform receives the row as
                                     // read under the lock, so the weight
                                     // fallback below still uses the
@@ -1061,7 +589,7 @@ fun OnboardingScreen(navController: NavController) {
                                             language = saveLanguage,
                                             avatarUri = avatarUri,
                                             avatarIndex = avatarIndex,
-                                            stepSource = obSource.name,
+                                            stepSource = StepSource.BUILTIN.name,
                                             onboardingDone = true
                                         )
                                     }
@@ -1090,11 +618,6 @@ fun OnboardingScreen(navController: NavController) {
                                             deletePrivateAvatarFile(context, seededAvatarUri)
                                         }
                                     }
-                                    // A failed sync never reaches here: it
-                                    // returns early above, unsaved, so the
-                                    // user stays on this step and Finish
-                                    // can retry it. Reaching here means
-                                    // the sync (if any) succeeded.
                                     navController.navigate(Routes.HOME) {
                                         popUpTo(Routes.ONBOARDING) { inclusive = true }
                                     }
@@ -1117,7 +640,7 @@ fun OnboardingScreen(navController: NavController) {
                             .padding(end = 8.dp)
                     )
                     Text(stringResource(R.string.ob_saving))
-                } else if (step == 3) {
+                } else if (step == 2) {
                     Text(stringResource(R.string.ob_finish))
                 } else {
                     Text(stringResource(R.string.ob_continue))
@@ -1126,42 +649,6 @@ fun OnboardingScreen(navController: NavController) {
         }
     }
 
-    // Replace-link confirm (same as Profile): only after an explicit tap.
-    pendingReplaceApp?.let { appKey ->
-        ConfirmSheet(
-            title = stringResource(R.string.prof_replace_title),
-            message = stringResource(
-                R.string.prof_replace_msg_fmt,
-                if (obPendingHealthApp == "Samsung Health") {
-                    stringResource(R.string.prof_app_samsung)
-                } else {
-                    stringResource(R.string.prof_app_health_connect)
-                },
-                if (appKey == "Samsung Health") {
-                    stringResource(R.string.prof_app_samsung)
-                } else {
-                    stringResource(R.string.prof_app_health_connect)
-                }
-            ),
-            confirmLabel = stringResource(R.string.common_confirm),
-            onConfirm = {
-                pendingReplaceApp = null
-                // Mirror the Profile replace sheet: connectObApp returns
-                // silently when a sync is already in flight, so surface
-                // feedback instead of doing nothing.
-                if (syncBusy) {
-                    // L-23: sticky — the in-flight link's completion
-                    // (markObLinked's "pending", or its "denied") must
-                    // not overwrite this "failed".
-                    replaceFailedSticky = true
-                    syncStatus = "failed"
-                } else {
-                    connectObApp(appKey)
-                }
-            },
-            onDismiss = { pendingReplaceApp = null }
-        )
-    }
 }
 
 /** Digits normaliseDigits actually converts: ASCII, Arabic-Indic and
@@ -1195,12 +682,6 @@ private val OB_AVATAR_DRAWABLES = listOf(
     R.drawable.avatar_6
 )
 
-/** StepSource is an enum, so rememberSaveable needs an explicit saver
- * (round 10): saved as its name, restored with a BUILTIN fallback. */
-private val stepSourceSaver = Saver<StepSource, String>(
-    save = { it.name },
-    restore = { try { StepSource.valueOf(it) } catch (_: Exception) { StepSource.BUILTIN } }
-)
 
 /** Photo (wins when set) / illustrated avatar / placeholder circle. */
 @Composable

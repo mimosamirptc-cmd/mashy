@@ -74,15 +74,6 @@
     <string name="setup_health_connected">Connected</string>
     <string name="setup_health_not_connected">Not connected yet</string>
     <string name="setup_health_never_synced">No sync yet</string>
-    <string name="setup_hc_connected">Connected — steps will sync from Health Connect.</string>
-    <string name="setup_hc_denied">Permission was not granted in "Health Connect by Android", so steps cannot be read. Tap Connect again to allow it.</string>
-    <string name="setup_hc_unavailable">The separate "Health Connect by Android" app is not installed on this phone — this is not Samsung Health. Install it from the Play Store, then tap Connect again.</string>
-    <string name="setup_hc_install">Install Health Connect</string>
-    <string name="setup_hc_update_required">"Health Connect by Android" is installed but needs an update — this is a separate app from Samsung Health. Update it from the Play Store, then tap Connect again. If the Play Store offers no update, this phone cannot run the version Mashy needs.</string>
-    <string name="setup_hc_update">Update Health Connect</string>
-    <string name="setup_hc_unsupported">"Health Connect by Android" cannot run on this phone, so it cannot be installed.</string>
-    <string name="setup_hc_unreachable">"Health Connect by Android" is installed, but Mashy could not reach it. Open the app once, then tap Connect again. If it still does not link, restart the phone and try again.</string>
-    <string name="setup_hc_failed">Could not connect. Please try again.</string>
 
     <!-- Live walk -->
     <string name="live_title">Live walk</string>

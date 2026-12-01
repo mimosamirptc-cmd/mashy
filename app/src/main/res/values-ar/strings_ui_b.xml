@@ -49,10 +49,6 @@
     <string name="ob_weight_label">وزنك (كجم)</string>
     <string name="ob_weight_hint">مثال: 70</string>
     <string name="ob_finish">ابدأ المشي</string>
-    <string name="ob_hc_pending">Health Connect جاهز — سيتم استيراد خطواتك عند الانتهاء.</string>
-    <string name="ob_hc_permission_granted">تم منح الإذن — سيتم استيراد الخطوات عند الانتهاء</string>
-    <string name="ob_hc_finish_failed_retry">تعذّرت مزامنة Health Connect — ولم يُحفَظ أي شيء بعد. اضغط «إنهاء» مرة أخرى لإعادة المحاولة، أو اختر مصدر خطوات آخر أعلاه.</string>
-    <string name="ob_hc_fallback_builtin">لم يتم ربط أي تطبيق صحي، لذا سيتم حساب الخطوات على هذا الهاتف بدلًا من ذلك. اضغط «إنهاء» مرة أخرى للمتابعة، أو اختر تطبيقًا صحيًا أعلاه.</string>
     <string name="ob_saving">جارٍ الحفظ…</string>
     <string name="ob_name_required">من فضلك اكتب اسمك.</string>
     <string name="ob_city_required">من فضلك اكتب مدينتك.</string>
@@ -63,7 +59,6 @@
     <string name="ch_title">التحديات</string>
     <string name="ch_weekly">أسبوعية</string>
     <string name="ch_monthly">شهرية</string>
-    <string name="ch_presets">تحديات جاهزة</string>
     <!-- R15 sweep: صيغ الجمع — هدف الخطوات يحدد الصيغة. -->
     <plurals name="ch_preset_weekly_fmt">
         <item quantity="one">%1$s خطوة هذا الأسبوع</item>
@@ -81,15 +76,6 @@
         <item quantity="other">%1$s يوم هدف هذا الشهر</item>
     </plurals>
     <!-- R15 sweep: صيغ الجمع — الأيام المتبقية تحدد الصيغة. -->
-    <plurals name="ch_preset_impossible_fmt">
-        <item quantity="one">المتبقي من هذا الشهر %1$s يوم فقط — لم يعد هذا الهدف ممكناً.</item>
-        <item quantity="two">المتبقي من هذا الشهر %1$s يومان فقط — لم يعد هذا الهدف ممكناً.</item>
-        <item quantity="few">المتبقي من هذا الشهر %1$s أيام فقط — لم يعد هذا الهدف ممكناً.</item>
-        <item quantity="many">المتبقي من هذا الشهر %1$s يومًا فقط — لم يعد هذا الهدف ممكناً.</item>
-        <item quantity="other">المتبقي من هذا الشهر %1$s يوم فقط — لم يعد هذا الهدف ممكناً.</item>
-    </plurals>
-    <string name="ch_joined">مشترك</string>
-    <string name="ch_join">اشترك</string>
     <string name="ch_custom">أنشئ تحديك الخاص</string>
     <string name="ch_create_title">عنوان التحدي</string>
     <string name="ch_title_hint">مثال: المشي كل صباح</string>
@@ -274,22 +260,28 @@
     <string name="prof_language">اللغة</string>
     <string name="prof_lang_note">تُطبَّق اللغة فوراً.</string>
     <string name="prof_goal">هدف الخطوات اليومي</string>
+    <!-- D19: التحديات الجاهزة القديمة أصبحت أهدافاً هنا، لا تحديات لم
+         يشترك فيها المستخدم. -->
+    <string name="prof_goal_title">أهدافي</string>
+    <string name="prof_goal_note">الهدف الأسبوعي يتبع هدفك اليومي. وأيام الهدف الشهرية مثال.</string>
+    <string name="prof_goal_daily">يومي</string>
+    <string name="prof_goal_weekly">أسبوعي</string>
+    <string name="prof_goal_monthly">شهري</string>
     <string name="prof_weight">الوزن (كجم)</string>
     <string name="prof_weight_hint">مثال: 70</string>
     <string name="prof_saved">تم الحفظ.</string>
     <string name="prof_step_source">مصدر الخطوات</string>
     <string name="prof_source_builtin">حساس الخطوات المدمج</string>
     <string name="prof_source_builtin_note">الخطوات تُحسب بحساس هذا الهاتف.</string>
-    <string name="prof_source_health">Health Connect</string>
-    <string name="prof_source_health_note">إجماليات الأيام تُستورد من تطبيق الصحة.</string>
-    <string name="prof_source_manual">إدخال يدوي</string>
+    <!-- D17: المدمج يعمل دائماً — يُعرض بجانب تسمية المدمج، وليس زر تبديل. -->
+    <string name="prof_source_always_on">يعمل دائماً</string>
     <string name="prof_source_manual_note">أنت تضيف الخطوات بنفسك.</string>
     <string name="prof_health_app">تطبيق الصحة</string>
-    <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_health_connect">Health Connect by Android</string>
-    <string name="prof_connect_app_fmt">ربط %1$s</string>
     <string name="prof_connected_fmt">متصل · آخر مزامنة %1$s</string>
-    <string name="prof_connected_short">متصل</string>
+    <!-- D13/D14: خيار Health Connect المدمج الوحيد — تتم مزامنة Samsung Health عبر Health Connect. -->
+    <string name="prof_hc_merged_label">Samsung Health (Health Connect)</string>
+    <string name="prof_hc_merged_note">تتم مزامنة خطوات Samsung Health عبر Health Connect.</string>
+    <string name="prof_connect_short">ربط</string>
     <string name="prof_sync_now">مزامنة الآن</string>
     <string name="prof_syncing">جارٍ المزامنة…</string>
     <!-- R15 sweep: صيغ الجمع — عدد الخطوات المضافة يحدد الصيغة. -->
@@ -536,7 +528,6 @@
     <string name="perm_notifications_body">ماشي محتاج إذن الإشعارات عشان ينبّهك عن طلبات المشي والتذكيرات والطوارئ. من غيره، هتشوف الرسائل دي جوه التطبيق بس. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
     <!-- Dead-tap fixes (Defect 2) -->
-    <string name="dt2_ch_join_error">تعذّر الانضمام إلى التحدي. حاول مرة أخرى.</string>
     <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول مرة أخرى.</string>
     <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول مرة أخرى.</string>
     <string name="dt2_ch_delete_error">تعذّر حذف التحدي. حاول مرة أخرى.</string>
@@ -576,10 +567,6 @@
     <string name="prof_manual_error">أدخل تاريخاً صحيحاً (ليس في المستقبل) وعدد خطوات أكبر من صفر.</string>
     <string name="prof_breakdown_title">خطوات اليوم</string>
     <string name="prof_breakdown_fmt">مشيات مباشرة: %1$s · خلفية: %2$s · Health Connect: %3$s · يدوي: %4$s</string>
-    <string name="prof_source_switched_fmt">تم تغيير مصدر الخطوات إلى %1$s.</string>
-    <string name="prof_source_link_kept">سيبقى ربط Health Connect — المزامنة التلقائية تتوقف مؤقتاً أثناء استخدام مصدر آخر.</string>
-    <string name="prof_health_chip_hint">اختر أحد تطبيقات الصحة بالأسفل للربط.</string>
-    <string name="prof_health_chip_linked">متصل بالفعل — راجع بطاقات التطبيقات بالأسفل.</string>
     <string name="prof_disconnect_title">قطع اتصال Health Connect؟</string>
     <string name="prof_disconnect_msg">سيتوقف ماشي عن استيراد الخطوات من تطبيق الصحة. الخطوات المستوردة بالفعل ستبقى.</string>
     <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
@@ -588,11 +575,8 @@
     <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول مرة أخرى.</string>
     <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
     <string name="prof_samsung_open">فتح Samsung Health</string>
-    <string name="prof_replace_title">استبدال التطبيق المرتبط؟</string>
-    <string name="prof_replace_msg_fmt">%1$s مرتبط بالفعل. هل تريد ربط %2$s بدلاً منه؟</string>
     <string name="ob_avatar_title">اختر صورتك الرمزية</string>
     <string name="ob_avatar_photo_error">تعذّر حفظ هذه الصورة. حاول اختيارها مرة أخرى.</string>
-    <string name="ob_source_title">كيف يحسب ماشي خطواتك؟</string>
     <!-- أسماء قنوات الإشعارات وأوصافها (لغة الملف الشخصي، وليست لغة الجهاز) -->
     <string name="notif_channel_walk_name">المشي</string>
     <string name="notif_channel_walk_desc">حالة تتبع المشي المباشر</string>
@@ -643,6 +627,38 @@
         <item quantity="many">أضافت المزامنة %1$s خطوة من %2$s.</item>
         <item quantity="other">أضافت المزامنة %1$s خطوة من %2$s.</item>
     </plurals>
-    <!-- Product name stays in Latin in Arabic, as in prof_source_health. -->
+    <!-- Product name stays in Latin in Arabic, as in prof_hc_merged_label. -->
     <string name="notif_health_app_fallback">Health Connect</string>
+    <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
+    <string name="steps_title">الخطوات</string>
+    <string name="steps_steps">خطوات</string>
+    <string name="steps_goal_fmt">الهدف اليومي: %1$s</string>
+    <string name="steps_last_7_days">الخطوات خلال آخر 7 أيام</string>
+    <string name="steps_avg_fmt">المتوسط %1$s</string>
+    <string name="steps_badge_progress">تقدّم الشارات</string>
+    <string name="steps_badge_none">لم تحقق هدفك اليومي بعد. حقق هدفك اليوم لتبدأ سلسلة.</string>
+    <string name="steps_no_data">لا توجد خطوات مسجلة في آخر 7 أيام بعد.</string>
+    <string name="steps_open_details">عرض تفاصيل الخطوات</string>
+    <plurals name="steps_badge_streak_fmt">
+        <item quantity="one">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
+        <item quantity="two">حققت هدفك %1$s يومين على التوالي. أحسنت!</item>
+        <item quantity="few">حققت هدفك %1$s أيام على التوالي. أحسنت!</item>
+        <item quantity="many">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
+        <item quantity="other">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
+    </plurals>
+    <plurals name="steps_longest_fmt">
+        <item quantity="one">أطول سلسلة: %1$s يوم</item>
+        <item quantity="two">أطول سلسلة: %1$s يومين</item>
+        <item quantity="few">أطول سلسلة: %1$s أيام</item>
+        <item quantity="many">أطول سلسلة: %1$s يومًا</item>
+        <item quantity="other">أطول سلسلة: %1$s يوم</item>
+    </plurals>
+    <plurals name="steps_badges_earned_fmt">
+        <item quantity="one">شارة سلسلة مكتسبة: %1$s</item>
+        <item quantity="two">شارتا سلسلة مكتسبتان: %1$s</item>
+        <item quantity="few">شارات سلسلة مكتسبة: %1$s</item>
+        <item quantity="many">شارة سلسلة مكتسبة: %1$s</item>
+        <item quantity="other">شارة سلسلة مكتسبة: %1$s</item>
+    </plurals>
+    <string name="buddy_meeting_point">%1$s (%2$s كم)</string>
 </resources>

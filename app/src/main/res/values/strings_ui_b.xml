@@ -46,10 +46,6 @@
     <string name="ob_weight_label">Your weight (kg)</string>
     <string name="ob_weight_hint">e.g. 70</string>
     <string name="ob_finish">Start walking</string>
-    <string name="ob_hc_pending">Health Connect ready — your steps will import when you finish.</string>
-    <string name="ob_hc_permission_granted">Permission granted — steps import when you finish</string>
-    <string name="ob_hc_finish_failed_retry">Health Connect sync failed — nothing was saved yet. Tap Finish again to retry, or choose a different step source above.</string>
-    <string name="ob_hc_fallback_builtin">No health app was linked, so steps will be counted on this phone instead. Tap Finish again to continue, or pick a health app above.</string>
     <string name="ob_saving">Saving…</string>
     <string name="ob_name_required">Please enter your name.</string>
     <string name="ob_city_required">Please enter your city.</string>
@@ -60,7 +56,6 @@
     <string name="ch_title">Challenges</string>
     <string name="ch_weekly">Weekly</string>
     <string name="ch_monthly">Monthly</string>
-    <string name="ch_presets">Challenge presets</string>
     <!-- R15 sweep: plurals — the step target governs. -->
     <plurals name="ch_preset_weekly_fmt">
         <item quantity="one">%1$s step this week</item>
@@ -72,12 +67,6 @@
         <item quantity="other">%1$s goal days this month</item>
     </plurals>
     <!-- R15 sweep: plurals — the days remaining govern. -->
-    <plurals name="ch_preset_impossible_fmt">
-        <item quantity="one">Only %1$s day left this month — this target is no longer reachable.</item>
-        <item quantity="other">Only %1$s days left this month — this target is no longer reachable.</item>
-    </plurals>
-    <string name="ch_joined">Joined</string>
-    <string name="ch_join">Join</string>
     <string name="ch_custom">Create your own challenge</string>
     <string name="ch_create_title">Challenge title</string>
     <string name="ch_title_hint">e.g. Walk every morning</string>
@@ -229,22 +218,28 @@
     <string name="prof_language">Language</string>
     <string name="prof_lang_note">The language applies immediately.</string>
     <string name="prof_goal">Daily step goal</string>
+    <!-- D19: the old challenge presets live here as goals, not as
+         challenges the user never joined. -->
+    <string name="prof_goal_title">My goals</string>
+    <string name="prof_goal_note">The weekly goal follows your daily goal. The monthly goal days are an example.</string>
+    <string name="prof_goal_daily">Daily</string>
+    <string name="prof_goal_weekly">Weekly</string>
+    <string name="prof_goal_monthly">Monthly</string>
     <string name="prof_weight">Weight (kg)</string>
     <string name="prof_weight_hint">e.g. 70</string>
     <string name="prof_saved">Saved.</string>
     <string name="prof_step_source">Step source</string>
     <string name="prof_source_builtin">Built-in step sensor</string>
     <string name="prof_source_builtin_note">Steps counted by this phone’s sensor.</string>
-    <string name="prof_source_health">Health Connect</string>
-    <string name="prof_source_health_note">Day totals imported from your health app.</string>
-    <string name="prof_source_manual">Manual entry</string>
+    <!-- D17: Built-in is always on — shown next to the Built-in label, never a toggle. -->
+    <string name="prof_source_always_on">Always on</string>
     <string name="prof_source_manual_note">You add steps yourself.</string>
     <string name="prof_health_app">Health app</string>
-    <string name="prof_app_samsung">Samsung Health</string>
-    <string name="prof_app_health_connect">Health Connect by Android</string>
-    <string name="prof_connect_app_fmt">Connect %1$s</string>
     <string name="prof_connected_fmt">Connected · last sync %1$s</string>
-    <string name="prof_connected_short">Connected</string>
+    <!-- D13/D14: the single merged Health Connect option — Samsung Health syncs through Health Connect. -->
+    <string name="prof_hc_merged_label">Samsung Health (Health Connect)</string>
+    <string name="prof_hc_merged_note">Samsung Health syncs its steps through Health Connect.</string>
+    <string name="prof_connect_short">Connect</string>
     <string name="prof_sync_now">Sync now</string>
     <string name="prof_syncing">Syncing…</string>
     <!-- R15 sweep: plurals — the added-steps count (%1$s) governs. -->
@@ -453,7 +448,6 @@
     <string name="perm_notifications_body">Mashy needs the Notifications permission to alert you about walk requests, reminders and SOS. Without it, you will only see these messages inside the app. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
     <!-- Dead-tap fixes (Defect 2) -->
-    <string name="dt2_ch_join_error">Could not join the challenge. Try again.</string>
     <string name="dt2_ch_create_failed">Could not create the challenge. Try again.</string>
     <string name="dt2_ch_refresh_error">Could not refresh progress. Try again.</string>
     <string name="dt2_ch_delete_error">Could not delete the challenge. Try again.</string>
@@ -490,10 +484,6 @@
     <string name="prof_manual_error">Enter a valid date (not in the future) and more than 0 steps.</string>
     <string name="prof_breakdown_title">Today’s steps</string>
     <string name="prof_breakdown_fmt">Live walks: %1$s · Background: %2$s · Health Connect: %3$s · Manual: %4$s</string>
-    <string name="prof_source_switched_fmt">Step source changed to %1$s.</string>
-    <string name="prof_source_link_kept">Your Health Connect link is kept — automatic sync is paused while another source is active.</string>
-    <string name="prof_health_chip_hint">Choose one of the health apps below to connect.</string>
-    <string name="prof_health_chip_linked">Already connected — see the app cards below.</string>
     <string name="prof_disconnect_title">Disconnect Health Connect?</string>
     <string name="prof_disconnect_msg">Mashy will stop importing steps from your health app. Your already-imported steps stay.</string>
     <string name="prof_disconnected">Disconnected from Health Connect.</string>
@@ -502,11 +492,8 @@
     <string name="prof_hc_unreachable">"Health Connect by Android" is installed, but Mashy could not reach it. Open the app once, then tap Connect again. If it still does not link, restart the phone and try again.</string>
     <string name="prof_export_ready">Backup file ready — choose where to send it.</string>
     <string name="prof_samsung_open">Open Samsung Health</string>
-    <string name="prof_replace_title">Replace the linked app?</string>
-    <string name="prof_replace_msg_fmt">%1$s is already linked. Connect %2$s instead?</string>
     <string name="ob_avatar_title">Choose your avatar</string>
     <string name="ob_avatar_photo_error">Could not save that photo. Try picking it again.</string>
-    <string name="ob_source_title">How should Mashy count your steps?</string>
     <!-- Notification channel names/descriptions (profile language, not device locale) -->
     <string name="notif_channel_walk_name">Walking</string>
     <string name="notif_channel_walk_desc">Live walk tracking status</string>
@@ -550,4 +537,27 @@
         <item quantity="other">Sync added %1$s steps from %2$s.</item>
     </plurals>
     <string name="notif_health_app_fallback">Health Connect</string>
+    <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
+    <string name="steps_title">Steps</string>
+    <string name="steps_steps">steps</string>
+    <string name="steps_goal_fmt">Daily goal: %1$s</string>
+    <string name="steps_last_7_days">Steps over last 7 days</string>
+    <string name="steps_avg_fmt">Avg %1$s</string>
+    <string name="steps_badge_progress">Badge progress</string>
+    <string name="steps_badge_none">You haven\u2019t met your daily target yet. Reach your goal today to start a streak.</string>
+    <string name="steps_no_data">No steps recorded in the last 7 days yet.</string>
+    <string name="steps_open_details">See step details</string>
+    <plurals name="steps_badge_streak_fmt">
+        <item quantity="one">You\u2019ve met your target %1$s day in a row. You\u2019re doing great!</item>
+        <item quantity="other">You\u2019ve met your target %1$s days in a row. You\u2019re doing great!</item>
+    </plurals>
+    <plurals name="steps_longest_fmt">
+        <item quantity="one">Longest streak: %1$s day</item>
+        <item quantity="other">Longest streak: %1$s days</item>
+    </plurals>
+    <plurals name="steps_badges_earned_fmt">
+        <item quantity="one">Streak badge earned: %1$s</item>
+        <item quantity="other">Streak badges earned: %1$s</item>
+    </plurals>
+    <string name="buddy_meeting_point">%1$s (%2$s km)</string>
 </resources>

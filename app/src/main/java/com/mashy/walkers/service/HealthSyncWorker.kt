@@ -8,16 +8,23 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
-import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.ui.formatNum
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
 /**
- * Background Health Connect sync. Runs every 6 hours while the user's step
- * source is Health Connect: imports the day total through
- * [HealthConnectManager] (delta-only, never double-counts live-walk steps)
- * and posts a visible notification only when steps were actually added.
+ * Background Health Connect sync. Runs every 6 hours while Health Connect
+ * is linked: imports the day total through
+ * [HealthConnectManager] (delta-only, computed after any live walk has
+ * finished) and posts a visible notification only when steps were
+ * actually added.
+ * Major 2 (D18): a run that lands while a live walk is in progress is
+ * SKIPPED, not imported — live-walk steps live only in the session row
+ * until Finish banks them, so a mid-walk import would count them twice
+ * (6,000 sensor + 6,000 Health Connect = 12,000). The skipped run is
+ * NOT rescheduled; the next periodic run, or a manual sync after the
+ * walk finishes, imports the delta then. [HealthConnectManager] guards
+ * the same way, so this check is defence in depth, not the only guard.
  * When the permission is missing or Health Connect is unavailable the sync
  * is a silent no-op — it never invents steps and never clears the link.
  */
@@ -28,7 +35,22 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) :
         AppContainer.init(applicationContext)
         return try {
             val profile = AppContainer.repository.getProfile()
-            if (profile.stepSource != StepSource.HEALTH.name || !profile.healthConnected) {
+            // D17: the sync runs whenever Health Connect is linked —
+            // Built-in is always on and there is no source mode to
+            // check; stepSource no longer gates anything.
+            if (!profile.healthConnected) {
+                return Result.success()
+            }
+            // Major 2 (D18): skip this run while a live walk is in
+            // progress — do not import mid-walk. The walk's steps are
+            // counted exactly once, on Finish; the next periodic run
+            // (or a manual sync after Finish) imports the delta. A
+            // skipped run succeeds silently: no notification, no retry,
+            // no reschedule. No lock is held here, so getLiveSession()
+            // (which takes pauseMutex) cannot deadlock. syncToday /
+            // syncTodayDetailed guard the same way, so a concurrent
+            // manual sync is covered even if this check races it.
+            if (AppContainer.repository.getLiveSession() != null) {
                 return Result.success()
             }
             val added = HealthConnectManager.syncToday(

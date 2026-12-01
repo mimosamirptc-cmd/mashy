@@ -50,6 +50,17 @@ object Constants {
     fun stepsLeft(steps: Int, goal: Int): Int = (goal - steps).coerceAtLeast(0)
 }
 
+/**
+ * Bucket labels for the per-source step breakdown on a day row
+ * (DailyStepEntity: liveWalkSteps / healthSteps / manualSteps /
+ * backgroundSteps). Used when crediting steps — addSteps (BUILTIN
+ * live-walk steps), healthSync (HEALTH imported delta), addManualSteps
+ * (MANUAL added steps) — never as a mode switch: D17 makes Built-in
+ * always on, Health Connect an additional delta-only import on top of
+ * it, and Manual an additional add-on. ProfileEntity.stepSource keeps
+ * the same names as a stored column for backup compat only; it no
+ * longer selects a counting source.
+ */
 enum class StepSource { BUILTIN, HEALTH, MANUAL }
 enum class AuthMethod { NONE }
 enum class RequestKind { NOW, PLANNED }

@@ -1275,7 +1275,7 @@ private fun AcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                        Text(stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)))
                     }
                 }
             } else if (suggestedRoutes.isNotEmpty()) {
@@ -1296,7 +1296,7 @@ private fun AcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("${route.name} (${formatKm(route.distanceKm, arabic)} km)")
+                        Text(stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)))
                     }
                 }
             } else {
@@ -1368,7 +1368,12 @@ private fun AcceptedRequestCard(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.buddy_start_with, name))
+                Text(
+                    stringResource(R.string.buddy_start_with, name),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (actionError) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1648,14 +1653,28 @@ private fun WalkerCard(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            // D12: both labels stay one line (maxLines=1 + Ellipsis) —
+            // at an enlarged font the second button used to be squeezed
+            // and its label wrapped; same class as the D50-A2-1
+            // Message/Cancel row above.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onMessage) {
                     Icon(Icons.Filled.Message, contentDescription = null)
-                    Text(stringResource(R.string.buddy_message))
+                    Text(
+                        stringResource(R.string.buddy_message),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(onClick = onBlock) {
                     Icon(Icons.Filled.Block, contentDescription = null)
-                    Text(stringResource(R.string.buddy_block))
+                    Text(
+                        stringResource(R.string.buddy_block),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

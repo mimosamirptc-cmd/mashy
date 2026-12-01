@@ -477,9 +477,57 @@ class MashyFeatures(
             expireRequestWithRetry(req)
             return req.copy(status = RequestStatus.EXPIRED.name)
         }
-        val accepter = pickAccepter(walkers)
+        // pickAccepter retries its acceptanceCounts() scan once; if the
+        // second scan throws, the exception used to propagate out of
+        // acceptWalkNow with the NOW row left OPEN — nothing ever resolves
+        // a NOW row, and a re-send then hits the ALREADY_OPEN guard for a
+        // walk that never went out. Mirror the lookup-failure branch
+        // above: persist the lookup-failure marker first (so the sweeper
+        // still reports "failed" if the expire below throws on both
+        // attempts), expire best-effort with lookupFailed = true, then
+        // rethrow the original exception. Cancellation is never swallowed.
+        val accepter = try {
+            pickAccepter(walkers)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            try {
+                requestDao.update(req.copy(lookupFailed = true))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
+            try {
+                expireRequestWithRetry(req, lookupFailed = true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
+            throw e
+        }
         val accepted = req.copy(status = RequestStatus.ACCEPTED.name, acceptedBy = accepter.id)
-        updateRequestWithRetry(accepted)
+        try {
+            updateRequestWithRetry(accepted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Persistent DB failure: the acceptance never landed, so
+            // the NOW row is still OPEN — expire it best-effort
+            // (mirroring the lookup-failure branch above) so a re-send
+            // does not hit the ALREADY_OPEN guard for a walk that never
+            // went out. Never expire blindly: re-read the row first and
+            // only expire it if it is still OPEN.
+            try {
+                val current = requestDao.get(req.id)
+                if (current != null && current.status == RequestStatus.OPEN.name) {
+                    expireRequestWithRetry(current)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
+            throw e
+        }
         val accepterName = walkerDisplayName(context, accepter.name)
         notifyEvent(
             context, "walk_request", req.id,
@@ -634,7 +682,23 @@ class MashyFeatures(
             return req.copy(status = RequestStatus.EXPIRED.name)
         }
         val accepter = pickAccepter(walkers)
-        val accepted = req.copy(status = RequestStatus.ACCEPTED.name, acceptedBy = accepter.id)
+        // Re-read the row immediately before the write: the slot may have
+        // passed during the walker lookup + acceptanceCounts paging, and a
+        // BuddyScreen refresh sweep (completeFinishedBuddyRequests) may have
+        // expired the row in that window — an unconditional update would
+        // overwrite EXPIRED → ACCEPTED and post an "accepted" notification,
+        // leaving a stale Accepted card (with a working Start) until
+        // start+duration passes. Only write when the row is still OPEN, and
+        // build the accepted copy from the re-read row (mirrors the NOW
+        // guard). A block landing after the scan above is covered the same
+        // way: blockWalker only cancels ACCEPTED rows, so a block that lands
+        // between the scan and this write would otherwise accept a
+        // now-blocked walker — re-check the block list and leave the row
+        // OPEN (the sweeper expires it once past the slot) instead.
+        val current = requestDao.get(requestId)
+        if (current == null || current.status != RequestStatus.OPEN.name) return current
+        if (blockDao.isBlocked(accepter.id)) return current
+        val accepted = current.copy(status = RequestStatus.ACCEPTED.name, acceptedBy = accepter.id)
         updateRequestWithRetry(accepted)
         val accepterName = walkerDisplayName(context, accepter.name)
         notifyEvent(

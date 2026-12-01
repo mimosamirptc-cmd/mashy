@@ -2,7 +2,7 @@
 
 `debug.keystore` is the ONE stable signing key for every debug build of
 Mashy. The CI workflow signs `assembleDebug` with it (see
-`app/build.gradle.kts`, `signingConfigs { create("debug") … }`).
+`app/build.gradle.kts`, `signingConfigs { getByName("debug") … }`).
 
 Why it exists: every GitHub Actions runner generates its own temporary
 debug key, so before this file each CI build was signed with a different

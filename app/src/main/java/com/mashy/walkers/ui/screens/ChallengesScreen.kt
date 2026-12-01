@@ -49,7 +49,6 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatNum
-import com.mashy.walkers.ui.parseStrictIsoDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -60,9 +59,14 @@ import kotlinx.coroutines.withContext
 private const val MAX_WEEKLY_STEPS = 350_000
 
 /**
- * Weekly + monthly challenge presets, a custom-challenge form, the list of
- * joined challenges with progress (refreshed from dated daily steps), create
- * + delete (delete only after a confirm sheet), and a week-over-week line.
+ * D19: NO presets any more — the weekly/monthly preset rows are gone
+ * (presets are now GOALS in Profile). What remains: a custom-challenge
+ * form, the list of joined challenges with progress (refreshed from
+ * dated daily steps), create + delete (delete only after a confirm
+ * sheet), and a week-over-week line. Only challenges the user actually
+ * joined ever show as joined; a genuinely-joined preset row from an
+ * old DB ("preset:weekly:<target>" / "preset:monthly:<target>") stays
+ * joined and still shows, rendered localised by challengeDisplayTitle.
  */
 @Composable
 fun ChallengesScreen(navController: NavController) {
@@ -94,19 +98,6 @@ fun ChallengesScreen(navController: NavController) {
     var formStatus by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    // Presets whose last join failed: a SET of preset keys, not a single
-    // bool (same shape as groupErrorIds) — with one bool, one preset's
-    // success cleared another preset's join failure. Each error renders
-    // under its own preset row below.
-    val presetErrorKeys = remember { mutableStateOf(setOf<String>()) }
-    // Presets currently joining: a SET, not a single id (same shape as
-    // CommunityScreen's busyGroupIds) — with one id, tapping Join on a
-    // second preset overwrote the first's busy flag, and the first
-    // coroutine's finally re-enabled the second button while its join
-    // was still in flight, allowing a double-tap duplicate insert
-    // (createChallenge upserts with a generated id, and the dedupe read
-    // the not-yet-updated list).
-    val busyPresetKeys = remember { mutableStateOf(setOf<String>()) }
     var refreshError by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ChallengeEntity?>(null) }
     // Challenges whose delete failed: a SET of ids (A3-D3, same shape
@@ -120,12 +111,6 @@ fun ChallengesScreen(navController: NavController) {
     // overlapping deletes must each hold their own indication (same
     // shape as CommunityScreen's deletingPostIds).
     val deletingChallengeIds = remember { mutableStateOf(setOf<Long>()) }
-    // Goal days already banked this month (A3-D2): days from month-start
-    // up to yesterday on which the daily goal was met. Null while not
-    // yet loaded — the impossible gate below stays hidden until the
-    // count lands (R15 C-3), so a reachable preset never flashes as
-    // impossible while loading.
-    var bankedGoalDays by remember { mutableStateOf<Int?>(null) }
     var thisWeekSteps by remember { mutableStateOf<Int?>(null) }
     var lastWeekSteps by remember { mutableStateOf<Int?>(null) }
     // Week-over-week comparison failed (a rangeSteps failure): the
@@ -135,12 +120,11 @@ fun ChallengesScreen(navController: NavController) {
 
     // Date state (R7-11): composition-time vals went stale across
     // midnight — the resume effect below refreshes currentDate, so
-    // preset dedupe, impossible-day checks and sorting all derive
-    // from the current day instead of yesterday's.
+    // sorting and the custom-monthly gate all derive from the current
+    // day instead of yesterday's.
     var currentDate by remember { mutableStateOf(Dates.todayLocalDate()) }
     val today = currentDate
     val todayStr = Dates.format(today)
-    val weekStart = Dates.weekStart(today)
     val monthStart = Dates.monthStart(today)
     val monthEnd = monthStart.plusMonths(1).minusDays(1)
     // Days still left in this month, today included (H4).
@@ -156,48 +140,6 @@ fun ChallengesScreen(navController: NavController) {
             throw e
         } catch (_: Exception) {
             false
-        }
-    }
-
-    // Goal days banked so far this month (A3-D2): days from month-start
-    // up to yesterday with steps >= that day's goal — the same
-    // per-day test Features.refreshChallengeProgress uses, so a monthly
-    // preset joined today credits them retroactively. Today is NOT
-    // counted here: it is already inside daysRemainingInMonth, and
-    // counting it twice would understate the gate. Dates are computed
-    // inside (refreshWeekComparison's pattern) so a resume across
-    // midnight lands in the right month. On the 1st there is no earlier
-    // day in the month, so banked is 0. A load failure keeps the
-    // previous value; null on first load hides the gate (R15 C-3),
-    // so no preset flashes as impossible — Join is disabled while the
-    // count is null (D9) instead of staying available, so the hidden
-    // gate can no longer be joined through.
-    suspend fun refreshBankedGoalDays() {
-        val now = Dates.todayLocalDate()
-        val start = Dates.monthStart(now)
-        if (now == start) {
-            bankedGoalDays = 0
-            return
-        }
-        try {
-            // Round 25 LOW-4 residual: a bad-date row from a
-            // pre-round-22 backup (e.g. "2026-02-30") sorts inside
-            // the month window in the SQL BETWEEN and would inflate
-            // the banked-goal-days count — the same per-day goal test
-            // refreshChallengeProgress uses. Filter Kotlin-side with
-            // the strict validator before counting.
-            val rows = repository.daysInRange(
-                Dates.format(start),
-                Dates.format(now.minusDays(1))
-            ).filter { parseStrictIsoDate(it.date) != null }
-            // A legacy row can carry goal <= 0 (pre-round-24
-            // hand-edited backup; no backfill) — 0 >= 0 must not
-            // count as a banked goal day, so require a positive goal.
-            bankedGoalDays = rows.count { it.goal > 0 && it.steps >= it.goal }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Keep the previous value (null on first load hides the gate).
         }
     }
 
@@ -273,7 +215,6 @@ fun ChallengesScreen(navController: NavController) {
         }
         refreshError = anyFailed
         refreshWeekComparison()
-        refreshBankedGoalDays()
     }
 
     // Progress goes stale while the screen is open (steps walked after
@@ -294,16 +235,9 @@ fun ChallengesScreen(navController: NavController) {
             // recompute it here too, or it stays frozen at the values
             // from when the screen first loaded.
             refreshWeekComparison()
-            // Banked goal days change as days pass / steps land, and the
-            // month can roll over while the screen is open: recompute
-            // them on resume too, or the impossible gate below goes
-            // stale.
-            refreshBankedGoalDays()
         }
     }
 
-    val weeklyPresets = listOf(35_000, 56_000, 70_000)
-    val monthlyPresets = listOf(15, 20, 25)
     val joined = challenges.filter { it.joined }
 
     Column(
@@ -384,193 +318,6 @@ fun ChallengesScreen(navController: NavController) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
-        }
-
-        // ---- Presets ---------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.ch_presets),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.ch_weekly),
-            style = MaterialTheme.typography.labelLarge
-        )
-        for (target in weeklyPresets) {
-            // R15 sweep: plurals — the preset step target governs.
-            val title = pluralStringResource(
-                R.plurals.ch_preset_weekly_fmt,
-                target,
-                formatNum(target.toLong(), arabic)
-            )
-            // Language-independent stored title (H6, same approach as the
-            // dedupe key): the DB stores "preset:weekly:<target>" and the
-            // localised title is rendered at display time, so a preset
-            // joined in EN does not keep an English title in the AR UI.
-            val presetKey = "preset:weekly:$target"
-            // Language-independent dedupe key (H6): kind + target +
-            // startDate. The old check compared the LOCALISED title, so
-            // switching language duplicated the preset.
-            val already = joined.any {
-                it.type == ChallengeType.WEEKLY.name && it.targetSteps == target &&
-                    it.startDate == Dates.format(weekStart)
-            }
-            PresetRow(
-                title = title,
-                joined = already,
-                busy = presetKey in busyPresetKeys.value,
-                showError = presetKey in presetErrorKeys.value,
-                onJoin = {
-                    // Synchronous in-handler guard (M-10): the button
-                    // disables only after recomposition, so a second tap
-                    // in the same frame still ran onJoin. The contains
-                    // check + synchronous add run before the launch, so
-                    // the second tap returns here before launching a
-                    // second createChallenge (same shape as
-                    // Features.joinGroup's groupJoinMutex guard).
-                    if (presetKey in busyPresetKeys.value) return@PresetRow
-                    busyPresetKeys.value += presetKey
-                    scope.launch {
-                        try {
-                            features.createChallenge(
-                                title = presetKey,
-                                type = ChallengeType.WEEKLY,
-                                targetSteps = target,
-                                targetGoalDays = 0,
-                                startDate = Dates.format(weekStart),
-                                endDate = Dates.format(weekStart.plusDays(6))
-                            )
-                            presetErrorKeys.value -= presetKey
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            presetErrorKeys.value += presetKey
-                        } finally {
-                            busyPresetKeys.value -= presetKey
-                        }
-                    }
-                }
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.ch_monthly),
-            style = MaterialTheme.typography.labelLarge
-        )
-        for (target in monthlyPresets) {
-            // R15 sweep: plurals — the preset goal-days target governs.
-            val title = pluralStringResource(
-                R.plurals.ch_preset_monthly_fmt,
-                target,
-                formatNum(target.toLong(), arabic)
-            )
-            // Language-independent stored title, as for weekly presets.
-            val presetKey = "preset:monthly:$target"
-            // Language-independent dedupe key (H6), as above.
-            val already = joined.any {
-                it.type == ChallengeType.MONTHLY.name && it.targetGoalDays == target &&
-                    it.startDate == Dates.format(monthStart)
-            }
-            // A monthly preset is impossible only when the goal days
-            // already banked this month plus the days still remaining
-            // cannot reach the target (H4, A3-D2): presets start at
-            // month-start and count goal days banked BEFORE joining, so
-            // days-remaining alone wrongly hid Join — e.g. on 30 Nov a
-            // 15-day preset with 14 banked days needs just 1 more day.
-            // While the banked count is still loading (null) the gate
-            // is hidden (R15 C-3): no "no longer reachable" note is
-            // shown, so a reachable preset never flashes as impossible.
-            // D9: the note is NOT suppressed for already-joined presets
-            // any more — the old `!already` hid it forever on a preset
-            // joined during the loading window (see below), so a joined
-            // preset that is now impossible shows "Joined" + the note.
-            // And Join is DISABLED (not merely un-gated) while the
-            // count is loading: the old "Join stays available until the
-            // count lands" left a window in which an impossible preset
-            // could be joined, then never show the note.
-            // The custom-monthly gate below is NOT changed: custom
-            // challenges start today, so they bank nothing.
-            val banked = bankedGoalDays
-            val impossible = banked != null && target > banked + daysRemainingInMonth
-            PresetRow(
-                title = title,
-                joined = already,
-                busy = presetKey in busyPresetKeys.value,
-                // D9: Join disabled while the banked count is still
-                // loading — a brief disabled button, never a flash of
-                // "impossible" (R15 C-3). The onJoin re-check below is
-                // the second half of the same guard.
-                joinDisabled = banked == null,
-                showError = presetKey in presetErrorKeys.value,
-                disabledReason = if (impossible) {
-                    // R15 sweep: plurals — the days remaining govern.
-                    pluralStringResource(
-                        R.plurals.ch_preset_impossible_fmt,
-                        daysRemainingInMonth,
-                        formatNum(daysRemainingInMonth.toLong(), arabic)
-                    )
-                } else null,
-                onJoin = {
-                    // D9: re-check impossibility at tap time, against
-                    // the CURRENT banked count (a state read at call
-                    // time, not the value captured when this row was
-                    // composed): a tap that lands in the frame after
-                    // the count loaded — or after a resume refresh
-                    // moved it — must not create a preset the loaded
-                    // count proves impossible. Refusing here needs no
-                    // error flag: with the count loaded, `impossible`
-                    // above is true, so the row already renders the
-                    // same "no longer reachable" note instead of Join.
-                    // A null count refuses too (safe direction); the
-                    // button is disabled while loading, so this arm is
-                    // belt-and-braces for a stale-composition tap.
-                    val bankedNow = bankedGoalDays
-                    if (bankedNow == null || target > bankedNow + daysRemainingInMonth) return@PresetRow
-                    // Synchronous in-handler guard (M-10), as for weekly
-                    // presets above: the contains check + synchronous add
-                    // run before the launch, so a same-frame second tap
-                    // returns here before launching a second
-                    // createChallenge.
-                    if (presetKey in busyPresetKeys.value) return@PresetRow
-                    busyPresetKeys.value += presetKey
-                    scope.launch {
-                        try {
-                            // D9, second half: re-check immediately
-                            // before the insert — the count can land (or
-                            // a resume refresh can move it) between the
-                            // tap-time check above and this insert, and
-                            // a join must never land for a preset the
-                            // loaded count proves impossible. Reads the
-                            // current state again; on refusal the
-                            // finally below clears the busy flag, and
-                            // the row shows the "no longer reachable"
-                            // note (the count is loaded by then). This
-                            // composes with the M-10 mutex/dedupe in
-                            // Features.createChallenge: the check runs
-                            // before the call, the mutex still serialises
-                            // the dedupe-check+upsert inside it.
-                            val bankedAtInsert = bankedGoalDays
-                            if (bankedAtInsert == null || target > bankedAtInsert + daysRemainingInMonth) return@launch
-                            features.createChallenge(
-                                title = presetKey,
-                                type = ChallengeType.MONTHLY,
-                                targetSteps = 0,
-                                targetGoalDays = target,
-                                startDate = Dates.format(monthStart),
-                                endDate = Dates.format(monthEnd)
-                            )
-                            presetErrorKeys.value -= presetKey
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            presetErrorKeys.value += presetKey
-                        } finally {
-                            busyPresetKeys.value -= presetKey
-                        }
-                    }
-                }
-            )
         }
 
         // ---- Custom challenge ------------------------------------------------
@@ -862,7 +609,11 @@ fun ChallengesScreen(navController: NavController) {
         ) {
             Text(
                 text = stringResource(R.string.ch_my_challenges),
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             OutlinedButton(
                 enabled = !refreshing,
@@ -893,12 +644,6 @@ fun ChallengesScreen(navController: NavController) {
                             // progress: refresh it too, or it stays stale
                             // after the user just walked and tapped Refresh.
                             refreshWeekComparison()
-                            // Banked goal days are not challenge progress
-                            // either, but the monthly gate reads them: a
-                            // manual Refresh that skips them leaves the
-                            // gate stale after the user just walked.
-                            // The load and resume paths already do this.
-                            refreshBankedGoalDays()
                         } finally {
                             refreshing = false
                         }
@@ -987,73 +732,6 @@ fun ChallengesScreen(navController: NavController) {
             },
             onDismiss = { deleteTarget = null }
         )
-    }
-}
-
-@Composable
-private fun PresetRow(
-    title: String,
-    joined: Boolean,
-    busy: Boolean = false,
-    // D9: Join disabled while a gating count is still loading (monthly
-    // presets pass banked == null). The button renders disabled — never
-    // hidden, and never replaced by the "impossible" note, which stays
-    // hidden until the count lands (R15 C-3).
-    joinDisabled: Boolean = false,
-    disabledReason: String? = null,
-    showError: Boolean = false,
-    onJoin: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, modifier = Modifier.weight(1f))
-            if (joined) {
-                Text(
-                    text = stringResource(R.string.ch_joined),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else if (disabledReason == null) {
-                // Disabled while the join is running: without this, a double-tap
-                // inserts the same challenge twice (createChallenge upserts
-                // with a generated id, so each tap is a new row).
-                // D9: also disabled while a gating count is still loading
-                // (joinDisabled) — the tap must not reach onJoin at all.
-                OutlinedButton(onClick = onJoin, enabled = !busy && !joinDisabled) {
-                    Text(stringResource(R.string.ch_join))
-                }
-            }
-            // R15 C-4: the disabled reason is NOT in this Row any more.
-            // It used to share the Row at weight(1f) with the title at
-            // weight(1f), so a long title next to a long reason squeezed
-            // both. The title now owns the whole Row; the reason gets
-            // its own full-width line below.
-        }
-        if (disabledReason != null) {
-            // Impossible target (H4): explain instead of offering Join.
-            Text(
-                text = disabledReason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        // This preset's own join error (M-15): a per-preset flag, so one
-        // preset's success never clears another preset's failure.
-        if (showError) {
-            Text(
-                text = stringResource(R.string.dt2_ch_join_error),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
     }
 }
 

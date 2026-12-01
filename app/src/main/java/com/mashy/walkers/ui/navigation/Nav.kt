@@ -45,6 +45,7 @@ import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ReportScreen
+import com.mashy.walkers.ui.screens.StepsScreen
 
 /** All routes in the app. */
 object Routes {
@@ -58,6 +59,7 @@ object Routes {
     const val PROFILE = "profile"
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
+    const val STEPS = "steps"
 
     /** SavedStateHandle key for a chat's title (see [navigateToChat]). */
     const val CHAT_TITLE_KEY = "chat_title"
@@ -171,7 +173,11 @@ fun MashyNavHost(
             composable(Routes.HOME) {
                 HomeScreen(
                     onStartWalk = { navController.navigate(Routes.LIVE_WALK) },
-                    onOpenBuddy = { navController.navigate(Routes.BUDDY) }
+                    onOpenBuddy = { navController.navigate(Routes.BUDDY) },
+                    // D17: Home's Health Connect button opens Profile's
+                    // Health Connect section — linking lives there only.
+                    onOpenProfile = { navController.navigate(Routes.PROFILE) },
+                    onOpenSteps = { navController.navigate(Routes.STEPS) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -230,6 +236,9 @@ fun MashyNavHost(
                 )
             }
             composable(Routes.HISTORY) { HistoryScreen(navController) }
+            // Steps detail screen (not a bottom tab: no bottom bar here,
+            // same as History/Report — Back returns to Home).
+            composable(Routes.STEPS) { StepsScreen(navController) }
         }
     }
 }

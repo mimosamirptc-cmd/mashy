@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -1162,18 +1163,31 @@ fun CommunityScreen(navController: NavController) {
                                 }
                             }
                         ) {
+                            // D12: one line (maxLines=1 + Ellipsis) —
+                            // at an enlarged font "Open group chat" is
+                            // the wider label and the row used to squeeze
+                            // the second button's label.
                             Text(
                                 if (group.joined) stringResource(R.string.com_leave)
-                                else stringResource(R.string.com_join)
+                                else stringResource(R.string.com_join),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (group.joined) {
                             Button(
+                                modifier = Modifier.weight(1f, fill = false),
                                 onClick = {
                                     navController.navigateToChat(group.id, true, group.name)
                                 }
                             ) {
-                                Text(stringResource(R.string.com_open_chat))
+                                Text(
+                                    stringResource(R.string.com_open_chat),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

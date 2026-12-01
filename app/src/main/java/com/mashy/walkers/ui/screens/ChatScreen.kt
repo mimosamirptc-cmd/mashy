@@ -686,7 +686,7 @@ fun ChatScreen(
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             if (!mine) {
                                                 Text(
-                                                    text = msg.sender,
+                                                    text = msg.sender.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_walker_fallback),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -939,15 +939,21 @@ fun ChatScreen(
                         // "me" member's name is already the localised "You"
                         // label — render it bare instead of "You (You)".
                         val youLabel = stringResource(R.string.common_you)
+                        // Low 5: a blank walker name (hand-edited backup
+                        // restore) must never render as an empty row label
+                        // or a nameless block/report notice — fall back to
+                        // the localised "Walking buddy" label.
+                        val displayName = member.name.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.chat_walker_fallback)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = if (isMe) {
-                                    if (member.name == youLabel) youLabel
-                                    else stringResource(R.string.chat_member_you, member.name)
-                                } else member.name,
+                                    if (displayName == youLabel) youLabel
+                                    else stringResource(R.string.chat_member_you, displayName)
+                                } else displayName,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
@@ -958,7 +964,7 @@ fun ChatScreen(
                                         features.blockWalker(member.id, context)
                                         members = members.filter { it.id != member.id }
                                         memberActionError = false
-                                        memberNotice = "block:${member.name}"
+                                        memberNotice = "block:$displayName"
                                         // B-2 (round 15): a 1:1 block must
                                         // disable Send at once — the dialog
                                         // sits over the chat, and the user
@@ -988,12 +994,12 @@ fun ChatScreen(
                                             features.notify(
                                                 "report",
                                                 context.getString(R.string.chat_report),
-                                                context.getString(R.string.chat_reported, member.name)
+                                                context.getString(R.string.chat_reported, displayName)
                                             )
                                             reportedIdList = reportedIdList + member.id
                                         }
                                         memberActionError = false
-                                        memberNotice = "report:${member.name}"
+                                        memberNotice = "report:$displayName"
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (_: Exception) {

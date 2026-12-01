@@ -1,7 +1,6 @@
 package com.mashy.walkers.ui.screens
 
 import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -51,9 +51,6 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
-import com.mashy.walkers.data.StepSource
-import com.mashy.walkers.service.HealthConnectManager
-import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.StepRing
 import com.mashy.walkers.ui.SuccessText
@@ -74,7 +71,9 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     onStartWalk: () -> Unit,
-    onOpenBuddy: () -> Unit
+    onOpenBuddy: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenSteps: () -> Unit
 ) {
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -566,6 +565,20 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Steps detail entry (user tap only): the Samsung Health-style
+        // Steps screen. The ring above stays as-is; this button is the
+        // only new element on Home.
+        TextButton(onClick = onOpenSteps, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.steps_open_details),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Streak chip + explanation line — hidden until the streak loads,
         // so it never flashes a "0-day streak".
         streak?.let { current ->
@@ -749,22 +762,14 @@ fun HomeScreen(
                                 if (result.isSuccess) refresh()
                                 result
                             },
-                            // R9-3: suspend + Boolean — a setStepSource
-                            // DB failure used to be uncaught inside a bare
-                            // scope.launch (and the UI still showed
-                            // "connected"). Now it returns false so
-                            // finishHomeConnect shows "failed" instead.
-                            onConnectHealth = {
-                                try {
-                                    repository.setStepSource(StepSource.HEALTH)
-                                    refresh()
-                                    true
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    false
-                                }
-                            },
+                            // D17: Home no longer links Health Connect
+                            // itself (its old flow switched the step
+                            // source via setStepSource, now deleted).
+                            // The Connect button below opens Profile's
+                            // Health Connect section instead — linking
+                            // lives in one place only, and no source is
+                            // ever switched.
+                            onOpenProfile = onOpenProfile,
                             onLater = {
                                 setupDismissed = true
                                 homePrefs.edit()
@@ -888,7 +893,9 @@ private fun QuickSetupContent(
     healthConnected: Boolean,
     healthLastSync: Long,
     onAddContact: suspend (String, String) -> Result<Long>,
-    onConnectHealth: suspend () -> Boolean,
+    // D17: Home does not link Health Connect itself — tapping Connect
+    // opens Profile's Health Connect section (see the button below).
+    onOpenProfile: () -> Unit,
     onLater: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -898,114 +905,6 @@ private fun QuickSetupContent(
     var contactSuccess by remember { mutableStateOf("") }
     // R9-8: busy guard for the add-contact button (see below).
     var contactBusy by remember { mutableStateOf(false) }
-    var healthMessage by remember { mutableStateOf("") }
-    var healthBusy by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-
-    // Runs after the Steps permission is granted: import today's total and
-    // report exactly what happened, then mark Health Connect as the source
-    // (which refreshes the profile shown on this screen).
-    suspend fun finishHomeConnect() {
-        val result = HealthConnectManager.syncTodayDetailed(context, "Health Connect")
-        // H10: only switch the step source after a SUCCESSFUL sync.
-        // On failure the previous source is kept and the error is shown.
-        // R9-3: onConnectHealth returns false when the source switch
-        // itself fails — show "failed", never a false "connected".
-        healthMessage = when (result) {
-            is SyncResult.Added -> { if (onConnectHealth()) "connected" else "failed" }
-            SyncResult.NoNewSteps -> { if (onConnectHealth()) "connected" else "failed" }
-            // D4 (round 51): one status → one message, same as Onboarding
-            // and Profile — Unavailable is truly-unsupported (no button),
-            // NotInstalled offers Install, UpdateRequired offers Update.
-            SyncResult.Unavailable -> "unsupported"
-            SyncResult.NotInstalled -> "not_installed"
-            SyncResult.UpdateRequired -> "update_required"
-            SyncResult.Unreachable -> "unreachable"
-            SyncResult.NoPermission -> "denied"
-            SyncResult.Failed -> "failed"
-        }
-    }
-
-    // Health Connect permission sheet. The old button only set the step
-    // source and showed a success message — no permission, no sync.
-    val healthPermissionLauncher = rememberLauncherForActivityResult(
-        HealthConnectManager.permissionContract()
-    ) { granted ->
-        scope.launch {
-            healthBusy = true
-            try {
-                if (HealthConnectManager.hasStepsPermission(granted)) {
-                    finishHomeConnect()
-                } else {
-                    healthMessage = "denied"
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // R9-3: a throw from finishHomeConnect used to leave
-                // healthMessage blank with the spinner just stopping.
-                healthMessage = "failed"
-            } finally {
-                healthBusy = false
-            }
-        }
-    }
-
-    fun connectHealth() {
-        if (healthBusy) return
-        // R10-4: set the busy flag SYNCHRONOUSLY, before launching (same
-        // pattern as the other busy guards) — it was set inside the launch,
-        // so a double-tap before recomposition launched two connect flows.
-        healthBusy = true
-        scope.launch {
-            var handedOff = false
-            try {
-                // D4 (round 51): branch on the resolved providerState,
-                // never on the raw SDK status — see OnboardingScreen
-                // connectObApp for why the raw value cannot separate
-                // "not installed" from "installed but too old".
-                when (HealthConnectManager.providerState(context)) {
-                    HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
-                    HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
-                        healthMessage = "update_required"
-                        return@launch
-                    }
-                    HealthConnectManager.ProviderState.NOT_INSTALLED -> {
-                        healthMessage = "not_installed"
-                        return@launch
-                    }
-                    HealthConnectManager.ProviderState.UNSUPPORTED -> {
-                        healthMessage = "unsupported"
-                        return@launch
-                    }
-                }
-                // D4 (round 51, case (b)): probe, do not boolean-check —
-                // an unreachable provider shows "could not reach it"
-                // instead of launching a permission sheet that cannot open.
-                when (HealthConnectManager.permissionProbe(context)) {
-                    HealthConnectManager.PermissionProbe.Granted -> {
-                        finishHomeConnect()
-                        return@launch
-                    }
-                    HealthConnectManager.PermissionProbe.NotGranted -> { /* fall through to the sheet */ }
-                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
-                        healthMessage = "unreachable"
-                        return@launch
-                    }
-                }
-                healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
-                handedOff = true
-            } catch (e: CancellationException) {
-                // R10-4: never swallow cancellation — a cancelled connect
-                // was misreported as "failed".
-                throw e
-            } catch (_: Exception) {
-                healthMessage = "failed"
-            } finally {
-                if (!handedOff) healthBusy = false
-            }
-        }
-    }
 
     // Trusted-contact add form
     Text(
@@ -1126,57 +1025,15 @@ private fun QuickSetupContent(
     }
     Spacer(modifier = Modifier.height(8.dp))
     if (!healthConnected) {
+        // D17: linking lives in Profile only — this button opens
+        // Profile's Health Connect section; it never switches a source
+        // and never links from here.
         OutlinedButton(
-            enabled = !healthBusy,
-            onClick = { connectHealth() },
+            onClick = onOpenProfile,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(stringResource(R.string.setup_health_connect))
         }
-    }
-    when (healthMessage) {
-        "connected" -> SuccessText(stringResource(R.string.setup_hc_connected))
-        "denied" -> ErrorText(stringResource(R.string.setup_hc_denied))
-        "not_installed" -> {
-            // D4 (round 51): the provider app is missing — Install.
-            // (The old "unavailable" value mapped here too, so a truly
-            // unsupported phone was offered a dead-end Install button;
-            // that value no longer exists — see "unsupported" below.)
-            ErrorText(stringResource(R.string.setup_hc_unavailable))
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.setup_hc_install))
-            }
-        }
-        "unsupported" -> {
-            // D4 (round 51): this phone cannot run Health Connect — no
-            // button, no Play Store dead end. The Connect button above
-            // stays available as the retry if the phone changes.
-            ErrorText(stringResource(R.string.setup_hc_unsupported))
-        }
-        "unreachable" -> {
-            // D4 (round 51, case (b)): installed and current, but Mashy
-            // could not reach it. No Install/Update button — neither is
-            // honest. The Connect button above is the retry.
-            ErrorText(stringResource(R.string.setup_hc_unreachable))
-        }
-        "update_required" -> {
-            // D4 (round 50): installed but outdated — offer an Update,
-            // never an Install. Tapping Connect again re-checks the
-            // status (connectHealth reads providerState fresh each time).
-            ErrorText(stringResource(R.string.setup_hc_update_required))
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.setup_hc_update))
-            }
-        }
-        "failed" -> ErrorText(stringResource(R.string.setup_hc_failed))
     }
 
     Spacer(modifier = Modifier.height(12.dp))

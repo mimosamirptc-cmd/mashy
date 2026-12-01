@@ -41,7 +41,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.MutableFloatState
@@ -82,7 +81,6 @@ import com.mashy.walkers.data.InvalidBackupException
 import com.mashy.walkers.data.Levels
 import com.mashy.walkers.data.NoAutoBackupException
 import com.mashy.walkers.data.ProfileEntity
-import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.service.HealthConnectManager
@@ -112,10 +110,15 @@ import java.util.Locale
 
 private const val HISTORY_PAGE = 20
 
+// D13: the single Health Connect flow. Samsung Health syncs THROUGH
+// Health Connect, so there is no separate "Samsung Health" link —
+// every connect / sync / retry in Profile links as this value.
+private const val HEALTH_APP_KEY = "Health Connect"
+
 /**
  * Profile, in this order: header (avatar, level + progress from lifetime km),
  * badges grid, walk history (paginated, delete with confirm sheet),
- * settings (language, goal presets + slider, weight), Step source,
+ * settings (language, goal presets + slider + goals (D19), weight), Step source,
  * trusted contacts, notification preferences, block list,
  * backup (export / import / undo), app version.
  */
@@ -555,34 +558,32 @@ fun ProfileScreen(navController: NavController) {
         }
     }
 
-    // ---- step source -------------------------------------------------------------
+    // ---- step source (D13/D14/D16/D17) -----------------------------------------
+    // Built-in is ALWAYS ON and can never be turned off: it is the
+    // foundation, not a choice. Health Connect and Manual are additional
+    // options ON TOP of it, never replacements that switch it off — so
+    // there are no step-source chips/radios anywhere in Profile, and no
+    // setStepSource call: the link state (healthConnected / healthApp)
+    // is written by the Health Connect sync itself.
+    // There is exactly ONE Health Connect flow (D13): Samsung Health
+    // and Health Connect are not two options — Samsung Health syncs
+    // THROUGH Health Connect, so the merged section below is labelled
+    // "Samsung Health (Health Connect)" and always links as
+    // HEALTH_APP_KEY. A stored healthApp of "Samsung Health" from an
+    // older build is normalised to it on the next sync.
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    // Sticky "failed" from a blocked replace-confirm (L-23): the
-    // replace sheet sets syncStatus = "failed" while a sync is in
-    // flight, and the in-flight sync's own completion must not
-    // overwrite it — the failed replace stays until the user retries
-    // (connectApp / syncNow clear this on entry) or dismisses it
-    // (disconnect clears it). Plain remember like syncStatus itself.
-    var replaceFailedSticky by rememberSaveable { mutableStateOf(false) }
-    var sourceStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    // Synchronous guard for the step-source chips (item 15): the
-    // enabled flag alone does not stop a rapid second tap landing
-    // before recomposition, and the switch status must be derived
-    // from the fresh post-write row, not the composition snapshot.
-    var sourceBusy by remember { mutableStateOf(false) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
     var disconnectStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    // App key of the last link attempt, so error states can offer a retry.
+    // Set on the last link attempt, so error states can offer a retry.
+    // Always HEALTH_APP_KEY now: there is only one flow to retry.
     var lastAttemptKey by remember { mutableStateOf<String?>(null) }
-    // App key the user asked to connect while another app is already linked.
-    var pendingReplaceApp by remember { mutableStateOf<String?>(null) }
-    // Samsung Health + Health Connect only: a card for a nameless "Other"
-    // app is a dead end (M4).
-    val healthApps = listOf(
-        R.string.prof_app_samsung to "Samsung Health",
-        R.string.prof_app_health_connect to "Health Connect"
-    )
+    // D11: true while Mashy is left for an external app (Samsung
+    // Health, the Play Store, the Health Connect permission sheet).
+    // ON_RESUME re-probes + re-syncs only when it is still set — the
+    // permission-sheet callback clears it first, so a return from the
+    // sheet never double-syncs. Plain remember: transient by nature.
+    var leftForExternalApp by remember { mutableStateOf(false) }
     // Manual-entry state (H1). Drafts are rememberSaveable (round 10):
     // a language switch recreates the activity and remounts this
     // screen — plain remember drafts were silently discarded, like
@@ -599,13 +600,14 @@ fun ProfileScreen(navController: NavController) {
     var manualBusy by remember { mutableStateOf(false) }
 
     // Runs after the Steps permission is granted: import today's total
-    // FIRST and report exactly what happened. The source only switches to
-    // Health Connect after a successful sync (Added or NoNewSteps); on
-    // failure the previous source stays untouched (H5).
-    suspend fun finishConnect(appKey: String) {
+    // FIRST and report exactly what happened. The link itself
+    // (healthConnected / healthApp / last sync) is written by
+    // syncTodayDetailed — there is no step-source switch any more
+    // (D17: Built-in is always on; Health Connect adds on top of it).
+    suspend fun finishConnect() {
         syncBusy = true
         try {
-            val result = HealthConnectManager.syncTodayDetailed(context, appKey)
+            val result = HealthConnectManager.syncTodayDetailed(context, HEALTH_APP_KEY)
             // D4 (round 51): one status → one message, same as the
             // connect path and Home — Unavailable is truly-unsupported
             // (no button), NotInstalled offers Install, UpdateRequired
@@ -622,16 +624,11 @@ fun ProfileScreen(navController: NavController) {
                 SyncResult.NoPermission -> "denied"
                 SyncResult.Failed -> "failed"
             }
-            // L-23: do not overwrite a blocked replace-confirm's
-            // sticky "failed" with this in-flight sync's own outcome.
-            if (!replaceFailedSticky) syncStatus = outcome
-            if (result is SyncResult.Added || result == SyncResult.NoNewSteps) {
-                repository.setStepSource(StepSource.HEALTH, appKey)
-            }
+            syncStatus = outcome
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (!replaceFailedSticky) syncStatus = "failed"
+            syncStatus = "failed"
         } finally {
             syncBusy = false
         }
@@ -643,31 +640,29 @@ fun ProfileScreen(navController: NavController) {
     val healthPermissionLauncher = rememberLauncherForActivityResult(
         HealthConnectManager.permissionContract()
     ) { granted ->
-        val attemptKey = lastAttemptKey
-        if (attemptKey == null) {
+        // D11: the sheet's own callback finishes the link, so it clears
+        // the external-app flag — the ON_RESUME re-sync below must not
+        // run a second sync over this result.
+        leftForExternalApp = false
+        if (lastAttemptKey == null) {
             syncBusy = false
             return@rememberLauncherForActivityResult
         }
         if (HealthConnectManager.hasStepsPermission(granted)) {
-            scope.launch { finishConnect(attemptKey) }
+            scope.launch { finishConnect() }
         } else {
             syncBusy = false
-            // L-23: the in-flight attempt's denial must not overwrite
-            // a blocked replace-confirm's sticky "failed".
-            if (!replaceFailedSticky) syncStatus = "denied"
+            syncStatus = "denied"
         }
     }
 
-    fun connectApp(appKey: String) {
+    fun connectApp() {
         // Synchronous busy guard: syncBusy is set synchronously below
         // but never CHECKED — a second tap before recomposition
         // launched a second permission-launcher call. (finishConnect
         // manages syncBusy itself once the launcher hands off.)
         if (syncBusy) return
-        // L-23: a fresh connect is a retry — its own outcome may
-        // replace a blocked replace-confirm's sticky "failed".
-        replaceFailedSticky = false
-        lastAttemptKey = appKey
+        lastAttemptKey = HEALTH_APP_KEY
         syncBusy = true
         scope.launch {
             var handedOff = false
@@ -679,15 +674,15 @@ fun ProfileScreen(navController: NavController) {
                 when (HealthConnectManager.providerState(context)) {
                     HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
                     HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_update_required"
+                        syncStatus = "hc_update_required"
                         return@launch
                     }
                     HealthConnectManager.ProviderState.NOT_INSTALLED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_not_installed"
+                        syncStatus = "hc_not_installed"
                         return@launch
                     }
                     HealthConnectManager.ProviderState.UNSUPPORTED -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_unsupported"
+                        syncStatus = "hc_unsupported"
                         return@launch
                     }
                 }
@@ -696,23 +691,30 @@ fun ProfileScreen(navController: NavController) {
                 // instead of launching a permission sheet that cannot open.
                 when (HealthConnectManager.permissionProbe(context)) {
                     HealthConnectManager.PermissionProbe.Granted -> {
-                        finishConnect(appKey)
+                        finishConnect()
                         return@launch
                     }
                     HealthConnectManager.PermissionProbe.NotGranted -> { /* fall through to the sheet */ }
                     HealthConnectManager.PermissionProbe.ProviderBroken -> {
-                        if (!replaceFailedSticky) syncStatus = "hc_unreachable"
+                        syncStatus = "hc_unreachable"
                         return@launch
                     }
                 }
                 // No permission yet: ask the user through Health Connect.
                 // The launcher callback above finishes the link.
+                // D11: leaving Mashy for the sheet — the return
+                // re-sync below must not double-sync over the callback.
+                leftForExternalApp = true
                 healthPermissionLauncher.launch(HealthConnectManager.requiredPermissions())
                 handedOff = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (!replaceFailedSticky) syncStatus = "failed"
+                syncStatus = "failed"
+                // The permission sheet never launched: clear the flag so
+                // the next unrelated ON_RESUME does not fire a spurious
+                // refreshAfterExternalReturn().
+                leftForExternalApp = false
             } finally {
                 // finishConnect manages syncBusy itself; the launcher callback
                 // resolves it after the user answers the permission sheet.
@@ -727,23 +729,31 @@ fun ProfileScreen(navController: NavController) {
         // launched a second syncTodayDetailed whose "No new steps"
         // could overwrite the first run's "Added: N".
         if (syncBusy) return
-        // L-23: a fresh Sync Now is a retry — its own outcome may
-        // replace a blocked replace-confirm's sticky "failed".
-        replaceFailedSticky = false
-        // Only the STORED linked app is ever synced; if nothing is linked,
+        // Only the STORED link is ever synced; if nothing is linked,
         // say so instead of syncing under an invented label (M7).
-        val app = profile?.healthApp
-        if (app == null || profile?.healthConnected != true) {
+        if (profile?.healthConnected != true) {
             syncStatus = "no_linked_app"
             return
         }
-        // The stored app is the retry target too, so a later failure
+        // The single flow is the retry target too, so a later failure
         // offers Retry on it (D4-4: lastAttemptKey is set here, not only
         // on a denied pre-check, so the Retry button always has a target).
-        lastAttemptKey = app
+        lastAttemptKey = HEALTH_APP_KEY
         syncBusy = true
         scope.launch {
             try {
+                // Major 2 (D18): never sync mid-walk. A live walk's steps
+                // live only in the session row until Finish banks them,
+                // so importing now would bank them here and again on
+                // Finish (6,000 + 6,000 = 12,000). Skip with the existing
+                // "none" status (no new string): nothing was added, and
+                // a sync after Finish imports the delta. No lock is held
+                // here, so getLiveSession() cannot deadlock; syncTodayDetailed
+                // guards the same way as the backstop.
+                if (repository.getLiveSession() != null) {
+                    syncStatus = "none"
+                    return@launch
+                }
                 // D4 (round 51): no hasStepsPermission pre-check here —
                 // it ran BEFORE the SDK-status check, so a provider
                 // uninstalled after linking reported "denied" instead of
@@ -751,7 +761,7 @@ fun ProfileScreen(navController: NavController) {
                 // state first and the (revoked) permission second, and
                 // reports each honestly; a revoked permission still lands
                 // on "denied" below.
-                val outcome = when (val result = HealthConnectManager.syncTodayDetailed(context, app)) {
+                val outcome = when (val result = HealthConnectManager.syncTodayDetailed(context, HEALTH_APP_KEY)) {
                     is SyncResult.Added -> "added:${result.steps}"
                     SyncResult.NoNewSteps -> "none"
                     SyncResult.Unavailable -> "hc_unsupported"
@@ -761,21 +771,88 @@ fun ProfileScreen(navController: NavController) {
                     SyncResult.NoPermission -> "denied"
                     SyncResult.Failed -> "failed"
                 }
-                // L-23: do not overwrite a blocked replace-confirm's
-                // sticky "failed" (set while this sync was in flight)
-                // with this sync's own outcome.
-                if (!replaceFailedSticky) syncStatus = outcome
+                syncStatus = outcome
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (!replaceFailedSticky) syncStatus = "failed"
+                syncStatus = "failed"
             } finally {
                 syncBusy = false
             }
         }
     }
 
+    // D11: verifiable re-sync on return. The user leaves Mashy for
+    // Samsung Health (to enable step sharing in Settings → Health
+    // Connect) or the Play Store (to install / update Health Connect)
+    // and comes back — the link result must be visible on return, not
+    // silent. Re-probes providerState + permission, then syncs if
+    // linked or finishes the link if permission is now granted; every
+    // branch reports through syncStatus. Never auto-relaunches the
+    // permission sheet: coming back without granting is reported as
+    // "denied" and the Connect button is the retry.
+    fun refreshAfterExternalReturn() {
+        if (syncBusy) return
+        scope.launch {
+            try {
+                when (HealthConnectManager.providerState(context)) {
+                    HealthConnectManager.ProviderState.AVAILABLE -> { /* proceed */ }
+                    HealthConnectManager.ProviderState.UPDATE_REQUIRED -> {
+                        syncStatus = "hc_update_required"
+                        return@launch
+                    }
+                    HealthConnectManager.ProviderState.NOT_INSTALLED -> {
+                        syncStatus = "hc_not_installed"
+                        return@launch
+                    }
+                    HealthConnectManager.ProviderState.UNSUPPORTED -> {
+                        syncStatus = "hc_unsupported"
+                        return@launch
+                    }
+                }
+                when (HealthConnectManager.permissionProbe(context)) {
+                    HealthConnectManager.PermissionProbe.Granted -> {
+                        if (profile?.healthConnected == true) syncNow()
+                        else finishConnect()
+                    }
+                    HealthConnectManager.PermissionProbe.NotGranted -> {
+                        syncStatus = "denied"
+                    }
+                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
+                        syncStatus = "hc_unreachable"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                syncStatus = "failed"
+            }
+        }
+    }
+
+    // D11: ON_RESUME re-sync, guarded by leftForExternalApp. The
+    // 300 ms grace lets the permission-sheet callback — which clears
+    // the flag and finishes the link itself — land first, so a return
+    // from the sheet never double-syncs and overwrites its own
+    // "Added: N" with a second sync's "no new steps".
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (leftForExternalApp) {
+            scope.launch {
+                delay(300)
+                if (!leftForExternalApp) return@launch
+                leftForExternalApp = false
+                refreshAfterExternalReturn()
+            }
+        }
+    }
+
     fun openSamsungHealth() {
+        // D11: leaving Mashy for Samsung Health — the return re-sync
+        // above re-probes and reports the link result. Samsung Health
+        // has NO direct link API: the only bridge is Samsung Health →
+        // Health Connect → Mashy, so opening the app only lets the user
+        // enable step sharing in Settings → Health Connect.
+        leftForExternalApp = true
         try {
             val launch = context.packageManager
                 .getLaunchIntentForPackage("com.sec.android.app.shealth")
@@ -798,9 +875,11 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
         } catch (_: Exception) {
-            // L-23 guard, like the sync paths above: do not overwrite a
-            // blocked replace-confirm's sticky "failed".
-            if (!replaceFailedSticky) syncStatus = "failed"
+            syncStatus = "failed"
+            // Samsung Health never opened: clear the flag so the next
+            // unrelated ON_RESUME does not fire a spurious
+            // refreshAfterExternalReturn().
+            leftForExternalApp = false
         }
     }
 
@@ -1094,7 +1173,13 @@ fun ProfileScreen(navController: NavController) {
                 onClick = { loadHistory(reset = false) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.common_load_more))
+                // D12: one line, no wrap, Ellipsis.
+                Text(
+                    stringResource(R.string.common_load_more),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         // Full History and Report screens exist but had no entry point
@@ -1105,13 +1190,25 @@ fun ProfileScreen(navController: NavController) {
                 onClick = { navController.navigate(Routes.HISTORY) },
                 modifier = Modifier.weight(1f)
             ) {
-                Text(stringResource(R.string.prof_view_history))
+                // D12: each label shares a half-width button — one
+                // line, no wrap, Ellipsis.
+                Text(
+                    stringResource(R.string.prof_view_history),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             OutlinedButton(
                 onClick = { navController.navigate(Routes.report("week")) },
                 modifier = Modifier.weight(1f)
             ) {
-                Text(stringResource(R.string.prof_view_reports))
+                Text(
+                    stringResource(R.string.prof_view_reports),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -1319,6 +1416,179 @@ fun ProfileScreen(navController: NavController) {
             steps = 16,
             modifier = Modifier.fillMaxWidth()
         )
+        // ---- D19: goals -------------------------------------------------------
+        // The old challenge presets (weekly 56,000 / monthly 20 days)
+        // live here now as GOALS, not as challenges the user never
+        // joined. Daily is the user's own goal setting (goalState,
+        // live — change the presets/slider above and this row follows);
+        // weekly is that goal x 7; monthly goal days has NO stored
+        // setting in ProfileEntity, so 20 is the example value (the
+        // middle of the old 15/20/25 presets and the old seed value)
+        // — the note above says so, honestly. Each goal row carries
+        // the badge tied to it, reusing the badge grid's own data and
+        // rendering (Levels.badgesFor / allFixedBadges, same resId +
+        // qty plural path as the grid above, no new badge art): the
+        // highest badge of that kind earned so far, or the next one to
+        // unlock, shown with prof_locked. Streak badges track hitting
+        // the daily goal day after day; km badges track the weekly
+        // distance; walks badges track finishing walks across the
+        // month. D12: every label row here is shrink-to-fit
+        // (maxLines = 1, softWrap = false, Ellipsis), never wrapped
+        // into a narrow column.
+        val weeklyGoal = goalState * 7
+        val monthlyGoalDays = 20
+        // Badge name through the grid's own R16 path (plurals for
+        // streak/walks badges, plain string for the km badge).
+        val goalBadgeName: @Composable (Levels.Badge) -> String = { badge ->
+            if (badge.nameResId != 0) {
+                if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
+                else stringResource(badge.nameResId, badge.arg)
+            } else badge.name
+        }
+        // Highest earned badge of this kind, or the next one to unlock.
+        fun goalBadge(prefix: String): Pair<Levels.Badge, Boolean> {
+            val topEarned = earnedBadges.filter { it.id.startsWith(prefix) }.lastOrNull()
+            if (topEarned != null) return topEarned to true
+            val next = allBadges.firstOrNull { it.id.startsWith(prefix) && it.id !in earnedIds }
+            return (next ?: allBadges.first { it.id.startsWith(prefix) }) to false
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.prof_goal_title),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = stringResource(R.string.prof_goal_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        // Daily goal (the user's own setting) + its streak badge.
+        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.prof_goal_daily),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.common_steps_fmt,
+                            goalState,
+                            formatNum(goalState.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val (dailyBadge, dailyBadgeEarned) = goalBadge("streak-")
+                Text(
+                    text = goalBadgeName(dailyBadge) +
+                        if (dailyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (dailyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        // Weekly goal (daily goal x 7) + its distance badge.
+        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.prof_goal_weekly),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.ch_preset_weekly_fmt,
+                            weeklyGoal,
+                            formatNum(weeklyGoal.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val (weeklyBadge, weeklyBadgeEarned) = goalBadge("km-")
+                Text(
+                    text = goalBadgeName(weeklyBadge) +
+                        if (weeklyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (weeklyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        // Monthly goal days (example: 20) + its walks badge.
+        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.prof_goal_monthly),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.ch_preset_monthly_fmt,
+                            monthlyGoalDays,
+                            formatNum(monthlyGoalDays.toLong(), arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val (monthlyBadge, monthlyBadgeEarned) = goalBadge("walks-")
+                Text(
+                    text = goalBadgeName(monthlyBadge) +
+                        if (monthlyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (monthlyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = weightText,
@@ -1455,314 +1725,259 @@ fun ProfileScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
             }
         }
-        // Round 27: mirror the round-24 import clamp verbatim — an
-        // unknown stored stepSource left no step-source chip selected;
-        // fall back to BUILTIN (null also falls back, as before).
-        val source = runCatching {
-            StepSource.valueOf(profile?.stepSource ?: StepSource.BUILTIN.name)
-        }.getOrDefault(StepSource.BUILTIN).name
-        for ((labelRes, noteRes, value) in listOf(
-            Triple(
-                R.string.prof_source_builtin,
-                R.string.prof_source_builtin_note,
-                StepSource.BUILTIN.name
-            ),
-            Triple(
-                R.string.prof_source_health,
-                R.string.prof_source_health_note,
-                StepSource.HEALTH.name
-            ),
-            Triple(
-                R.string.prof_source_manual,
-                R.string.prof_source_manual_note,
-                StepSource.MANUAL.name
-            )
-        )) {
-            FilterChip(
-                selected = source == value,
-                enabled = !sourceBusy,
-                onClick = {
-                    // Synchronous busy guard: the enabled flag alone
-                    // does not stop a second tap landing before
-                    // recomposition — two concurrent setStepSource
-                    // calls would each report from the composition-time
-                    // snapshot, so the losing tap's text could claim
-                    // the wrong switch.
-                    if (sourceBusy) return@FilterChip
-                    if (value == StepSource.HEALTH.name) {
-                        // Health needs an app + a sync; the app cards below
-                        // do it. The tap is never a silent no-op (M1).
-                        sourceStatus = if (profile?.healthConnected == true) {
-                            "health_linked"
-                        } else {
-                            "health_hint"
-                        }
-                    } else {
-                        sourceBusy = true
-                        scope.launch {
-                            try {
-                                repository.setStepSource(StepSource.valueOf(value))
-                                // Derive the status from the FRESH
-                                // post-write row, not the composition-time
-                                // source/profile snapshots: the link-kept
-                                // suffix must describe the state after
-                                // THIS switch, not the state when the
-                                // chip was composed.
-                                val fresh = repository.getProfile()
-                                sourceStatus = if (fresh.healthConnected) {
-                                    "switched_link_kept:$value"
-                                } else {
-                                    "switched:$value"
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                sourceStatus = "error"
-                            } finally {
-                                sourceBusy = false
-                            }
-                        }
-                    }
-                },
-                label = { Text(stringResource(labelRes)) }
+        // D17: Built-in is ALWAYS ON and can never be turned off — it
+        // is the foundation, not a choice, so it is shown as a
+        // non-toggleable row, never a chip/radio/toggle. Health Connect
+        // (merged section below) and Manual (fallback below) add steps
+        // ON TOP of it; they never replace it or switch it off.
+        // D12: the label shares its row with the "Always on" badge, so
+        // both shrink to one line (maxLines=1, softWrap=false,
+        // Ellipsis) instead of wrapping/breaking apart.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(R.string.prof_source_builtin),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                stringResource(noteRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                stringResource(R.string.prof_source_always_on),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(8.dp))
         }
-        sourceStatus?.let { status ->
-            // Unknown / empty status renders nothing at all (no Spacer,
-            // no empty Text): the old else -> "" still emitted both.
-            val sourceText = when {
-                    status == "health_hint" -> stringResource(R.string.prof_health_chip_hint)
-                    status == "health_linked" -> stringResource(R.string.prof_health_chip_linked)
-                    status == "error" -> stringResource(R.string.dt2_prof_save_error)
-                    status.startsWith("switched_link_kept:") -> stringResource(
-                        R.string.prof_source_switched_fmt,
-                        stringResource(
-                            if (status.removePrefix("switched_link_kept:") == StepSource.MANUAL.name) {
-                                R.string.prof_source_manual
-                            } else {
-                                R.string.prof_source_builtin
-                            }
-                        )
-                    ) + " " + stringResource(R.string.prof_source_link_kept)
-                    status.startsWith("switched:") -> stringResource(
-                        R.string.prof_source_switched_fmt,
-                        stringResource(
-                            if (status.removePrefix("switched:") == StepSource.MANUAL.name) {
-                                R.string.prof_source_manual
-                            } else {
-                                R.string.prof_source_builtin
-                            }
-                        )
-                    )
-                    else -> null
+        Text(
+            stringResource(R.string.prof_source_builtin_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(16.dp))
+        // Manual entry (H1/D16): date + steps, wired to addManualSteps().
+        // Always shown — it is the fallback for when the built-in
+        // sensor does not count steps, not a source that replaces
+        // Built-in (D17: Built-in stays on; Manual adds on top).
+        Text(
+            stringResource(R.string.prof_manual_title),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Text(
+            stringResource(R.string.prof_source_manual_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = manualDate,
+            onValueChange = {
+                // A4-1: same door filter as the steps field below —
+                // Devanagari digits are not normalisable (see
+                // isNormalisableDigit), so reject them — and anything
+                // but the '-' separator — at input instead of
+                // surfacing the generic manual error at parse.
+                manualDate = it.filter { c -> isNormalisableDigit(c) || c == '-' }
+                manualStatus = null
+            },
+            label = { Text(stringResource(R.string.prof_manual_date)) },
+            placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                showDatePicker(context, normaliseDigits(manualDate.trim())) {
+                    manualDate = it
+                    manualStatus = null
                 }
-            if (sourceText != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    sourceText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (status == "error") MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+        ) {
+            Text(stringResource(R.string.prof_manual_pick_date))
         }
-        // Manual entry (H1): date + steps, wired to addManualSteps().
-        if (source == StepSource.MANUAL.name) {
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = manualStepsText,
+            onValueChange = {
+                manualStepsText = it.filter { c -> isNormalisableDigit(c) }
+                manualStatus = null
+            },
+            label = { Text(stringResource(R.string.prof_manual_steps)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            enabled = !manualBusy,
+            onClick = {
+                // Synchronous guard: the enabled flag alone does not
+                // stop a second tap landing before recomposition.
+                if (manualBusy) return@Button
+                val steps = normaliseDigits(manualStepsText).toIntOrNull()
+                // LOW-3 (round 24): strict parse — Dates.parse is
+                // SMART and silently resolves "2026-02-30" to
+                // 2026-02-28, crediting the steps to a different
+                // date than typed. parseStrictIsoDate returns null
+                // for an impossible date, so the existing check
+                // below reports manualStatus = "error".
+                // Arabic-Indic digits in the date field normalise
+                // just like steps/weight (previously only those did).
+                val parsed = parseStrictIsoDate(normaliseDigits(manualDate.trim()))
+                // 0 steps is not a successful entry: it used to report
+                // "added" while adding nothing.
+                if (steps == null || steps <= 0 || parsed == null ||
+                    parsed.isAfter(Dates.todayLocalDate())
+                ) {
+                    manualStatus = "error"
+                } else {
+                    manualBusy = true
+                    scope.launch {
+                        try {
+                            repository.addManualSteps(Dates.format(parsed), steps)
+                            manualStatus = "added:$steps:${Dates.format(parsed)}"
+                            manualStepsText = ""
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            manualStatus = "error"
+                        } finally {
+                            manualBusy = false
+                        }
+                    }
+                }
+            }
+        ) {
+            Text(stringResource(R.string.prof_manual_add))
+        }
+        manualStatus?.let {
+            Spacer(Modifier.height(4.dp))
             Text(
-                stringResource(R.string.prof_manual_title),
-                style = MaterialTheme.typography.labelLarge
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = manualDate,
-                onValueChange = {
-                    // A4-1: same door filter as the steps field below —
-                    // Devanagari digits are not normalisable (see
-                    // isNormalisableDigit), so reject them — and anything
-                    // but the '-' separator — at input instead of
-                    // surfacing the generic manual error at parse.
-                    manualDate = it.filter { c -> isNormalisableDigit(c) || c == '-' }
-                    manualStatus = null
-                },
-                label = { Text(stringResource(R.string.prof_manual_date)) },
-                placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = {
-                    showDatePicker(context, normaliseDigits(manualDate.trim())) {
-                        manualDate = it
-                        manualStatus = null
+                when {
+                    it.startsWith("added:") -> {
+                        val parts = it.removePrefix("added:").split(":")
+                        // R15 sweep: plurals — the added-steps
+                        // count governs.
+                        val addedSteps =
+                            parts.getOrNull(0)?.toIntOrNull() ?: 0
+                        pluralStringResource(
+                            R.plurals.prof_manual_added_fmt,
+                            addedSteps,
+                            formatNum(addedSteps, arabic),
+                            formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
+                        )
                     }
-                }
-            ) {
-                Text(stringResource(R.string.prof_manual_pick_date))
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = manualStepsText,
-                onValueChange = {
-                    manualStepsText = it.filter { c -> isNormalisableDigit(c) }
-                    manualStatus = null
+                    else -> stringResource(R.string.prof_manual_error)
                 },
-                label = { Text(stringResource(R.string.prof_manual_steps)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
+                color = if (it == "error") MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface
             )
-            Spacer(Modifier.height(8.dp))
-            Button(
-                enabled = !manualBusy,
-                onClick = {
-                    // Synchronous guard: the enabled flag alone does not
-                    // stop a second tap landing before recomposition.
-                    if (manualBusy) return@Button
-                    val steps = normaliseDigits(manualStepsText).toIntOrNull()
-                    // LOW-3 (round 24): strict parse — Dates.parse is
-                    // SMART and silently resolves "2026-02-30" to
-                    // 2026-02-28, crediting the steps to a different
-                    // date than typed. parseStrictIsoDate returns null
-                    // for an impossible date, so the existing check
-                    // below reports manualStatus = "error".
-                    // Arabic-Indic digits in the date field normalise
-                    // just like steps/weight (previously only those did).
-                    val parsed = parseStrictIsoDate(normaliseDigits(manualDate.trim()))
-                    // 0 steps is not a successful entry: it used to report
-                    // "added" while adding nothing.
-                    if (steps == null || steps <= 0 || parsed == null ||
-                        parsed.isAfter(Dates.todayLocalDate())
-                    ) {
-                        manualStatus = "error"
-                    } else {
-                        manualBusy = true
-                        scope.launch {
-                            try {
-                                repository.addManualSteps(Dates.format(parsed), steps)
-                                manualStatus = "added:$steps:${Dates.format(parsed)}"
-                                manualStepsText = ""
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                manualStatus = "error"
-                            } finally {
-                                manualBusy = false
-                            }
-                        }
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.prof_manual_add))
-            }
-            manualStatus?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    when {
-                        it.startsWith("added:") -> {
-                            val parts = it.removePrefix("added:").split(":")
-                            // R15 sweep: plurals — the added-steps
-                            // count governs.
-                            val addedSteps =
-                                parts.getOrNull(0)?.toIntOrNull() ?: 0
-                            pluralStringResource(
-                                R.plurals.prof_manual_added_fmt,
-                                addedSteps,
-                                formatNum(addedSteps, arabic),
-                                formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
-                            )
-                        }
-                        else -> stringResource(R.string.prof_manual_error)
-                    },
-                    color = if (it == "error") MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Spacer(Modifier.height(8.dp))
         }
+        Spacer(Modifier.height(8.dp))
+        // D13/D14: ONE merged Health Connect option — Samsung Health
+        // and Health Connect are not two options (picking one must not
+        // cancel the other; it is the same thing). The section is
+        // labelled "Samsung Health (Health Connect)" with a clarifying
+        // sub-line, and holds the Connect flow, the sync status, and
+        // the "Open Samsung Health" helper (which only opens the app so
+        // the user can enable step sharing in Settings → Health
+        // Connect — Samsung Health has no direct link API, D11).
+        // The ONLY "Connected" shown anywhere is the Health Connect
+        // link state + last sync below: the old per-card Samsung
+        // "Connected" badge was unverifiable and is gone.
+        // D12: the label gets its own full-width line — it never shares
+        // a row with the Connect button again (that squeeze broke it
+        // word-by-word, D12). Buttons sit in a FlowRow and wrap instead
+        // of squeezing each other; every button label is one line,
+        // no-wrap, Ellipsis.
+        Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.prof_health_app),
             style = MaterialTheme.typography.labelLarge
         )
         Spacer(Modifier.height(8.dp))
-        for ((appRes, appKey) in healthApps) {
-            val appLabel = stringResource(appRes)
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(appLabel, modifier = Modifier.weight(1f))
-                        if (profile?.healthApp == appKey && profile?.healthConnected == true) {
-                            Text(
-                                stringResource(R.string.prof_connected_short),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Button(
-                                enabled = !syncBusy,
-                                onClick = {
-                                    // Another app already linked: confirm
-                                    // before replacing the link (M6).
-                                    if (profile?.healthConnected == true) {
-                                        pendingReplaceApp = appKey
-                                    } else {
-                                        connectApp(appKey)
-                                    }
-                                }
-                            ) {
-                                Text(stringResource(R.string.prof_connect_app_fmt, appLabel))
-                            }
-                        }
-                    }
-                    // Samsung Health shares steps through Health Connect:
-                    // the switch lives inside Samsung Health, and the card
-                    // itself opens the app (M5).
-                    if (appKey == "Samsung Health") {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.prof_hc_samsung_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { openSamsungHealth() }) {
-                            Text(stringResource(R.string.prof_samsung_open))
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        if (profile?.healthConnected == true) {
-            val lastSync = profile?.healthLastSync ?: 0L
-            Text(
-                stringResource(
-                    R.string.prof_connected_fmt,
-                    if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(
+                    stringResource(R.string.prof_hc_merged_label),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !syncBusy, onClick = { syncNow() }) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_hc_merged_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.prof_hc_samsung_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                if (profile?.healthConnected == true) {
+                    val lastSync = profile?.healthLastSync ?: 0L
                     Text(
-                        if (syncBusy) stringResource(R.string.prof_syncing)
-                        else stringResource(R.string.prof_sync_now)
+                        stringResource(
+                            R.string.prof_connected_fmt,
+                            if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
+                        )
                     )
-                }
-                OutlinedButton(
-                    onClick = { showDisconnectConfirm = true }
-                ) {
-                    Text(stringResource(R.string.prof_disconnect))
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !syncBusy, onClick = { syncNow() }) {
+                            Text(
+                                if (syncBusy) stringResource(R.string.prof_syncing)
+                                else stringResource(R.string.prof_sync_now),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(onClick = { showDisconnectConfirm = true }) {
+                            Text(
+                                stringResource(R.string.prof_disconnect),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(onClick = { openSamsungHealth() }) {
+                            Text(
+                                stringResource(R.string.prof_samsung_open),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !syncBusy, onClick = { connectApp() }) {
+                            Text(
+                                stringResource(R.string.prof_connect_short),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(onClick = { openSamsungHealth() }) {
+                            Text(
+                                stringResource(R.string.prof_samsung_open),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1836,7 +2051,16 @@ fun ProfileScreen(navController: NavController) {
                     // Install, an outdated provider always offers Update,
                     // so no stale flag can ever hide the button.
                     Button(
-                        onClick = { HealthConnectManager.openHealthConnectInPlayStore(context) }
+                        // D11: leaving Mashy for the Play Store — the
+                        // return re-sync re-probes and reports the link
+                        // result.
+                        onClick = {
+                            // The flag is set only if the Play Store (or
+                            // fallback browser) actually opened — a failed
+                            // launch must not arm the ON_RESUME re-sync.
+                            leftForExternalApp =
+                                HealthConnectManager.openHealthConnectInPlayStore(context)
+                        }
                     ) {
                         Text(
                             stringResource(
@@ -1850,7 +2074,7 @@ fun ProfileScreen(navController: NavController) {
                     }
                     OutlinedButton(
                         enabled = lastAttemptKey != null && !syncBusy,
-                        onClick = { lastAttemptKey?.let { connectApp(it) } }
+                        onClick = { connectApp() }
                     ) {
                         Text(
                             stringResource(R.string.common_retry),
@@ -1864,9 +2088,16 @@ fun ProfileScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     enabled = lastAttemptKey != null && !syncBusy,
-                    onClick = { lastAttemptKey?.let { connectApp(it) } }
+                    onClick = { connectApp() }
                 ) {
-                    Text(stringResource(R.string.common_retry))
+                    // D12: one line, no wrap, Ellipsis — like the
+                    // Install/Retry pair above.
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -1893,11 +2124,22 @@ fun ProfileScreen(navController: NavController) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(contact.name)
+                    // D12: name/phone share the row with the Delete
+                    // button — one line each, no wrap, Ellipsis, so a
+                    // long name can never squeeze into a narrow column.
+                    Text(
+                        contact.name,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         contact.phone,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 OutlinedButton(onClick = { deleteContact = contact }) {
@@ -1990,9 +2232,14 @@ fun ProfileScreen(navController: NavController) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // D12: the label shares the row with the Switch — one
+            // line, no wrap, Ellipsis instead of wrapping/breaking apart.
             Text(
                 stringResource(R.string.prof_mute_requests),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Switch(
                 checked = profile?.muteRequestNotifications == true,
@@ -2047,7 +2294,15 @@ fun ProfileScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(blockedName, modifier = Modifier.weight(1f))
+                // D12: the name shares the row with the Unblock
+                // button — one line, no wrap, Ellipsis.
+                Text(
+                    blockedName,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
                 OutlinedButton(
                     onClick = {
                         scope.launch {
@@ -2135,15 +2390,26 @@ fun ProfileScreen(navController: NavController) {
                     }
                 }
             ) {
+                // D12: button labels are one line, no wrap, Ellipsis.
                 if (backupBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .size(18.dp)
                             .padding(end = 8.dp)
                     )
-                    Text(stringResource(R.string.prof_exporting))
+                    Text(
+                        stringResource(R.string.prof_exporting),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 } else {
-                    Text(stringResource(R.string.prof_export))
+                    Text(
+                        stringResource(R.string.prof_export),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             OutlinedButton(
@@ -2159,15 +2425,26 @@ fun ProfileScreen(navController: NavController) {
                 // button is disabled but must still show busy feedback
                 // (spinner + importing label), like the importBusy state
                 // — not a plain "Import" that looks like a dead tap.
+                // D12: button labels are one line, no wrap, Ellipsis.
                 if (importBusy || importReading) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .size(18.dp)
                             .padding(end = 8.dp)
                     )
-                    Text(stringResource(R.string.prof_importing))
+                    Text(
+                        stringResource(R.string.prof_importing),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 } else {
-                    Text(stringResource(R.string.prof_import))
+                    Text(
+                        stringResource(R.string.prof_import),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -2251,15 +2528,26 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
         ) {
+            // D12: button label is one line, no wrap, Ellipsis.
             if (undoBusy) {
                 CircularProgressIndicator(
                     modifier = Modifier
                         .size(18.dp)
                         .padding(end = 8.dp)
                 )
-                Text(stringResource(R.string.prof_undoing))
+                Text(
+                    stringResource(R.string.prof_undoing),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             } else {
-                Text(stringResource(R.string.prof_undo_import))
+                Text(
+                    stringResource(R.string.prof_undo_import),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -2286,9 +2574,6 @@ fun ProfileScreen(navController: NavController) {
                         // Clear the stale sync feedback too: it described
                         // the link that has just been removed.
                         syncStatus = null
-                        // L-23: disconnecting dismisses a sticky failed
-                        // replace as well.
-                        replaceFailedSticky = false
                         disconnectStatus = "done"
                     } catch (e: CancellationException) {
                         throw e
@@ -2300,54 +2585,8 @@ fun ProfileScreen(navController: NavController) {
             onDismiss = { showDisconnectConfirm = false }
         )
     }
-    pendingReplaceApp?.let { appKey ->
-        ConfirmSheet(
-            title = stringResource(R.string.prof_replace_title),
-            message = stringResource(
-                R.string.prof_replace_msg_fmt,
-                // Round 29 LOW-4: never an empty app name. A hand-edited
-                // backup can carry healthConnected=true with
-                // healthApp=null, and the old `?: ""` rendered "Replace
-                //  with …?". Mirrors Onboarding's equivalent sheet: a
-                // Samsung Health link shows its label, anything else
-                // (null or unknown) falls back to the Health Connect
-                // label — the same fallback HealthSyncWorker uses
-                // (notif_health_app_fallback, "Health Connect").
-                if (profile?.healthApp == "Samsung Health") {
-                    stringResource(R.string.prof_app_samsung)
-                } else {
-                    stringResource(R.string.prof_app_health_connect)
-                },
-                if (appKey == "Samsung Health") {
-                    stringResource(R.string.prof_app_samsung)
-                } else {
-                    stringResource(R.string.prof_app_health_connect)
-                }
-            ),
-            confirmLabel = stringResource(R.string.common_confirm),
-            onConfirm = {
-                // Round 10: connectApp returns silently when a sync is
-                // already in flight, so confirming a replace during a
-                // sync used to do nothing with no feedback. Report it
-                // through the existing sync-failed status instead: the
-                // link was not replaced and the user can retry. (The
-                // ConfirmSheet has no enabled param, so the button
-                // cannot be disabled while syncBusy.)
-                if (syncBusy) {
-                    pendingReplaceApp = null
-                    // L-23: sticky — the in-flight sync's own completion
-                    // must not overwrite this "failed": the replace did
-                    // not happen, and only a retry or a dismiss clears it.
-                    replaceFailedSticky = true
-                    syncStatus = "failed"
-                    return@ConfirmSheet
-                }
-                pendingReplaceApp = null
-                connectApp(appKey)
-            },
-            onDismiss = { pendingReplaceApp = null }
-        )
-    }
+    // D13: no replace-confirm flow any more — there is only ONE
+    // Health Connect option, so there is nothing to replace it with.
     deleteWalk?.let { walk ->
         ConfirmSheet(
             title = stringResource(R.string.prof_delete_walk_title),
@@ -2514,7 +2753,15 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(dateText, modifier = Modifier.weight(1f))
+                // D12: the date shares the row with the Delete
+                // button — one line, no wrap, Ellipsis.
+                Text(
+                    dateText,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
                 // Disabled while a walk delete is in flight: confirming a
                 // second walk's delete mid-flight would otherwise leave a
                 // sheet whose Confirm button is permanently dead.
