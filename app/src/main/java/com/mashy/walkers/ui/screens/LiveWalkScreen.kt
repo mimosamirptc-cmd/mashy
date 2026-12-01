@@ -81,7 +81,9 @@ import com.mashy.walkers.ui.joinNames
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 
 /** Send a control action to the tracking service (owned by the services agent). */
@@ -90,16 +92,34 @@ private fun sendServiceAction(context: Context, action: String) {
     context.startService(intent)
 }
 
+// M-AJOR-2: the pending cloud-request link BuddyScreen stores at walk
+// start (same SharedPreferences file + keys it writes in
+// startBuddyWalk, and the finish reconciliation reads). This screen
+// only READS it — the writer stays BuddyScreen. The link is trusted
+// only when its stored start time matches this session's startedAt.
+private const val LIVE_CLOUD_REQUEST_PREFS = "mashy_prefs"
+private const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
+private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
+
 @Composable
 fun LiveWalkScreen(
     onWalkFinished: () -> Unit,
-    // Threaded from Nav: opens the 1:1 chat with the buddy. Null until
-    // Nav threads it — when null the chat button is hidden entirely
-    // (never a dead button that just pops the screen).
-    onOpenChat: ((String) -> Unit)? = null
+    // Threaded from Nav: opens the chat for this walk. Null until Nav
+    // threads it — when null the chat button is hidden entirely (never
+    // a dead button that just pops the screen). First arg is the chat
+    // id: the Firestore request doc id for a cloud walk, the stored
+    // walker id for a local walk. Second arg is the title (the
+    // partner's display name, resolved in this screen). A uid is
+    // never passed as a chat id — see M-AJOR-2 at the Message button.
+    onOpenChat: ((String, String) -> Unit)? = null
 ) {
     val repository = AppContainer.repository
     val features = AppContainer.features
+    val firestore = AppContainer.firestoreRepository
+    // M-AJOR-2: my uid, for resolving the cloud request's other party
+    // (observeMyRequests merges requests I created or accepted).
+    val authUser by AppContainer.authRepository.currentUser.collectAsState()
+    val myUid = authUser?.uid
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -270,7 +290,33 @@ fun LiveWalkScreen(
     // change that may never come (GPS still off stays GPS_ERROR).
     // D2: see finishing — plain remember, not rememberSaveable.
     var gpsRetryBusy by remember { mutableStateOf(false) }
-    var buddyName by remember { mutableStateOf<String?>(null) }
+    // MAJOR-1 (fourth fix): keyed on the session identity
+    // (buddyId + startedAt) — when a new session appears, the value
+    // resets to null synchronously DURING composition, so the first
+    // frame after a direct session swap can never render the
+    // previous walk's name against the new session's buddy id.
+    // The keys are the identity only: the tick loop reloads the
+    // session object every second, so keying on the session itself
+    // would reset the name on every tick.
+    var buddyName by remember(session?.buddyId, session?.startedAt) { mutableStateOf<String?>(null) }
+    // M-AJOR-2: the Firestore request doc id of the live cloud walk
+    // (null for local/solo walks). The Message button opens the chat
+    // on THIS id, never on the partner's Firebase uid — a uid would
+    // open walkRequests/{uid}/messages, a bogus doc whose messages
+    // never reach the partner. Set by the M16 effect below from the
+    // SharedPreferences link BuddyScreen stored at walk start.
+    // Keyed on the session identity (MAJOR-1, fourth fix) — same
+    // first-frame reasoning as buddyName above.
+    var cloudRequestId by remember(session?.buddyId, session?.startedAt) { mutableStateOf<String?>(null) }
+    // M-AJOR-2 (third fix): true only when this session's
+    // SharedPreferences link matched a cloud request (stored id +
+    // startedAt). The Message button uses it to decide whether the
+    // partner's Firebase uid is a legal chat target at all — for a
+    // cloud walk it never is; only the resolved doc id opens a real
+    // chat. False for local/solo walks and until the M16 effect has
+    // run for a new session. Keyed on the session identity (MAJOR-1,
+    // fourth fix) — same first-frame reasoning as buddyName above.
+    var isCloudWalk by remember(session?.buddyId, session?.startedAt) { mutableStateOf(false) }
     // M17: null until the check below has run, so no warning flashes first.
     var stepSensorAvailable by remember { mutableStateOf<Boolean?>(null) }
     var activityGranted by remember { mutableStateOf(false) }
@@ -571,26 +617,134 @@ fun LiveWalkScreen(
         }
     }
 
-    // M16: resolve the buddy's display name for a Buddy walk. The name is
-    // deliberately NEVER cleared when the session nulls (finish): the
-    // summary / rating below needs it after the session is gone.
-    LaunchedEffect(session?.buddyId) {
+    // M16: resolve the buddy's display name for a Buddy walk, and
+    // (M-AJOR-2) the cloud request doc id for a cloud walk. The
+    // three states (buddyName / cloudRequestId / isCloudWalk) are
+    // keyed on the session identity above (MAJOR-1, fourth fix):
+    // when a new session appears they reset to null/false
+    // synchronously DURING composition, so the first frame after a
+    // direct session swap can never render the previous walk's name
+    // or cloud link against the new session's buddy id. Clearing
+    // them at the top of this effect runs AFTER composition and is
+    // one frame too late on its own — it stays only as a redundant
+    // safeguard (it also covers the myUid-change re-run, where the
+    // keys do not change). The summary / rating do NOT need the name
+    // after the session is gone — finishWalk() snapshots it into
+    // finishedBuddyName before the session nulls.
+    // A cloud walk's buddyId is the partner's Firebase uid — it has no
+    // local walker row, so getWalker() returns null and the name must
+    // come from the request doc instead (the other party's
+    // creator/accepter name). The doc id travels via the
+    // SharedPreferences link BuddyScreen stored at walk start; it is
+    // only trusted when its stored start time matches this session's
+    // startedAt, so a stale link from an earlier walk can never open
+    // the wrong chat. The request is found in observeMyRequests (it
+    // merges requests I created or accepted, so the live walk's
+    // request is always there); the first() predicate waits for an
+    // emission that actually contains it, because the first emission
+    // can be a partial merge from one side only. If the request
+    // cannot be read within 10 s (offline, missing composite index,
+    // timeout) the name stays unresolved and the Message button stays
+    // hidden — never a fabricated name, never a dead button — and the
+    // same chat is still reachable from Buddy's accepted card.
+    LaunchedEffect(session?.buddyId, session?.startedAt, myUid) {
+        // MAJOR-1: clear the previous walk's name and cloud link
+        // FIRST, before resolving this session's. This is only a
+        // redundant safeguard now — the keyed remember above already
+        // reset them synchronously at composition when the session
+        // identity changed, which is what actually closes the
+        // first-frame window (an effect runs after composition, so
+        // clearing here alone is one frame too late). It still
+        // matters for re-runs where the keys do not change (myUid
+        // change). finishedBuddyName already holds the finished
+        // walk's name for the summary/rating, so clearing here
+        // cannot lose it.
+        buddyName = null
+        isCloudWalk = false
+        cloudRequestId = null
         val id = session?.buddyId
-        if (id != null) {
-            // R20: a Room throw here used to fail the effect with an
-            // uncaught exception — same guard as the tick and the
-            // awaiting-session poll: the walk keeps working without
-            // the buddy name.
-            try {
-                // R51/D6: a blank walker name is null here, so every
-                // downstream use (finish name, rate title, "Walking with …"
-                // card) takes its null branch — generic title / hidden line —
-                // instead of rendering a blank hole.
-                buddyName = features.getWalker(id)?.name?.takeIf { it.isNotBlank() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
+        val startedAt = session?.startedAt
+        if (id == null || startedAt == null) {
+            return@LaunchedEffect
+        }
+        val prefs = context.getSharedPreferences(
+            LIVE_CLOUD_REQUEST_PREFS, Context.MODE_PRIVATE
+        )
+        val storedId = prefs.getString(KEY_LIVE_CLOUD_REQUEST_ID, null)
+        val storedStartedAt = prefs.getLong(KEY_LIVE_CLOUD_REQUEST_STARTED_AT, 0L)
+        if (storedId != null && storedStartedAt == startedAt) {
+            // LOW-3: identity guard at write time — this effect run
+            // belongs to the session (id, startedAt) it captured
+            // above. These two writes run before the first
+            // suspension, so the guard is trivially true here; it
+            // states the invariant at the write site (it is
+            // load-bearing at the partner-name write below, where a
+            // Firestore emission can resume this effect after the
+            // session changed but before cancellation lands).
+            if (session?.buddyId == id && session?.startedAt == startedAt) {
+                cloudRequestId = storedId
+                // MAJOR-1: this session is a cloud walk — from here on
+                // the partner's uid is never a chat target (see the
+                // Message button below); only cloudRequestId opens the
+                // real chat.
+                isCloudWalk = true
             }
+            val uid = myUid
+            if (uid != null) {
+                try {
+                    val request = withTimeoutOrNull(10_000L) {
+                        firestore.observeMyRequests(uid).first { result ->
+                            result.getOrNull()?.any { it.id == storedId } == true
+                        }.getOrNull()?.firstOrNull { it.id == storedId }
+                    }
+                    val partnerName = request
+                        ?.let { if (it.creatorUid == uid) it.accepterName else it.creatorName }
+                        ?.takeIf { it.isNotBlank() }
+                    // LOW-3: identity guard at write time — the
+                    // await above suspends, so a Firestore emission
+                    // for the OLD request can resume this effect
+                    // after the session changed but before
+                    // cancellation lands. Without the guard the old
+                    // partner's name would be written into the new
+                    // session's (keyed) state after the new effect's
+                    // top-clear, surviving into the first frame.
+                    if (partnerName != null &&
+                        session?.buddyId == id &&
+                        session?.startedAt == startedAt
+                    ) {
+                        buddyName = partnerName
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Name unresolved: the Message button stays hidden
+                    // (see above); the walk itself keeps working.
+                }
+            }
+            return@LaunchedEffect
+        }
+        // Local walk: no cloud link belongs to this session.
+        // isCloudWalk was already cleared at the top of this effect;
+        // set it explicitly so the branch reads true on its own.
+        cloudRequestId = null
+        isCloudWalk = false
+        try {
+            // R51/D6: a blank walker name is null here, so every
+            // downstream use (finish name, rate title, "Walking with …"
+            // card) takes its null branch — generic title / hidden line —
+            // instead of rendering a blank hole.
+            // LOW-3: same identity guard as the cloud name write
+            // above — getWalker() suspends, so this write can also
+            // land after a session change; without it the old
+            // walker's name would be written into the new session's
+            // (keyed) state after the new effect's top-clear.
+            val walkerName = features.getWalker(id)?.name?.takeIf { it.isNotBlank() }
+            if (session?.buddyId == id && session?.startedAt == startedAt) {
+                buddyName = walkerName
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
@@ -685,6 +839,15 @@ fun LiveWalkScreen(
                 val requestId = cur?.requestId
                 val buddyIdAtFinish = cur?.buddyId
                 val isBuddyAtFinish = cur?.kind == WalkKind.BUDDY.name
+                // MINOR-2: capture the cloud link the same way — the
+                // cloud request is completed from here too
+                // (best-effort; BuddyScreen.reconcilePendingCloudRequest
+                // stays the backstop for finishes that never resume
+                // Buddy). cloudRequestId is this screen's own state;
+                // myUid is the signed-in uid (null when signed out,
+                // in which case there is no cloud walk to complete).
+                val cloudIdAtFinish = cloudRequestId
+                val uidAtFinish = myUid
                 if (isBuddyAtFinish) {
                     // NEW-1: the buddy name is display-only — a Room
                     // throw from getWalker must not abort the finish
@@ -765,6 +928,55 @@ fun LiveWalkScreen(
                                 if (accepted != null) {
                                     features.completeBuddyRequest(accepted.id)
                                 }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
+                    // MINOR-2: mark the cloud request COMPLETED here as
+                    // well — waiting for Buddy to resume would leave it
+                    // ACCEPTED forever when the user finishes and leaves
+                    // by any path that doesn't resume Buddy. Best-effort:
+                    // completeRequest returns false (offline, already
+                    // completed, not a participant) and reconcile retries
+                    // on the next Buddy visit; the walk itself is already
+                    // saved, so a failure here never fails the finish.
+                    // On success the prefs link is cleared here too
+                    // (and on any terminal status, LOW-1 below):
+                    // once the request is COMPLETED it returns false
+                    // forever — leaving the link would run a doomed
+                    // transaction + Log.w on every Buddy refresh/resume.
+                    if (cloudIdAtFinish != null && uidAtFinish != null) {
+                        try {
+                            val completed =
+                                firestore.completeRequest(cloudIdAtFinish, uidAtFinish)
+                            // LOW-1 (fifth fix): clear the link not
+                            // only on success but when the request is
+                            // already in a terminal state (COMPLETED
+                            // by a reconcile, or CANCELLED/EXPIRED
+                            // while the walk was live) — completeRequest
+                            // returns false for all of them, and
+                            // keeping the link would make reconcile run
+                            // a doomed transaction + Log.w on every
+                            // Buddy refresh/resume forever. Keep the
+                            // link only when the status read fails
+                            // (null) or the request is still
+                            // ACCEPTED/OPEN, i.e. retryable.
+                            val terminal = !completed && firestore.getRequestStatus(
+                                cloudIdAtFinish
+                            ) in setOf(
+                                RequestStatus.COMPLETED.name,
+                                RequestStatus.CANCELLED.name,
+                                RequestStatus.EXPIRED.name
+                            )
+                            if (completed || terminal) {
+                                context.getSharedPreferences(
+                                    LIVE_CLOUD_REQUEST_PREFS, Context.MODE_PRIVATE
+                                ).edit()
+                                    .remove(KEY_LIVE_CLOUD_REQUEST_ID)
+                                    .remove(KEY_LIVE_CLOUD_REQUEST_STARTED_AT)
+                                    .apply()
                             }
                         } catch (e: CancellationException) {
                             throw e
@@ -1249,7 +1461,9 @@ fun LiveWalkScreen(
             // button only exists when Nav threaded onOpenChat — when null
             // there is no chat to open and no dead button is shown. The
             // walker id is never displayed raw: without a resolved name
-            // the name line and the button are hidden.
+            // the name line and the button are hidden. For a cloud walk
+            // the name comes from the request doc (see the M16 effect);
+            // until it resolves, the button stays hidden.
             if (isBuddyWalk) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -1269,12 +1483,34 @@ fun LiveWalkScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        val chatTarget = s.buddyId
+                        // M-AJOR-2: the chat id is the Firestore request
+                        // doc id for a cloud walk — ChatScreen reads
+                        // walkRequests/{chatId}/messages, so passing the
+                        // partner's Firebase uid here would open a bogus
+                        // doc no message ever reaches (and the partner's
+                        // replies would never appear). Local walks keep
+                        // the walker id (a stored walker id is a local
+                        // chat). Until the cloud link resolves, the
+                        // button stays hidden rather than misrouting.
+                        // MAJOR-1: never fall back to the uid for a
+                        // cloud walk — isCloudWalk is true from the
+                        // moment the prefs link matches, so during the
+                        // up-to-10 s name resolution (and forever if
+                        // it fails) chatTarget is null and the button
+                        // stays hidden instead of opening
+                        // walkRequests/{uid}/messages. The stale-name
+                        // window is closed at the source too:
+                        // buddyName / cloudRequestId / isCloudWalk are
+                        // keyed on the session identity, so they reset
+                        // synchronously at composition when the session
+                        // changes — shownBuddyName above is null until
+                        // this walk's own name resolves.
+                        val chatTarget = if (isCloudWalk) cloudRequestId else s.buddyId
                         val chatOpener = onOpenChat
                         if (chatOpener != null && shownBuddyName != null && chatTarget != null) {
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedButton(
-                                onClick = { chatOpener(chatTarget) },
+                                onClick = { chatOpener(chatTarget, shownBuddyName) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(

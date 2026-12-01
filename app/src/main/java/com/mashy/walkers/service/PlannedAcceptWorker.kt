@@ -73,11 +73,14 @@ class PlannedAcceptWorker(appContext: Context, params: WorkerParameters) :
         fun uniqueName(requestId: Long): String = "planned_accept_$requestId"
 
         /**
-         * Enqueue acceptance for a planned request. Called from
-         * [com.mashy.walkers.data.MashyFeatures] right after the request
-         * row is inserted (createPlanned, and the Walk Now fallback in
-         * acceptWalkNow), so the row and its worker can never be
-         * separated by a UI cancellation. The accept lands ~20 s later.
+         * Enqueue acceptance for a planned request. Currently has NO
+         * callers: planned requests are cloud rows now, and the local
+         * paths that used to call this are deleted (createPlanned, and
+         * the Walk Now fallback in acceptWalkNow). Kept, not deleted,
+         * so a future local planned-request path can call it right
+         * after inserting the row — the accept then lands ~20 s later.
+         * [cancel] is still called (Features, when a request is
+         * cancelled before the 20 s fires).
          */
         fun enqueue(context: Context, requestId: Long) {
             val request = OneTimeWorkRequestBuilder<PlannedAcceptWorker>()

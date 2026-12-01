@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase phase 1 strings (Auth / Firestore / FCM / cloud Buddy & chat).
+     Twin of values/strings_firebase.xml — name sets must stay identical. -->
+<resources>
+    <!-- FCM notifications (MashyMessagingService) -->
+    <string name="notif_fcm_walk_now_title">طلب «امشِ الآن»</string>
+    <string name="notif_fcm_walk_now_body">%1$s عايز يتمشى في %2$s دلوقتي.</string>
+    <string name="notif_fcm_walk_now_body_no_area">%1$s عايز يتمشى دلوقتي.</string>
+
+    <!-- Login screen -->
+    <string name="login_title">تسجيل الدخول</string>
+    <string name="login_sign_in_needed_note">سجّل الدخول لاستخدام «رفيق المشي» والمحادثة وطلبات المشي.</string>
+    <string name="login_google">المتابعة باستخدام Google</string>
+    <string name="login_google_unavailable">تسجيل الدخول باستخدام Google غير جاهز بعد. جرّب البريد الإلكتروني أو الهاتف، أو حاول لاحقًا.</string>
+    <string name="login_error_google_failed">تعذّر تسجيل الدخول باستخدام Google. حاول مرة أخرى.</string>
+    <string name="login_phone_title">الهاتف</string>
+    <string name="login_phone_label">رقم الهاتف</string>
+    <string name="login_phone_hint">01xxxxxxxxx</string>
+    <string name="login_send_code">إرسال الرمز</string>
+    <string name="login_code_label">رمز التحقق</string>
+    <string name="login_code_hint">رمز من ٦ أرقام</string>
+    <string name="login_verify">تأكيد</string>
+    <string name="login_code_sent">تم إرسال الرمز. أدخل الرمز المكوّن من ٦ أرقام.</string>
+    <string name="login_sending">جارٍ الإرسال…</string>
+    <string name="login_verifying">جارٍ التحقق…</string>
+    <string name="login_email_title">البريد الإلكتروني</string>
+    <string name="login_email_label">البريد الإلكتروني</string>
+    <string name="login_password_label">كلمة المرور</string>
+    <string name="login_sign_in">تسجيل الدخول</string>
+    <string name="login_create_account">إنشاء حساب</string>
+    <string name="login_signing_in">جارٍ تسجيل الدخول…</string>
+    <string name="login_creating">جارٍ إنشاء الحساب…</string>
+    <string name="login_error_generic">حدث خطأ ما. حاول مرة أخرى.</string>
+    <string name="login_error_timeout">انتهت مهلة الطلب. تحقق من الاتصال وحاول مرة أخرى.</string>
+    <string name="login_error_invalid_email">أدخل بريدًا إلكترونيًا صحيحًا.</string>
+    <string name="login_error_weak_password">يجب أن تكون كلمة المرور ٦ أحرف على الأقل.</string>
+    <string name="login_error_password_required">أدخل كلمة المرور.</string>
+    <string name="login_error_wrong_password">كلمة المرور غير صحيحة. حاول مرة أخرى.</string>
+    <string name="login_error_account_not_found">لا يوجد حساب بهذا البريد الإلكتروني.</string>
+    <string name="login_error_email_in_use">يوجد حساب بهذا البريد الإلكتروني بالفعل. جرّب تسجيل الدخول بدلًا من ذلك.</string>
+    <string name="login_error_invalid_phone">أدخل رقم هاتف مصري صحيح (01xxxxxxxxx).</string>
+    <string name="login_error_wrong_code">الرمز غير صحيح. تحقق من الرمز وحاول مرة أخرى.</string>
+    <string name="login_error_quota">محاولات كثيرة جدًا. حاول لاحقًا.</string>
+    <string name="login_error_no_network">لا يوجد اتصال. تحقق من الإنترنت وحاول مرة أخرى.</string>
+    <string name="login_error_code_resend">تم إرسال الرمز، لكن التحقق توقّف — مثلًا بسبب تدوير الشاشة. اضغط «إرسال الرمز» للحصول على رمز جديد.</string>
+    <string name="login_error_account_disabled">تم تعطيل هذا الحساب. تواصل مع الدعم إذا كنت تعتقد أن هذا خطأ.</string>
+    <string name="login_error_method_disabled">طريقة تسجيل الدخول هذه غير مفعّلة. جرّب طريقة أخرى.</string>
+    <string name="login_error_account_exists_other">يوجد حساب بهذا البريد الإلكتروني بطريقة تسجيل دخول مختلفة. جرّب تلك الطريقة.</string>
+    <string name="login_error_invalid_credential">بيانات تسجيل الدخول لم تعد صالحة. حاول مرة أخرى.</string>
+    <string name="login_error_session_expired">انتهت صلاحية جلسة التحقق. اضغط «إرسال الرمز» للحصول على رمز جديد.</string>
+
+    <!-- Profile — Account section -->
+    <string name="login_account_title">الحساب</string>
+    <string name="login_signed_in_via_fmt">تم تسجيل الدخول عبر %1$s</string>
+    <string name="login_signed_in">تم تسجيل الدخول</string>
+    <string name="login_method_google">Google</string>
+    <string name="login_method_phone">الهاتف</string>
+    <string name="login_method_email">البريد الإلكتروني</string>
+    <string name="login_sign_out">تسجيل الخروج</string>
+    <string name="login_sign_out_tap_again">اضغط مرة أخرى لتأكيد تسجيل الخروج</string>
+    <string name="login_error_sign_out">تعذّر تسجيل الخروج. حاول مرة أخرى.</string>
+
+    <!-- Sign-in gate (Buddy / chat when signed out) -->
+    <string name="gate_title">سجّل الدخول لاستخدام «رفيق المشي»</string>
+    <string name="gate_body">تسجيل الدخول ضروري لمقابلة أشخاص حقيقيين والمحادثة وإرسال طلبات المشي.</string>
+
+    <!-- Cloud Buddy -->
+    <string name="buddy_cloud_no_walkers">لا يوجد مشاة قريبون بعد — كن أول من يدعو صديقًا إلى ماشي.</string>
+    <string name="buddy_cloud_published">تم نشر الطلب. ستراه بالأسفل أثناء انتظار قبول أحدهم.</string>
+    <string name="buddy_cloud_scheduled">تم إرسال الطلب. مشيتك الاحتياطية مجدولة ليوم %1$s الساعة %2$s.</string>
+    <string name="buddy_cloud_block_message">لن ترى %1$s بعد الآن في قائمة المشاة. أي مشيات مشتركة بينكما ستبقى كما هي. يمكنك إلغاء الحظر لاحقًا.</string>
+    <string name="buddy_incoming_title">طلبات مشي من الآخرين</string>
+    <string name="buddy_accept">قبول</string>
+    <string name="buddy_accepting">جارٍ القبول…</string>
+    <string name="buddy_accepted_by_other">تم قبول هذا الطلب من شخص آخر بالفعل.</string>
+    <string name="buddy_accept_error">تعذّر قبول هذا الطلب. حاول مرة أخرى.</string>
+
+    <!-- Cloud chat -->
+    <string name="chat_not_real_user">هذا المشاة ليس مستخدمًا حقيقيًا في ماشي، لذا لا يمكنك إرسال الرسائل هنا. رسائلك السابقة ما زالت ظاهرة أعلاه.</string>
+    <string name="chat_cloud_member_note">هذه محادثة مع مستخدم حقيقي في ماشي.</string>
+
+    <!-- Cloud walker card: daily goal line -->
+    <plurals name="buddy_cloud_goal">
+        <item quantity="one">الهدف اليومي: %1$s خطوة</item>
+        <item quantity="two">الهدف اليومي: %1$s خطوتان</item>
+        <item quantity="few">الهدف اليومي: %1$s خطوات</item>
+        <item quantity="many">الهدف اليومي: %1$s خطوة</item>
+        <item quantity="other">الهدف اليومي: %1$s خطوة</item>
+    </plurals>
+</resources>

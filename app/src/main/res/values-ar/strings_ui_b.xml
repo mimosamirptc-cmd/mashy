@@ -584,12 +584,6 @@
     <string name="notif_channel_alerts_desc">تذكيرات وطلبات مشي وطوارئ ونتائج المزامنة</string>
 
     <!-- Walk-request / reminder notification text (all localised) -->
-    <string name="notif_walk_now_accepted_title">تم قبول المشي</string>
-    <string name="notif_walk_now_accepted_body">قبل %1$s طلب «امشِ الآن».</string>
-    <string name="notif_walk_scheduled_title">تم جدولة المشي</string>
-    <string name="notif_walk_scheduled_body">لم يكن أحد في النطاق، فتمت جدولة مشيك ليوم %1$s الساعة %2$s.</string>
-    <string name="notif_no_walkers_title">لا يوجد مشاة في النطاق</string>
-    <string name="notif_no_walkers_body">لا يوجد مشاة ضمن %1$s كم الآن. حاول لاحقًا.</string>
     <string name="notif_planned_accepted_title">تم قبول المشي المجدول</string>
     <string name="notif_planned_accepted_body">قبل %1$s مشيك المجدول يوم %2$s الساعة %3$s.</string>
     <string name="notif_planned_no_walker_title">لم يتم العثور على مشّاء</string>

@@ -3,8 +3,8 @@ package com.mashy.walkers.ui.screens
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,14 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,33 +61,31 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.FirestoreRepository.CloudProfile
+import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
-import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
-import com.mashy.walkers.data.MashyFeatures.CancelRequestResult
 import com.mashy.walkers.data.WalkRequestEntity
-import com.mashy.walkers.data.WalkerEntity
+import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.SuccessText
-import com.mashy.walkers.ui.decodeStringList
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
-import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Locale
 
@@ -97,32 +93,193 @@ import java.util.Locale
 // archived.take(...) / size checks and the "N more" note in both tabs.
 private const val ARCHIVE_PAGE_SIZE = 50
 
+// Pending cloud-request link for the live Buddy walk (m7): the live
+// session row cannot hold a Firestore doc id (adding a column needs a
+// DB version bump + migration, out of this batch), so the link is
+// persisted here at walk start and resolved by
+// reconcilePendingCloudRequest() when the walk ends. Same
+// SharedPreferences file FirestoreRepository reads the FCM token from.
+private const val BUDDY_PREFS_NAME = "mashy_prefs"
+private const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
+private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
+
+// ------------------------------------------------------------------ cloud contract
+// Buddy phase 1 reads/writes Firestore through AppContainer.firestoreRepository
+// (FirestoreRepository) and signs in through AppContainer.authRepository.
+// This file uses exactly these members:
+//   firestoreRepository.observeProfiles(): Flow<Result<List<CloudProfile>>>
+//   firestoreRepository.observeOpenRequests(): Flow<Result<List<CloudWalkRequest>>>
+//   firestoreRepository.observeMyRequests(uid): Flow<Result<List<CloudWalkRequest>>>
+//   (Result: a listener failure — e.g. a missing composite index — is
+//   emitted as Result.failure, never thrown and never an empty list;
+//   callers keep the last-good list and show the error banner.)
+//   firestoreRepository.createRequest(CloudWalkRequest): String
+//     (new doc id; "" means the write failed — always checked here)
+//   firestoreRepository.acceptRequest(requestId, accepterUid, accepterName): Boolean
+//   firestoreRepository.cancelRequest(requestId, uid): Boolean
+//   authRepository.currentUser: StateFlow<FirebaseUser?> — collected
+//     live, so a sign-out while Buddy is on the back stack shows the
+//     sign-in gate instead of the stale signed-in tree (the uid is
+//     derived per composition, never snapshotted once).
+// Model fields (nested classes of FirestoreRepository, exactly as defined
+// there — do not rename a field here without changing that file too):
+//   CloudProfile: uid, name, city, goal (daily step goal, Int),
+//     avatarIndex, fcmToken, updatedAt. There is NO area, distance,
+//     lifetime steps, achievements, badges or rating on a cloud profile —
+//     the walker card shows only what the profile carries (name, city,
+//     daily goal). No distance sorting is possible in phase 1.
+//   CloudWalkRequest: id, creatorUid, creatorName, creatorCity, kind
+//     ("NOW"/"PLANNED"), date (yyyy-MM-dd), time (HH:mm), area,
+//     durationMin, rangeKm, status ("OPEN"/"ACCEPTED"/"CANCELLED"/
+//     "COMPLETED"/"EXPIRED"), accepterUid, accepterName, createdAt.
+//     The accepter fields are "" (not null) while unaccepted.
+//   observeMyRequests(uid) returns requests the user created OR accepted.
+//   FirestoreRepository never throws into the UI (except cancellation):
+//   suspend calls return false / "" on failure and Flows emit an empty
+//   list — so an empty list means "unknown / unavailable" as much as
+//   "nobody exists" (e.g. a missing composite index). The empty states
+//   below are the best the UI can show; logcat carries the real error.
+// The local walk_requests table is NOT a discovery or request source
+// anymore: legacy rows are shown only in the archive sections below.
+// No seeded/fictional walkers are ever shown as real people.
+
+/** The other party of a cloud request, relative to my uid. The accepter
+ * fields are "" while unaccepted, so a blank accepterUid means "nobody". */
+private fun CloudWalkRequest.otherUid(myUid: String): String? =
+    if (creatorUid == myUid) accepterUid.takeIf { it.isNotBlank() } else creatorUid
+
+/** The other party's display name, never blank and never a raw id. */
+private fun CloudWalkRequest.otherName(myUid: String, fallback: String): String {
+    val raw = if (creatorUid == myUid) accepterName else creatorName
+    return raw?.takeIf { it.isNotBlank() } ?: fallback
+}
+
+/**
+ * Buddy (Walking Buddy) — cloud phase 1. Signed-out users see the
+ * SignInGate instead of the tabs; steps/walks keep working, the gate
+ * covers Buddy only. The signed-in tree lives in [BuddySignedIn] so the
+ * hook order stays stable across the signed-out / signed-in branch.
+ */
 @Composable
 fun BuddyScreen(navController: NavController) {
+    // Live Firebase user (ProfileScreen does the same): a snapshot
+    // taken once per composition would keep the signed-in tree after
+    // a sign-out while Buddy sits on the back stack.
+    val authUser by AppContainer.authRepository.currentUser.collectAsState()
+    val myUid = authUser?.uid
+    if (myUid == null) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.buddy_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            SignInGateBox(onSignIn = { navController.navigate(Routes.LOGIN) })
+        }
+    } else {
+        BuddySignedIn(navController = navController, myUid = myUid)
+    }
+}
+
+@Composable
+private fun BuddySignedIn(navController: NavController, myUid: String) {
     val repository = AppContainer.repository
     val features = AppContainer.features
+    val firestore = AppContainer.firestoreRepository
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val profile by repository.profileFlow().collectAsState(initial = null)
-    // ND-3 (round 18): the walker list starts as null until Room emits
-    // the real list — collectAsState(initial = emptyList()) made the
-    // initial placeholder indistinguishable from a genuinely empty
-    // table, so an empty table never re-fired the entry effect and
-    // blockedLoaded never set (header + tabs + a permanently blank
-    // list, no "no walkers" text). A null initial value is a distinct
-    // "not loaded yet" state: the first real emission — empty or not —
-    // flips it and triggers the refresh/latch below.
-    var walkersState by remember { mutableStateOf<List<WalkerEntity>?>(null) }
-    LaunchedEffect(Unit) { features.walkersFlow().collect { walkersState = it } }
-    val walkers: List<WalkerEntity> = walkersState ?: emptyList()
-    val routes by features.routesFlow().collectAsState(initial = emptyList())
-    // Live list: a planned acceptance landing ~20 s later appears without
-    // leaving the tab (previously the list was loaded once and frozen).
-    val requests by features.requestsFlow().collectAsState(initial = emptyList())
     val arabic = profile?.language == "ar"
+    val myCity = profile?.city ?: Constants.DEFAULT_CITY
+    // Name written onto cloud requests as creator/accepter name. A blank
+    // profile name never reaches Firestore as a blank — the generic
+    // "Walking buddy" label, the same fallback the chat uses.
+    val myName = profile?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.chat_walker_fallback)
 
-    var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
+    val routes by features.routesFlow().collectAsState(initial = emptyList())
+    // Legacy local requests: archive/history ONLY. They are never a source
+    // for the open / accepted / completed lists below — those observe
+    // Firestore. Rows are never deleted and no new local rows are created.
+    val legacyRequests by features.requestsFlow().collectAsState(initial = emptyList())
+
+    // Cloud state: null = not loaded yet (distinct from a genuinely empty
+    // list, same ND-3 reasoning the old local walker list used). Each
+    // stream has its own error flag so one failing stream does not hide
+    // behind another's success.
+    var cloudProfiles by remember { mutableStateOf<List<CloudProfile>?>(null) }
+    var myCloudRequests by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
+    var openCloudRequests by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
+    var profilesError by remember { mutableStateOf(false) }
+    var myRequestsError by remember { mutableStateOf(false) }
+    var openRequestsError by remember { mutableStateOf(false) }
+    val cloudError = profilesError || myRequestsError || openRequestsError
+    var cloudRetryNonce by remember { mutableStateOf(0) }
+    LaunchedEffect(cloudRetryNonce) {
+        // A Firestore failure must surface as a visible error, never
+        // propagate out of LaunchedEffect and crash the app. The effect's
+        // own scope is used (not the screen scope), so a retry cancels the
+        // previous collectors instead of stacking duplicates.
+        launch {
+            try {
+                firestore.observeProfiles().collect { result ->
+                    result.onSuccess {
+                        cloudProfiles = it
+                        profilesError = false
+                    }.onFailure {
+                        // Keep the last-good list on screen: a failed
+                        // listener (e.g. a missing composite index)
+                        // must not blank the walkers already shown.
+                        profilesError = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                profilesError = true
+            }
+        }
+        launch {
+            try {
+                firestore.observeMyRequests(myUid).collect { result ->
+                    result.onSuccess {
+                        myCloudRequests = it
+                        myRequestsError = false
+                    }.onFailure {
+                        myRequestsError = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                myRequestsError = true
+            }
+        }
+        launch {
+            try {
+                firestore.observeOpenRequests().collect { result ->
+                    result.onSuccess {
+                        openCloudRequests = it
+                        openRequestsError = false
+                    }.onFailure {
+                        openRequestsError = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                openRequestsError = true
+            }
+        }
+    }
+
     // Saveable list form: on rotation blocked walkers must not flash back
     // into the list, tappable, until refresh() recompletes. The Set is
     // derived for lookups.
@@ -133,11 +290,7 @@ fun BuddyScreen(navController: NavController) {
     // Until this latch is set, visibleWalkers below is empty and the
     // "no walkers" text is suppressed (QuickTab) — a blank list area,
     // never a false empty state and never a tappable blocked card. Set
-    // on completion of the first read, success or failure: a failure
-    // already shows buddy_load_error, and a permanently hidden list on
-    // a transient DB failure would be worse than the pre-fix fallback
-    // (last-known list). Saveable like the list, so rotation keeps the
-    // latch with the list it guards.
+    // on completion of the first read, success or failure.
     var blockedLoaded by rememberSaveable { mutableStateOf(false) }
     // Plain derived value (recomputed on every recomposition): a local
     // property cannot have a custom getter in Kotlin — `val x get() = ...`
@@ -158,12 +311,9 @@ fun BuddyScreen(navController: NavController) {
     var startingWalk by rememberSaveable { mutableStateOf(false) }
     // In-flight refresh guard: concurrent refresh() calls (entry effect
     // + manual Refresh + a tab's onRefresh after a send) must not run
-    // overlapping sweeps — each sweep pages all requests and re-reads
-    // every blocked id, so two at once can double-expire /
-    // double-notify. Set synchronously in refresh(), before launching,
+    // overlapping sweeps. Set synchronously in refresh(), before launching,
     // so a second call in the same frame sees it. Saveable, same
-    // rotation story as startingWalk: a rotation mid-refresh used to
-    // reset the guard and allow an overlapping sweep.
+    // rotation story as startingWalk.
     var refreshBusy by rememberSaveable { mutableStateOf(false) }
     // Banner nonce: banner effects are keyed on (value, nonce) so setting
     // the same error twice restarts the 8 s auto-clear timer instead of
@@ -176,14 +326,19 @@ fun BuddyScreen(navController: NavController) {
         refreshBusy = true
         scope.launch {
             try {
-                // Safety net for H7: any accepted request whose Buddy walk
-                // already finished becomes COMPLETED (done/rateable) here,
-                // even if the finish screen never called completeBuddyRequest.
-                // Context is passed so stale expiries also notify.
+                // Safety net for H7, local rows only: any accepted LOCAL
+                // request whose Buddy walk already finished becomes
+                // COMPLETED here, even if the finish screen never called
+                // completeBuddyRequest. The pending cloud-request link
+                // stored at walk start is reconciled too (see
+                // reconcilePendingCloudRequest), which completes the
+                // cloud request when its walk finished.
                 features.completeFinishedBuddyRequests(context)
-                blockedIdList = walkers.mapNotNull { w ->
-                    if (features.isBlocked(w.id)) w.id else null
-                }
+                reconcilePendingCloudRequest()
+                // One read for all blocked ids (A4-26): never one
+                // isBlocked query per walker. BlockDao stores plain id
+                // strings, so cloud uids block exactly like local ids.
+                blockedIdList = features.allBlockedIds()
                 loadError = ""
             } catch (e: CancellationException) {
                 throw e
@@ -197,41 +352,134 @@ fun BuddyScreen(navController: NavController) {
                 blockedLoaded = true
             }
         }
+        // A manual Refresh also retries failed Firestore streams.
+        if (cloudError) cloudRetryNonce++
     }
 
-    // One entry trigger, not two: LaunchedEffect(Unit) and
-    // LaunchedEffect(walkers) both fired on first composition, so every
-    // entry ran refresh() twice — and each refresh runs the sweeper (page
-    // scans + per-candidate walk scans) plus one isBlocked query per
-    // walker. ND-3 (round 18): this effect is keyed on walkersState,
-    // not walkers — the null initial value means "not loaded yet", so
-    // the first real emission triggers refresh() even when the table
-    // is empty (an empty list is a valid loaded state: refresh()'s
-    // finally sets blockedLoaded and QuickTab then shows the proper
-    // "no walkers" text). It also re-runs when the list changes later.
-    // The old isNotEmpty guard on walkers could not tell the initial
-    // emptyList() placeholder from a genuinely empty table.
-    LaunchedEffect(walkersState) { if (walkersState != null) refresh() }
+    /**
+     * Resolve the pending cloud-request link stored at walk start (m7).
+     * - Live session still exists: the walk is still going; leave it.
+     * - No live session + a finished BUDDY walk with the stored start
+     *   time: the walk finished, so the request is completed here via
+     *   FirestoreRepository.completeRequest (ACCEPTED -> COMPLETED,
+     *   participant only); on success the link is cleared, on failure
+     *   it is KEPT for the next refresh/resume retry — never faked
+     *   complete. An already-COMPLETED request is detected with a
+     *   direct status read and the link is cleared too (its
+     *   completeRequest will return false forever, so keeping it
+     *   would retry a doomed flip on every visit).
+     * - No live session + no such walk: the walk was discarded, so the
+     *   link is cleared — the request correctly stays ACCEPTED for a
+     *   re-walk.
+     * Called from refresh() and on resume: returning from Live Walk
+     * resumes this screen without remounting it, so refresh() alone
+     * would never run for the normal finish flow. Never throws (except
+     * on cancellation): a failed reconciliation leaves the link in
+     * place for the next refresh/resume and must not fail refresh().
+     */
+    suspend fun reconcilePendingCloudRequest() {
+        val prefs = context.getSharedPreferences(BUDDY_PREFS_NAME, Context.MODE_PRIVATE)
+        val requestId = prefs.getString(KEY_LIVE_CLOUD_REQUEST_ID, null) ?: return
+        val startedAt = prefs.getLong(KEY_LIVE_CLOUD_REQUEST_STARTED_AT, 0L)
+        if (startedAt == 0L) return
+        try {
+            if (repository.getLiveSession() != null) return
+            // Newest-first paging (same shape as
+            // Repository.findFinishedWalkForSession): stop at the first
+            // walk older than the session start — no later row can match.
+            var offset = 0
+            var finished = false
+            var olderThanStartSeen = false
+            while (!finished && !olderThanStartSeen) {
+                val page = repository.walksPage(200, offset)
+                for (walk in page) {
+                    if (walk.startedAt < startedAt) {
+                        olderThanStartSeen = true
+                        break
+                    }
+                    if (walk.startedAt == startedAt && walk.kind == WalkKind.BUDDY.name &&
+                        walk.status == WalkStatus.FINISHED.name
+                    ) {
+                        finished = true
+                        break
+                    }
+                }
+                if (page.size < 200) break
+                offset += page.size
+            }
+            if (!finished) {
+                // No finished walk for this session: it was discarded
+                // (or never started) — clear the link so it cannot
+                // complete a walk that never happened.
+                prefs.edit()
+                    .remove(KEY_LIVE_CLOUD_REQUEST_ID)
+                    .remove(KEY_LIVE_CLOUD_REQUEST_STARTED_AT)
+                    .apply()
+            } else {
+                // Finished walk found: the request is due COMPLETED.
+                // completeRequest flips ACCEPTED -> COMPLETED only for
+                // a participant; on success the link is cleared, on
+                // failure it is kept for the next refresh/resume retry.
+                val completed = firestore.completeRequest(requestId, myUid)
+                if (completed) {
+                    prefs.edit()
+                        .remove(KEY_LIVE_CLOUD_REQUEST_ID)
+                        .remove(KEY_LIVE_CLOUD_REQUEST_STARTED_AT)
+                        .apply()
+                } else if (firestore.getRequestStatus(requestId) in
+                    setOf(
+                        RequestStatus.COMPLETED.name,
+                        RequestStatus.CANCELLED.name,
+                        RequestStatus.EXPIRED.name
+                    )
+                ) {
+                    // LOW-1 (fifth fix): completeRequest returns
+                    // false both on a genuine failure and when the
+                    // request is already in a terminal state — e.g.
+                    // LiveWalk finished it first (COMPLETED), or the
+                    // user cancelled it mid-walk from Buddy
+                    // (CANCELLED), or it expired (EXPIRED). A
+                    // terminal request returns false on every later
+                    // call, so keeping the link would run a doomed
+                    // transaction + Log.w on every refresh / resume
+                    // forever — clear it; the work is done (or no
+                    // longer completable). The link is kept only when
+                    // the status read fails (null) or the request is
+                    // still ACCEPTED/OPEN, i.e. retryable.
+                    prefs.edit()
+                        .remove(KEY_LIVE_CLOUD_REQUEST_ID)
+                        .remove(KEY_LIVE_CLOUD_REQUEST_STARTED_AT)
+                        .apply()
+                } else {
+                    Log.w(
+                        "BuddyScreen",
+                        "Cloud walk finished but completeRequest($requestId) returned false — link kept for retry."
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
-    // Blocking from a chat changes no walker row, so the walker-list
-    // effect above never re-fires — a walker blocked from ChatScreen's
-    // members dialog used to stay visible (and tappable) here until a
-    // manual Refresh. Re-read just the blocked ids on every resume:
-    // cheap (one isBlocked query per walker), no sweeper re-run. ND-3
-    // (round 18): the guard is now "real list not in yet"
-    // (walkersState == null), not "list is empty" — an empty real
-    // table is a valid loaded state, so the re-read runs and sets the
-    // latch (and clears a stale blocked list) even with no walkers.
+    // One entry trigger: refresh() once, on first composition.
+    LaunchedEffect(Unit) { refresh() }
+
+    // Blocking from a chat changes no walker row, so the list effect
+    // above never re-fires — re-read just the blocked ids on every
+    // resume: cheap (one allBlockedIds read), no sweeper re-run. The
+    // pending cloud-request link is reconciled here too: returning
+    // from Live Walk resumes this screen without remounting it, so
+    // refresh() alone would never run for the normal finish flow.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
-            if (walkersState == null) return@launch
             try {
-                blockedIdList = walkers.mapNotNull { w ->
-                    if (features.isBlocked(w.id)) w.id else null
-                }
+                blockedIdList = features.allBlockedIds()
                 // A2-2: this re-read is also a completed blocked-read —
                 // if it lands before refresh()'s, the list is known.
                 blockedLoaded = true
+                reconcilePendingCloudRequest()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -253,10 +501,9 @@ fun BuddyScreen(navController: NavController) {
     }
 
     // Same rotation story as QuickTab `sending` / ScheduledTab
-    // `publishing` / CompletedRequestCard `ratingBusy`: the old
-    // coroutine's finally { ... = false } writes to the detached
-    // pre-rotation state, so a restored true would leave Start /
-    // Refresh dead forever. Clear it after a grace period. In the
+    // `publishing`: the old coroutine's finally { ... = false } writes to
+    // the detached pre-rotation state, so a restored true would leave
+    // Start / Refresh dead forever. Clear it after a grace period. In the
     // normal path the callback clears it first and this never fires.
     LaunchedEffect(startingWalk) {
         if (startingWalk) { delay(8000); startingWalk = false }
@@ -271,7 +518,15 @@ fun BuddyScreen(navController: NavController) {
     // tapped request: a different live walk blocks with a visible error
     // instead of silently opening the other walk, and the same walk
     // reopens its single Live Walk entry (launchSingleTop).
-    fun startBuddyWalk(buddyId: String, requestId: Long) {
+    // Cloud phase 1: requestId is null for cloud requests — the live
+    // session stores only a Long request id, so a Firestore doc id
+    // cannot be attached to it (adding a column needs a DB version
+    // bump + migration, out of this batch). The doc id therefore
+    // travels as cloudRequestId and is persisted in SharedPreferences
+    // at start (see reconcilePendingCloudRequest), so the finished walk
+    // can still be linked back to its request. Nothing here claims
+    // the request is completed — only the link is stored.
+    fun startBuddyWalk(buddyId: String, requestId: Long?, cloudRequestId: String?) {
         // Synchronous guard: the check-and-set used to happen inside the
         // coroutine, so two taps in the same frame both passed the check
         // before either set the flag. startBuddyWalk is called
@@ -286,6 +541,18 @@ fun BuddyScreen(navController: NavController) {
                     startWrongWalk = true
                     touchBanners()
                     return@launch
+                }
+                // Link this live walk to its cloud request (m7): the
+                // session row cannot hold the Firestore doc id, so the
+                // link lives in SharedPreferences until the walk ends.
+                // Stored only for a cloud start; a null id leaves any
+                // earlier link untouched for reconciliation to resolve.
+                if (cloudRequestId != null) {
+                    context.getSharedPreferences(BUDDY_PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_LIVE_CLOUD_REQUEST_ID, cloudRequestId)
+                        .putLong(KEY_LIVE_CLOUD_REQUEST_STARTED_AT, session.startedAt)
+                        .apply()
                 }
                 TrackingService.start(context)
                 startFailed = false
@@ -312,17 +579,42 @@ fun BuddyScreen(navController: NavController) {
         }
     }
 
-    // A2-2: until the first blocked-read lands, no walker is shown at
-    // all — an unfiltered list would briefly show (and let the user tap)
-    // blocked walkers. The empty list also suppresses QuickTab's
-    // "no walkers" text until the latch is set (see QuickTab).
-    val visibleWalkers = if (blockedLoaded) {
-        walkers
-            .filter { it.id !in blockedIds }
-            .sortedBy { it.distanceKm }
+    // A2-2: until the first blocked-read lands AND the first profiles
+    // emission lands, no walker is shown at all — an unfiltered list
+    // would briefly show (and let the user tap) blocked walkers, and a
+    // null profiles state is "not loaded yet", not "no walkers nearby".
+    // The current user is filtered out (uid == myUid): you never see
+    // yourself in discovery. Blocked uids are filtered out via BlockDao.
+    // The local walkers table is NOT a source anymore — only Firestore
+    // profiles, so a fresh install with no other users shows the honest
+    // empty state instead of seed walkers. Order is Firestore's
+    // (newest-updated first): the profile carries no distance, so no
+    // distance sorting is possible in phase 1.
+    val profilesLoaded = cloudProfiles != null
+    val visibleWalkers = if (blockedLoaded && profilesLoaded) {
+        (cloudProfiles ?: emptyList())
+            .filter { it.uid != myUid && it.uid !in blockedIds }
     } else {
         emptyList()
     }
+    val myRequests = myCloudRequests ?: emptyList()
+    // Incoming: other users' OPEN requests, newest first. My own requests
+    // are excluded (they live in myRequests) and so are requests from
+    // walkers I blocked. Gated on blockedLoaded like visibleWalkers
+    // above: on first entry a blocked user's OPEN request was briefly
+    // visible and tappable until the first blocked-read landed. No
+    // distance filtering in phase 1: Firestore profiles carry no live
+    // location to filter on, so every open request is shown honestly
+    // rather than pretending a range was applied.
+    val incoming = if (blockedLoaded) {
+        (openCloudRequests ?: emptyList())
+            .filter { it.creatorUid != myUid && it.creatorUid !in blockedIds }
+            .sortedByDescending { it.createdAt }
+    } else {
+        emptyList()
+    }
+
+    var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -349,35 +641,73 @@ fun BuddyScreen(navController: NavController) {
         }
         if (tab == 0) {
             QuickTab(
+                // M-AJOR-1: the tab area takes only the height left
+                // after the banners below (weight, not fillMaxSize):
+                // the tab LazyColumns used to consume the whole Column,
+                // pushing the error banners below the visible bounds.
+                modifier = Modifier.weight(1f),
                 arabic = arabic,
+                myUid = myUid,
+                myName = myName,
+                myCity = myCity,
                 walkers = visibleWalkers,
-                blockedLoaded = blockedLoaded,
-                requests = requests,
+                walkersLoaded = blockedLoaded && profilesLoaded,
+                myRequests = myRequests,
+                incoming = incoming,
+                legacyRequests = legacyRequests,
                 routes = routes,
                 onRefresh = { refresh() },
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId -> startBuddyWalk(buddyId, requestId) }
+                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) }
             )
         } else {
             ScheduledTab(
+                // M-AJOR-1: same weight as QuickTab above — the banners
+                // below must stay visible on this tab too.
+                modifier = Modifier.weight(1f),
                 arabic = arabic,
-                area = profile?.city ?: Constants.DEFAULT_CITY,
-                requests = requests.filter { it.kind == RequestKind.PLANNED.name },
+                myUid = myUid,
+                myName = myName,
+                area = myCity,
+                requests = myRequests.filter { it.kind == RequestKind.PLANNED.name },
+                legacyRequests = legacyRequests,
                 routes = routes,
                 onRefresh = { refresh() },
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId -> startBuddyWalk(buddyId, requestId) }
+                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) }
             )
         }
-        if (loadError.isNotBlank()) {
-            ErrorText(
-                stringResource(R.string.buddy_load_error),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+        // M-AJOR-1: the error is no longer a bare line with only the
+        // header Refresh icon as a retry (indirect, undiscoverable from
+        // the banner). The Retry button sits beside the banner and
+        // re-subscribes the Firestore streams (LaunchedEffect is keyed
+        // on cloudRetryNonce) and re-runs the local refresh; refresh()
+        // also bumps the nonce when cloudError, which coalesces with
+        // this bump into a single re-subscription.
+        if (cloudError || loadError.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    ErrorText(stringResource(R.string.buddy_load_error))
+                }
+                TextButton(onClick = {
+                    cloudRetryNonce++
+                    refresh()
+                }) {
+                    Text(
+                        stringResource(R.string.retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         if (startFailed) {
             ErrorText(
@@ -399,20 +729,29 @@ fun BuddyScreen(navController: NavController) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickTab(
+    // M-AJOR-1: caller passes Modifier.weight(1f) so this tab's list
+    // takes only the height left after BuddySignedIn's banners.
+    modifier: Modifier = Modifier,
     arabic: Boolean,
-    walkers: List<WalkerEntity>,
-    blockedLoaded: Boolean,
-    requests: List<WalkRequestEntity>,
+    myUid: String,
+    myName: String,
+    myCity: String,
+    walkers: List<CloudProfile>,
+    walkersLoaded: Boolean,
+    myRequests: List<CloudWalkRequest>,
+    incoming: List<CloudWalkRequest>,
+    legacyRequests: List<WalkRequestEntity>,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
     onOpenChat: (String, Boolean, String) -> Unit,
-    onStartBuddyWalk: (String, Long) -> Unit
+    onStartBuddyWalk: (String, Long?, String?) -> Unit
 ) {
     val features = AppContainer.features
+    val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    // Localised fallback name: a raw walker id ("sara") or a blank name
-    // must never reach "Accepted by…" / "…accepted your walk!".
+    // Localised fallback name: a blank name must never reach
+    // "Accepted by…" / "…accepted your walk!".
     val walkerFallback = stringResource(R.string.chat_walker_fallback)
 
     var rangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
@@ -429,30 +768,22 @@ private fun QuickTab(
     // the stale-clear below reconciles it — the old coroutine's finally
     // writes to the detached pre-rotation state, so a restored true is
     // cleared by that effect (and by the backstop effect below it) after
-    // the grace period. A re-tap in the meantime cannot insert a second
-    // row anyway: createWalkNow now has a DB-level duplicate guard.
+    // the grace period.
     var sendInFlight by rememberSaveable { mutableStateOf(false) }
     // Start time of the current send, for the stale-clear
     // reconciliation below: a row created at/after this time proves the
     // send landed even though its callback belonged to a dead
     // composition.
     var sendStartedAt by rememberSaveable { mutableStateOf(0L) }
-    // Snapshot of the send's picker values, taken at send start
-    // (A2-8): the pickers/chips stay enabled during a send, so the
-    // stale-clear below and the "none"/"scheduled" banners must read
-    // the send's values, not whatever the pickers say 8 s later.
-    // Saveable, so a rotation mid-send keeps the snapshot with the
-    // restored `sending` flag. Defaults match the live pickers, so a
-    // stale-clear that somehow runs with no snapshot behaves as before.
-    var sentRangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
-    var sentFallbackOn by rememberSaveable { mutableStateOf(true) }
+    // Snapshot of the send's fallback date/time, taken at send start
+    // (A2-8): the pickers stay enabled during a send, so the
+    // "scheduled" banner must read the send's values, not whatever the
+    // pickers say 8 s later. Saveable, so a rotation mid-send keeps the
+    // snapshot with the restored `sending` flag. Defaults match the live
+    // pickers, so a stale-clear that somehow runs with no snapshot
+    // behaves as before.
     var sentFallbackDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
     var sentFallbackTime by rememberSaveable { mutableStateOf("18:00") }
-    // L-7 (round 16): the B-3 (round 15) fallback-duration snapshot
-    // state was deleted — it was set at send time and never read
-    // anywhere (the round-15 claim that stale-clear/banners read it
-    // was false). The send's duration still reaches createWalkNow via
-    // the local send value below, not via a snapshot state.
     var sendResult by rememberSaveable { mutableStateOf("") }
     // Saveable: an error set before a rotation must survive it — a
     // plain remember used to drop the banner on rotation.
@@ -460,16 +791,23 @@ private fun QuickTab(
     // Saveable ids (not the entities): rotation must not silently dismiss
     // an open confirm sheet. Resolved against the live lists below.
     var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    var cancelTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val blockTarget = walkers.firstOrNull { it.id == blockTargetId }
-    val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
+    var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    val blockTarget = walkers.firstOrNull { it.uid == blockTargetId }
+    val cancelTarget = myRequests.firstOrNull { it.id == cancelTargetId }
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by rememberSaveable { mutableStateOf("") }
     var blockError by rememberSaveable { mutableStateOf(false) }
     // Saveable, like sendError above: a cancel error set before a
     // rotation must survive it instead of vanishing with the banner.
-    var cancelError by rememberSaveable { mutableStateOf("") }
-    // Banner nonce: see BuddyScreen — same value twice must restart the
+    var cancelError by rememberSaveable { mutableStateOf(false) }
+    // Incoming accept: one in-flight accept at a time (the button is
+    // per-card, but the guard is screen-wide so a second tap cannot
+    // race the first on the same request). The id is saveable so a
+    // rotation mid-accept keeps the card disabled until the grace
+    // effect below reconciles it.
+    var acceptingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var acceptError by rememberSaveable { mutableStateOf("") }
+    // Banner nonce: see BuddySignedIn — same value twice must restart the
     // 8 s auto-clear timer.
     var bannerNonce by remember { mutableStateOf(0L) }
     fun touchBanners() { bannerNonce = System.currentTimeMillis() }
@@ -489,106 +827,43 @@ private fun QuickTab(
         if (blockError) { delay(8000); blockError = false }
     }
     LaunchedEffect(cancelError, bannerNonce) {
-        if (cancelError.isNotBlank()) { delay(8000); cancelError = "" }
+        if (cancelError) { delay(8000); cancelError = false }
+    }
+    LaunchedEffect(acceptError, bannerNonce) {
+        if (acceptError.isNotBlank()) { delay(8000); acceptError = "" }
     }
     // Rotation kills this tab's scope, so a send in flight at rotation
     // never completes its callback in this composition — but the live
-    // requests Flow still shows the inserted row (or its absence). The
-    // restored flags are therefore only ever stale: clear them after a
-    // grace period so the button does not stay disabled forever. The
-    // callback clears them first in the normal path, and a successful
-    // accept also disables the button via acceptedNow.
-    // The clear is NOT silent: first re-read the live requests — the
-    // re-read must be live (features.requestsFlow().first()): the
-    // `requests` parameter is a snapshot captured when this effect
-    // launched, so reading it after the delay would always see the
-    // pre-send list. A failed re-read counts as not landed — the send
-    // is unconfirmed, so the error is the honest state. Classification,
-    // in order (the send's own rows are the ones created at/after
-    // sendStartedAt):
-    // - OPEN/ACCEPTED NOW or PLANNED row since the send started: the
-    //   send landed. A new PLANNED row is the fallback, so the result
-    //   is "scheduled" (that row never shows in this tab, so the banner
-    //   is the only trace); an accepted NOW row needs no banner — its
-    //   card is right below.
-    // - an OPEN/ACCEPTED NOW row from BEFORE the send started: the send
-    //   hit the DB duplicate guard (ALREADY_OPEN) and its catch never
-    //   ran — the honest outcome is "already_open", not "failed".
-    // - an EXPIRED NOW row since the send started: acceptWalkNow
-    //   expires the NOW row immediately when nobody is in range, and
-    //   on a fallback DUPLICATE — so an expired row IS a landed send,
-    //   not a failure. "none" when nobody was in range; "duplicate"
-    //   when the fallback slot was already held (an OPEN/ACCEPTED
-    //   PLANNED row already exists at the fallback date/time);
-    //   "failed" when the row carries the lookupFailed marker —
-    //   the walker lookup threw, so it is a failure, not "none".
-    //   The duplicate check reads the send's snapshot
-    //   (sentFallback*, A2-8), not the live pickers.
-    // - none of the above: the send never resolved — "failed".
-    // Clearing sendInFlight here too is safe now that createWalkNow
-    // has a DB-level duplicate guard: a re-tap while this
-    // composition's own send is still running past 8 s cannot insert
-    // a second NOW row, and a late success clears the error below.
+    // requests Flow still shows the inserted row. The restored flags
+    // are therefore only ever stale: clear them after a grace period so
+    // the button does not stay disabled forever. The callback clears
+    // them first in the normal path.
+    // The clear is NOT silent: first re-read the live requests — a NOW
+    // row created since this send started proves it landed, so the
+    // flags just clear and the waiting card speaks for itself. No such
+    // row means the send never resolved in this composition, so the
+    // error is the honest state. The re-read is live
+    // (observeMyRequests().first()): the `myRequests` parameter is a
+    // snapshot captured when this effect launched. A failed or timed-out
+    // re-read counts as not landed.
     LaunchedEffect(sending) {
         if (sending) {
             delay(8000)
             if (!sending) return@LaunchedEffect
             val live = try {
-                if (sendStartedAt > 0L) features.requestsFlow().first() else emptyList()
+                withTimeoutOrNull(5000) { firestore.observeMyRequests(myUid).first().getOrNull() } ?: emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyList()
             }
-            val sinceSend = live.filter { it.createdAt >= sendStartedAt }
-            val isOpenOrAccepted: (WalkRequestEntity) -> Boolean = {
-                it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name
+            val landed = live.any {
+                it.kind == RequestKind.NOW.name && it.createdAt >= sendStartedAt &&
+                    (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name)
             }
-            val landedNow = sinceSend.any {
-                it.kind == RequestKind.NOW.name && isOpenOrAccepted(it)
-            }
-            val landedPlanned = sinceSend.any {
-                it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it)
-            }
-            when {
-                landedNow -> { /* Row speaks for itself; no banner needed. */ }
-                landedPlanned -> {
-                    sendResult = "scheduled"
-                    touchBanners()
-                }
-                live.any { it.kind == RequestKind.NOW.name && isOpenOrAccepted(it) } -> {
-                    // An OPEN/ACCEPTED NOW row older than this send: the
-                    // send was refused as ALREADY_OPEN.
-                    sendError = "already_open"
-                    touchBanners()
-                }
-                sinceSend.any { it.kind == RequestKind.NOW.name && it.status == RequestStatus.EXPIRED.name } -> {
-                    // A2-6: an EXPIRED row whose walker lookup threw
-                    // carries lookupFailed in the DB — it is a send
-                    // failure, not "nobody in range", even though the
-                    // row looks identical to a no-walkers expiry.
-                    val lookupFailed = sinceSend.any {
-                        it.kind == RequestKind.NOW.name && it.status == RequestStatus.EXPIRED.name && it.lookupFailed
-                    }
-                    // A2-8: the duplicate check reads the SEND's
-                    // fallback snapshot, not the live pickers.
-                    val duplicate = !lookupFailed && sentFallbackOn && live.any {
-                        it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
-                            it.date == sentFallbackDate && it.time == sentFallbackTime
-                    }
-                    if (lookupFailed) {
-                        sendError = "failed"
-                    } else if (duplicate) {
-                        sendError = "duplicate"
-                    } else {
-                        sendResult = "none"
-                    }
-                    touchBanners()
-                }
-                else -> {
-                    sendError = "failed"
-                    touchBanners()
-                }
+            if (!landed) {
+                sendError = "failed"
+                touchBanners()
             }
             sending = false
             sendInFlight = false
@@ -597,56 +872,98 @@ private fun QuickTab(
     // Backstop for a restored sendInFlight whose `sending` twin was
     // already cleared before rotation (so no effect keyed on `sending`
     // will ever fire for it): clear it after the same grace period so
-    // the button does not stay disabled forever. Safe for the same
-    // reason as above — the DB duplicate guard, not this flag, is what
-    // stops a second NOW row.
+    // the button does not stay disabled forever.
     LaunchedEffect(sendInFlight, sending) {
         if (sendInFlight && !sending) { delay(8000); sendInFlight = false }
     }
+    // Accept grace: a restored acceptingId (rotation mid-accept) clears
+    // after the same period. The clear is NOT silent: re-read the open
+    // requests — the request still OPEN means the accept never landed,
+    // so the failure is shown; gone from the open list means it landed
+    // (accepted or taken by someone else) and the lists speak for
+    // themselves.
+    LaunchedEffect(acceptingId) {
+        val id = acceptingId ?: return@LaunchedEffect
+        delay(8000)
+        if (acceptingId != id) return@LaunchedEffect
+        val stillOpen = try {
+            withTimeoutOrNull(5000) { firestore.observeOpenRequests().first().getOrNull() }
+                ?.any { it.id == id && it.status == RequestStatus.OPEN.name } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (stillOpen) {
+            acceptError = "failed"
+            touchBanners()
+        }
+        acceptingId = null
+    }
 
-    val myNowRequests = requests.filter { it.kind == RequestKind.NOW.name }
+    val myNowRequests = myRequests.filter { it.kind == RequestKind.NOW.name }
     // ALL accepted Walk Now rows, not just the first: a second ACCEPTED
-    // row is reachable via race/restore (the button is disabled while
-    // one is accepted, but nothing enforces that invariant), and
-    // firstOrNull left it in no list with no Message/Start/Cancel UI.
-    // acceptedNow (the first) still drives the send button, the
-    // "already accepted" banner and the name lookup below.
+    // row is reachable via race/restore, and firstOrNull would leave it
+    // in no list with no Message/Start/Cancel UI. acceptedNow (the
+    // first) still drives the send button and the "already accepted"
+    // banner below.
     val acceptedNowList = myNowRequests.filter { it.status == RequestStatus.ACCEPTED.name }
     val acceptedNow = acceptedNowList.firstOrNull()
     val openNow = myNowRequests.filter { it.status == RequestStatus.OPEN.name }
     val completedNow = myNowRequests.filter { it.status == RequestStatus.COMPLETED.name }
     // Past-requests archive: user cancellations plus auto-expired
-    // requests (nobody in range, nobody could accept, time passed) —
-    // expired rows must not vanish from every list, so they live here
-    // with an "Expired" label.
-    // NOW-kind rows only: the Scheduled tab archives PLANNED rows, so an
-    // EXPIRED planned row used to appear in both tabs' archives.
-    val archived = requests.filter {
+    // requests — expired rows must not vanish from every list, so they
+    // live here with an "Expired" label. NOW-kind rows only: the
+    // Scheduled tab archives PLANNED rows. Both sources are shown: the
+    // legacy local rows (the only place they remain visible) and my
+    // cancelled/expired cloud rows (otherwise a cloud cancellation
+    // would vanish entirely).
+    val legacyArchived = legacyRequests.filter {
         it.kind == RequestKind.NOW.name &&
             (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
     }
-    var acceptedName by remember { mutableStateOf("") }
-    var acceptedNameError by remember { mutableStateOf(false) }
-    LaunchedEffect(acceptedNow?.acceptedBy) {
-        // (4) Guarded: a Room throw must surface as a visible error,
-        // never propagate out of LaunchedEffect and crash the app.
-        try {
-            acceptedName = if (acceptedNow == null) "" else
-                acceptedNow.acceptedBy?.let { features.getWalker(it)?.name?.takeIf { n -> n.isNotBlank() } }
-                    ?: walkerFallback
-            acceptedNameError = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // The lookup failed: keep a grammatical name (the fallback)
-            // and show the load error, never a blank name.
-            acceptedName = if (acceptedNow == null) "" else walkerFallback
-            acceptedNameError = true
+    val cloudArchived = myNowRequests.filter {
+        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name
+    }
+    val archivedCount = legacyArchived.size + cloudArchived.size
+    // The other party's name comes straight from the cloud row — no
+    // walker lookup: a Firestore uid is not a local walker id.
+    val acceptedName = acceptedNow?.otherName(myUid, walkerFallback) ?: ""
+
+    fun acceptIncoming(req: CloudWalkRequest) {
+        if (acceptingId != null) return
+        acceptingId = req.id
+        acceptError = ""
+        scope.launch {
+            try {
+                // Transaction-guarded server-side: false means someone
+                // else accepted it first — an honest "already taken",
+                // never a silent success and never a fake acceptance.
+                val ok = firestore.acceptRequest(req.id, myUid, myName)
+                if (!ok) {
+                    acceptError = "taken"
+                    touchBanners()
+                }
+                // On success the request moves to the accepted list via
+                // the live myRequests flow — no banner needed, the card
+                // appears below.
+                onRefresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                acceptError = "failed"
+                touchBanners()
+            } finally {
+                acceptingId = null
+            }
         }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        // M-AJOR-1: weighted by the caller (see the modifier param),
+        // never fillMaxSize on its own — the banners below the tab
+        // must stay inside the visible bounds.
+        modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -660,8 +977,9 @@ private fun QuickTab(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    // Distances come from seed data, not live positions —
-                    // labelled approximate, never presented as live GPS.
+                    // Distances come from the profile's stored area, not
+                    // live positions — labelled approximate, never
+                    // presented as live GPS.
                     Text(stringResource(R.string.buddy_range_approx))
                     // R50: FlowRow, not Row — at an enlarged font the
                     // three chips' widths exceed the card, and a plain
@@ -768,13 +1086,29 @@ private fun QuickTab(
                             // duplicate guard after a rotation, when the
                             // old coroutine is dead but its row survived:
                             // block with an honest error instead of
-                            // stacking a second "Waiting…" card. The
-                            // durable backstop is createWalkNow's
-                            // DB-level guard (ALREADY_OPEN) — these UI
-                            // guards only decide the message sooner.
+                            // stacking a second "Waiting…" card.
                             if (sending || sendInFlight) return@Button
                             if (acceptedNow != null || openNow.isNotEmpty()) {
                                 sendError = "already_open"
+                                touchBanners()
+                                return@Button
+                            }
+                            // The fallback slot is validated up front:
+                            // a past slot or a slot the user already
+                            // holds is refused before anything is
+                            // created, like the old local DUPLICATE /
+                            // PAST_DATE errors.
+                            if (fallbackOn && isPastSlot(fallbackDate, fallbackTime)) {
+                                sendError = "past"
+                                touchBanners()
+                                return@Button
+                            }
+                            if (fallbackOn && myRequests.any {
+                                    it.kind == RequestKind.PLANNED.name &&
+                                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                                        it.date == fallbackDate && it.time == fallbackTime
+                                }) {
+                                sendError = "duplicate"
                                 touchBanners()
                                 return@Button
                             }
@@ -795,64 +1129,105 @@ private fun QuickTab(
                             val sendFallbackDate = fallbackDate
                             val sendFallbackTime = fallbackTime
                             val sendFallbackDurationMin = fallbackDurationMin
-                            sentRangeKm = sendRangeKm
-                            sentFallbackOn = sendFallbackOn
                             sentFallbackDate = sendFallbackDate
                             sentFallbackTime = sendFallbackTime
                             sendResult = ""
                             sendError = ""
                             scope.launch {
                                 try {
-                                    val result = features.createWalkNow(
-                                        rangeKm = sendRangeKm,
-                                        fallbackEnabled = sendFallbackOn,
-                                        fallbackDate = if (sendFallbackOn) sendFallbackDate else null,
-                                        fallbackTime = if (sendFallbackOn) sendFallbackTime else null,
-                                        context = context,
-                                        fallbackDurationMin = sendFallbackDurationMin
+                                    val nowMs = sendStartedAt
+                                    // Cloud phase 1: one OPEN NOW request.
+                                    // There is no simulated accepter
+                                    // anymore — nobody accepts instantly,
+                                    // nobody is faked in. The request
+                                    // stays OPEN until a real user accepts
+                                    // it (live flow) or the user cancels
+                                    // it. No auto-expiry in phase 1: the
+                                    // waiting card below is the way to
+                                    // cancel it.
+                                    // createRequest returns "" (not a
+                                    // throw) when the write fails, so the
+                                    // id is always checked: a blank id is
+                                    // a failed send, never a success with
+                                    // a waiting card that will never fill.
+                                    val nowId = firestore.createRequest(
+                                        CloudWalkRequest(
+                                            id = "",
+                                            creatorUid = myUid,
+                                            creatorName = myName,
+                                            creatorCity = myCity,
+                                            kind = RequestKind.NOW.name,
+                                            status = RequestStatus.OPEN.name,
+                                            date = Dates.today(),
+                                            time = Dates.timeOfDay(nowMs),
+                                            area = myCity,
+                                            durationMin = sendFallbackDurationMin,
+                                            rangeKm = sendRangeKm,
+                                            accepterUid = "",
+                                            accepterName = "",
+                                            createdAt = nowMs
+                                        )
                                     )
-                                    // The fallback returns the NEW PLANNED request (status
-                                    // OPEN), not the cancelled NOW request — so "scheduled"
-                                    // must be decided by kind, not by CANCELLED status.
-                                    // A cancelled NOW request (nobody in range, no
-                                    // fallback) is "none". (The acceptance worker for
-                                    // the fallback PLANNED request is enqueued inside
-                                    // Features, right after the row is inserted.)
-                                    sendResult = when {
-                                        result.status == RequestStatus.ACCEPTED.name -> {
-                                            val name = features.getWalker(result.acceptedBy ?: "")
-                                                ?.name?.takeIf { it.isNotBlank() } ?: walkerFallback
-                                            "accepted:$name"
+                                    if (nowId.isBlank()) {
+                                        sendError = "failed"
+                                        return@launch
+                                    }
+                                    // The backup write can fail while the
+                                    // NOW write landed: the error must
+                                    // survive the stale-clear reset below.
+                                    var fallbackFailed = false
+                                    if (sendFallbackOn) {
+                                        // The fallback cannot wait for a
+                                        // "nobody in range" verdict: the
+                                        // cloud has no presence check in
+                                        // phase 1, and no worker exists to
+                                        // convert the NOW request later.
+                                        // So the backup PLANNED request is
+                                        // created up front, at the chosen
+                                        // slot — the user can cancel it
+                                        // from the Scheduled tab if the
+                                        // Walk Now gets accepted first.
+                                        // If this write fails, the NOW
+                                        // request above still landed (its
+                                        // waiting card shows below) — the
+                                        // error only says the backup did
+                                        // not save.
+                                        val plannedId = firestore.createRequest(
+                                            CloudWalkRequest(
+                                                id = "",
+                                                creatorUid = myUid,
+                                                creatorName = myName,
+                                                creatorCity = myCity,
+                                                kind = RequestKind.PLANNED.name,
+                                                status = RequestStatus.OPEN.name,
+                                                date = sendFallbackDate,
+                                                time = sendFallbackTime,
+                                                area = myCity,
+                                                durationMin = sendFallbackDurationMin,
+                                                rangeKm = sendRangeKm,
+                                                accepterUid = "",
+                                                accepterName = "",
+                                                createdAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                        if (plannedId.isBlank()) {
+                                            fallbackFailed = true
+                                            sendError = "failed"
+                                        } else {
+                                            sendResult = "scheduled"
                                         }
-                                        result.kind == RequestKind.PLANNED.name -> "scheduled"
-                                        else -> "none"
                                     }
                                     // A stale-clear may have shown
                                     // "failed" while this send was still
                                     // running past 8 s: the send did land,
-                                    // so the error must not outlive it.
-                                    sendError = ""
+                                    // so the error must not outlive it —
+                                    // unless the backup write really
+                                    // failed, in which case the error stays.
+                                    if (!fallbackFailed) sendError = ""
                                     onRefresh()
-                                } catch (e: IllegalArgumentException) {
-                                    sendError = when (e.message) {
-                                        "PAST_DATE" -> "past"
-                                        // Walk Now fallback can throw
-                                        // DUPLICATE (same as the
-                                        // Scheduled tab): the user
-                                        // already holds that slot, so say
-                                        // so instead of a generic failure.
-                                        "DUPLICATE" -> "duplicate"
-                                        // DB-level NOW duplicate guard
-                                        // (see createWalkNow): a Walk Now
-                                        // request is already out — same
-                                        // honest message as the tap
-                                        // handler's live-list guard.
-                                        "ALREADY_OPEN" -> "already_open"
-                                        else -> "failed"
-                                    }
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (e: Exception) {
+                                } catch (_: Exception) {
                                     sendError = "failed"
                                 } finally {
                                     sending = false
@@ -872,10 +1247,6 @@ private fun QuickTab(
                             else stringResource(R.string.buddy_send_request)
                         )
                     }
-                    if (acceptedNameError) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        ErrorText(stringResource(R.string.buddy_load_error))
-                    }
                     if (acceptedNow != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -885,21 +1256,12 @@ private fun QuickTab(
                         )
                     }
                     when {
-                        sendResult.startsWith("accepted:") -> SuccessText(
-                            stringResource(
-                                R.string.buddy_sent_accepted,
-                                sendResult.removePrefix("accepted:")
-                            )
-                        )
                         sendResult == "scheduled" -> SuccessText(
                             stringResource(
-                                R.string.buddy_sent_scheduled,
+                                R.string.buddy_cloud_scheduled,
                                 formatDisplayDate(sentFallbackDate, arabic),
                                 formatDisplayTime(sentFallbackTime, arabic)
                             )
-                        )
-                        sendResult == "none" -> ErrorText(
-                            stringResource(R.string.buddy_sent_no_one, formatNum(sentRangeKm, arabic))
                         )
                         sendError == "past" -> ErrorText(stringResource(R.string.buddy_past_date))
                         sendError == "duplicate" -> ErrorText(stringResource(R.string.buddy_duplicate))
@@ -910,21 +1272,92 @@ private fun QuickTab(
             }
         }
 
+        // Incoming: other users' OPEN requests waiting for an accept.
+        // Accepting one moves it to the accepted list below (live flow);
+        // a request taken by someone else first reports "already taken"
+        // instead of a fake success.
+        if (incoming.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.buddy_incoming_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(incoming, key = { it.id }) { req ->
+                val creatorName = req.creatorName.takeIf { it.isNotBlank() } ?: walkerFallback
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = creatorName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(requestDateLine(req.date, req.time, req.area, arabic))
+                        // Localised kind label — never the raw enum
+                        // ("NOW"/"PLANNED") in the UI.
+                        val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
+                            stringResource(R.string.buddy_kind_planned)
+                        } else {
+                            stringResource(R.string.buddy_walk_now)
+                        }
+                        Text(
+                            text = kindLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (req.kind == RequestKind.PLANNED.name) {
+                            Text(
+                                text = pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { acceptIncoming(req) },
+                            enabled = acceptingId == null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (acceptingId == req.id) stringResource(R.string.buddy_accepting)
+                                else stringResource(R.string.buddy_accept),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            if (acceptError.isNotBlank()) {
+                item {
+                    ErrorText(
+                        when (acceptError) {
+                            "taken" -> stringResource(R.string.buddy_accepted_by_other)
+                            else -> stringResource(R.string.buddy_accept_error)
+                        }
+                    )
+                }
+            }
+        }
+
         // Accepted panel — every ACCEPTED Walk Now row gets the same
         // Message / Start / Cancel card (see acceptedNowList above).
         items(acceptedNowList, key = { it.id }) { req ->
-            AcceptedRequestCard(
+            CloudAcceptedRequestCard(
                 request = req,
+                myUid = myUid,
                 arabic = arabic,
                 routes = routes,
-                onMessage = { walkerId, name -> onOpenChat(walkerId, false, name) },
-                onStartWalk = { walkerId -> onStartBuddyWalk(walkerId, req.id) },
+                onMessage = { chatId, name -> onOpenChat(chatId, false, name) },
+                onStartWalk = { partnerUid -> onStartBuddyWalk(partnerUid, null, req.id) },
                 onCancel = { cancelTargetId = req.id }
             )
         }
 
         // Completed (done / rateable) Walk Now requests — never a live
-        // Start button after the walk finished.
+        // Start button after the walk finished. Cloud cards carry no
+        // rating UI in phase 1 (see CloudCompletedRequestCard).
         if (completedNow.isNotEmpty()) {
             item {
                 Text(
@@ -934,7 +1367,7 @@ private fun QuickTab(
                 )
             }
             items(completedNow, key = { it.id }) { req ->
-                CompletedRequestCard(request = req, arabic = arabic)
+                CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
             }
         }
 
@@ -965,14 +1398,14 @@ private fun QuickTab(
             )
         }
         // A2-2: while the first blocked-read has not landed, the walker
-        // list is deliberately empty (see BuddyScreen) — that is "not
+        // list is deliberately empty (see BuddySignedIn) — that is "not
         // loaded yet", not "no walkers nearby", so the empty text stays
         // hidden until the latch is set.
         // ND-2 (round 18): a spinner + "Loading…" in the same spot, so
         // the brief blank window reads as loading, not frozen. It
-        // disappears exactly when blockedLoaded sets: spinner while
-        // !blockedLoaded, empty text only once blockedLoaded is true.
-        if (!blockedLoaded) {
+        // disappears exactly when walkersLoaded sets: spinner while
+        // !walkersLoaded, empty text only once walkersLoaded is true.
+        if (!walkersLoaded) {
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -983,21 +1416,23 @@ private fun QuickTab(
                 }
             }
         }
-        if (walkers.isEmpty() && blockedLoaded) {
-            item { Text(stringResource(R.string.buddy_no_walkers)) }
+        // Honest empty state: Firestore returned zero other users, so
+        // there is nobody to show — never a seed walker standing in for
+        // a real person.
+        if (walkers.isEmpty() && walkersLoaded) {
+            item { Text(stringResource(R.string.buddy_cloud_no_walkers)) }
         }
-        items(walkers, key = { it.id }) { walker ->
-            WalkerCard(
+        items(walkers, key = { it.uid }) { walker ->
+            CloudWalkerCard(
                 walker = walker,
                 arabic = arabic,
-                onMessage = { onOpenChat(walker.id, false, walker.name) },
-                onBlock = { blockTargetId = walker.id }
+                onBlock = { blockTargetId = walker.uid }
             )
         }
 
         // Past-requests archive (cancelled + expired, collapsed). Capped
         // at the latest 50 with a note when there are more.
-        if (archived.isNotEmpty()) {
+        if (archivedCount > 0) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -1019,7 +1454,7 @@ private fun QuickTab(
                             }
                         }
                         if (archiveExpanded) {
-                            archived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
+                            legacyArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 // Localised kind label — never the raw enum
                                 // ("NOW"/"PLANNED") in the UI.
                                 val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
@@ -1034,7 +1469,18 @@ private fun QuickTab(
                                 } else ""
                                 Text("${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel")
                             }
-                            if (archived.size > ARCHIVE_PAGE_SIZE) {
+                            cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
+                                val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
+                                    stringResource(R.string.buddy_kind_planned)
+                                } else {
+                                    stringResource(R.string.buddy_walk_now)
+                                }
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                    " · ${stringResource(R.string.ch_expired)}"
+                                } else ""
+                                Text("${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel")
+                            }
+                            if (archivedCount > ARCHIVE_PAGE_SIZE) {
                                 Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
                             }
                         }
@@ -1049,17 +1495,8 @@ private fun QuickTab(
         if (blockError) {
             item { ErrorText(stringResource(R.string.dt2_buddy_block_error)) }
         }
-        if (cancelError.isNotBlank()) {
-            item {
-                ErrorText(
-                    when (cancelError) {
-                        "not_found" -> stringResource(R.string.buddy_cancel_not_found)
-                        "already_terminal" -> stringResource(R.string.buddy_cancel_already_terminal)
-                        "already_completed" -> stringResource(R.string.buddy_cancel_already_completed)
-                        else -> stringResource(R.string.dt2_buddy_cancel_error)
-                    }
-                )
-            }
+        if (cancelError) {
+            item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
         }
     }
 
@@ -1067,11 +1504,11 @@ private fun QuickTab(
     blockTarget?.let { walker ->
         // R51/D6: a blank walker name must never reach "Block ?" /
         // "…blocked." — the generic "Walking buddy" label, same
-        // fallback as the walker cards (walkerFallback, :416).
+        // fallback as the walker cards (walkerFallback).
         val blockName = walker.name.takeIf { it.isNotBlank() } ?: walkerFallback
         ConfirmSheet(
             title = stringResource(R.string.buddy_block_title, blockName),
-            message = stringResource(R.string.buddy_block_message, blockName),
+            message = stringResource(R.string.buddy_cloud_block_message, blockName),
             confirmLabel = stringResource(R.string.buddy_block),
             onConfirm = {
                 // Close synchronously, before the coroutine runs: the
@@ -1081,7 +1518,14 @@ private fun QuickTab(
                 blockTargetId = null
                 scope.launch {
                     try {
-                        features.blockWalker(walker.id, context)
+                        // BlockDao stores plain id strings, so a cloud
+                        // uid blocks exactly like a local walker id: the
+                        // walker vanishes from discovery. It does NOT
+                        // cancel shared cloud requests in phase 1 —
+                        // blockWalker only cancels LOCAL accepted rows,
+                        // and the confirm message above promises exactly
+                        // that, nothing more.
+                        features.blockWalker(walker.uid, context)
                         blockNotice = blockName
                         blockError = false
                         touchBanners()
@@ -1097,52 +1541,44 @@ private fun QuickTab(
             onDismiss = { blockTargetId = null }
         )
     }
-    // Cancel confirm sheet — names the walker, date and time.
+    // Cancel confirm sheet — names the other walker, date and time.
     cancelTarget?.let { req ->
-        CancelConfirmSheet(
+        CloudCancelConfirmSheet(
             request = req,
+            myUid = myUid,
             arabic = arabic,
             scope = scope,
             onDismiss = { cancelTargetId = null },
-            onDone = { cancelTargetId = null; cancelError = ""; onRefresh() },
-            onError = { cancelTargetId = null; cancelError = it; touchBanners() }
+            onDone = { cancelTargetId = null; cancelError = false; onRefresh() },
+            onError = { cancelTargetId = null; cancelError = true; touchBanners() }
         )
     }
 }
 
-/** Cancel sheet shared by both tabs: names the walker, date and time.
- * [scope] is the calling tab's scope, NOT this sheet's own: the sheet
- * closes synchronously in onConfirm (which removes this composable and
- * would cancel its own rememberCoroutineScope), so the cancel work must
- * run in a scope that survives the sheet. */
+/** Cancel sheet for a cloud request: names the other walker, date and
+ * time. [scope] is the calling tab's scope, NOT this sheet's own: the
+ * sheet closes synchronously in onConfirm (which removes this
+ * composable and would cancel its own rememberCoroutineScope), so the
+ * cancel work must run in a scope that survives the sheet. */
 @Composable
-private fun CancelConfirmSheet(
-    request: WalkRequestEntity,
+private fun CloudCancelConfirmSheet(
+    request: CloudWalkRequest,
+    myUid: String,
     arabic: Boolean,
     scope: CoroutineScope,
     onDismiss: () -> Unit,
     onDone: () -> Unit,
     onError: (String) -> Unit
 ) {
-    val features = AppContainer.features
-    val context = LocalContext.current
-    var walkerName by remember { mutableStateOf("") }
-    LaunchedEffect(request.acceptedBy) {
-        // Guarded: a Room throw must not crash the app. On failure the
-        // generic (unnamed) cancel message below is used — still honest,
-        // just without the walker name.
-        try {
-            walkerName = request.acceptedBy?.let { features.getWalker(it)?.name } ?: ""
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            walkerName = ""
-        }
-    }
-    val message = if (walkerName.isNotBlank()) {
+    val firestore = AppContainer.firestoreRepository
+    val fallbackName = stringResource(R.string.chat_walker_fallback)
+    // An OPEN request nobody accepted yet has no other party to name —
+    // the generic message is used instead of "Cancel the walk with
+    // Walking buddy…".
+    val message = if (request.status == RequestStatus.ACCEPTED.name) {
         stringResource(
             R.string.buddy_cancel_message_named,
-            walkerName,
+            request.otherName(myUid, fallbackName),
             formatDisplayDate(request.date, arabic),
             formatDisplayTime(request.time, arabic)
         )
@@ -1162,15 +1598,13 @@ private fun CancelConfirmSheet(
             onDismiss()
             scope.launch {
                 try {
-                    when (features.cancelRequestDetailed(request.id, context)) {
-                        CancelRequestResult.CANCELLED -> onDone()
-                        CancelRequestResult.NOT_FOUND -> onError("not_found")
-                        CancelRequestResult.ALREADY_TERMINAL -> onError("already_terminal")
-                        CancelRequestResult.ALREADY_COMPLETED -> onError("already_completed")
-                    }
+                    // cancelRequest returns false when the request is
+                    // already gone or already terminal — reported as a
+                    // plain failure, never a fake success.
+                    if (firestore.cancelRequest(request.id, myUid)) onDone() else onError("failed")
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     onError("failed")
                 }
             }
@@ -1180,39 +1614,27 @@ private fun CancelConfirmSheet(
 }
 
 @Composable
-private fun AcceptedRequestCard(
-    request: WalkRequestEntity,
+private fun CloudAcceptedRequestCard(
+    request: CloudWalkRequest,
+    myUid: String,
     arabic: Boolean,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onMessage: (String, String) -> Unit,
     onStartWalk: (String) -> Unit,
     onCancel: () -> Unit
 ) {
-    val features = AppContainer.features
-    var accepter by remember { mutableStateOf<WalkerEntity?>(null) }
-    // Localised fallback: a raw walker id ("sara") or a blank name must
-    // never reach "Accepted by…" / "Start the walk with…".
+    // Localised fallback: a blank name must never reach "Accepted by…" /
+    // "Start the walk with…". The name comes straight from the cloud
+    // row — a Firestore uid is not a local walker id, so no lookup.
     val fallbackName = stringResource(R.string.chat_walker_fallback)
-    var loadFailed by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf(false) }
     var bannerNonce by remember { mutableStateOf(0L) }
     fun touchBanners() { bannerNonce = System.currentTimeMillis() }
     LaunchedEffect(actionError, bannerNonce) {
         if (actionError) { delay(8000); actionError = false }
     }
-    LaunchedEffect(request.acceptedBy) {
-        // Guarded: a Room throw must surface as a visible error, never
-        // propagate out of LaunchedEffect and crash the app.
-        try {
-            accepter = request.acceptedBy?.let { features.getWalker(it) }
-            loadFailed = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            loadFailed = true
-        }
-    }
-    val name = accepter?.name?.takeIf { it.isNotBlank() } ?: fallbackName
+    val name = request.otherName(myUid, fallbackName)
+    val partnerUid = request.otherUid(myUid)
     // Suggested meeting points: request.area is the profile CITY ("Giza")
     // while routes are stored by DISTRICT ("Zamalek"/"Dokki"/"Haram"), so
     // match through the district→city map — never a raw area equality
@@ -1243,10 +1665,6 @@ private fun AcceptedRequestCard(
                 fontWeight = FontWeight.Bold
             )
             Text(requestDateLine(request.date, request.time, request.area, arabic))
-            if (loadFailed) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.buddy_load_error))
-            }
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
                 // commitment — shown on the card, never hidden.
@@ -1332,11 +1750,10 @@ private fun AcceptedRequestCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(onClick = {
-                    val id = request.acceptedBy
-                    if (id != null) onMessage(id, name) else {
-                        actionError = true
-                        touchBanners()
-                    }
+                    // The chat id is the Firestore request doc id — the
+                    // chat opens on that request's real messages, never
+                    // on a walker id.
+                    onMessage(request.id, name)
                 }) {
                     Text(
                         stringResource(R.string.buddy_message),
@@ -1360,7 +1777,7 @@ private fun AcceptedRequestCard(
             Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = {
-                    val id = request.acceptedBy
+                    val id = partnerUid
                     if (id != null) onStartWalk(id) else {
                         actionError = true
                         touchBanners()
@@ -1383,86 +1800,20 @@ private fun AcceptedRequestCard(
     }
 }
 
-/** Done state for a finished Buddy walk: no Start button, rateable. */
+/** Done state for a finished cloud Buddy walk: no Start button.
+ * No rating UI in phase 1: rating a cloud walker needs a server-side
+ * ratings path, and the local rateWalker needs a local WalkerEntity +
+ * WalkEntity that a cloud walk does not have. Showing stars that cannot
+ * be saved would be a fake affordance, so the card just states the
+ * finished walk honestly. Deferred, not dropped — see the report. */
 @Composable
-private fun CompletedRequestCard(
-    request: WalkRequestEntity,
+private fun CloudCompletedRequestCard(
+    request: CloudWalkRequest,
+    myUid: String,
     arabic: Boolean
 ) {
-    val features = AppContainer.features
-    val scope = rememberCoroutineScope()
-    var walker by remember { mutableStateOf<WalkerEntity?>(null) }
-    var walk by remember { mutableStateOf<WalkEntity?>(null) }
-    // Localised fallback: a raw walker id or a blank name must never
-    // reach "You finished this walk with…" / "Rate …".
     val fallbackName = stringResource(R.string.chat_walker_fallback)
-    var selectedStars by remember { mutableStateOf(0) }
-    var rated by remember { mutableStateOf(false) }
-    var rateError by remember { mutableStateOf(false) }
-    var loadFailed by remember { mutableStateOf(false) }
-    // In-flight rating guard: rapid taps on two stars must not fire two
-    // rateWalker calls (the second returns false — already rated — and
-    // used to clear the stars and show an error even though the rating
-    // had succeeded). Saveable: a rotation mid-rating used to re-enable
-    // tapping while the first rating was still in flight.
-    var ratingBusy by rememberSaveable { mutableStateOf(false) }
-    var bannerNonce by remember { mutableStateOf(0L) }
-    fun touchBanners() { bannerNonce = System.currentTimeMillis() }
-    LaunchedEffect(rateError, bannerNonce) {
-        if (rateError) { delay(8000); rateError = false }
-    }
-    // Same rotation story as QuickTab `sending` / ScheduledTab
-    // `publishing`: the old coroutine's finally { ratingBusy = false }
-    // writes to the detached pre-rotation state, so a restored true
-    // would leave the stars disabled forever. Clear it after a grace
-    // period so the button does not stay disabled forever.
-    LaunchedEffect(ratingBusy) {
-        if (ratingBusy) { delay(8000); ratingBusy = false }
-    }
-    // Rotation-mid-rating reconciliation: LaunchedEffect(request.id)
-    // below does not re-run on rotation (this Activity handles config
-    // changes itself), so a rating that landed is otherwise never
-    // reflected. When the card recomposes with a restored ratingBusy,
-    // re-check the DB: if the rating landed, show it and clear the
-    // flag at once. Harmless in the normal path — right after a tap
-    // the rating has not landed yet, so the check is a no-op — and
-    // walker/walk are reloaded here too, since they are plain
-    // (non-saveable) state lost on rotation.
-    LaunchedEffect(ratingBusy) {
-        if (!ratingBusy) return@LaunchedEffect
-        try {
-            val w = walk ?: features.finishedWalkForRequest(request)
-            val wk = walker ?: request.acceptedBy?.let { features.getWalker(it) }
-            if (w != null) walk = w
-            if (wk != null) walker = wk
-            if (w != null && wk != null && features.hasRatedWalk(w.id, wk.id)) {
-                rated = true
-                ratingBusy = false
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // A failed re-check leaves the flag to the 8 s grace
-            // above; the rating state is re-read on the next refresh.
-        }
-    }
-    LaunchedEffect(request.id) {
-        // Guarded: a Room throw must surface as a visible error, never
-        // propagate out of LaunchedEffect and crash the app.
-        try {
-            walker = request.acceptedBy?.let { features.getWalker(it) }
-            walk = features.finishedWalkForRequest(request)
-            rated = if (walk != null && walker != null) {
-                features.hasRatedWalk(walk!!.id, walker!!.id)
-            } else false
-            loadFailed = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            loadFailed = true
-        }
-    }
-    val name = walker?.name?.takeIf { it.isNotBlank() } ?: fallbackName
+    val name = request.otherName(myUid, fallbackName)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -1475,198 +1826,55 @@ private fun CompletedRequestCard(
                 requestDateLine(request.date, request.time, request.area, arabic),
                 style = MaterialTheme.typography.bodySmall
             )
-            if (loadFailed) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.buddy_load_error))
-            }
-            val w = walk
-            val wk = walker
-            if (w != null && wk != null && !rated) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.buddy_rate_title, name),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (1..5).forEach { star ->
-                        IconButton(
-                            onClick = {
-                                if (ratingBusy) return@IconButton
-                                ratingBusy = true
-                                selectedStars = star
-                                scope.launch {
-                                    try {
-                                        val ok = features.rateWalker(wk.id, w.id, star)
-                                        if (ok) {
-                                            rated = true
-                                            rateError = false
-                                        } else {
-                                            // False can mean the first tap
-                                            // already rated this walk (a
-                                            // lost race): verify before
-                                            // reporting failure — an
-                                            // already-rated walk is a
-                                            // success, not an error, and
-                                            // must not clear the stars.
-                                            // Cancellation is not "not
-                                            // rated": it propagates.
-                                            val alreadyRated = try {
-                                                features.hasRatedWalk(w.id, wk.id)
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (_: Exception) {
-                                                false
-                                            }
-                                            if (alreadyRated) {
-                                                rated = true
-                                                rateError = false
-                                            } else {
-                                                selectedStars = 0
-                                                rateError = true
-                                                touchBanners()
-                                            }
-                                        }
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        // Same re-check as the false path:
-                                        // an insert that succeeded before
-                                        // a later failure (e.g. the
-                                        // average update) must not be
-                                        // reported as a failure with the
-                                        // stars cleared.
-                                        val alreadyRated = try {
-                                            features.hasRatedWalk(w.id, wk.id)
-                                        } catch (ce: CancellationException) {
-                                            throw ce
-                                        } catch (_: Exception) {
-                                            false
-                                        }
-                                        if (alreadyRated) {
-                                            rated = true
-                                            rateError = false
-                                        } else {
-                                            selectedStars = 0
-                                            rateError = true
-                                            touchBanners()
-                                        }
-                                    } finally {
-                                        ratingBusy = false
-                                    }
-                                }
-                            },
-                            enabled = !ratingBusy
-                        ) {
-                            Icon(
-                                Icons.Filled.Star,
-                                contentDescription = formatNum(star, arabic),
-                                tint = if (star <= selectedStars) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-            if (rated) {
-                Spacer(modifier = Modifier.height(8.dp))
-                SuccessText(stringResource(R.string.buddy_rated))
-            }
-            if (rateError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.buddy_rate_error))
-            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WalkerCard(
-    walker: WalkerEntity,
+private fun CloudWalkerCard(
+    walker: CloudProfile,
     arabic: Boolean,
-    onMessage: () -> Unit,
     onBlock: () -> Unit
 ) {
-    val features = AppContainer.features
-    var lifetimeSteps by remember { mutableStateOf(0L) }
-    LaunchedEffect(walker.id) {
-        lifetimeSteps = features.lifetimeSteps(walker, System.currentTimeMillis())
-    }
-    val achievements = decodeStringList(walker.achievementsJson)
-    val badges = decodeStringList(walker.badgesJson)
-
+    // R51/D6: a blank walker name must never render a blank title —
+    // generic "Walking buddy" title, same fallback as the other cards.
+    val displayName = walker.name.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.chat_walker_fallback)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // R51/D6: a blank walker name/area (e.g. restored from a
-            // hand-edited backup) must never render a blank title or a
-            // leading " · " — generic "Walking buddy" title, and the area
-            // segment is omitted when blank.
-            val displayName = walker.name.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.chat_walker_fallback)
             Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                if (walker.area.isBlank()) {
-                    stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))
-                } else {
-                    "${walker.area} · ${stringResource(R.string.buddy_distance_away_approx, formatKm(walker.distanceKm, arabic))}"
-                }
-            )
-            Text(
-                // R15 sweep: plurals — the lifetime step total governs;
-                // toInt is safe: a lifetime total cannot reach 2^31.
-                pluralStringResource(
-                    R.plurals.buddy_total_walked,
-                    lifetimeSteps.toInt(),
-                    formatNum(lifetimeSteps, arabic),
-                    formatKm(lifetimeSteps * Constants.KM_PER_STEP, arabic)
-                ),
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (walker.ratingCount > 0) {
-                // Profile locale, never the device locale: format with
-                // Locale.US first, then convert digits for Arabic.
-                // R33: toArabicDigits converts digits only, so the Latin
-                // decimal point must become ٫ first — same as formatKm —
-                // or Arabic renders "٤.٥" instead of "٤٫٥".
-                val ratingText = "%.1f".format(Locale.US, walker.rating)
-                    .let { if (arabic) toArabicDigits(it.replace('.', '٫')) else it }
+            // The cloud profile carries a city, not a district, and no
+            // distance: the city is shown bare, never with an invented
+            // "km away". A blank city omits the line entirely rather
+            // than rendering a blank line.
+            if (walker.city.isNotBlank()) {
+                Text(walker.city)
+            }
+            // The daily step goal is the one comparable number the
+            // profile carries — shown when set (> 0). No lifetime steps,
+            // achievements, badges or rating exist on a cloud profile in
+            // phase 1, so the card does not pretend to show them.
+            if (walker.goal > 0) {
                 Text(
-                    stringResource(
-                        R.string.buddy_rating,
-                        ratingText,
-                        formatNum(walker.ratingCount, arabic)
+                    pluralStringResource(
+                        R.plurals.buddy_cloud_goal,
+                        walker.goal,
+                        formatNum(walker.goal, arabic)
                     ),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            // Achievements and badges are display-only tags, not buttons:
-            // they used to be tappable chips whose tap did nothing.
-            if (achievements.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    achievements.forEach { DisplayTag(it) }
-                }
-            }
-            if (badges.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    badges.forEach { DisplayTag(it) }
-                }
-            }
             Spacer(modifier = Modifier.height(8.dp))
-            // D12: both labels stay one line (maxLines=1 + Ellipsis) —
-            // at an enlarged font the second button used to be squeezed
-            // and its label wrapped; same class as the D50-A2-1
-            // Message/Cancel row above.
+            // No Message button in phase 1: a cloud chat needs a walk
+            // request doc id, and there is no direct-message channel
+            // without a matched request. Messaging happens from an
+            // accepted request's card, where the request id exists.
+            // A button that opened a chat with nobody on the other side
+            // would be a fake affordance.
+            // D12: the label stays one line (maxLines=1 + Ellipsis) —
+            // at an enlarged font the button used to be squeezed and its
+            // label wrapped.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onMessage) {
-                    Icon(Icons.Filled.Message, contentDescription = null)
-                    Text(
-                        stringResource(R.string.buddy_message),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
                 OutlinedButton(onClick = onBlock) {
                     Icon(Icons.Filled.Block, contentDescription = null)
                     Text(
@@ -1683,43 +1891,24 @@ private fun WalkerCard(
 
 // ------------------------------------------------------------------ Scheduled tab
 
-/** A plain, non-clickable tag for achievements and badges. Seed tags are
- * stored in English, so known ones are localised; anything unknown is
- * shown as stored rather than dropped. */
-@Composable
-private fun DisplayTag(text: String) {
-    val localized = when (text) {
-        "30-day streak", "streak-30" -> stringResource(R.string.tag_30_day_streak)
-        "14-day streak", "streak-14" -> stringResource(R.string.tag_14_day_streak)
-        "7-day streak", "streak-7" -> stringResource(R.string.tag_7_day_streak)
-        "500 km walked", "km-500" -> stringResource(R.string.tag_500_km)
-        "250 km walked", "km-250" -> stringResource(R.string.tag_250_km)
-        "100 walks", "walks-100" -> stringResource(R.string.tag_100_walks)
-        "50 walks", "walks-50" -> stringResource(R.string.tag_50_walks)
-        else -> text
-    }
-    Text(
-        text = localized,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduledTab(
+    // M-AJOR-1: caller passes Modifier.weight(1f) so this tab's list
+    // takes only the height left after BuddySignedIn's banners.
+    modifier: Modifier = Modifier,
     arabic: Boolean,
+    myUid: String,
+    myName: String,
     area: String,
-    requests: List<WalkRequestEntity>,
+    requests: List<CloudWalkRequest>,
+    legacyRequests: List<WalkRequestEntity>,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
     onOpenChat: (String, Boolean, String) -> Unit,
-    onStartBuddyWalk: (String, Long) -> Unit
+    onStartBuddyWalk: (String, Long?, String?) -> Unit
 ) {
-    val features = AppContainer.features
+    val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -1733,8 +1922,7 @@ private fun ScheduledTab(
     // (its finally), so a re-tap while the stale-clear below has already
     // cleared `publishing` cannot launch a second publish while the
     // first is still running. Saveable, so a rotation mid-publish keeps
-    // the button disabled until the stale-clear reconciles it; the
-    // durable backstop is createPlanned's DB-level DUPLICATE check.
+    // the button disabled until the stale-clear reconciles it.
     var publishInFlight by rememberSaveable { mutableStateOf(false) }
     // Start time of the current publish, for the stale-clear
     // reconciliation below — same story as QuickTab's sendStartedAt.
@@ -1750,12 +1938,12 @@ private fun ScheduledTab(
     var publishResult by rememberSaveable { mutableStateOf("") }
     // Saveable id (not the entity): rotation must not silently dismiss an
     // open confirm sheet. Resolved against the live list below.
-    var cancelTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
     // Saveable: a cancel error set before a rotation must survive it —
     // a plain remember used to drop the banner on rotation.
-    var cancelError by rememberSaveable { mutableStateOf("") }
-    // Banner nonce: see BuddyScreen — same value twice must restart the
+    var cancelError by rememberSaveable { mutableStateOf(false) }
+    // Banner nonce: see BuddySignedIn — same value twice must restart the
     // 8 s auto-clear timer.
     var bannerNonce by remember { mutableStateOf(0L) }
     fun touchBanners() { bannerNonce = System.currentTimeMillis() }
@@ -1764,7 +1952,7 @@ private fun ScheduledTab(
         if (publishResult.isNotEmpty()) { delay(8000); publishResult = "" }
     }
     LaunchedEffect(cancelError, bannerNonce) {
-        if (cancelError.isNotBlank()) { delay(8000); cancelError = "" }
+        if (cancelError) { delay(8000); cancelError = false }
     }
     // Same rotation story as the Quick tab's `sending`: this tab's scope
     // dies on rotation, so a publish in flight never completes its
@@ -1778,30 +1966,25 @@ private fun ScheduledTab(
     // row means the publish never resolved in this composition, so say
     // what the re-read proves instead of a generic failure: an
     // OPEN/ACCEPTED PLANNED row already held at this date/time means
-    // the publish was refused as DUPLICATE and its catch never ran.
-    // The duplicate mapping is guarded by isPastSlot: createPlanned
-    // checks PAST_DATE before DUPLICATE, so a past slot could never
-    // have thrown DUPLICATE — an OPEN row at a past slot is a stale
+    // the publish was refused as DUPLICATE. The duplicate mapping is
+    // guarded by isPastSlot: a past slot could never have been a
+    // duplicate refusal — an OPEN row at a past slot is a stale
     // leftover, not proof of a duplicate refusal. The re-read must be
-    // live (features.requestsFlow().first()): the `requests` parameter
-    // is a snapshot captured when this effect launched. A failed
-    // re-read counts as not landed. (A re-tap after the clear is caught
-    // by createPlanned's DUPLICATE check, so no second booking can be
-    // inserted — and publishInFlight, cleared here too, keeps the
-    // button disabled while this composition's own publish is still
-    // running past 8 s.)
+    // live (observeMyRequests().first()): the `requests` parameter
+    // is a snapshot captured when this effect launched. A failed or
+    // timed-out re-read counts as not landed.
     LaunchedEffect(publishing) {
         if (publishing) {
             delay(8000)
             if (!publishing) return@LaunchedEffect
             val live = try {
-                if (publishStartedAt > 0L) features.requestsFlow().first() else emptyList()
+                withTimeoutOrNull(5000) { firestore.observeMyRequests(myUid).first().getOrNull() } ?: emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyList()
             }
-            val isOpenOrAccepted: (WalkRequestEntity) -> Boolean = {
+            val isOpenOrAccepted: (CloudWalkRequest) -> Boolean = {
                 it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name
             }
             val landed = live.any {
@@ -1835,13 +2018,23 @@ private fun ScheduledTab(
     val completedPlanned = requests.filter { it.status == RequestStatus.COMPLETED.name }
     // Past-requests archive, same as the Quick tab: user cancellations
     // plus auto-expired requests, with an "Expired" label on expired ones.
-    val archived = requests.filter {
+    // Both sources: the legacy local rows (the only place they remain
+    // visible) and my cancelled/expired cloud rows.
+    val legacyArchived = legacyRequests.filter {
+        it.kind == RequestKind.PLANNED.name &&
+            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
+    }
+    val cloudArchived = requests.filter {
         it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name
     }
+    val archivedCount = legacyArchived.size + cloudArchived.size
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        // M-AJOR-1: weighted by the caller (see the modifier param),
+        // never fillMaxSize on its own — the banners below the tab
+        // must stay inside the visible bounds.
+        modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1944,10 +2137,24 @@ private fun ScheduledTab(
                             // publishInFlight — cleared only by the
                             // coroutine's finally (or the stale-clear)
                             // — is the real in-flight guard, same as
-                            // QuickTab's sendInFlight. A re-tap after
-                            // both flags clear is caught by
-                            // createPlanned's DUPLICATE check.
+                            // QuickTab's sendInFlight.
                             if (publishing || publishInFlight) return@Button
+                            // Past slot / duplicate slot are refused
+                            // before anything is created, like the old
+                            // local PAST_DATE / DUPLICATE errors.
+                            if (isPastSlot(date, time)) {
+                                publishResult = "past"
+                                touchBanners()
+                                return@Button
+                            }
+                            if (requests.any {
+                                    (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                                        it.date == date && it.time == time
+                                }) {
+                                publishResult = "duplicate"
+                                touchBanners()
+                                return@Button
+                            }
                             publishing = true
                             publishInFlight = true
                             publishStartedAt = System.currentTimeMillis()
@@ -1966,18 +2173,33 @@ private fun ScheduledTab(
                             publishResult = ""
                             scope.launch {
                                 try {
-                                    features.createPlanned(publishDate, publishTime, publishDurationMin, publishRangeKm, context)
-                                    publishResult = "ok"
+                                    // createRequest returns "" (not a
+                                    // throw) when the write fails, so the
+                                    // id is always checked: a blank id is
+                                    // a failed publish, never a success.
+                                    val docId = firestore.createRequest(
+                                        CloudWalkRequest(
+                                            id = "",
+                                            creatorUid = myUid,
+                                            creatorName = myName,
+                                            creatorCity = area,
+                                            kind = RequestKind.PLANNED.name,
+                                            status = RequestStatus.OPEN.name,
+                                            date = publishDate,
+                                            time = publishTime,
+                                            area = area,
+                                            durationMin = publishDurationMin,
+                                            rangeKm = publishRangeKm,
+                                            accepterUid = "",
+                                            accepterName = "",
+                                            createdAt = publishStartedAt
+                                        )
+                                    )
+                                    publishResult = if (docId.isBlank()) "failed" else "ok"
                                     onRefresh()
-                                } catch (e: IllegalArgumentException) {
-                                    publishResult = when (e.message) {
-                                        "PAST_DATE" -> "past"
-                                        "DUPLICATE" -> "duplicate"
-                                        else -> "failed"
-                                    }
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (e: Exception) {
+                                } catch (_: Exception) {
                                     publishResult = "failed"
                                 } finally {
                                     publishing = false
@@ -1994,7 +2216,7 @@ private fun ScheduledTab(
                             else stringResource(R.string.buddy_publish)
                         )
                     }
-                    if (publishResult == "ok") SuccessText(stringResource(R.string.buddy_published))
+                    if (publishResult == "ok") SuccessText(stringResource(R.string.buddy_cloud_published))
                     if (publishResult == "past") ErrorText(stringResource(R.string.buddy_past_date))
                     if (publishResult == "duplicate") ErrorText(stringResource(R.string.buddy_duplicate))
                     if (publishResult == "failed") ErrorText(stringResource(R.string.buddy_publish_error))
@@ -2011,28 +2233,20 @@ private fun ScheduledTab(
                 )
             }
         }
-        if (cancelError.isNotBlank()) {
-            item {
-                ErrorText(
-                    when (cancelError) {
-                        "not_found" -> stringResource(R.string.buddy_cancel_not_found)
-                        "already_terminal" -> stringResource(R.string.buddy_cancel_already_terminal)
-                        "already_completed" -> stringResource(R.string.buddy_cancel_already_completed)
-                        else -> stringResource(R.string.dt2_buddy_cancel_error)
-                    }
-                )
-            }
+        if (cancelError) {
+            item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
         }
         // Accepted scheduled walks get the same Message / Start / Cancel
         // panel as accepted Walk Now requests — previously they only had
         // Cancel, so an accepted walk was a dead end.
         items(acceptedPlanned, key = { it.id }) { req ->
-            AcceptedRequestCard(
+            CloudAcceptedRequestCard(
                 request = req,
+                myUid = myUid,
                 arabic = arabic,
                 routes = routes,
-                onMessage = { walkerId, name -> onOpenChat(walkerId, false, name) },
-                onStartWalk = { walkerId -> onStartBuddyWalk(walkerId, req.id) },
+                onMessage = { chatId, name -> onOpenChat(chatId, false, name) },
+                onStartWalk = { partnerUid -> onStartBuddyWalk(partnerUid, null, req.id) },
                 onCancel = { cancelTargetId = req.id }
             )
         }
@@ -2045,7 +2259,7 @@ private fun ScheduledTab(
                 )
             }
             items(completedPlanned, key = { it.id }) { req ->
-                CompletedRequestCard(request = req, arabic = arabic)
+                CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
             }
         }
         items(openPlanned, key = { it.id }) { req ->
@@ -2071,7 +2285,7 @@ private fun ScheduledTab(
         // Past-requests archive (cancelled + expired, collapsed) — same
         // section as the Quick tab. Capped at the latest 50 with a note
         // when there are more.
-        if (archived.isNotEmpty()) {
+        if (archivedCount > 0) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -2093,7 +2307,7 @@ private fun ScheduledTab(
                             }
                         }
                         if (archiveExpanded) {
-                            archived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
+                            legacyArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 // Expired rows are labelled so they are not
                                 // confused with user-cancelled ones.
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
@@ -2101,7 +2315,13 @@ private fun ScheduledTab(
                                 } else ""
                                 Text("${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel")
                             }
-                            if (archived.size > ARCHIVE_PAGE_SIZE) {
+                            cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                    " · ${stringResource(R.string.ch_expired)}"
+                                } else ""
+                                Text("${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel")
+                            }
+                            if (archivedCount > ARCHIVE_PAGE_SIZE) {
                                 Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
                             }
                         }
@@ -2112,13 +2332,14 @@ private fun ScheduledTab(
     }
 
     cancelTarget?.let { req ->
-        CancelConfirmSheet(
+        CloudCancelConfirmSheet(
             request = req,
+            myUid = myUid,
             arabic = arabic,
             scope = scope,
             onDismiss = { cancelTargetId = null },
-            onDone = { cancelTargetId = null; cancelError = ""; onRefresh() },
-            onError = { cancelTargetId = null; cancelError = it; touchBanners() }
+            onDone = { cancelTargetId = null; cancelError = false; onRefresh() },
+            onError = { cancelTargetId = null; cancelError = true; touchBanners() }
         )
     }
 }
@@ -2163,7 +2384,8 @@ private fun cityForDistrict(area: String): String = when (area.trim().lowercase(
 /** Mirrors Features.isPast (private there): a slot is past when its date
  * is before today, or today with a time at/before now. Used by the
  * Scheduled tab's stale-clear so a past slot is never misread as a
- * DUPLICATE — createPlanned checks PAST_DATE before DUPLICATE. */
+ * DUPLICATE — the publish checks a past slot before a duplicate one,
+ * like the old local PAST_DATE / DUPLICATE errors did. */
 private fun isPastSlot(date: String, time: String): Boolean {
     return try {
         val d = Dates.parse(date)

@@ -10,6 +10,10 @@ import com.mashy.walkers.data.MIGRATION_4_5
 import com.mashy.walkers.data.MIGRATION_5_6
 import com.mashy.walkers.data.MIGRATION_6_7
 import com.mashy.walkers.data.MIGRATION_7_8
+import com.mashy.walkers.data.MIGRATION_8_9
+import com.mashy.walkers.data.MIGRATION_9_10
+import com.mashy.walkers.data.AuthRepository
+import com.mashy.walkers.data.FirestoreRepository
 import com.mashy.walkers.data.MashyDatabase
 import com.mashy.walkers.data.MashyFeatures
 import com.mashy.walkers.data.MashyRepository
@@ -22,6 +26,20 @@ object AppContainer {
         private set
     lateinit var features: MashyFeatures
         private set
+    /**
+     * Cloud data access (Firestore walk requests, profiles, chat).
+     * Initialised after [repository]: AuthRepository links the local
+     * profile through it, and the messaging service updates the FCM
+     * token through it. Local-first: the app works fully without it
+     * (signed out / offline); it only ever syncs a linked profile.
+     */
+    lateinit var firestoreRepository: FirestoreRepository
+        private set
+    /** Firebase Auth (Google / phone / email sign-in). Initialised
+     * after [repository] and [firestoreRepository], which it needs to
+     * link the local profile on sign-in. */
+    lateinit var authRepository: AuthRepository
+        private set
 
     fun init(context: Context) {
         if (::db.isInitialized) return
@@ -31,8 +49,10 @@ object AppContainer {
             context.applicationContext,
             MashyDatabase::class.java,
             "mashy.db"
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         repository = MashyRepository(db, context.applicationContext)
+        firestoreRepository = FirestoreRepository(context.applicationContext)
+        authRepository = AuthRepository(repository, firestoreRepository)
         features = MashyFeatures(repository, db)
     }
 }

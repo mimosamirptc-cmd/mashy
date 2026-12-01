@@ -1,0 +1,127 @@
+// Firestore security rules for Mashy.
+// HOW TO APPLY (console paste — there is no supported API for this):
+//   Firebase console → Firestore Database → Rules tab → paste this file's
+//   contents → Publish.
+// Profiles: any signed-in user may read a profile doc (Buddy needs
+// name/city/goal/avatar); only the owner may write it. The FCM token
+// lives in the owner-only `private/token` subcollection, never in the
+// public doc — rules cannot restrict reads to single fields, so a token
+// in the profile doc would be readable by every signed-in user.
+// Walk requests: readable by any signed-in user; creates only by the
+// creator, always OPEN with no accepter; updates only for the legal
+// transitions below, with only the named fields allowed to change;
+// deletes by creator or accepter.
+// Messages: readable/creatable only by the request's creator or
+// accepter, and a message's senderUid must be the caller's own uid.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isRequestParticipant(requestId) {
+      let req = get(/databases/$(database)/documents/walkRequests/$(requestId)).data;
+      return request.auth.uid == req.creatorUid
+          || request.auth.uid == req.accepterUid;
+    }
+
+    match /profiles/{uid} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid;
+      // Owner-only private data (currently just the FCM token, doc
+      // `token`): no other signed-in user may read or write it.
+      match /private/{docId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /walkRequests/{requestId} {
+      allow read: if isSignedIn();
+      // LOW-1: the create clause whitelists the exact field set
+      // FirestoreRepository.createRequest writes (13 fields) and
+      // bounds the numerics, mirroring the update clauses below.
+      // Checked field by field against createRequest's mapOf:
+      // creatorUid/creatorName/creatorCity/kind/date/time/area/
+      // durationMin/rangeKm/status/accepterUid/accepterName/createdAt.
+      // kind is only NOW/PLANNED (RequestKind); durationMin is only
+      // 30/45/60 in the UI, so > 0 has margin; rangeKm is only 1/3/5
+      // (Constants.WALK_NOW_RANGES); createdAt is always a positive
+      // epoch-ms. String fields get type checks only — creatorName may
+      // legitimately be blank on a fresh profile, so no non-empty
+      // requirement. A rogue client can no longer store extra fields
+      // or out-of-range numerics at creation; the accept/finish
+      // transitions were already locked by affectedKeys() below.
+      allow create: if isSignedIn()
+          && request.auth.uid == request.resource.data.creatorUid
+          && request.resource.data.status == 'OPEN'
+          && request.resource.data.accepterUid == ''
+          && request.resource.data.keys().hasAll([
+              'creatorUid', 'creatorName', 'creatorCity', 'kind', 'date',
+              'time', 'area', 'durationMin', 'rangeKm', 'status',
+              'accepterUid', 'accepterName', 'createdAt'])
+          && request.resource.data.keys().hasOnly([
+              'creatorUid', 'creatorName', 'creatorCity', 'kind', 'date',
+              'time', 'area', 'durationMin', 'rangeKm', 'status',
+              'accepterUid', 'accepterName', 'createdAt'])
+          && request.resource.data.kind in ['NOW', 'PLANNED']
+          && request.resource.data.durationMin is int
+          && request.resource.data.durationMin > 0
+          && request.resource.data.rangeKm is int
+          && request.resource.data.rangeKm in [1, 3, 5]
+          && request.resource.data.createdAt is int
+          && request.resource.data.createdAt > 0
+          && request.resource.data.creatorName is string
+          && request.resource.data.creatorCity is string
+          && request.resource.data.date is string
+          && request.resource.data.time is string
+          && request.resource.data.area is string
+          && request.resource.data.accepterName is string;
+      // Updates: only the legal transitions, and only the named fields
+      // may change (diff().affectedKeys() rejects any other rewrite).
+      // - Accept: OPEN -> ACCEPTED by a non-creator; the accepter is
+      //   whoever calls (accepterUid == auth.uid). Before acceptance
+      //   accepterUid is "", so the old creator-or-accepter check
+      //   denied every accept (C2).
+      // - Finish/cancel: ACCEPTED -> COMPLETED/CANCELLED by a
+      //   participant; only status may change.
+      // - Cancel: OPEN -> CANCELLED by the creator; only status may
+      //   change.
+      allow update: if isSignedIn() && (
+        (resource.data.status == 'OPEN'
+          && request.resource.data.status == 'ACCEPTED'
+          && request.resource.data.accepterUid == request.auth.uid
+          && request.resource.data.accepterUid != resource.data.creatorUid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'accepterUid', 'accepterName']))
+        || (resource.data.status == 'ACCEPTED'
+          && request.resource.data.status in ['COMPLETED', 'CANCELLED']
+          && (request.auth.uid == resource.data.creatorUid
+              || request.auth.uid == resource.data.accepterUid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status']))
+        || (resource.data.status == 'OPEN'
+          && request.resource.data.status == 'CANCELLED'
+          && request.auth.uid == resource.data.creatorUid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status']))
+      );
+      allow delete: if isSignedIn()
+          && (request.auth.uid == resource.data.creatorUid
+              || request.auth.uid == resource.data.accepterUid);
+
+      match /messages/{messageId} {
+        // senderUid must be the caller's own uid: a participant cannot
+        // post as the other side (impersonation). senderName is NOT
+        // checked against the profile: the client sends its local
+        // profile name, which can legitimately differ from the cloud
+        // profile name (offline edit, upsert not yet run), so
+        // enforcing equality would deny legitimate sends.
+        allow read: if isSignedIn() && isRequestParticipant(requestId);
+        allow create: if isSignedIn() && isRequestParticipant(requestId)
+            && request.resource.data.senderUid == request.auth.uid;
+      }
+    }
+  }
+}

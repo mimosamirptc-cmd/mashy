@@ -99,6 +99,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import java.io.File
 import java.util.Calendar
@@ -109,6 +110,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private const val HISTORY_PAGE = 20
+
+/** m4: sign-out timeout, matching LoginScreen's 30 s network timeout. */
+private const val SIGN_OUT_TIMEOUT_MS = 30_000L
 
 // D13: the single Health Connect flow. Samsung Health syncs THROUGH
 // Health Connect, so there is no separate "Samsung Health" link —
@@ -1113,6 +1117,13 @@ fun ProfileScreen(navController: NavController) {
                                     else stringResource(badge.nameResId, badge.arg)
                                 } else badge.name,
                                 style = MaterialTheme.typography.labelMedium,
+                                // LOW: a long badge name must not wrap
+                                // onto a second line inside the ~1/3-width
+                                // card — one line, truncated (standing
+                                // shrink rule).
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 color = if (earned) MaterialTheme.colorScheme.onSurface
                                 else Color.Gray
                             )
@@ -1127,6 +1138,11 @@ fun ProfileScreen(navController: NavController) {
                                     } else badge.description
                                 } else stringResource(R.string.prof_locked),
                                 style = MaterialTheme.typography.bodySmall,
+                                // LOW: same shrink rule as the name — the
+                                // description gets at most two lines, then
+                                // truncates instead of growing the card.
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 color = Color.Gray
                             )
                         }
@@ -1876,6 +1892,191 @@ fun ProfileScreen(navController: NavController) {
                 },
                 color = if (it == "error") MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        // ---- account (Firebase login) -------------------------------------------
+        // Signed-in state comes from the LIVE Firebase user flow
+        // (AuthRepository.currentUser, kept in sync by an
+        // AuthStateListener) — never from a stored flag and never from
+        // a remember-initialised currentUid() snapshot, which only
+        // re-reads on ON_RESUME and goes stale when the session
+        // changes elsewhere (m2). The method shown here is the local
+        // profile's stored authMethod (written by AuthRepository at
+        // sign-in); the id line is the live Firebase user's
+        // email/phone, with the stored authId only as a fallback. An
+        // unknown or blank method string falls back to the generic
+        // signed-in line rather than inventing a method name. Sign-out
+        // is two-tap and goes through AuthRepository.signOut(), which
+        // also clears the local firebaseUid — this screen never clears
+        // it itself.
+        // Live Firebase user (email / phone for the account line below,
+        // and the signed-in gate). Declared here, unconditionally: a
+        // collectAsState inside the signed-in branch would be a
+        // conditional composable call.
+        val authUser by AppContainer.authRepository.currentUser.collectAsState()
+        var signOutArmed by remember { mutableStateOf(false) }
+        var signOutBusy by remember { mutableStateOf(false) }
+        // LOW: rememberSaveable, not remember — a rotation landing
+        // after auth.signOut() but before the Room unlink result would
+        // otherwise write the error into a detached state object and
+        // the fresh composition would show the signed-out branch with
+        // no error (local profile still linked). Int? is Bundle-safe.
+        var signOutErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            signOutArmed = false
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.login_account_title),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Spacer(Modifier.height(8.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                // m2: gated on the live authUser flow, not on a
+                // remember-initialised uid snapshot.
+                if (authUser != null) {
+                    // authMethod is a stored String: compare the raw
+                    // value, not the AuthMethod enum (NONE, GOOGLE,
+                    // PHONE, EMAIL). An unrecognised value shows the
+                    // generic line.
+                    val methodLabel = when (profile?.authMethod) {
+                        "GOOGLE" -> stringResource(R.string.login_method_google)
+                        "PHONE" -> stringResource(R.string.login_method_phone)
+                        "EMAIL" -> stringResource(R.string.login_method_email)
+                        else -> null
+                    }
+                    Text(
+                        text = if (methodLabel != null) {
+                            stringResource(R.string.login_signed_in_via_fmt, methodLabel)
+                        } else {
+                            stringResource(R.string.login_signed_in)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    // The email/phone comes from the live Firebase user;
+                    // the stored authId is only the fallback — linkProfile
+                    // writes authId = UID at sign-in, so it is usually
+                    // the UID; a blank id must simply hide the line,
+                    // never render as an empty row.
+                    val accountId = authUser?.email?.takeIf { it.isNotBlank() }
+                        ?: authUser?.phoneNumber?.takeIf { it.isNotBlank() }
+                        ?: profile?.authId.orEmpty()
+                    if (accountId.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = accountId,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (signOutBusy) return@OutlinedButton
+                            if (!signOutArmed) {
+                                signOutArmed = true
+                                return@OutlinedButton
+                            }
+                            signOutArmed = false
+                            signOutErrorRes = null
+                            signOutBusy = true
+                            scope.launch {
+                                try {
+                                    // m4: 30 s timeout like LoginScreen —
+                                    // a hung unlink must end in a visible
+                                    // error, not a forever spinner. m3:
+                                    // signOut() returns false when the
+                                    // local unlink write failed; only a
+                                    // true result means signed out (the
+                                    // branch itself follows the live
+                                    // authUser flow, so no local uid flag
+                                    // is cleared here).
+                                    val unlinked = withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
+                                        AppContainer.authRepository.signOut()
+                                    }
+                                    when (unlinked) {
+                                        true -> { /* authUser flow flips the branch */ }
+                                        false -> signOutErrorRes =
+                                            R.string.login_error_sign_out
+                                        null -> signOutErrorRes =
+                                            R.string.login_error_timeout
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    signOutErrorRes = R.string.login_error_sign_out
+                                } finally {
+                                    signOutBusy = false
+                                }
+                            }
+                        },
+                        enabled = !signOutBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (signOutBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .padding(end = 8.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (signOutArmed) R.string.login_sign_out_tap_again
+                                else R.string.login_sign_out
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.login_sign_in_needed_note),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            // A stale sign-out error must not survive a
+                            // fresh sign-in: the error renders below the
+                            // card now, outside the authUser branch.
+                            signOutErrorRes = null
+                            navController.navigate(Routes.LOGIN)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(R.string.login_sign_in),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        // MINOR-1: the sign-out error renders OUTSIDE the authUser
+        // branch (same pattern as disconnectStatus below): signOut()
+        // signs out of Firebase first and only then runs the Room
+        // unlink, so by the time the unlink result sets this value the
+        // signed-in branch has already un-composed — rendered inside
+        // it, the error was never seen.
+        signOutErrorRes?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(it),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
             )
         }
         Spacer(Modifier.height(8.dp))

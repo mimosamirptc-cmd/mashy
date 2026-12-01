@@ -501,12 +501,6 @@
     <string name="notif_channel_alerts_desc">Reminders, walk requests, SOS and sync results</string>
 
     <!-- Walk-request / reminder notification text (all localised) -->
-    <string name="notif_walk_now_accepted_title">Walk accepted</string>
-    <string name="notif_walk_now_accepted_body">%1$s accepted your Walk Now request.</string>
-    <string name="notif_walk_scheduled_title">Walk scheduled</string>
-    <string name="notif_walk_scheduled_body">Nobody was in range, so your walk was scheduled for %1$s at %2$s.</string>
-    <string name="notif_no_walkers_title">No walkers in range</string>
-    <string name="notif_no_walkers_body">No walkers are within %1$s km right now. Try again later.</string>
     <string name="notif_planned_accepted_title">Planned walk accepted</string>
     <string name="notif_planned_accepted_body">%1$s accepted your planned walk on %2$s at %3$s.</string>
     <string name="notif_planned_no_walker_title">No walker found</string>

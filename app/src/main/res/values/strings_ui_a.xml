@@ -115,22 +115,12 @@
     <string name="buddy_fallback_time">Fallback time</string>
     <string name="buddy_send_request">Send Walk Now request</string>
     <string name="buddy_sending">Sending…</string>
-    <string name="buddy_sent_accepted">%1$s accepted your walk!</string>
-    <string name="buddy_sent_scheduled">Nobody was in range, so your walk was scheduled for %1$s at %2$s.</string>
-    <string name="buddy_sent_no_one">No walkers are within %1$s km right now. Try again later.</string>
     <string name="buddy_send_error">Could not send the request. Try again.</string>
     <string name="buddy_near_you">Walkers near you</string>
-    <string name="buddy_no_walkers">No walkers nearby yet.</string>
     <!-- R15 sweep: plurals — total walked steps (%1$s) govern. -->
-    <plurals name="buddy_total_walked">
-        <item quantity="one">Total walked: %1$s step (%2$s km)</item>
-        <item quantity="other">Total walked: %1$s steps (%2$s km)</item>
-    </plurals>
-    <string name="buddy_rating">Rating %1$s (%2$s)</string>
     <string name="buddy_message">Message</string>
     <string name="buddy_block">Block</string>
     <string name="buddy_block_title">Block %1$s?</string>
-    <string name="buddy_block_message">You will no longer see %1$s, and any walk they accepted will be cancelled. Open broadcast requests are not tied to a walker, so blocking does not cancel them. You can unblock them later.</string>
     <string name="buddy_blocked">%1$s blocked.</string>
     <string name="buddy_accepted_by">Accepted by %1$s</string>
     <string name="buddy_waiting">Waiting for someone to accept…</string>
@@ -149,7 +139,6 @@
     <string name="buddy_schedule_duration">Duration (minutes)</string>
     <string name="buddy_publish">Publish request</string>
     <string name="buddy_publishing">Publishing…</string>
-    <string name="buddy_published">Request published. We will let you know when someone accepts.</string>
     <string name="buddy_publish_error">Could not publish the request. Check the date and time and try again.</string>
     <string name="buddy_scheduled_list">My scheduled walks</string>
 
@@ -265,7 +254,6 @@
     <string name="buddy_now_already_open">You already have a Walk Now request waiting. Cancel it before sending another.</string>
     <string name="buddy_range_approx">Search range (distances are approximate)</string>
     <string name="buddy_range_km_approx">%1$s km (approx.)</string>
-    <string name="buddy_distance_away_approx">%1$s km away (approx.)</string>
     <string name="buddy_past_date">Choose a date and time in the future.</string>
     <string name="buddy_duplicate">You already have a walk at that date and time.</string>
     <string name="buddy_load_error">Could not load your walks. Try again.</string>
@@ -277,15 +265,9 @@
         <item quantity="one">%1$s min</item>
         <item quantity="other">%1$s min</item>
     </plurals>
-    <string name="buddy_cancel_not_found">That request no longer exists.</string>
-    <string name="buddy_cancel_already_terminal">That request was already cancelled or expired.</string>
-    <string name="buddy_cancel_already_completed">That walk is already completed.</string>
     <string name="buddy_cancel_message_named">Cancel the walk with %1$s on %2$s at %3$s? The other walker will no longer see it as active.</string>
     <string name="buddy_walk_done">Walk done</string>
     <string name="buddy_walk_done_with">You finished this walk with %1$s.</string>
-    <string name="buddy_rate_title">Rate %1$s</string>
-    <string name="buddy_rated">Thanks \u2014 your rating was saved.</string>
-    <string name="buddy_rate_error">Could not save the rating. Ratings need a finished Buddy walk.</string>
     <string name="buddy_done_list">Completed walks</string>
     <!-- R15 sweep: plurals — the count is a fixed 50 at both call
          sites; one/other differ so the resource is plural-ready. -->
@@ -293,18 +275,10 @@
         <item quantity="one">Showing the latest %1$s cancelled or expired request.</item>
         <item quantity="other">Showing the latest %1$s cancelled or expired requests.</item>
     </plurals>
-    <string name="tag_30_day_streak">30-day streak</string>
-    <string name="tag_14_day_streak">14-day streak</string>
-    <string name="tag_7_day_streak">7-day streak</string>
-    <string name="tag_500_km">500 km walked</string>
-    <string name="tag_250_km">250 km walked</string>
-    <string name="tag_100_walks">100 walks</string>
-    <string name="tag_50_walks">50 walks</string>
     <string name="chat_sent">Sent</string>
     <string name="chat_blank">Type a message first.</string>
     <string name="chat_loading">Loading messages\u2026</string>
     <string name="chat_load_error">Could not load messages. Try again.</string>
-    <string name="chat_demo_note">Replies from walkers here are simulated demo replies.</string>
     <string name="chat_walker_fallback">Walking buddy</string>
     <string name="chat_members_title">Group members</string>
     <string name="chat_reported">Report recorded for %1$s. Thanks for letting us know.</string>
@@ -312,6 +286,5 @@
     <string name="chat_member_you">You (%1$s)</string>
     <string name="chat_report">Report</string>
     <string name="chat_no_members">No members yet.</string>
-    <string name="chat_blocked_notice">You blocked this walker. You cannot send messages in this chat.</string>
     <string name="chat_blocked_walker">This walker is blocked. You can unblock them in Profile.</string>
 </resources>

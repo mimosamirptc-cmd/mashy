@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -294,7 +295,12 @@ fun OnboardingScreen(navController: NavController) {
         )
         Spacer(Modifier.height(24.dp))
 
-        when (step) {
+        // LOW: clamp at the use site — a step value of 3 restored from
+        // the old 4-step build renders the goal step's content for the
+        // one frame before the LaunchedEffect above clamps it to 2,
+        // instead of an empty step area. (The header already coerces
+        // the displayed step number.)
+        when (step.coerceIn(0, 2)) {
             0 -> {
                 Text(
                     text = stringResource(R.string.ob_welcome_title),
@@ -513,13 +519,21 @@ fun OnboardingScreen(navController: NavController) {
         ) {
             if (step > 0) {
                 OutlinedButton(onClick = { step -= 1; errorRes = null }) {
-                    Text(stringResource(R.string.common_back))
+                    Text(
+                        stringResource(R.string.common_back),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Button(
                 enabled = !saving,
                 onClick = {
-                    when (step) {
+                    // LOW: same clamp as the content above — a restored
+                    // step 3 takes the goal step's Finish path for the
+                    // one frame before the clamp lands.
+                    when (step.coerceIn(0, 2)) {
                         0 -> {
                             step = 1
                         }
@@ -639,11 +653,29 @@ fun OnboardingScreen(navController: NavController) {
                             .size(18.dp)
                             .padding(end = 8.dp)
                     )
-                    Text(stringResource(R.string.ob_saving))
-                } else if (step == 2) {
-                    Text(stringResource(R.string.ob_finish))
+                    Text(
+                        stringResource(R.string.ob_saving),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (step.coerceIn(0, 2) == 2) {
+                    // MINOR-1: same clamp as the content and onClick
+                    // above — a restored step 3 runs Finish, so the
+                    // label must read "Finish", not "Continue".
+                    Text(
+                        stringResource(R.string.ob_finish),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 } else {
-                    Text(stringResource(R.string.ob_continue))
+                    Text(
+                        stringResource(R.string.ob_continue),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

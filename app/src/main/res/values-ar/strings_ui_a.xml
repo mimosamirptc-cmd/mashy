@@ -123,25 +123,12 @@
     <string name="buddy_fallback_time">وقت الجدولة</string>
     <string name="buddy_send_request">إرسال طلب «امشِ الآن»</string>
     <string name="buddy_sending">جارٍ الإرسال…</string>
-    <string name="buddy_sent_accepted">قبل %1$s مشيك!</string>
-    <string name="buddy_sent_scheduled">لم يكن أحد في النطاق، فتمت جدولة مشيك ليوم %1$s الساعة %2$s.</string>
-    <string name="buddy_sent_no_one">لا يوجد مشاة ضمن %1$s كم الآن. حاول لاحقاً.</string>
     <string name="buddy_send_error">تعذّر إرسال الطلب. حاول مرة أخرى.</string>
     <string name="buddy_near_you">مشاة قريبون منك</string>
-    <string name="buddy_no_walkers">لا يوجد مشاة قريبون بعد.</string>
     <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
-    <plurals name="buddy_total_walked">
-        <item quantity="one">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
-        <item quantity="two">إجمالي المشي: %1$s خطوتان (%2$s كم)</item>
-        <item quantity="few">إجمالي المشي: %1$s خطوات (%2$s كم)</item>
-        <item quantity="many">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
-        <item quantity="other">إجمالي المشي: %1$s خطوة (%2$s كم)</item>
-    </plurals>
-    <string name="buddy_rating">التقييم %1$s (%2$s)</string>
     <string name="buddy_message">مراسلة</string>
     <string name="buddy_block">حظر</string>
     <string name="buddy_block_title">حظر %1$s؟</string>
-    <string name="buddy_block_message">لن ترى %1$s بعد ذلك، وسيتم إلغاء أي مشي قبله. طلبات البث المفتوحة غير مرتبطة بمشّاء، لذا لا يلغيها الحظر. يمكنك إلغاء الحظر لاحقاً.</string>
     <string name="buddy_blocked">تم حظر %1$s.</string>
     <string name="buddy_accepted_by">قبل الطلب %1$s</string>
     <string name="buddy_waiting">بانتظار قبول أحدهم…</string>
@@ -160,7 +147,6 @@
     <string name="buddy_schedule_duration">المدة (بالدقائق)</string>
     <string name="buddy_publish">نشر الطلب</string>
     <string name="buddy_publishing">جارٍ النشر…</string>
-    <string name="buddy_published">تم نشر الطلب. سنخبرك عند قبول أحدهم.</string>
     <string name="buddy_publish_error">تعذّر نشر الطلب. تحقق من التاريخ والوقت وحاول مرة أخرى.</string>
     <string name="buddy_scheduled_list">مشياتي المجدولة</string>
 
@@ -290,7 +276,6 @@
     <string name="buddy_now_already_open">عندك طلب «امشِ الآن» بانتظار القبول. ألغِ الطلب قبل ما تبعت طلب جديد.</string>
     <string name="buddy_range_approx">نطاق البحث (المسافات تقريبية)</string>
     <string name="buddy_range_km_approx">%1$s كم (تقريبًا)</string>
-    <string name="buddy_distance_away_approx">يبعد %1$s كم (تقريبًا)</string>
     <string name="buddy_past_date">اختار تاريخ ووقت في المستقبل.</string>
     <string name="buddy_duplicate">عندك مشي محجوز في نفس التاريخ والوقت.</string>
     <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول مرة أخرى.</string>
@@ -304,15 +289,9 @@
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
     </plurals>
-    <string name="buddy_cancel_not_found">هذا الطلب غير موجود.</string>
-    <string name="buddy_cancel_already_terminal">هذا الطلب أُلغي أو انتهت صلاحيته بالفعل.</string>
-    <string name="buddy_cancel_already_completed">هذا المشي مكتمل بالفعل.</string>
     <string name="buddy_cancel_message_named">إلغاء المشي مع %1$s يوم %2$s الساعة %3$s؟ لن يراه الطرف الآخر نشطًا بعد ذلك.</string>
     <string name="buddy_walk_done">تم المشي</string>
     <string name="buddy_walk_done_with">خلّصت المشي ده مع %1$s.</string>
-    <string name="buddy_rate_title">قيّم %1$s</string>
-    <string name="buddy_rated">شكرًا \u2014 تم حفظ تقييمك.</string>
-    <string name="buddy_rate_error">تعذّر حفظ التقييم. التقييم يحتاج مشي رفيق منتهي.</string>
     <string name="buddy_done_list">مشيات منتهية</string>
     <!-- R15 sweep: صيغ الجمع — العدد ثابت (50) عند موضعي الاستدعاء،
          لكن الصيغة المفردة السابقة كانت خاطئة عنده (50 = many). -->
@@ -323,18 +302,10 @@
         <item quantity="many">يتم عرض أحدث %1$s طلبًا ملغيًا أو منتهيًا.</item>
         <item quantity="other">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>
     </plurals>
-    <string name="tag_30_day_streak">سلسلة ٣٠ يومًا</string>
-    <string name="tag_14_day_streak">سلسلة ١٤ يومًا</string>
-    <string name="tag_7_day_streak">سلسلة ٧ أيام</string>
-    <string name="tag_500_km">مشي ٥٠٠ كم</string>
-    <string name="tag_250_km">مشي ٢٥٠ كم</string>
-    <string name="tag_100_walks">١٠٠ مشية</string>
-    <string name="tag_50_walks">٥٠ مشية</string>
     <string name="chat_sent">تم الإرسال</string>
     <string name="chat_blank">اكتب رسالة أولًا.</string>
     <string name="chat_loading">جارٍ تحميل الرسائل\u2026</string>
     <string name="chat_load_error">تعذّر تحميل الرسائل. حاول مرة أخرى.</string>
-    <string name="chat_demo_note">ردود المشاة هنا تجريبية.</string>
     <string name="chat_walker_fallback">رفيق المشي</string>
     <string name="chat_members_title">أعضاء المجموعة</string>
     <string name="chat_reported">تم تسجيل الإبلاغ عن %1$s. شكرًا لإخبارنا.</string>
@@ -342,6 +313,5 @@
     <string name="chat_member_you">أنت (%1$s)</string>
     <string name="chat_report">إبلاغ</string>
     <string name="chat_no_members">لا يوجد أعضاء بعد.</string>
-    <string name="chat_blocked_notice">لقد حظرت رفيق المشي هذا. لا يمكنك إرسال رسائل في هذه المحادثة.</string>
     <string name="chat_blocked_walker">تم حظر رفيق المشي هذا. يمكنك إلغاء الحظر من الملف الشخصي.</string>
 </resources>

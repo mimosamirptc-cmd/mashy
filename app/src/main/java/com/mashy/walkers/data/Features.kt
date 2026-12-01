@@ -7,13 +7,11 @@ import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.PlannedAcceptWorker
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
-import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.parseStrictIsoDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -215,23 +213,6 @@ class MashyFeatures(
     }
 
     /**
-     * Enqueue the planned-acceptance worker for a request row, with one
-     * retry. WorkManager.getInstance can throw (e.g. not yet
-     * initialised); a second failure is NOT swallowed — it propagates
-     * so the caller surfaces it, and the row is never left worker-less
-     * without the user knowing.
-     */
-    private fun enqueuePlannedAccept(context: Context, requestId: Long) {
-        try {
-            PlannedAcceptWorker.enqueue(context, requestId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            PlannedAcceptWorker.enqueue(context, requestId)
-        }
-    }
-
-    /**
      * Expire a request row with one retry: a transient DB failure on the
      * EXPIRED update must not silently leave the row OPEN. If the retry
      * also fails the exception propagates, so the caller shows a failure
@@ -258,30 +239,6 @@ class MashyFeatures(
     }
 
     /**
-     * Best-effort cleanup of a just-inserted planned row whose enqueue
-     * (or preceding step) failed: mark it EXPIRED so no worker-less OPEN
-     * card blocks a re-publish with DUPLICATE. Never throws — the
-     * original failure is what propagates. (Delete would need a DAO
-     * method that does not exist; EXPIRED rows are excluded from the
-     * DUPLICATE check and shown in the archive, not the Scheduled tab.)
-     */
-    private suspend fun expireOrphanPlanned(planned: WalkRequestEntity) {
-        try {
-            requestDao.update(planned.copy(status = RequestStatus.EXPIRED.name))
-        } catch (e: CancellationException) {
-            // Best-effort cleanup first, then propagate the cancellation:
-            // callers already handle CE, and swallowing it would keep a
-            // cancelled scope running past its cancellation.
-            try {
-                requestDao.update(planned.copy(status = RequestStatus.EXPIRED.name))
-            } catch (_: Exception) {
-            }
-            throw e
-        } catch (_: Exception) {
-        }
-    }
-
-    /**
      * Update a request row with one retry: a transient DB failure on the
      * update must not silently leave the row in its old state. Cancellation
      * is never retried — it propagates immediately.
@@ -297,247 +254,6 @@ class MashyFeatures(
     }
 
     // ------------------------------------------------------------- walk requests
-    /**
-     * Throws IllegalArgumentException("PAST_DATE") for a past fallback
-     * date/time, ("DUPLICATE") when the fallback slot is already held,
-     * and ("ALREADY_OPEN") when an OPEN/ACCEPTED NOW row already exists
-     * — the DB-level duplicate guard, atomic with the insert (same
-     * pattern as createPlanned): the UI tap guard can be raced past by
-     * a rotation re-tap after the 8 s stale-clear, so the check must
-     * live here, not only in the UI.
-     */
-    suspend fun createWalkNow(
-        rangeKm: Int,
-        fallbackEnabled: Boolean,
-        fallbackDate: String?,
-        fallbackTime: String?,
-        context: Context,
-        fallbackDurationMin: Int = 45
-    ): WalkRequestEntity {
-        if (fallbackEnabled && fallbackDate != null && fallbackTime != null && isPast(fallbackDate, fallbackTime)) {
-            throw IllegalArgumentException("PAST_DATE")
-        }
-        val profile = repo.getProfile()
-        val today = Dates.today()
-        val req = WalkRequestEntity(
-            kind = RequestKind.NOW.name,
-            date = today,
-            time = Dates.timeOfDay(System.currentTimeMillis()),
-            area = profile.city,
-            rangeKm = rangeKm,
-            durationMin = fallbackDurationMin,
-            fallbackEnabled = fallbackEnabled,
-            fallbackDate = fallbackDate,
-            fallbackTime = fallbackTime,
-            createdAt = System.currentTimeMillis()
-        )
-        val id = db.withTransaction {
-            if (requestDao.countOpenNow() > 0) throw IllegalArgumentException("ALREADY_OPEN")
-            requestDao.insert(req)
-        }
-        return acceptWalkNow(req.copy(id = id), context)
-    }
-
-    /** Walk Now acceptance is decided at send time (web parity): if a walker is
-     * in range, the nearest one (rotating by fewest acceptances) accepts at once.
-     * If nobody is in range and the fallback is on, the walk is scheduled. */
-    private suspend fun acceptWalkNow(req: WalkRequestEntity, context: Context): WalkRequestEntity {
-        // Guarded: if the walker lookup throws, the NOW row must not stay
-        // OPEN forever (nothing ever resolves a NOW row) while the UI
-        // reports "send failed" and a re-send stacks a second row — expire
-        // it best-effort, then propagate the failure.
-        val walkers = try {
-            val blocked = blockDao.allBlocked().toSet()
-            walkerDao.all().filter { it.id !in blocked && it.distanceKm <= req.rangeKm }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // B-1 (round 15): persist the lookup-failure marker on the
-            // still-OPEN row FIRST, best-effort — if the expire below
-            // throws on both attempts, the row is left OPEN and the
-            // sweeper later expires it; without the marker already on
-            // the row, the sweeper would expire it with lookupFailed =
-            // false and the stale-clear would report "none" instead of
-            // "failed". expireRequestWithRetry also preserves an
-            // already-set marker (see its KDoc), so the marker survives
-            // either path. Cancellation is never swallowed here.
-            try {
-                requestDao.update(req.copy(lookupFailed = true))
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-            }
-            try {
-                // A2-6: mark the expired row as a lookup failure, so
-                // the stale-clear (which only sees the EXPIRED row)
-                // reports "failed" instead of "no walkers in range".
-                expireRequestWithRetry(req, lookupFailed = true)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-            }
-            throw e
-        }
-        if (walkers.isEmpty()) {
-            if (req.fallbackEnabled && req.fallbackDate != null && req.fallbackTime != null) {
-                val fbDate = req.fallbackDate
-                val fbTime = req.fallbackTime
-                val planned = WalkRequestEntity(
-                    kind = RequestKind.PLANNED.name,
-                    date = fbDate,
-                    time = fbTime,
-                    area = req.area,
-                    durationMin = req.durationMin,
-                    rangeKm = req.rangeKm,
-                    createdAt = System.currentTimeMillis()
-                )
-                // DUPLICATE contract, same as createPlanned: the fallback
-                // used to insert without checking, so a user with an OPEN
-                // planned walk at the same date/time got a double booking.
-                // Check + insert are atomic (one transaction) so two
-                // concurrent fallbacks cannot both pass the check. On
-                // DUPLICATE the NOW row is expired best-effort first: no
-                // planned row was created and nothing will ever resolve
-                // the NOW row, so leaving it OPEN would stack a dead
-                // "Waiting…" card (the sweeper expires past-due OPEN NOW
-                // rows as a backstop).
-                val plannedId = try {
-                    db.withTransaction {
-                        if (requestDao.countOpenPlannedAt(fbDate, fbTime) > 0) {
-                            throw IllegalArgumentException("DUPLICATE")
-                        }
-                        requestDao.insert(planned)
-                    }
-                } catch (e: IllegalArgumentException) {
-                    if (e.message == "DUPLICATE") {
-                        try {
-                            expireRequestWithRetry(req)
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                        }
-                    }
-                    throw e
-                }
-                // Expire the NOW row BEFORE the enqueue: if the enqueue
-                // throws, the exception propagates before the update at
-                // the end of this branch would ever run, leaving the NOW
-                // row OPEN as a "Waiting…" card that can never resolve
-                // alongside the OPEN planned row. One retry; a persistent
-                // failure propagates (caller shows it) after the planned
-                // row is cleaned up, so neither row is left OPEN.
-                try {
-                    expireRequestWithRetry(req)
-                } catch (e: Exception) {
-                    expireOrphanPlanned(planned.copy(id = plannedId))
-                    throw e
-                }
-                // Enqueue here, synchronously right after the insert and
-                // before any suspension point (notifyEvent below suspends):
-                // the row and its acceptance worker can never be separated
-                // by a UI cancellation, which used to leave fallback walks
-                // worker-less forever. Application context, so the work
-                // is not tied to the calling Activity. A persistent
-                // enqueue failure throws (see enqueuePlannedAccept) so
-                // the caller surfaces it instead of silently succeeding —
-                // and the just-inserted planned row is expired first, so
-                // no worker-less OPEN card blocks a re-publish.
-                try {
-                    enqueuePlannedAccept(context.applicationContext, plannedId)
-                } catch (e: Exception) {
-                    expireOrphanPlanned(planned.copy(id = plannedId))
-                    throw e
-                }
-                val arabic = isArabic()
-                notifyEvent(
-                    context, "walk_request", plannedId, Notifications.DEST_BUDDY,
-                    context.getString(R.string.notif_walk_scheduled_title),
-                    context.getString(
-                        R.string.notif_walk_scheduled_body,
-                        formatDisplayDate(req.fallbackDate, arabic),
-                        formatDisplayTime(req.fallbackTime, arabic)
-                    )
-                )
-                // The NOW request is superseded by the scheduled one — it
-                // expired above, before the enqueue (not a user
-                // cancellation, so it stays out of the cancelled archive).
-                return planned.copy(id = plannedId)
-            }
-            val arabic = isArabic()
-            notifyEvent(
-                context, "walk_request", req.id, Notifications.DEST_BUDDY,
-                context.getString(R.string.notif_no_walkers_title),
-                context.getString(R.string.notif_no_walkers_body, formatNum(req.rangeKm, arabic))
-            )
-            // Nobody in range and no fallback: expire the NOW request instead
-            // of leaving it OPEN forever — nothing ever accepts a NOW request
-            // after send time, so it would sit as a "Waiting…" card that can
-            // never resolve, and repeated sends would stack such cards.
-            // One retry; a persistent failure propagates to the caller.
-            expireRequestWithRetry(req)
-            return req.copy(status = RequestStatus.EXPIRED.name)
-        }
-        // pickAccepter retries its acceptanceCounts() scan once; if the
-        // second scan throws, the exception used to propagate out of
-        // acceptWalkNow with the NOW row left OPEN — nothing ever resolves
-        // a NOW row, and a re-send then hits the ALREADY_OPEN guard for a
-        // walk that never went out. Mirror the lookup-failure branch
-        // above: persist the lookup-failure marker first (so the sweeper
-        // still reports "failed" if the expire below throws on both
-        // attempts), expire best-effort with lookupFailed = true, then
-        // rethrow the original exception. Cancellation is never swallowed.
-        val accepter = try {
-            pickAccepter(walkers)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            try {
-                requestDao.update(req.copy(lookupFailed = true))
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-            }
-            try {
-                expireRequestWithRetry(req, lookupFailed = true)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-            }
-            throw e
-        }
-        val accepted = req.copy(status = RequestStatus.ACCEPTED.name, acceptedBy = accepter.id)
-        try {
-            updateRequestWithRetry(accepted)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Persistent DB failure: the acceptance never landed, so
-            // the NOW row is still OPEN — expire it best-effort
-            // (mirroring the lookup-failure branch above) so a re-send
-            // does not hit the ALREADY_OPEN guard for a walk that never
-            // went out. Never expire blindly: re-read the row first and
-            // only expire it if it is still OPEN.
-            try {
-                val current = requestDao.get(req.id)
-                if (current != null && current.status == RequestStatus.OPEN.name) {
-                    expireRequestWithRetry(current)
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-            }
-            throw e
-        }
-        val accepterName = walkerDisplayName(context, accepter.name)
-        notifyEvent(
-            context, "walk_request", req.id,
-            Notifications.chatDestination(accepter.id, false, accepterName),
-            context.getString(R.string.notif_walk_now_accepted_title),
-            context.getString(R.string.notif_walk_now_accepted_body, accepterName)
-        )
-        return accepted
-    }
-
     /**
      * Acceptance counts over ALL requests, paging through the whole
      * table: a single page(500, 0) scan missed acceptances older than
@@ -576,53 +292,12 @@ class MashyFeatures(
         ).first()
     }
 
-    /**
-     * Throws IllegalArgumentException("PAST_DATE") for a past date/time and
-     * ("DUPLICATE") when an OPEN/ACCEPTED planned walk already exists at
-     * the same date and time — callers map those codes to localised errors.
-     * Enqueues the acceptance worker here (application context) right
-     * after the row is inserted, so the row and its worker can never be
-     * separated by a UI cancellation.
-     */
-    suspend fun createPlanned(date: String, time: String, durationMin: Int, rangeKm: Int = Constants.DEFAULT_WALK_NOW_RANGE_KM, context: Context): WalkRequestEntity {
-        if (isPast(date, time)) throw IllegalArgumentException("PAST_DATE")
-        val profile = repo.getProfile()
-        val req = WalkRequestEntity(
-            kind = RequestKind.PLANNED.name,
-            date = date,
-            time = time,
-            area = profile.city,
-            durationMin = durationMin,
-            rangeKm = rangeKm,
-            createdAt = System.currentTimeMillis()
-        )
-        // Contract query (WalkRequestDao.countOpenPlannedAt): a page scan
-        // past ~500 requests could miss an existing planned walk at the
-        // same date/time and allow a double booking. Check + insert are
-        // atomic (one transaction) so two concurrent publishes cannot both
-        // pass the check and insert a double booking.
-        val id = db.withTransaction {
-            if (requestDao.countOpenPlannedAt(date, time) > 0) throw IllegalArgumentException("DUPLICATE")
-            requestDao.insert(req)
-        }
-        // Enqueue synchronously right after the insert: the row and its
-        // acceptance worker can never be separated by a UI cancellation
-        // (previously the Buddy screen enqueued after this returned, so
-        // rotation/leaving mid-send left worker-less rows). A persistent
-        // enqueue failure throws (see enqueuePlannedAccept) so the caller
-        // surfaces it instead of silently succeeding — and the
-        // just-inserted row is expired first, so no worker-less OPEN card
-        // remains to block a re-publish with DUPLICATE.
-        try {
-            enqueuePlannedAccept(context.applicationContext, id)
-        } catch (e: Exception) {
-            expireOrphanPlanned(req.copy(id = id))
-            throw e
-        }
-        return req.copy(id = id)
-    }
-
     /** Planned requests are accepted ~20 s after publishing by the nearest walker.
+     * Drain-only now: no new local rows are created (createWalkNow /
+     * createPlanned are deleted; requests are cloud rows), so this runs
+     * only for workers already enqueued for legacy rows by
+     * [PlannedAcceptWorker]. Kept — deleting it would strand those
+     * workers' rows OPEN with no resolver.
      * The acceptance itself never fails because of a notification problem:
      * [notifyEvent] is best-effort, so a refused/muted post cannot retry or
      * undo the completed acceptance. An empty walker pool, or a time that
@@ -661,12 +336,17 @@ class MashyFeatures(
         }
         // Same range rule as Walk Now: only walkers within the request's
         // range can accept (previously any walker could, ignoring range).
+        // Seed directory ids are never real accepters: walker rows are
+        // seed entries (or backup-restored copies of them), never real
+        // people — accepting with one would notify the user of a
+        // fictional Buddy. Same filter as groupMembers() below.
+        val seedIds = Seed.WALKERS.map { it.id }.toSet()
         val walkers = try {
-            walkerDao.all().filter { it.id !in blocked && it.distanceKm <= req.rangeKm }
+            walkerDao.all().filter { it.id !in blocked && it.id !in seedIds && it.distanceKm <= req.rangeKm }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            walkerDao.all().filter { it.id !in blocked && it.distanceKm <= req.rangeKm }
+            walkerDao.all().filter { it.id !in blocked && it.id !in seedIds && it.distanceKm <= req.rangeKm }
         }
         if (walkers.isEmpty()) {
             expireRequestWithRetry(req)
@@ -922,7 +602,7 @@ class MashyFeatures(
      * like the acceptPlannedRequest expiry path:
      * - OPEN PLANNED rows whose date/time is past;
      * - OPEN NOW rows whose date/time is past AND which are older
-     *   than [openNowMinAgeMs] (an acceptWalkNow failure could
+     *   than [openNowMinAgeMs] (a failed local acceptance could
      *   previously leave one with nothing that ever resolves it;
      *   the age floor keeps a Refresh during a send from expiring
      *   the still-in-flight row — its date/time is its creation
@@ -1127,52 +807,30 @@ class MashyFeatures(
     }
 
     // --------------------------------------------------------------------- chat
-    private val buddyReplies = listOf(
-        "Sounds good! See you there.",
-        "Perfect, I will be there on time.",
-        "Great — let us meet at the suggested point.",
-        "I am in! Bringing water.",
-        "Let us do it, see you soon."
-    )
-    private val groupReplies = listOf(
-        "Count me in!",
-        "I will join the next one.",
-        "Great route, let us walk it again.",
-        "See you all at the meeting point."
-    )
-    // Arabic variants — simulated replies must match the app language,
-    // otherwise the "walker" answers in English inside Arabic UI.
-    private val buddyRepliesAr = listOf(
-        "تمام! أشوفك هناك.",
-        "ممتاز، هكون هناك في المعاد.",
-        "جميل — نتقابل عند نقطة التجمع.",
-        "أنا جاي! هجيب ميّه.",
-        "يلا بينا، أشوفك قريب."
-    )
-    private val groupRepliesAr = listOf(
-        "أنا معاكم!",
-        "هشارك في المشية الجاية.",
-        "طريق جميل، نمشيه تاني.",
-        "أشوفكم كلكم عند نقطة التجمع."
-    )
+    // Cloud phase 1: the simulated-reply machinery is deleted — no fake
+    // replies are ever generated anymore. The canned reply lists
+    // (buddyReplies / buddyRepliesAr / groupReplies / groupRepliesAr),
+    // simulatedReply() and simulateReplyAsync() lived here and are gone.
+    // ChatScreen now sends real messages to Firestore for cloud chats;
+    // local chats are read-only history. sendMessage() below stays as the
+    // legacy local store; replyScope still serves sendMessageAsync().
 
     /**
      * Store the user's own message. Returns the inserted row id, or -1 when
      * the message was blank, was NOT stored, or the 1:1 recipient is
      * blocked (B-2, round 15) — callers must only report a send failure
-     * on -1, never on a reply problem. The simulated reply is a separate
-     * step ([simulatedReply]) so it can be delayed without holding the
-     * user's own message back.
+     * on -1. Cloud phase 1: ChatScreen no longer calls this for sending —
+     * local chats are read-only history now, and cloud chats send through
+     * FirestoreRepository. This stays as the legacy local store.
      */
     suspend fun sendMessage(chatId: String, isGroup: Boolean, text: String): Long {
         if (text.isBlank()) return -1
         return try {
             // B-2 (round 15): never store a message to a blocked 1:1
-            // walker — the reply side already suppresses blocked
-            // walkers (see simulatedReply), and BuddyScreen hides them
-            // entirely, so allowing the send would let the user keep
-            // messaging someone they just blocked. Group chats are
-            // unaffected: blocking one member does not block the group.
+            // walker — BuddyScreen hides blocked walkers entirely, so
+            // allowing the send would let the user keep messaging
+            // someone they just blocked. Group chats are unaffected:
+            // blocking one member does not block the group.
             // -1 is the honest "not stored" signal callers already
             // handle; the ChatScreen Send button is disabled too, so
             // this is the second guard, not the only one.
@@ -1182,61 +840,6 @@ class MashyFeatures(
             throw e
         } catch (_: Exception) {
             -1
-        }
-    }
-
-    /**
-     * Simulated reply from the other side (demo walkers, as in the web
-     * app). Deliberately delayed 1.2–3.5 s and picked at random — never
-     * instant, never cycling in a predictable order. The sender is always
-     * the actual walker/group-member name from the database; when there is
-     * no walker to answer (or the walker is blocked) there is no reply at
-     * all — never a fake "Friend". A reply failure never fails the user's
-     * own send: this is best-effort by design.
-     */
-    suspend fun simulatedReply(chatId: String, isGroup: Boolean, context: Context?) {
-        delay((1200L..3500L).random())
-        try {
-            val arabic = isArabic()
-            val buddyList = if (arabic) buddyRepliesAr else buddyReplies
-            val groupList = if (arabic) groupRepliesAr else groupReplies
-            val (sender, text) = if (isGroup) {
-                // Blocked members never reply: groupMembers() already
-                // filters them, and the filter here is a second guard so
-                // a blocked member cannot slip in through any other
-                // roster path. The user ("me") is never a reply sender
-                // either — a simulated reply must come from another
-                // walker, never from the user to themself.
-                val blocked = blockDao.allBlocked().toSet()
-                val members = groupMembers(chatId).filter { it.id != "me" && it.id !in blocked }
-                if (members.isEmpty()) return
-                // R51/D6: a blank roster name (restored blank walker) must
-                // never be stored as the sender — ChatScreen renders the
-                // sender as a bold label, so blank would leave a blank
-                // line above the message. Same fallback as the 1:1 branch.
-                (members.random().name.takeIf { it.isNotBlank() }
-                    ?: context?.getString(R.string.chat_walker_fallback)
-                    ?: if (arabic) "رفيق المشي" else "Walking buddy") to groupList.random()
-            } else {
-                if (blockDao.isBlocked(chatId)) return
-                val walker = walkerDao.get(chatId)
-                // No Context reaches this branch when context is null:
-                // fall back to the profile language — the same locale
-                // MainActivity applies — with the exact
-                // chat_walker_fallback values ("Walking buddy" /
-                // "رفيق المشي"), never a hardcoded English string in
-                // Arabic UI. Same pattern as groupMembers() below.
-                // R51/D6: blank (not just missing) walker name → fallback.
-                val name = walker?.name?.takeIf { it.isNotBlank() }
-                    ?: context?.getString(R.string.chat_walker_fallback)
-                    ?: if (arabic) "رفيق المشي" else "Walking buddy"
-                name to buddyList.random()
-            }
-            msgDao.insert(MessageEntity(chatId = chatId, isGroup = isGroup, sender = sender, text = text, time = System.currentTimeMillis()))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Simulated replies are best-effort; never surface as a failure.
         }
     }
 
@@ -1265,31 +868,12 @@ class MashyFeatures(
     }
 
     /**
-     * Application-scoped scope for the simulated reply: it survives
-     * leaving the chat screen, so a reply due 1.2–3.5 s after sending is
-     * still stored even if the user navigated away in the meantime.
-     * [onReplyStored] runs on completion (e.g. the screen reloads if it
-     * is still open); if the screen is gone its scope is cancelled and
-     * the callback simply never runs — the stored reply is what matters.
+     * Application-scoped scope for [sendMessageAsync]: it survives
+     * leaving the chat screen, so a send in flight is still stored even
+     * if the user navigated away in the meantime. (It used to also serve
+     * the simulated reply; that machinery is deleted in cloud phase 1.)
      */
     private val replyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun simulateReplyAsync(
-        chatId: String,
-        isGroup: Boolean,
-        context: Context?,
-        onReplyStored: () -> Unit = {}
-    ) {
-        replyScope.launch {
-            simulatedReply(chatId, isGroup, context)
-            try {
-                onReplyStored()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
 
     /**
      * Members of a group chat, from the group's seeded roster:
@@ -1302,8 +886,8 @@ class MashyFeatures(
      * otherwise a blocked member kept appearing (and replying) in the
      * group. An unseeded/empty roster is honestly empty — the UI
      * shows its "No members yet" state — but groups that were seeded
-     * with a roster now reply (see [simulatedReply]) and list their
-     * members again. Never the same four walkers for every group.
+     * with a roster list their members again. Never the same four
+     * walkers for every group.
      * A group the user joined also lists the user as "You": joinGroup
      * only bumps memberCount and the user is never in the stored
      * roster, so without this the members list never showed the user
@@ -1313,14 +897,19 @@ class MashyFeatures(
      * localised "You" label ([R.string.common_you], "You" / "أنت")
      * rather than an empty row, so "me" is always appended when
      * joined and the list is never one short of the stored count
-     * (which includes +1 for the joined user). Consumers that pick
-     * a reply sender must skip "me" (see [simulatedReply]).
+     * (which includes +1 for the joined user).
      */
     suspend fun groupMembers(groupId: String, context: Context? = null): List<WalkerEntity> {
         val group = groupDao.get(groupId) ?: return emptyList()
         val ids = group.memberIds.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val blocked = blockDao.allBlocked().toSet()
-        val members = ids.mapNotNull { walkerDao.get(it) }.filter { it.id !in blocked }
+        // Seed directory ids are never real members: walker rows are
+        // seed entries (or backup-restored copies of them), never real
+        // people — listing them would present invented users as group
+        // members. Only the "me" row appended below (when joined) is
+        // real, plus any non-seed roster id a backup restored.
+        val seedIds = Seed.WALKERS.map { it.id }.toSet()
+        val members = ids.mapNotNull { walkerDao.get(it) }.filter { it.id !in blocked && it.id !in seedIds }
         if (!group.joined) return members
         val profile = repo.getProfile()
         // Blank profile name must not drop "me": fall back to the
@@ -1745,54 +1334,24 @@ class MashyFeatures(
     // --------------------------------------------------------------------- leaderboard
     data class BoardEntry(val walkerId: String, val name: String, val steps: Long, val isMe: Boolean)
 
-    /** Live rivals: typical week x deterministic 0.75–1.25 factor, totals grow weekly. */
+    /** The board holds only the user's own real steps for the week.
+     * Walker rows in the local table are seed directory entries, never
+     * real people, and a cloud profile carries no step totals — so no
+     * rival totals are ever fabricated. The old weeklyPace x
+     * deterministic-factor path is gone with the field (LOW-3). A
+     * one-row board is the honest state until real cloud totals exist. */
     suspend fun weeklyBoard(weekStart: LocalDate): List<BoardEntry> {
-        val weekKey = Dates.format(weekStart)
         val mySteps = repo.rangeSteps(Dates.format(weekStart), Dates.format(weekStart.plusDays(6))).toLong()
-        val entries = mutableListOf(BoardEntry("me", repo.getProfile().name, mySteps, true))
-        val blocked = blockDao.allBlocked().toSet()
-        for (w in walkerDao.all()) {
-            if (w.id in blocked) continue
-            val factor = Seed.weeklyFactor(w.id, weekKey)
-            val steps = (w.weeklyPace * factor).toLong()
-            entries += BoardEntry(w.id, w.name, steps, false)
-        }
-        return entries.sortedByDescending { it.steps }
+        return listOf(BoardEntry("me", repo.getProfile().name, mySteps, true))
     }
 
-    /**
-     * Monthly rivals over the SAME calendar-month range as the user's row:
-     * every day of the month is iterated, and each day counts its share of
-     * that week's pace (weeklyPace / 7) under that week's deterministic
-     * factor. Weeks straddling a month boundary therefore contribute only
-     * their in-month days. Previously 4 whole synthetic weeks were summed,
-     * which covered days outside the month and dropped days 29–31, so the
-     * ranking compared different periods.
-     */
+    /** Same as [weeklyBoard] over the calendar month: only the user's
+     * own real steps — no fabricated rival totals. */
     suspend fun monthlyBoard(year: Int, month: Int): List<BoardEntry> {
         val first = LocalDate.of(year, month, 1)
         val last = first.plusMonths(1).minusDays(1)
         val mySteps = repo.rangeSteps(Dates.format(first), Dates.format(last)).toLong()
-        val entries = mutableListOf(BoardEntry("me", repo.getProfile().name, mySteps, true))
-        val blocked = blockDao.allBlocked().toSet()
-        for (w in walkerDao.all()) {
-            if (w.id in blocked) continue
-            var total = 0.0
-            var day = first
-            while (!day.isAfter(last)) {
-                val weekKey = Dates.format(Dates.weekStart(day))
-                total += w.weeklyPace / 7.0 * Seed.weeklyFactor(w.id, weekKey)
-                day = day.plusDays(1)
-            }
-            entries += BoardEntry(w.id, w.name, total.toLong(), false)
-        }
-        return entries.sortedByDescending { it.steps }
-    }
-
-    /** A walker's lifetime total grows week by week from its seed total. */
-    fun lifetimeSteps(walker: WalkerEntity, nowMs: Long): Long {
-        val weeks = ((nowMs - walker.joinedAt) / (7L * 24 * 60 * 60 * 1000)).coerceAtLeast(0)
-        return walker.lifetimeSteps + weeks * walker.weeklyPace
+        return listOf(BoardEntry("me", repo.getProfile().name, mySteps, true))
     }
 
     // --------------------------------------------------------------------- reports

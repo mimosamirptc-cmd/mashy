@@ -27,6 +27,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * v7 -> v8: walker-lookup-failure marker on walk requests
  * ([WalkRequestEntity.lookupFailed]) — an EXPIRED NOW row whose
  * lookup threw is a send failure, not "no walkers in range".
+ * v8 -> v9: Firebase Auth link on the profile
+ * ([ProfileEntity.firebaseUid]) — the Firebase UID the local
+ * profile is linked to, "" when not linked. The column only ADDS;
+ * existing profiles keep name/city/goal/steps/walks untouched.
+ * v9 -> v10: drop the dead walker columns lifetimeSteps and
+ * weeklyPace ([WalkerEntity]) — LOW-2 / LOW-3. SQLite DROP COLUMN is
+ * not safe on every bundled SQLite version, so the table is
+ * recreated without the columns and every surviving column is
+ * copied verbatim; no other table changes. See MIGRATION_9_10.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -36,6 +45,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * migration, or upgrading a DB that already has the column, must be a
  * no-op instead of a crash.
  */
+/** True when [table] already has a column named [column]. */
+private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
+    query("PRAGMA table_info($table)").use { c ->
+        val nameIndex = c.getColumnIndex("name")
+        while (c.moveToNext()) {
+            if (nameIndex >= 0 && c.getString(nameIndex) == column) return true
+        }
+    }
+    return false
+}
+
 /** Add [column] to [table] only when it is not already there.
  * Returns true when the column was actually added (i.e. it was missing). */
 private fun SupportSQLiteDatabase.addColumnIfMissing(
@@ -75,8 +95,10 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         // again for this DB. The column definition itself is unchanged
         // (DEFAULT 0, matching the entity default), so Room's schema
         // validation sees exactly what it saw before — only row values
-        // change. DB version stays 8: no new migration version is
-        // needed, because a v8->v9 migration could not tell a row the
+        // change. DB version is now 10 (MIGRATION_9_10, drop dead
+        // walker columns): no extra migration version was needed for
+        // this guard,
+        // because a v8->v9 migration could not tell a row the
         // 1->2 step just gave the column from a row that already had a
         // genuine false. (No device has ever executed this migration —
         // every install so far was a fresh v8 create — so editing it in
@@ -128,6 +150,54 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
     }
 }
 
+val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // "" for every pre-v9 row: existing profiles stay unlinked
+        // (local-only) and keep every other column untouched — the
+        // migration only ADDS this column, it never wipes or rewrites
+        // profile data. Defensive like the rest: a no-op when the
+        // column is already there (re-run / partial upgrade path).
+        db.addColumnIfMissing("profile", "firebaseUid", "TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // LOW-2 / LOW-3: drop the dead walker columns lifetimeSteps and
+        // weeklyPace from WalkerEntity. SQLite DROP COLUMN needs
+        // SQLite 3.35+, which not every bundled version has, so the
+        // safe table-recreate pattern is used: build a new table
+        // without the columns, copy every surviving column verbatim,
+        // drop the old table, rename. No walker row is lost and no
+        // other table is touched; local profile / steps / walks /
+        // requests data survives untouched. Defensive like the rest:
+        // when neither column exists (re-run / partial upgrade path)
+        // this is a no-op. The new table's DDL mirrors Room's generated
+        // DDL for the v10 WalkerEntity exactly (same column order,
+        // types, NOT NULL, defaults and single-column PK) so Room's
+        // schema validation passes.
+        val hasLifetimeSteps = db.hasColumn("walkers", "lifetimeSteps")
+        val hasWeeklyPace = db.hasColumn("walkers", "weeklyPace")
+        if (!hasLifetimeSteps && !hasWeeklyPace) return
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `walkers_new` (" +
+                "`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`city` TEXT NOT NULL DEFAULT 'Giza', `area` TEXT NOT NULL DEFAULT '', " +
+                "`distanceKm` REAL NOT NULL DEFAULT 0.0, `streak` INTEGER NOT NULL DEFAULT 0, " +
+                "`rating` REAL NOT NULL DEFAULT 0.0, `ratingCount` INTEGER NOT NULL DEFAULT 0, " +
+                "`badgesJson` TEXT NOT NULL DEFAULT '[]', `achievementsJson` TEXT NOT NULL DEFAULT '[]', " +
+                "`joinedAt` INTEGER NOT NULL DEFAULT 0, `avatarIndex` INTEGER NOT NULL DEFAULT 0, " +
+                "PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+            "INSERT INTO `walkers_new` (`id`, `name`, `city`, `area`, `distanceKm`, `streak`, `rating`, `ratingCount`, `badgesJson`, `achievementsJson`, `joinedAt`, `avatarIndex`) " +
+                "SELECT `id`, `name`, `city`, `area`, `distanceKm`, `streak`, `rating`, `ratingCount`, `badgesJson`, `achievementsJson`, `joinedAt`, `avatarIndex` FROM `walkers`"
+        )
+        db.execSQL("DROP TABLE IF EXISTS `walkers`")
+        db.execSQL("ALTER TABLE `walkers_new` RENAME TO `walkers`")
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -153,7 +223,7 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
         BlockEntity::class,
         LiveWalkSessionEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class MashyDatabase : RoomDatabase() {

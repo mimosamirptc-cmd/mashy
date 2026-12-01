@@ -1,6 +1,8 @@
 package com.mashy.walkers.ui.navigation
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -8,14 +10,20 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -31,7 +39,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import androidx.navigation.navArgument
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
@@ -42,9 +49,11 @@ import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
 import com.mashy.walkers.ui.screens.HomeScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
+import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ReportScreen
+import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
 
 /** All routes in the app. */
@@ -60,6 +69,7 @@ object Routes {
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
     const val STEPS = "steps"
+    const val LOGIN = "login"
 
     /** SavedStateHandle key for a chat's title (see [navigateToChat]). */
     const val CHAT_TITLE_KEY = "chat_title"
@@ -69,6 +79,14 @@ object Routes {
 
     fun report(period: String): String = "report/$period"
 }
+
+/**
+ * Which kind of chat a chat id is, for the sign-in gate below.
+ * LOCAL: a stored walker (1:1) or a group — read-only history that
+ * works signed out. CLOUD: a Firestore walk-request id — real people,
+ * needs a signed-in user.
+ */
+private enum class ChatKind { LOCAL, CLOUD }
 
 /** Navigate to a 1:1 or group chat. Never called without a user tap.
  * launchSingleTop: repeated Message taps on the same walker reuse the
@@ -121,7 +139,6 @@ fun MashyNavHost(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val scope = rememberCoroutineScope()
     val showBottomBar = currentDestination?.hierarchy?.any { it.route in BOTTOM_ROUTES } == true
 
     Scaffold(
@@ -182,24 +199,23 @@ fun MashyNavHost(
             }
             composable(Routes.LIVE_WALK) {
                 // Generic localised label for the chat title fallback: a raw
-                // walker id must never leak into the UI when the lookup fails.
+                // id must never leak into the UI when the lookup fails.
                 val walkerFallback = stringResource(R.string.chat_walker_fallback)
                 LiveWalkScreen(
                     onWalkFinished = { navController.popBackStack() },
-                    // Open that buddy's 1:1 chat (title resolved from the
-                    // stored walker; the generic "Walking buddy" label is
-                    // the fallback, never a fabricated name or a raw id).
-                    onOpenChat = { buddyId ->
-                        scope.launch {
-                            val name = try {
-                                AppContainer.features.getWalker(buddyId)?.name
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
-                            } ?: walkerFallback
-                            navController.navigateToChat(buddyId, false, name)
-                        }
+                    // M-AJOR-2: LiveWalk passes the chat id itself — the
+                    // Firestore request doc id for a cloud walk, the
+                    // stored walker id for a local walk — plus the
+                    // partner's display name for the title. Nav only
+                    // navigates: it never re-resolves the id through
+                    // getWalker (a request doc id has no walker row) and
+                    // never passes a Firebase uid as a chat id (the old
+                    // code passed the raw buddyId, opening a bogus
+                    // walkRequests/{uid}/messages doc for cloud walks).
+                    // A blank title falls back to the generic label,
+                    // never a fabricated name or a raw id.
+                    onOpenChat = { chatId, name ->
+                        navController.navigateToChat(chatId, false, name.ifBlank { walkerFallback })
                     }
                 )
             }
@@ -213,15 +229,60 @@ fun MashyNavHost(
                     navArgument("isGroup") { type = NavType.BoolType }
                 )
             ) { backStackEntry ->
-                ChatScreen(
-                    chatId = backStackEntry.arguments?.getString("chatId").orEmpty(),
-                    isGroup = backStackEntry.arguments?.getBoolean("isGroup") == true,
-                    // Title from the entry's SavedStateHandle (set by
-                    // navigateToChat), never from the route — see above.
-                    // Blank falls back to the generic title in ChatScreen.
-                    title = backStackEntry.savedStateHandle.get<String>(Routes.CHAT_TITLE_KEY).orEmpty(),
-                    onBack = { navController.popBackStack() }
-                )
+                val chatId = backStackEntry.arguments?.getString("chatId").orEmpty()
+                val isGroup = backStackEntry.arguments?.getBoolean("isGroup") == true
+                // Title from the entry's SavedStateHandle (set by
+                // navigateToChat), never from the route — see above.
+                // Blank falls back to the generic title in ChatScreen.
+                val title = backStackEntry.savedStateHandle.get<String>(Routes.CHAT_TITLE_KEY).orEmpty()
+                // m1: gate CLOUD chats while signed out. This destination
+                // is the single choke point for every chat entry
+                // (LiveWalk onOpenChat, Community group "Open chat",
+                // notification deep-link), so gating here covers all of
+                // them — and only the cloud kind is gated. A group chat
+                // is always local, and a 1:1 chat with a stored walker
+                // id is local read-only history: both work signed out,
+                // so gating them would break real flows. A signed-out
+                // user opening a cloud request id (only reachable via
+                // an FCM chat notification) gets the sign-in gate
+                // instead of ChatScreen's empty local-chat dead end.
+                // While the kind is being resolved (one Room read) a
+                // spinner shows; a failed read fails safe to LOCAL,
+                // same as ChatScreen's own detection. The gate also
+                // re-evaluates if the user signs out mid-chat.
+                val currentUser by AppContainer.authRepository.currentUser.collectAsState()
+                var chatKind by remember(chatId, isGroup) { mutableStateOf<ChatKind?>(null) }
+                LaunchedEffect(chatId, isGroup) {
+                    if (isGroup) {
+                        chatKind = ChatKind.LOCAL
+                        return@LaunchedEffect
+                    }
+                    chatKind = try {
+                        if (AppContainer.features.getWalker(chatId) != null) ChatKind.LOCAL else ChatKind.CLOUD
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        ChatKind.LOCAL
+                    }
+                }
+                when {
+                    chatKind == null -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    currentUser == null && chatKind == ChatKind.CLOUD -> {
+                        SignInGateBox(onSignIn = { navController.navigate(Routes.LOGIN) })
+                    }
+                    else -> {
+                        ChatScreen(
+                            chatId = chatId,
+                            isGroup = isGroup,
+                            title = title,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
             }
             composable(Routes.CHALLENGES) { ChallengesScreen(navController) }
             composable(Routes.COMMUNITY) { CommunityScreen(navController) }
@@ -239,6 +300,10 @@ fun MashyNavHost(
             // Steps detail screen (not a bottom tab: no bottom bar here,
             // same as History/Report — Back returns to Home).
             composable(Routes.STEPS) { StepsScreen(navController) }
+            // Login screen (not a bottom tab: no bottom bar here, same
+            // as Steps/History — a successful sign-in pops back to the
+            // screen that opened it).
+            composable(Routes.LOGIN) { LoginScreen(navController) }
         }
     }
 }

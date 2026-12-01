@@ -55,7 +55,10 @@ object Backup {
     @Serializable data class PostJson(val author: String, val authorId: String, val text: String, val steps: Int?, val distanceKm: Double?, val kcal: Double?, val time: Long, val isMine: Boolean, val id: Long = 0)
     @Serializable data class PostCommentJson(val postId: Long, val author: String, val text: String, val time: Long, val isMine: Boolean)
     @Serializable data class ChallengeJson(val title: String, val type: String, val targetSteps: Int, val targetGoalDays: Int, val startDate: String, val endDate: String, val progressSteps: Int, val goalDaysDone: Int, val joined: Boolean)
-    @Serializable data class WalkerJson(val id: String, val name: String, val city: String, val area: String, val distanceKm: Double, val lifetimeSteps: Long, val streak: Int, val rating: Double, val ratingCount: Int, val badgesJson: String, val achievementsJson: String, val weeklyPace: Int, val joinedAt: Long, val avatarIndex: Int)
+    // LOW-2 / LOW-3: lifetimeSteps and weeklyPace were deleted from
+    // WalkerEntity — old backups still carrying them import cleanly
+    // because the parser below sets ignoreUnknownKeys = true.
+    @Serializable data class WalkerJson(val id: String, val name: String, val city: String, val area: String, val distanceKm: Double, val streak: Int, val rating: Double, val ratingCount: Int, val badgesJson: String, val achievementsJson: String, val joinedAt: Long, val avatarIndex: Int)
     @Serializable data class WalkerRatingJson(val walkerId: String, val walkId: Long, val stars: Int, val time: Long)
     @Serializable data class TrustedContactJson(val name: String, val phone: String)
     @Serializable data class NotificationJson(val type: String, val title: String, val body: String, val time: Long, val isRead: Boolean)

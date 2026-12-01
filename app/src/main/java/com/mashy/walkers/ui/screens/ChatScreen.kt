@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.FirestoreRepository.CloudMessage
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.data.WalkerEntity
@@ -68,12 +69,37 @@ import kotlinx.coroutines.launch
 private const val CHAT_PAGE_SIZE = 200
 private const val CHAT_MAX_LENGTH = 1000
 
+/** One rendered message, local or cloud: the two sources share the list. */
+private data class ChatMsg(
+    val key: String,
+    val mine: Boolean,
+    val senderName: String,
+    val text: String,
+    val time: Long
+)
+
+private fun MessageEntity.toChatMsg(): ChatMsg = ChatMsg(
+    key = "msg-$id",
+    mine = sender == "me",
+    senderName = sender,
+    text = text,
+    time = time
+)
+
+private fun CloudMessage.toChatMsg(myUid: String?): ChatMsg = ChatMsg(
+    key = "cloud-$id",
+    mine = senderUid == myUid,
+    senderName = senderName,
+    text = text,
+    time = time
+)
+
 private sealed interface ChatRow {
     data class Day(val date: String) : ChatRow
-    data class Msg(val msg: MessageEntity) : ChatRow
+    data class Msg(val msg: ChatMsg) : ChatRow
 }
 
-private fun buildRows(messages: List<MessageEntity>): List<ChatRow> {
+private fun buildRows(messages: List<ChatMsg>): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
     var lastDate = ""
     for (m in messages) {
@@ -90,9 +116,16 @@ private fun buildRows(messages: List<MessageEntity>): List<ChatRow> {
 /**
  * Chat with one walker ([isGroup] false) or a group ([isGroup] true).
  * Opens only because the user tapped Message somewhere — this screen never
- * opens anything else on its own. Replies from walkers are simulated demo
- * replies (see the note under the title); they arrive after a short delay,
- * never instantly.
+ * opens anything else on its own.
+ *
+ * Cloud phase 1: when [chatId] is a Firestore walk-request doc id (a chat
+ * opened from an accepted cloud request), messages come from
+ * FirestoreRepository.observeMessages and sends go through
+ * FirestoreRepository.sendMessage — a message is never shown as sent
+ * before Firestore confirms it, and no reply is ever simulated. Local
+ * 1:1 chats (seed walkers) and seed groups are read-only history: nobody
+ * real is on the other side, so sending is disabled with an honest note
+ * instead of sending into the void or faking a reply.
  */
 @Composable
 fun ChatScreen(
@@ -106,6 +139,54 @@ fun ChatScreen(
     val context = LocalContext.current
     val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
+    // Cloud identity, collected live (ProfileScreen does the same):
+    // a snapshot taken once per composition would keep the signed-in
+    // UI (Send enabled) after a sign-out while this chat sits on the
+    // back stack. Null when signed out (Buddy gates on sign-in, but a
+    // chat can also be reached from elsewhere while signed out).
+    val authUser by AppContainer.authRepository.currentUser.collectAsState()
+    val myUid = authUser?.uid
+    // Name written onto sent cloud messages. A blank profile name never
+    // reaches Firestore as a blank — the generic "Walking buddy" label.
+    val myName = profile?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.chat_walker_fallback)
+    val firestore = AppContainer.firestoreRepository
+
+    // Cloud phase 1 — which kind of chat is this? A local 1:1 chat
+    // always has a walker row (seed walkers are never deleted) and a
+    // local group always has a group row, so a signed-in user opening a
+    // chat id that matches neither is in a cloud request chat (chatId is
+    // the Firestore request doc id). Signed-out users can only be in
+    // local chats: without a uid there is no cloud chat to open. The
+    // detection is async (one Room read), so chatKindLoaded gates the
+    // input and the content below — before it lands, nothing sends and
+    // the spinner shows instead of a wrongly-enabled input.
+    // Declared up here, before the send-reconciliation effects below:
+    // a lambda can only capture a local declared earlier in the source.
+    var isCloudChat by remember(chatId, isGroup) { mutableStateOf(false) }
+    var chatKindLoaded by remember(chatId, isGroup) { mutableStateOf(false) }
+    // Keyed on myUid too: a sign-out while this chat is on the back
+    // stack re-runs detection, so the chat falls back to local
+    // read-only instead of keeping the signed-in cloud UI.
+    LaunchedEffect(chatId, isGroup, myUid) {
+        if (isGroup) {
+            isCloudChat = false
+            chatKindLoaded = true
+            return@LaunchedEffect
+        }
+        try {
+            val walker = features.getWalker(chatId)
+            isCloudChat = myUid != null && walker == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A failed read fails safe: a real cloud chat misread as
+            // local is read-only (sending disabled) instead of sending
+            // into the void.
+            isCloudChat = false
+        }
+        chatKindLoaded = true
+    }
 
     // Keyed by (chatId, isGroup): when the same composition survives a
     // chat change (e.g. a notification tap while already in a chat reuses
@@ -131,20 +212,10 @@ fun ChatScreen(
     // Group chats never set it (blocking a member does not block the
     // group). Read live from the DB, not from the members dialog list —
     // the dialog filters blocked walkers out, so it cannot report them.
-    // While true the Send button is disabled and a notice explains why;
-    // sendMessage refuses the send as a second guard.
+    // Cloud phase 1: the flag only drives the members dialog's blocked
+    // state now — sending is gated on the chat kind (isCloudChat), not
+    // on this flag, because legacy chats never send at all.
     var isWalkerBlocked by remember(chatId, isGroup) { mutableStateOf(false) }
-    // A2-2: first-read latch for the flag above. The flag starts false
-    // and the first read is async (LaunchedEffect below), so on first
-    // entry to a blocked walker's chat the input and Send were briefly
-    // enabled — a fast tap then failed with a generic chat_send_error
-    // instead of the blocked notice (no message was ever stored:
-    // sendMessage returns -1 for a blocked send). Until this latch is
-    // set, the input and Send stay disabled; it is set on completion
-    // of the first read, success or failure (a failure leaves the last
-    // value, and sendMessage still refuses a blocked send if the flag
-    // is stale). Keyed like the flag, so a chat switch resets both.
-    var blockedReadDone by remember(chatId, isGroup) { mutableStateOf(false) }
     // Text + start time of a send whose callback may belong to a dead
     // composition (rotation mid-send): the new composition reconciles
     // against the loaded messages — a matching own message means the send
@@ -203,7 +274,41 @@ fun ChatScreen(
     // instead of yanking the user back to the newest message.
     val listState = rememberSaveable(chatId, isGroup, saver = LazyListState.Saver) { LazyListState() }
 
-    val rows = remember(messages) { buildRows(messages) }
+    // Live cloud messages: null = not loaded yet (distinct from a
+    // genuinely empty chat). A Firestore failure surfaces as a visible
+    // error, never propagates out of LaunchedEffect and crashes the app.
+    // The observer emits Result: on failure the last-good list stays
+    // on screen and only the error flag is set.
+    var cloudMessages by remember(chatId, isGroup) { mutableStateOf<List<CloudMessage>?>(null) }
+    var cloudLoadError by remember(chatId, isGroup) { mutableStateOf(false) }
+    var cloudRetryNonce by remember(chatId, isGroup) { mutableStateOf(0) }
+    LaunchedEffect(chatId, isGroup, isCloudChat, cloudRetryNonce) {
+        if (!isCloudChat) return@LaunchedEffect
+        try {
+            firestore.observeMessages(chatId).collect { result ->
+                result.onSuccess {
+                    cloudMessages = it
+                    cloudLoadError = false
+                }.onFailure {
+                    cloudLoadError = true
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            cloudLoadError = true
+        }
+    }
+
+    // The rendered list: cloud messages for a cloud chat, the local
+    // messages state for a legacy chat. Both map to ChatMsg, so the one
+    // LazyColumn below serves both.
+    val cloudChatMsgs = remember(cloudMessages, myUid) {
+        cloudMessages?.map { it.toChatMsg(myUid) } ?: emptyList()
+    }
+    val localChatMsgs = remember(messages) { messages.map { it.toChatMsg() } }
+    val displayMsgs = if (isCloudChat) cloudChatMsgs else localChatMsgs
+    val rows = remember(displayMsgs) { buildRows(displayMsgs) }
 
     suspend fun reloadNow() {
         loading = true
@@ -375,8 +480,10 @@ fun ChatScreen(
     LaunchedEffect(chatId, isGroup) { reload() }
 
     // Rotation-mid-send, failure half of the reconciliation: the success
-    // half runs inside reloadNow (a matching own message clears the
-    // flag). If the send's callback belonged to the dead composition and
+    // half runs inside reloadNow (local chats — a matching own message
+    // clears the flag) or the live cloud flow (cloud chats — the branch
+    // below checks cloudMessages for the pending text). If the send's
+    // callback belonged to the dead composition and
     // no matching message ever lands, nothing would clear `sending` or
     // restore the text — so after a grace period this reloads once more
     // and, if the message is still absent, treats the send as failed:
@@ -386,10 +493,33 @@ fun ChatScreen(
     // input stays enabled — only the Send button is disabled — so the
     // user may type a new draft; a restore below must not overwrite it,
     // and no second tap can duplicate the message while `sending`.)
-    LaunchedEffect(sending, pendingSendText) {
+    LaunchedEffect(sending, pendingSendText, chatKindLoaded) {
+        // Keyed on chatKindLoaded too: after a rotation the chat-kind
+        // detection has not landed yet (isCloudChat is still false),
+        // and the local branch below would wrongly fail a cloud send
+        // by looking for it in the local table. Until detection
+        // lands, wait — the effect restarts when it does.
+        if (!chatKindLoaded) return@LaunchedEffect
         if (!sending) return@LaunchedEffect
         val pending = pendingSendText ?: return@LaunchedEffect
         delay(2500)
+        if (isCloudChat) {
+            // Cloud reconciliation: the send's callback belonged to
+            // the dead composition, but the message arrives via the
+            // live observeMessages flow. A matching own message means
+            // the send landed — clear the flag. Absent after the
+            // grace period proves nothing yet (the write may still
+            // be in flight over the network), so failure is left to
+            // the 8 s stale-clear below, never failed here.
+            if (sending && pendingSendText == pending) {
+                val landed = cloudMessages?.any { it.senderUid == myUid && it.text == pending && it.time >= pendingSendAt } == true
+                if (landed) {
+                    pendingSendText = null
+                    sending = false
+                }
+            }
+            return@LaunchedEffect
+        }
         reloadNow()
         if (sending && pendingSendText == pending) {
             val landed = messages.any { it.sender == "me" && it.text == pending && it.time >= pendingSendAt }
@@ -436,10 +566,47 @@ fun ChatScreen(
     // typed meanwhile survives — and the send error is shown — after one last
     // re-read, so a slow insert that landed after the grace reloads
     // does not get restored and re-sent as a duplicate.
-    LaunchedEffect(sending) {
+    LaunchedEffect(sending, chatKindLoaded) {
+        // Same chatKindLoaded guard as the 2.5 s effect above: a
+        // restored sending=true must never be failed by a local-table
+        // re-read before the chat kind is known.
+        if (!chatKindLoaded) return@LaunchedEffect
         if (sending) {
             delay(8000)
             if (!sending) return@LaunchedEffect
+            if (isCloudChat) {
+                // Cloud stale-clear: a matching own message in the
+                // live flow means the send landed — clear the flag.
+                // Otherwise, after one last re-read (a slow listener
+                // delivery can land after the first check, and
+                // restoring then would let the user re-send a
+                // duplicate), fail visibly and restore the text.
+                // The re-read is cloudMessages itself: the live
+                // Result-based observeMessages flow's latest success
+                // emission, so a listener failure keeps the last-good
+                // list instead of clearing it.
+                val cloudPending = pendingSendText
+                if (cloudPending != null) {
+                    val landed = cloudMessages?.any { it.senderUid == myUid && it.text == cloudPending && it.time >= pendingSendAt } == true
+                    if (landed) {
+                        pendingSendText = null
+                    } else {
+                        delay(1000)
+                        val stillAbsent = cloudMessages?.any { it.senderUid == myUid && it.text == cloudPending && it.time >= pendingSendAt } != true
+                        if (stillAbsent && sending && pendingSendText == cloudPending) {
+                            if (input.isEmpty()) input = cloudPending
+                            sendError = "failed"
+                            pendingSendText = null
+                        }
+                    }
+                } else {
+                    // No text survived to restore: at least show the
+                    // failure instead of clearing silently.
+                    sendError = "failed"
+                }
+                sending = false
+                return@LaunchedEffect
+            }
             val pending = pendingSendText
             if (pending != null) {
                 reloadNow()
@@ -484,16 +651,26 @@ fun ChatScreen(
             atBottom = total == 0 || last == total - 1
         }
     }
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(rows.size) {
         if (rows.isNotEmpty() && atBottom) {
             listState.scrollToItem(rows.size - 1)
         }
     }
 
-    LaunchedEffect(showMembers, membersRetryNonce) {
+    LaunchedEffect(showMembers, membersRetryNonce, isCloudChat) {
         if (showMembers) {
             memberNotice = ""
             memberActionError = false
+            if (isCloudChat) {
+                // No local roster exists for a cloud request chat: the
+                // dialog below shows the partner (the chat title) with
+                // no block/report actions, instead of loading a local
+                // list that can only come back empty.
+                membersLoading = false
+                membersError = false
+                members = emptyList()
+                return@LaunchedEffect
+            }
             membersLoading = true
             membersError = false
             try {
@@ -521,15 +698,10 @@ fun ChatScreen(
     // whenever the members dialog opens or closes — blocking happens
     // in that dialog, and unblocking happens in Profile, so the flag
     // must be re-read when returning to this chat, not only at first
-    // composition. A load failure leaves the last value in place: the
-    // UI guard is best-effort, and sendMessage still refuses a
-    // blocked send if the flag is stale.
+    // composition. A load failure leaves the last value in place.
     LaunchedEffect(chatId, isGroup, showMembers) {
         if (isGroup) {
             isWalkerBlocked = false
-            // No read is needed for groups (never blocked) — the latch
-            // is complete at once, so the input is never gated on it.
-            blockedReadDone = true
             return@LaunchedEffect
         }
         try {
@@ -538,10 +710,6 @@ fun ChatScreen(
             throw e
         } catch (_: Exception) {
         }
-        // A2-2: first blocked-read complete (success or failure — see
-        // the latch declaration). The ON_RESUME re-read below does not
-        // touch the latch: it is a refresh, not the first read.
-        blockedReadDone = true
     }
 
     // L-8 (round 16): same ON_RESUME re-read BuddyScreen uses — the
@@ -580,11 +748,9 @@ fun ChatScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = stringResource(R.string.chat_demo_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // Cloud phase 1: the "demo" note is gone — a real chat
+                // never labels itself demo, and a legacy chat says so
+                // above the input instead (chat_not_real_user).
             }
             IconButton(onClick = { showMembers = true }) {
                 Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_members_title))
@@ -592,7 +758,15 @@ fun ChatScreen(
         }
 
         when {
-            loading && messages.isEmpty() -> {
+            // Cloud phase 1 branches first, and every local branch
+            // below is gated on !isCloudChat: local `messages` is
+            // always empty for a cloud chat (reload reads Room by the
+            // Firestore doc id, which has no local rows), so an
+            // ungated local "no messages" branch would swallow every
+            // cloud chat's list. The list branch renders `rows`,
+            // which is driven by displayMsgs — cloud messages for a
+            // cloud chat, local messages otherwise.
+            !chatKindLoaded -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
@@ -601,7 +775,40 @@ fun ChatScreen(
                     }
                 }
             }
-            messages.isEmpty() && loadError.isNotBlank() -> {
+            isCloudChat && cloudLoadError && cloudMessages.isNullOrEmpty() -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ErrorText(stringResource(R.string.chat_load_error))
+                        TextButton(onClick = { cloudRetryNonce++ }) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
+            isCloudChat && cloudMessages == null -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(stringResource(R.string.chat_loading))
+                    }
+                }
+            }
+            isCloudChat && cloudMessages!!.isEmpty() -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.chat_no_messages))
+                }
+            }
+            !isCloudChat && loading && messages.isEmpty() -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(stringResource(R.string.chat_loading))
+                    }
+                }
+            }
+            !isCloudChat && messages.isEmpty() && loadError.isNotBlank() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         ErrorText(stringResource(R.string.chat_load_error))
@@ -611,7 +818,7 @@ fun ChatScreen(
                     }
                 }
             }
-            messages.isEmpty() -> {
+            !isCloudChat && messages.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.chat_no_messages))
                 }
@@ -655,7 +862,7 @@ fun ChatScreen(
                     items(rows, key = { row ->
                         when (row) {
                             is ChatRow.Day -> "day-${row.date}"
-                            is ChatRow.Msg -> "msg-${row.msg.id}"
+                            is ChatRow.Msg -> "msg-${row.msg.key}"
                         }
                     }) { row ->
                         when (row) {
@@ -671,7 +878,7 @@ fun ChatScreen(
                             }
                             is ChatRow.Msg -> {
                                 val msg = row.msg
-                                val mine = msg.sender == "me"
+                                val mine = msg.mine
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
@@ -686,7 +893,7 @@ fun ChatScreen(
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             if (!mine) {
                                                 Text(
-                                                    text = msg.sender.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_walker_fallback),
+                                                    text = msg.senderName.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_walker_fallback),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -741,6 +948,22 @@ fun ChatScreen(
                 }
             }
         }
+        // Cloud phase 1: the same reload banner for a cloud chat whose
+        // live stream failed after messages had already loaded.
+        if (isCloudChat && cloudLoadError && cloudMessages?.isNotEmpty() == true) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ErrorText(
+                    stringResource(R.string.chat_load_error),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { cloudRetryNonce++ }) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        }
         when (sendError) {
             "failed" -> ErrorText(stringResource(R.string.chat_send_error), modifier = Modifier.padding(horizontal = 16.dp))
             "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = 16.dp))
@@ -748,12 +971,16 @@ fun ChatScreen(
 
         // Input + Send
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-            // B-2 (round 15): the chat stays open after a block — it is
-            // not auto-closed and the conversation is not deleted — but
-            // sending is disabled, with this notice saying why.
-            if (!isGroup && isWalkerBlocked) {
+            // Cloud phase 1: a legacy local chat (seed walker or seed
+            // group) has nobody real on the other side, so sending is
+            // disabled and the history is read-only. The note says so
+            // plainly instead of letting the user type into a dead chat
+            // or faking a reply. (A blocked legacy walker is covered by
+            // the same note — sending is disabled for the whole chat
+            // either way.)
+            if (chatKindLoaded && !isCloudChat) {
                 ErrorText(
-                    stringResource(R.string.chat_blocked_notice),
+                    stringResource(R.string.chat_not_real_user),
                     modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
                 )
             }
@@ -775,33 +1002,31 @@ fun ChatScreen(
                     },
                     label = { Text(stringResource(R.string.chat_type_message)) },
                     modifier = Modifier.weight(1f),
-                    // L-5 (round 16): disabled when blocked — typing
-                    // into an editable field and then hitting a
-                    // disabled Send gave no feedback. The persistent
-                    // blocked notice above the input explains why.
-                    // A2-2: disabled until the first blocked-read lands
-                    // (blockedReadDone) — before it, isWalkerBlocked is
-                    // still its false initial value for a blocked walker.
-                    enabled = (isGroup || blockedReadDone) && (isGroup || !isWalkerBlocked),
+                    // Cloud phase 1: only a cloud chat can send. A legacy
+                    // local chat is read-only history (nobody real is on
+                    // the other side), so the field stays disabled with
+                    // the note above explaining why. Disabled until the
+                    // chat-kind detection lands (chatKindLoaded) — before
+                    // it, a fast tap must not send into the wrong chat.
+                    enabled = chatKindLoaded && isCloudChat,
                     singleLine = false,
                     maxLines = 4
                 )
-                // ND-2 (round 18): spinner while the first blocked-read
-                // latch is pending (1:1 chats only — groups set the
-                // latch at once), so the briefly disabled input reads
-                // as loading, not frozen. It disappears exactly when
-                // blockedReadDone sets.
-                if (!isGroup && !blockedReadDone) {
+                // ND-2 (round 18): spinner while the chat-kind detection
+                // is pending (1:1 chats only — groups resolve at once),
+                // so the briefly disabled input reads as loading, not
+                // frozen. It disappears exactly when chatKindLoaded sets.
+                if (!isGroup && !chatKindLoaded) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(start = 8.dp))
                 }
                 IconButton(
                     onClick = {
                         if (sending) return@IconButton
-                        // B-2 (round 15): belt-and-braces with `enabled`
-                        // below — a block landing between composition and
-                        // tap must not send either; sendMessage refuses
-                        // it too if this guard is somehow stale.
-                        if (!isGroup && isWalkerBlocked) return@IconButton
+                        // Legacy local chats cannot send: nobody real is
+                        // on the other side. The button is disabled for
+                        // them; this is the second guard, not the only one.
+                        if (!isCloudChat) return@IconButton
+                        val uid = myUid ?: return@IconButton
                         val text = input.trim()
                         if (text.isBlank()) {
                             sendError = "blank"
@@ -812,58 +1037,64 @@ fun ChatScreen(
                         // Clear synchronously, BEFORE the async send: the
                         // text is captured in `text` and in pendingSendText,
                         // so a rotation mid-send cannot resurrect
-                        // already-sent text, and a lost callback can still
-                        // be reconciled (see reloadNow) or restored below.
+                        // already-sent text. The cloud send below restores
+                        // it on failure (into an empty input only, so a
+                        // draft typed meanwhile survives).
                         input = ""
                         pendingSendText = text
                         pendingSendAt = System.currentTimeMillis()
-                        // App-scoped, not this screen's scope: leaving the
-                        // chat mid-send cannot cancel the insert.
-                        features.sendMessageAsync(chatId, isGroup, text) { id ->
-                            sending = false
-                            if (id <= 0) {
-                                // The message was NOT stored: honest
-                                // failure, input restored so it can be
-                                // retried — but only into an empty input:
-                                // the field stays enabled while sending,
-                                // so the user may have typed a new draft
-                                // mid-send and that must survive. The
-                                // failure is still shown below.
+                        scope.launch {
+                            try {
+                                // Suspends until Firestore confirms the
+                                // write, and returns false (not a throw)
+                                // when it fails: the message is never
+                                // shown as sent before that — it appears
+                                // via the live observeMessages flow once
+                                // stored. No simulated reply follows, ever.
+                                val ok = firestore.sendMessage(chatId, uid, myName, text)
+                                if (!ok) {
+                                    // The message was NOT stored: honest
+                                    // failure, input restored so it can be
+                                    // retried — but only into an empty
+                                    // input: the field stays enabled while
+                                    // sending, so the user may have typed
+                                    // a new draft mid-send and that must
+                                    // survive. The failure is still shown
+                                    // below.
+                                    pendingSendText = null
+                                    if (input.isEmpty()) input = text
+                                    sendError = "failed"
+                                } else {
+                                    pendingSendText = null
+                                    // A late success after a grace restore
+                                    // (the local 2.5 s / 8 s effects are
+                                    // gated off for cloud chats, but the
+                                    // restore above can still run on a
+                                    // failure path) left the restored sent
+                                    // text in the input: clear it only when
+                                    // it still holds exactly the sent text —
+                                    // never unconditionally, so a draft typed
+                                    // during the send survives.
+                                    if (input == text) input = ""
+                                    sendError = ""
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Same failure path as a false return:
+                                // not stored, restore for retry.
                                 pendingSendText = null
                                 if (input.isEmpty()) input = text
                                 sendError = "failed"
-                            } else {
-                                pendingSendText = null
-                                // L-2 (round 22): a late success after a
-                                // grace restore (2.5 s / 8 s effects above)
-                                // left the restored sent text in the input:
-                                // the callback cleared pendingSendText and
-                                // reloaded but never cleared `input`, so a
-                                // re-tap would duplicate the message. Clear
-                                // it only when it still holds exactly the
-                                // sent text — never unconditionally: the
-                                // input is NOT disabled while sending, so
-                                // the user may have typed a new draft
-                                // during the send, and that must survive.
-                                if (input == text) input = ""
-                                sendError = ""
-                                reload()
-                                // App-scoped, not this screen's scope: the
-                                // reply is still stored even if the user
-                                // leaves the chat before it arrives (1.2–
-                                // 3.5 s). The reload runs only if this
-                                // screen is still open; its failure never
-                                // fails this send.
-                                features.simulateReplyAsync(chatId, isGroup, context) {
-                                    scope.launch { reload() }
-                                }
+                            } finally {
+                                sending = false
                             }
                         }
                     },
-                    // A2-2: same first-read gate as the input above — a
-                    // fast Send tap before the read lands must not fail
-                    // with a generic error for a blocked walker.
-                    enabled = !sending && (isGroup || blockedReadDone) && !isWalkerBlocked
+                    // Same gate as the input above: a fast Send tap
+                    // before the chat-kind detection lands must not send
+                    // into the wrong chat.
+                    enabled = !sending && chatKindLoaded && isCloudChat
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
                 }
@@ -906,6 +1137,24 @@ fun ChatScreen(
                                 Text(stringResource(R.string.retry))
                             }
                         }
+                        // Cloud phase 1: a cloud request chat has one real
+                        // partner (the chat title) and no local roster to
+                        // list. No block/report actions here yet: blocking
+                        // a cloud user from the chat needs their uid, which
+                        // the request id alone does not carry — blocking
+                        // is available from the Buddy list instead.
+                        isCloudChat -> {
+                            Text(
+                                text = title.ifBlank { stringResource(R.string.chat_walker_fallback) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.chat_cloud_member_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         // L-4 (round 16): a blocked 1:1 walker is
                         // filtered out of `members`, so the empty list
                         // used to render "No members yet" — with no
@@ -927,7 +1176,9 @@ fun ChatScreen(
                     // The list renders ONLY when it is neither loading nor
                     // failed: previously it rendered unconditionally, so a
                     // stale list showed under the Loading/Error state.
-                    if (!membersLoading && !membersError) {
+                    // Never for a cloud chat: the cloud branch above shows
+                    // the partner instead (members is empty there).
+                    if (!membersLoading && !membersError && !isCloudChat) {
                         members.forEach { member ->
                         // The user ("me", appended by groupMembers for
                         // joined groups) is labelled "You" with their

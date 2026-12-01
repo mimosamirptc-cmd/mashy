@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "195485820015",
+    "project_id": "mashy1",
+    "storage_bucket": "mashy1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:195485820015:android:8005be0cf98be6fa57d99a",
+        "android_client_info": {
+          "package_name": "com.mashy.walkers"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "195485820015-2uilnkv0o9eg38e7l37nblgbl86m4bgq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAJj3DmPyot9VmomdNCbb1EeQE2xvc7TbU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "195485820015-2uilnkv0o9eg38e7l37nblgbl86m4bgq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

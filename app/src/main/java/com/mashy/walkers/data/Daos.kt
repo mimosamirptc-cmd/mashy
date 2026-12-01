@@ -109,9 +109,13 @@ interface WalkRequestDao {
     @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'PLANNED' AND status IN ('OPEN', 'ACCEPTED') AND date = :date AND time = :time")
     suspend fun countOpenPlannedAt(date: String, time: String): Int
 
-    /** Live NOW duplicate guard for createWalkNow: an OPEN/ACCEPTED NOW
-     * row means a Walk Now send is already out (or accepted) — a second
-     * send must fail with ALREADY_OPEN instead of stacking a second row.
+    /** Currently UNUSED — no caller anywhere in the app or tests.
+     * It was the Live NOW duplicate guard for createWalkNow: an
+     * OPEN/ACCEPTED NOW row meant a Walk Now send was already out (or
+     * accepted), so a second send had to fail with ALREADY_OPEN instead
+     * of stacking a second row. That guard no longer exists — Walk Now
+     * requests are cloud rows now and createWalkNow is deleted — so
+     * this query is kept only as a query, not as a live guard.
      * EXPIRED/CANCELLED rows do not block a re-send. */
     @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'NOW' AND status IN ('OPEN', 'ACCEPTED')")
     suspend fun countOpenNow(): Int

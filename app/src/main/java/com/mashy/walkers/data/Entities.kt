@@ -41,6 +41,15 @@ data class ProfileEntity(
     val muteRequestNotifications: Boolean = false,
     val authMethod: String = AuthMethod.NONE.name,
     val authId: String = "",
+    /**
+     * Firebase Auth UID this local profile is linked to (v9).
+     * "" = not linked: the profile is local-only and no cloud data
+     * is read or written for it. Set on every successful Firebase
+     * sign-in (AuthRepository) and cleared back to "" on sign-out;
+     * the migration only ADDS the column with this default, so
+     * existing profiles keep all their data and stay unlinked.
+     */
+    val firebaseUid: String = "",
     val avatarUri: String? = null,
     /** Illustrated avatar 0..5, -1 = none (a photo in avatarUri wins). */
     val avatarIndex: Int = -1,
@@ -164,7 +173,6 @@ data class WalkerEntity(
     val city: String = Constants.DEFAULT_CITY,
     val area: String = "",
     val distanceKm: Double = 0.0,
-    val lifetimeSteps: Long = 0L,
     val streak: Int = 0,
     val rating: Double = 0.0,
     val ratingCount: Int = 0,
@@ -172,8 +180,6 @@ data class WalkerEntity(
     val badgesJson: String = "[]",
     /** JSON array of achievement strings */
     val achievementsJson: String = "[]",
-    /** typical weekly steps — drives the live leaderboard */
-    val weeklyPace: Int = 40_000,
     /** epoch ms when this walker "joined" (drives lifetime growth) */
     val joinedAt: Long = 0L,
     val avatarIndex: Int = 0

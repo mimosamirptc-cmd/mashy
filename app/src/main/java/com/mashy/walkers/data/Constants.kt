@@ -62,7 +62,15 @@ object Constants {
  * longer selects a counting source.
  */
 enum class StepSource { BUILTIN, HEALTH, MANUAL }
-enum class AuthMethod { NONE }
+/**
+ * How the local profile is signed in to Firebase Auth (v9).
+ * NONE = local-only, no Firebase session. The values are stored as
+ * [ProfileEntity.authMethod]; [ProfileEntity.firebaseUid] holds the
+ * matching Firebase UID ("" when NONE). Google sign-in needs a
+ * google-services.json whose oauth_client is populated (SHA-1 in the
+ * console) — until then it fails honestly, it never fakes a link.
+ */
+enum class AuthMethod { NONE, GOOGLE, PHONE, EMAIL }
 enum class RequestKind { NOW, PLANNED }
 enum class RequestStatus { OPEN, ACCEPTED, CANCELLED, COMPLETED, EXPIRED }
 enum class WalkKind { SOLO, BUDDY }

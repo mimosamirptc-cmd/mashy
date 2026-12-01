@@ -81,10 +81,16 @@ class MashyRepository(
         if (profileDao.get() == null) {
             profileDao.upsert(ProfileEntity(freezeMonth = Dates.monthOf(Dates.todayLocalDate())))
         }
-        if (walkerDao.all().isEmpty()) {
-            val now = System.currentTimeMillis()
-            walkerDao.upsertAll(Seed.WALKERS.map { Seed.toEntity(it, now) })
-        }
+        // Firebase phase 1: NO fictional walkers are seeded any more.
+        // The walkers table is now only a display-name fallback for
+        // historical walks/chats that already reference its ids, and
+        // Buddy discovery reads real Firestore profiles instead — so a
+        // fresh install must not invent people to walk with. Rows
+        // already seeded on existing installs are deliberately LEFT
+        // untouched (deleting them would break History rows and old
+        // chats that reference those walker ids); they are simply
+        // never presented as discoverable buddies again. The posts /
+        // groups / routes seeding below is unchanged.
         if (postDao.page(1, 0).isEmpty()) {
             val now = System.currentTimeMillis()
             for ((_, author, text) in Seed.POSTS) {
@@ -980,7 +986,7 @@ class MashyRepository(
                 Backup.ChallengeJson(it.title, it.type, it.targetSteps, it.targetGoalDays, it.startDate, it.endDate, it.progressSteps, it.goalDaysDone, it.joined)
             },
             walkers = walkerDao.all().map {
-                Backup.WalkerJson(it.id, it.name, it.city, it.area, it.distanceKm, it.lifetimeSteps, it.streak, it.rating, it.ratingCount, it.badgesJson, it.achievementsJson, it.weeklyPace, it.joinedAt, it.avatarIndex)
+                Backup.WalkerJson(it.id, it.name, it.city, it.area, it.distanceKm, it.streak, it.rating, it.ratingCount, it.badgesJson, it.achievementsJson, it.joinedAt, it.avatarIndex)
             },
             walkerRatings = allRatings,
             trustedContacts = contactDao.all().map { Backup.TrustedContactJson(it.name, it.phone) },
@@ -1266,20 +1272,19 @@ class MashyRepository(
             // Round 30: fall back unknown enum strings to the live
             // defaults (same stepSource pattern as the profile above) —
             // a hand-edited kind/status falls out of every Buddy filter
-            // otherwise. PLANNED is the safe kind fallback: restoring a
-            // row as NOW would trip createWalkNow's ALREADY_OPEN guard
-            // (countOpenNow counts OPEN/ACCEPTED NOW rows, Features.kt:335
-            // / Daos.kt:117), blocking any new Walk Now send until the
-            // sweeper expires the restored row, while a PLANNED row never
-            // blocks a send. Expiry is NOT the reason: for a past OPEN row
-            // PLANNED and NOW expire identically — the restored row's
-            // createdAt is old, so NOW's 5-minute age floor (Features.kt:
-            // 994-997, openNowMinAgeMs) is already satisfied and PLANNED
-            // expires on isPast alone (Features.kt:991); if createdAt were
-            // recent, PLANNED would actually expire sooner. For ACCEPTED
-            // rows PLANNED is also stricter (grace 0 vs NOW's +30 min,
-            // Features.kt:163). The numerics are Int, so clamp with the
-            // Int zero.
+            // otherwise. PLANNED is the safe kind fallback. The old
+            // reason — restoring a row as NOW would trip createWalkNow's
+            // ALREADY_OPEN guard — no longer applies: createWalkNow is
+            // deleted, countOpenNow (Daos.kt:121) has no live caller, and
+            // Features.kt:335 is inside acceptPlannedRequest (the walker
+            // lookup), not a guard. What still makes PLANNED safer is
+            // expiry: an OPEN PLANNED row expires on isPast alone
+            // (Features.kt:735–736) while an OPEN NOW row also needs the
+            // 5-minute age floor (Features.kt:741–742, openNowMinAgeMs),
+            // so a restored row with a recent createdAt expires sooner
+            // as PLANNED; and an ACCEPTED PLANNED row is stricter (grace
+            // 0 vs NOW's +30 min, Features.kt:131,162). The numerics are
+            // Int, so clamp with the Int zero.
             val newId = requestDao.insert(WalkRequestEntity(kind = runCatching { RequestKind.valueOf(r.kind) }.getOrDefault(RequestKind.PLANNED).name, date = r.date, time = r.time, area = r.area, durationMin = r.durationMin.coerceAtLeast(0), rangeKm = r.rangeKm.coerceAtLeast(0), status = runCatching { RequestStatus.valueOf(r.status) }.getOrDefault(RequestStatus.OPEN).name, acceptedBy = r.acceptedBy, fallbackEnabled = r.fallbackEnabled, fallbackDate = r.fallbackDate, fallbackTime = r.fallbackTime, createdAt = r.createdAt, lookupFailed = r.lookupFailed))
             if (r.id != 0L) {
                 oldRequestIdToNewId[r.id] = newId
@@ -1372,9 +1377,19 @@ class MashyRepository(
         // rating averaged from 1..5 stars, so 0..5, with count >= 0 —
         // clamp a hand-edited backup's values into that range instead
         // of dropping the walker row.
-        // Round 25: lifetimeSteps / streak are display counters — clamp
-        // negatives to 0 the same way (lifetimeSteps is Long).
-        for (w in parsed.walkers) walkerDao.upsert(WalkerEntity(id = w.id, name = w.name, city = w.city, area = w.area, distanceKm = w.distanceKm.coerceAtLeast(0.0), lifetimeSteps = w.lifetimeSteps.coerceAtLeast(0L), streak = w.streak.coerceAtLeast(0), rating = w.rating.coerceIn(0.0, 5.0), ratingCount = w.ratingCount.coerceAtLeast(0), badgesJson = w.badgesJson, achievementsJson = w.achievementsJson, weeklyPace = w.weeklyPace.coerceAtLeast(0), joinedAt = w.joinedAt, avatarIndex = w.avatarIndex))
+        // Round 25: streak is a display counter — clamp negatives to 0
+        // the same way (the old lifetimeSteps clause is gone with the
+        // field, LOW-2).
+        // Seed directory ids are never restored: a backup only ever
+        // contains the seed walkers (no real walker rows are ever
+        // created), and re-inserting them would present invented
+        // people as real again. Non-seed rows (a hand-edited backup)
+        // still restore as before.
+        val seedWalkerIds = Seed.WALKERS.map { it.id }.toSet()
+        for (w in parsed.walkers) {
+            if (w.id in seedWalkerIds) continue
+            walkerDao.upsert(WalkerEntity(id = w.id, name = w.name, city = w.city, area = w.area, distanceKm = w.distanceKm.coerceAtLeast(0.0), streak = w.streak.coerceAtLeast(0), rating = w.rating.coerceIn(0.0, 5.0), ratingCount = w.ratingCount.coerceAtLeast(0), badgesJson = w.badgesJson, achievementsJson = w.achievementsJson, joinedAt = w.joinedAt, avatarIndex = w.avatarIndex))
+        }
         for (r in parsed.walkerRatings) {
             // Round 22 H-1: drop ratings whose walk was skipped on import
             // (bad date) or never existed in the backup — a verbatim

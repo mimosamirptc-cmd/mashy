@@ -101,6 +101,17 @@
         <!-- NOTE: WorkManager workers (end-of-day reminder, Health Connect
              sync, planned-request acceptance) are scheduled in code via
              WorkManager and need no manifest entries. -->
+
+        <!-- Firebase Cloud Messaging: MashyMessagingService (implemented
+             by another agent) receives push notifications for walk
+             requests / chat messages. -->
+        <service
+            android:name=".service.MashyMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
