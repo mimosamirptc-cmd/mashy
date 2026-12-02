@@ -27,12 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
 import java.io.File
@@ -44,6 +45,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sinh
 import kotlin.math.tan
 import kotlinx.coroutines.CancellationException
@@ -411,16 +413,21 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
                     // Tiles first, then the route on top of them.
                     for ((tile, bitmap) in s.tiles) {
                         val (x, y) = tile
+                        // drawImage takes IntOffset/IntSize (this Compose
+                        // version has no Offset/Size overload), so
+                        // rasterise the tile to integer pixels. The
+                        // right/bottom edges round the same float values
+                        // the next tile's left/top edges use, so adjacent
+                        // tiles abut exactly — no hairline seams.
+                        val tilePx = OSM_TILE_SIZE_PX * scale
+                        val left = (offsetX + (x - grid.minTileX) * tilePx).roundToInt()
+                        val top = (offsetY + (y - grid.minTileY) * tilePx).roundToInt()
+                        val right = (offsetX + (x + 1 - grid.minTileX) * tilePx).roundToInt()
+                        val bottom = (offsetY + (y + 1 - grid.minTileY) * tilePx).roundToInt()
                         drawImage(
                             image = bitmap.asImageBitmap(),
-                            dstOffset = Offset(
-                                offsetX + (x - grid.minTileX) * OSM_TILE_SIZE_PX * scale,
-                                offsetY + (y - grid.minTileY) * OSM_TILE_SIZE_PX * scale
-                            ),
-                            dstSize = Size(
-                                OSM_TILE_SIZE_PX * scale,
-                                OSM_TILE_SIZE_PX * scale
-                            )
+                            dstOffset = IntOffset(left, top),
+                            dstSize = IntSize(right - left, bottom - top)
                         )
                     }
                     val mapped = points.map { (lat, lng) ->
