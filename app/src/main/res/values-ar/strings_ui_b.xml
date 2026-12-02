@@ -313,6 +313,8 @@
     <string name="prof_contact_delete_msg">سيتم حذف جهة الاتصال الموثوقة هذه.</string>
     <string name="prof_notifications">الإشعارات</string>
     <string name="prof_mute_requests">كتم إشعارات طلبات المشي</string>
+    <string name="prof_show_step_notification">إظهار إشعار عدّ الخطوات</string>
+    <string name="prof_show_step_notification_note">يستمر عدّ الخطوات حتى عند إخفاء هذا الإشعار.</string>
     <string name="prof_block_list">المحظورون</string>
     <string name="prof_no_blocks">لا يوجد أحد محظور.</string>
     <string name="prof_blocked_walker_unknown">ماشٍ محظور</string>

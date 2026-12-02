@@ -85,6 +85,8 @@ import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
+import com.mashy.walkers.service.Notifications
+import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
@@ -904,6 +906,14 @@ fun ProfileScreen(navController: NavController) {
     var blockError by rememberSaveable { mutableStateOf(false) }
     var unblockNotice by rememberSaveable { mutableStateOf("") }
     var notifError by rememberSaveable { mutableStateOf(false) }
+    // Step-counting notification toggle (SharedPreferences
+    // "show_step_notification", default true — NOT a ProfileEntity
+    // field, so no DB migration). Read once per composition; the
+    // preference is the source of truth and the flip below writes it
+    // before re-posting, so the Switch never disagrees with it.
+    var showStepNotification by remember {
+        mutableStateOf(Notifications.isStepNotificationShown(context))
+    }
     LaunchedEffect(walkers) {
         try {
             // One allBlocked() read (A4-26), not one isBlocked query per
@@ -2458,6 +2468,45 @@ fun ProfileScreen(navController: NavController) {
                 }
             )
         }
+        // Step-counting notification toggle: hides JUST the persistent
+        // "counting your steps" foreground notification, never the
+        // alerts channel (reminders, walk requests, SOS, sync keep
+        // working) and never step counting itself. The flip is
+        // synchronous — setStepNotificationShown writes the preference
+        // and recreates the walk channel (IMPORTANCE_NONE when hidden,
+        // IMPORTANCE_LOW when shown), then refreshNotification re-posts
+        // the foreground notification at once, so the change applies
+        // immediately instead of waiting for the next step event.
+        // No setOngoing change: the notification stays ongoing and not
+        // swipe-dismissible — this toggle is the only off-switch.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // D12: the label shares the row with the Switch — one
+            // line, no wrap, Ellipsis instead of wrapping/breaking apart.
+            Text(
+                stringResource(R.string.prof_show_step_notification),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Switch(
+                checked = showStepNotification,
+                onCheckedChange = { checked ->
+                    showStepNotification = checked
+                    Notifications.setStepNotificationShown(context, checked)
+                    TrackingService.refreshNotification(context)
+                }
+            )
+        }
+        Text(
+            stringResource(R.string.prof_show_step_notification_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (notifError) {
             Spacer(Modifier.height(4.dp))
             Text(

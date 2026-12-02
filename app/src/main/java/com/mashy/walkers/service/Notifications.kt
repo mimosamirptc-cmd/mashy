@@ -34,6 +34,24 @@ import java.util.Locale
  * tray. Safety alerts (SOS, permission, still-walking, sync) are never
  * muted. There is no friend/chat notification type and no switch for one.
  *
+ * Step-counting notification toggle (Profile: "Show step-counting
+ * notification"): the persistent foreground notification lives on
+ * [CHANNEL_WALK]. A foreground service MUST show a notification, so the
+ * toggle never cancels it and never calls stopForeground() — instead it
+ * changes the channel's importance. OFF deletes CHANNEL_WALK and
+ * recreates it with IMPORTANCE_NONE: the notification is still posted
+ * (same id 1001, foreground requirement satisfied, step counting
+ * untouched) but the system does not show it. ON deletes + recreates it
+ * with IMPORTANCE_LOW and re-posts, so it comes back. Channel importance
+ * can only change by delete + recreate, and only a re-post binds the
+ * already-posted notification to the new channel — so every flip
+ * recreates the channel AND re-posts (via
+ * [TrackingService.refreshNotification]). [createChannels] reads the
+ * toggle on every call, so a reboot / app restart / service restart can
+ * never silently reset the channel to LOW. CHANNEL_ALERTS is never
+ * touched by this toggle: reminders, walk requests, SOS and sync keep
+ * working exactly as before.
+ *
  * Deep links: every notification carries an extra
  * [EXTRA_DESTINATION] ("buddy", "livewalk", or
  * "chat/<chatId>/<isGroup>/<title>") on its tap intent, and MainActivity
@@ -98,11 +116,58 @@ object Notifications {
      */
     private fun cachedProfileLanguage(context: Context): String {
         return try {
-            context.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString("profile_language", "en") ?: "en"
         } catch (_: Exception) {
             "en"
         }
+    }
+
+    /** SharedPreferences file shared with MainActivity's language cache. */
+    private const val PREFS_NAME = "mashy_prefs"
+
+    /**
+     * Step-counting notification toggle (Option A: SharedPreferences, no
+     * DB migration — see [isStepNotificationShown]). Default true: fresh
+     * and existing installs show the notification exactly as today.
+     * A synchronous read, so [createChannels] (non-suspend) can honour
+     * it on every call, including service restarts and reboots.
+     */
+    private const val KEY_SHOW_STEP_NOTIFICATION = "show_step_notification"
+
+    /**
+     * True when the persistent step-counting notification should be
+     * shown (default true). Fails open to true: a read error must never
+     * silently hide the notification.
+     */
+    fun isStepNotificationShown(context: Context): Boolean {
+        return try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SHOW_STEP_NOTIFICATION, true)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /**
+     * Persist the step-counting notification toggle and apply it to the
+     * channel right away: [createChannels] deletes + recreates
+     * CHANNEL_WALK with IMPORTANCE_NONE (hidden) or IMPORTANCE_LOW
+     * (shown) when its importance differs from the toggle. The caller
+     * must also re-post the foreground notification for the change to
+     * take effect on the already-posted notification — Profile does
+     * that via TrackingService.refreshNotification(). CHANNEL_ALERTS is
+     * never deleted or changed here. apply() updates the in-memory
+     * SharedPreferences cache synchronously, so the createChannels call
+     * below already reads the new value.
+     */
+    fun setStepNotificationShown(context: Context, shown: Boolean) {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_SHOW_STEP_NOTIFICATION, shown).apply()
+        } catch (_: Exception) {
+        }
+        createChannels(context)
     }
 
     fun createChannels(context: Context) {
@@ -115,11 +180,30 @@ object Notifications {
         // data is cleared.)
         val ctx = localizedContext(context, cachedProfileLanguage(context))
         val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_WALK, ctx.getString(R.string.notif_channel_walk_name), NotificationManager.IMPORTANCE_LOW
-            ).apply { description = ctx.getString(R.string.notif_channel_walk_desc) }
-        )
+        // Step-counting toggle: the walk channel's importance follows
+        // the toggle — IMPORTANCE_LOW when shown, IMPORTANCE_NONE when
+        // hidden (posted but not displayed; the foreground requirement
+        // is still satisfied). Importance can only change by deleting
+        // and recreating the channel, so delete + recreate ONLY when
+        // the existing channel's importance differs from the toggle —
+        // recreating on every call would churn the channel and drop
+        // any user customisation on it for no reason. CHANNEL_ALERTS
+        // is never deleted: the toggle must not touch reminders, walk
+        // requests, SOS or sync.
+        val walkImportance = if (isStepNotificationShown(ctx)) {
+            NotificationManager.IMPORTANCE_LOW
+        } else {
+            NotificationManager.IMPORTANCE_NONE
+        }
+        val existingWalk = manager.getNotificationChannel(CHANNEL_WALK)
+        if (existingWalk == null || existingWalk.importance != walkImportance) {
+            if (existingWalk != null) manager.deleteNotificationChannel(CHANNEL_WALK)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_WALK, ctx.getString(R.string.notif_channel_walk_name), walkImportance
+                ).apply { description = ctx.getString(R.string.notif_channel_walk_desc) }
+            )
+        }
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ALERTS, ctx.getString(R.string.notif_channel_alerts_name), NotificationManager.IMPORTANCE_DEFAULT

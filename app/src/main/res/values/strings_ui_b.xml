@@ -271,6 +271,8 @@
     <string name="prof_contact_delete_msg">This trusted contact will be removed.</string>
     <string name="prof_notifications">Notifications</string>
     <string name="prof_mute_requests">Mute walk-request notifications</string>
+    <string name="prof_show_step_notification">Show step-counting notification</string>
+    <string name="prof_show_step_notification_note">Step counting keeps running even when this is hidden.</string>
     <string name="prof_block_list">Blocked walkers</string>
     <string name="prof_no_blocks">Nobody is blocked.</string>
     <string name="prof_blocked_walker_unknown">Blocked walker</string>

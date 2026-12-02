@@ -149,6 +149,26 @@ class TrackingService : Service(), SensorEventListener {
             }
             ACTION_PAUSE -> pauseSession()
             ACTION_RESUME -> resumeSession()
+            // Step-counting notification toggle flipped in Profile:
+            // onStartCommand above already re-posted the foreground
+            // notification via startForeground() (with the channel the
+            // toggle just recreated), and this forced refresh re-posts
+            // it again with fresh DB values, bypassing the 500 ms
+            // throttle — so the change applies immediately, not on the
+            // next step event. The sensor listener, GPS and foreground
+            // status are untouched: counting keeps running in both
+            // toggle states.
+            ACTION_REFRESH_NOTIFICATION -> {
+                // Also (re)start tracking: if the service was not running
+                // when the Profile toggle fired refreshNotification(),
+                // the service starts here with no step listener registered
+                // and counting would never run until the next ACTION_START.
+                // startTracking() is idempotent (registerStepListener()
+                // returns early when listenerRegistered), so this is a
+                // safe no-op when tracking is already running.
+                startTracking()
+                scope.launch { refreshNotification(force = true) }
+            }
             else -> startTracking()
         }
         return START_STICKY
@@ -829,7 +849,16 @@ class TrackingService : Service(), SensorEventListener {
         false
     }
 
-    private suspend fun refreshNotification() {
+    /**
+     * Re-post the foreground notification from the current DB state.
+     * [force] bypasses the 500 ms throttle: it is used only by
+     * ACTION_REFRESH_NOTIFICATION (Profile toggle flip), where the
+     * re-post must happen immediately, not on the next step event.
+     * Forced or not, this only posts a notification — it never touches
+     * the sensor listener, GPS, or foreground status, so step counting
+     * keeps running while the notification is hidden or shown.
+     */
+    private suspend fun refreshNotification(force: Boolean = false) {
         try {
             val session = AppContainer.repository.getLiveSession()
             val steps: Int
@@ -876,7 +905,7 @@ class TrackingService : Service(), SensorEventListener {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             val throttled = synchronized(notifyLock) {
                 val now = System.currentTimeMillis()
-                if (now - lastNotifyAt < 500L) {
+                if (!force && now - lastNotifyAt < 500L) {
                     true
                 } else {
                     manager.notify(Notifications.NOTIF_WALK_ID, notification)
@@ -897,6 +926,17 @@ class TrackingService : Service(), SensorEventListener {
         const val ACTION_STOP = "STOP"
         const val ACTION_PAUSE = "PAUSE"
         const val ACTION_RESUME = "RESUME"
+
+        /**
+         * Re-post the foreground notification immediately (Profile
+         * step-notification toggle flip). The service re-posts with the
+         * channel the toggle just recreated, so the notification hides
+         * or reappears at once. If the service is not running this
+         * starts it — the same startForegroundService path as
+         * [start] — and onStartCommand re-posts before this action
+         * runs, so the flip still applies immediately.
+         */
+        const val ACTION_REFRESH_NOTIFICATION = "REFRESH_NOTIFICATION"
 
         /** GPS is working (or its state is not yet known at service start). */
         const val GPS_UNKNOWN = 0
@@ -972,6 +1012,22 @@ class TrackingService : Service(), SensorEventListener {
         fun stop(context: Context) {
             val intent = Intent(context, TrackingService::class.java).setAction(ACTION_STOP)
             try { context.startService(intent) } catch (_: Exception) { }
+        }
+
+        /**
+         * Re-post the foreground notification right now, with the
+         * channel importance the Profile step-notification toggle just
+         * set (see [Notifications.setStepNotificationShown]). Only
+         * re-posts — never stops, pauses, or restarts counting.
+         */
+        fun refreshNotification(context: Context) {
+            val intent = Intent(context, TrackingService::class.java)
+                .setAction(ACTION_REFRESH_NOTIFICATION)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                try { context.startService(intent) } catch (_: Exception) { }
+            }
         }
     }
 }
