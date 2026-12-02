@@ -1,0 +1,463 @@
+package com.mashy.walkers.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mashy.walkers.R
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.sinh
+import kotlin.math.tan
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+
+/**
+ * Area C — the walk-route map (Strava half of the MIX direction):
+ * the path the user walked, drawn on a real map.
+ *
+ * Implementation: static OpenStreetMap raster tiles
+ * (https://tile.openstreetmap.org/{z}/{x}/{y}.png) fetched over
+ * plain HTTPS with an explicit User-Agent, drawn under a polyline
+ * on a Compose Canvas. NO new dependency (no Maps SDK, no Coil,
+ * no OkHttp — HttpURLConnection + BitmapFactory only), NO new
+ * permission (INTERNET + ACCESS_NETWORK_STATE are already declared).
+ *
+ * Why static tiles instead of the alternatives:
+ * - Google Maps SDK: needs an API key, billing account and a Play
+ *   Services dependency for a map that only ever shows one static
+ *   route; overkill for a read-only route view.
+ * - MapLibre / osmdroid: a whole map library (and its lifecycle)
+ *   for the same static view; heavier than ~200 lines of tile code
+ *   the app fully owns.
+ * - The existing RouteMiniMap (History list): a polyline on a blank
+ *   canvas — no streets, no context for where the walk happened.
+ *   The detail screen keeps the blank mini-map in the list and
+ *   uses this real map for the walk itself.
+ *
+ * Contract: [points] must contain at least 2 points. With fewer
+ * than 2 points this renders an empty box and nothing else — no
+ * spinner, no error, no attribution, and NEVER a fake route. The
+ * caller (walk detail) shows its own honest "no route recorded"
+ * line in that case instead of this composable.
+ *
+ * Behaviour: loading shows a spinner; any tile failing to load
+ * (offline, tile server down, bad response) shows an honest
+ * "map unavailable" state with Retry — never a partial map with
+ * missing tiles, which would show a route floating over blank
+ * squares. The "© OpenStreetMap contributors" attribution is
+ * ALWAYS visible (OSM licence requirement) in the loading, error
+ * and loaded states.
+ *
+ * Tile budget: at most 3x3 = 9 tiles per route. The zoom is picked
+ * from the route bounding box (17 for a short street-level route,
+ * lower for a longer one); the zoom starts at 17 and decreases
+ * unbounded to 0 — a route that still spans more than 3 tiles keeps
+ * zooming out, as far as zoom 0 if it must — rather than fetching an
+ * unbounded grid. The 9-tile cap wins for very long routes: a coarse
+ * map is honest while a 40-tile fetch is not worth it, and no real
+ * walk is long enough to reach the floor.
+ */
+
+// ------------------------------------------------------------------ pure math
+// Testable top-level functions — no Android framework types in or out
+// (projectPoint returns a Pair, not an Offset) so the unit tests run
+// on the plain JVM.
+
+/** Tile size in pixels (OSM standard). */
+internal const val OSM_TILE_SIZE_PX = 256
+
+/** Normal zoom range for a walking route. */
+internal const val OSM_MAX_ZOOM = 17
+
+/** At most this many tiles per axis (3x3 = 9 tiles). */
+internal const val OSM_MAX_TILES_PER_AXIS = 3
+
+/** Web-Mercator latitude limit: beyond it the projection diverges. */
+internal const val OSM_MAX_LAT = 85.05112878
+
+internal fun tileUrl(zoom: Int, x: Int, y: Int): String =
+    "https://tile.openstreetmap.org/$zoom/$x/$y.png"
+
+/** OSM tile-usage policy: a User-Agent identifying the app. */
+internal const val OSM_USER_AGENT =
+    "Mashy-Android/1.0 (https://github.com/mimosamirptc-cmd/mashy)"
+
+/** Fractional tile x for [lon] at [zoom] (0 = -180°, just under 2^zoom at +180° — the result is clamped below 2^zoom so +180° still lands on the last tile). */
+internal fun lonToTileX(lon: Double, zoom: Int): Double {
+    // Clamp like latToTileY does: an absurd longitude (e.g. from a
+    // hand-edited backup routeJson) must not overflow the tile count
+    // and make tiles() try to allocate a gigantic list.
+    val clamped = lon.coerceIn(-180.0, 180.0)
+    val n = (1 shl zoom).toDouble()
+    return ((clamped + 180.0) / 360.0 * n).coerceAtMost(n - 1e-9)
+}
+
+/** Fractional tile y for [lat] at [zoom] (0 = north pole edge). */
+internal fun latToTileY(lat: Double, zoom: Int): Double {
+    val clamped = lat.coerceIn(-OSM_MAX_LAT, OSM_MAX_LAT)
+    val latRad = Math.toRadians(clamped)
+    val n = (1 shl zoom).toDouble()
+    return (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n
+}
+
+/** Inverse of [lonToTileX]: longitude of fractional tile x. */
+internal fun tileXToLon(tileX: Double, zoom: Int): Double {
+    val n = (1 shl zoom).toDouble()
+    return tileX / n * 360.0 - 180.0
+}
+
+/** Inverse of [latToTileY]: latitude of fractional tile y. */
+internal fun tileYToLat(tileY: Double, zoom: Int): Double {
+    val n = (1 shl zoom).toDouble()
+    val y = 1.0 - 2.0 * tileY / n
+    return Math.toDegrees(atan(sinh(PI * y)))
+}
+
+/** The tile grid covering [points]: zoom + inclusive tile range. */
+internal data class TileGrid(
+    val zoom: Int,
+    val minTileX: Int,
+    val minTileY: Int,
+    val tileCountX: Int,
+    val tileCountY: Int
+) {
+    /** Every (x, y) tile in the grid, row by row. */
+    fun tiles(): List<Pair<Int, Int>> =
+        (0 until tileCountY).flatMap { dy ->
+            (0 until tileCountX).map { dx -> (minTileX + dx) to (minTileY + dy) }
+        }
+}
+
+private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int): TileGrid {
+    val xs = points.map { lonToTileX(it.second, zoom) }
+    val ys = points.map { latToTileY(it.first, zoom) }
+    val minX = floor(xs.minOrNull() ?: 0.0).toInt()
+    val maxX = floor(xs.maxOrNull() ?: 0.0).toInt()
+    val minY = floor(ys.minOrNull() ?: 0.0).toInt()
+    val maxY = floor(ys.maxOrNull() ?: 0.0).toInt()
+    return TileGrid(zoom, minX, minY, maxX - minX + 1, maxY - minY + 1)
+}
+
+/**
+ * Picks the zoom for [points]: the HIGHEST zoom (most detail) whose
+ * tile grid fits in [OSM_MAX_TILES_PER_AXIS] per axis, starting at
+ * [OSM_MAX_ZOOM] (17) and zooming out, unbounded down to 0. A route
+ * spanning more than 3 tiles keeps zooming out so the fetch stays
+ * capped at 9 tiles — zoom 0 is a single tile, so the cap holds for
+ * any input. Coincident points (one place) stay at 17 on a single
+ * tile. Assumes points.size >= 2 (the composable's contract); an
+ * empty list still returns a 1x1 grid at 17 rather than throwing.
+ */
+internal fun tileGridFor(points: List<Pair<Double, Double>>): TileGrid {
+    if (points.isEmpty()) return TileGrid(OSM_MAX_ZOOM, 0, 0, 1, 1)
+    var zoom = OSM_MAX_ZOOM
+    while (zoom > 0) {
+        val grid = gridAtZoom(points, zoom)
+        if (grid.tileCountX <= OSM_MAX_TILES_PER_AXIS &&
+            grid.tileCountY <= OSM_MAX_TILES_PER_AXIS
+        ) return grid
+        zoom--
+    }
+    return gridAtZoom(points, 0)
+}
+
+/**
+ * Canvas transform for a [grid]: uniform scale + offsets that fit
+ * the whole tile grid into a canvas of [canvasWidthPx] x
+ * [canvasHeightPx] with [paddingPx] on every side, centred. Returns
+ * (scale, offsetX, offsetY). The same transform positions both the
+ * tiles and the route, so they can never drift apart.
+ */
+internal fun mapTransform(
+    grid: TileGrid,
+    canvasWidthPx: Float,
+    canvasHeightPx: Float,
+    paddingPx: Float
+): Triple<Float, Float, Float> {
+    val mapW = grid.tileCountX * OSM_TILE_SIZE_PX.toFloat()
+    val mapH = grid.tileCountY * OSM_TILE_SIZE_PX.toFloat()
+    val availW = (canvasWidthPx - paddingPx * 2).coerceAtLeast(1f)
+    val availH = (canvasHeightPx - paddingPx * 2).coerceAtLeast(1f)
+    val scale = min(availW / mapW, availH / mapH)
+    val offsetX = (canvasWidthPx - mapW * scale) / 2f
+    val offsetY = (canvasHeightPx - mapH * scale) / 2f
+    return Triple(scale, offsetX, offsetY)
+}
+
+/**
+ * Canvas position of a (lat, lng) point under [grid]'s transform.
+ * Pure (returns a Pair) so unit tests can assert on it without
+ * Compose. Points outside the grid still project (the Canvas clips
+ * them) — the grid always covers every point by construction.
+ */
+internal fun projectPoint(
+    lat: Double,
+    lng: Double,
+    grid: TileGrid,
+    canvasWidthPx: Float,
+    canvasHeightPx: Float,
+    paddingPx: Float
+): Pair<Float, Float> {
+    val (scale, offsetX, offsetY) = mapTransform(grid, canvasWidthPx, canvasHeightPx, paddingPx)
+    val px = lonToTileX(lng, grid.zoom).toFloat() * OSM_TILE_SIZE_PX
+    val py = latToTileY(lat, grid.zoom).toFloat() * OSM_TILE_SIZE_PX
+    val x = offsetX + (px - grid.minTileX * OSM_TILE_SIZE_PX) * scale
+    val y = offsetY + (py - grid.minTileY * OSM_TILE_SIZE_PX) * scale
+    return x to y
+}
+
+// ------------------------------------------------------------------ tile cache
+
+/** In-memory tile cache (32 tiles ≈ one screenful of routes). */
+private val memoryTileCache = LruCache<String, Bitmap>(32)
+
+private fun tileCacheFile(context: Context, zoom: Int, x: Int, y: Int): File =
+    File(File(context.cacheDir, "osm_tiles"), "$zoom-$x-$y.png")
+
+private fun tileCacheKey(zoom: Int, x: Int, y: Int): String = "$zoom/$x/$y"
+
+/**
+ * One tile bitmap, or null when it cannot be loaded. Memory cache
+ * first, disk cache second, network last (plain HTTPS, explicit
+ * User-Agent, 8 s timeouts). Any failure — offline, non-200,
+ * undecodable bytes — returns null; the caller turns that into the
+ * honest error state. Never throws (except cancellation).
+ */
+private suspend fun getTileBitmap(
+    context: Context,
+    zoom: Int,
+    x: Int,
+    y: Int
+): Bitmap? = withContext(Dispatchers.IO) {
+    val key = tileCacheKey(zoom, x, y)
+    memoryTileCache.get(key)?.let { return@withContext it }
+    val file = tileCacheFile(context, zoom, x, y)
+    if (file.exists() && file.length() > 0) {
+        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let {
+            memoryTileCache.put(key, it)
+            return@withContext it
+        }
+        // Corrupt cache file: drop it so the network fetch below runs.
+        runCatching { file.delete() }
+    }
+    try {
+        val connection = URL(tileUrl(zoom, x, y)).openConnection() as HttpURLConnection
+        try {
+            connection.setRequestProperty("User-Agent", OSM_USER_AGENT)
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.connect()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return@withContext null
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+            memoryTileCache.put(key, bitmap)
+            // Best-effort disk write: a failure here must not fail the
+            // tile (it is already in memory). The cache dir is capped
+            // loosely — beyond 200 files new tiles stay memory-only
+            // so the disk cache cannot grow without bound.
+            runCatching {
+                val dir = file.parentFile
+                if (dir != null && (!dir.exists() || (dir.list()?.size ?: 0) < 200)) {
+                    dir.mkdirs()
+                    file.writeBytes(bytes)
+                }
+            }
+            bitmap
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+}
+
+// ------------------------------------------------------------------ composable
+
+private sealed interface RouteMapState {
+    data object Loading : RouteMapState
+    data class Loaded(val tiles: Map<Pair<Int, Int>, Bitmap>) : RouteMapState
+    data object Error : RouteMapState
+}
+
+/**
+ * The walked route drawn on real OpenStreetMap tiles.
+ *
+ * Contract: [points] must have at least 2 entries. Fewer renders an
+ * empty box and nothing else (see the file header). The caller owns
+ * the size via [modifier] (e.g. fillMaxWidth + a fixed height).
+ */
+@Composable
+fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
+    // Contract: no route to draw — an empty box, nothing else. No
+    // spinner, no error, no attribution, and never a fake route.
+    if (points.size < 2) {
+        Box(modifier)
+        return
+    }
+    val context = LocalContext.current
+    val grid = remember(points) { tileGridFor(points) }
+    var state by remember(grid) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
+    var retryToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(grid, retryToken) {
+        state = RouteMapState.Loading
+        state = try {
+            val loaded = coroutineScope {
+                grid.tiles().map { (x, y) ->
+                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y) }
+                }.awaitAll()
+            }
+            // All-or-nothing: one missing tile means the error state,
+            // not a map with blank squares under a real route.
+            if (loaded.any { it.second == null }) RouteMapState.Error
+            else RouteMapState.Loaded(loaded.associate { it.first to it.second!! })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            RouteMapState.Error
+        }
+    }
+
+    Box(modifier = modifier) {
+        when (val s = state) {
+            RouteMapState.Loading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            RouteMapState.Error -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Honest failure: no map, no fake route — the text
+                    // says so and Retry re-runs the same fetch.
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = stringResource(R.string.his_map_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(onClick = { retryToken++ }) {
+                            Text(
+                                stringResource(R.string.common_retry),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            is RouteMapState.Loaded -> {
+                val lineColor = MaterialTheme.colorScheme.primary
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val (scale, offsetX, offsetY) = mapTransform(
+                        grid, size.width, size.height, 8f
+                    )
+                    // Tiles first, then the route on top of them.
+                    for ((tile, bitmap) in s.tiles) {
+                        val (x, y) = tile
+                        drawImage(
+                            image = bitmap.asImageBitmap(),
+                            dstOffset = Offset(
+                                offsetX + (x - grid.minTileX) * OSM_TILE_SIZE_PX * scale,
+                                offsetY + (y - grid.minTileY) * OSM_TILE_SIZE_PX * scale
+                            ),
+                            dstSize = Size(
+                                OSM_TILE_SIZE_PX * scale,
+                                OSM_TILE_SIZE_PX * scale
+                            )
+                        )
+                    }
+                    val mapped = points.map { (lat, lng) ->
+                        val (px, py) = projectPoint(lat, lng, grid, size.width, size.height, 8f)
+                        Offset(px, py)
+                    }
+                    for (i in 0 until mapped.size - 1) {
+                        drawLine(
+                            color = lineColor,
+                            start = mapped[i],
+                            end = mapped[i + 1],
+                            strokeWidth = 5f
+                        )
+                    }
+                    drawCircle(color = Color.Green, radius = 9f, center = mapped.first())
+                    drawCircle(color = Color.Red, radius = 9f, center = mapped.last())
+                }
+            }
+        }
+        // OSM licence: attribution is ALWAYS visible — loading,
+        // error and loaded alike — as a small pill over the corner.
+        // (The <2-points empty box above returns before this, by
+        // contract: it renders nothing at all.)
+        Text(
+            text = stringResource(R.string.his_map_attribution),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(4.dp)
+                .background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                    RoundedCornerShape(4.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}

@@ -164,16 +164,6 @@
     <string name="com_posts">المنشورات</string>
     <string name="com_no_posts">لا توجد منشورات بعد.</string>
     <string name="com_no_visible_posts">لا توجد منشورات ظاهرة — جميع المنشورات من أشخاص قمت بحظرهم.</string>
-    <!-- R15 sweep: قُسمت — كمية واحدة لا يمكنها حكم الخطوات (%1$s)
-         والسعرات (%3$s) معاً في الجملة الواحدة. الصيغتان الجديدتان
-         تكوّنان السطر نفسه عند عرضهما. -->
-    <plurals name="com_walk_stats_steps_fmt">
-        <item quantity="one">%1$s خطوة</item>
-        <item quantity="two">%1$s خطوتان</item>
-        <item quantity="few">%1$s خطوات</item>
-        <item quantity="many">%1$s خطوة</item>
-        <item quantity="other">%1$s خطوة</item>
-    </plurals>
     <plurals name="com_walk_stats_kcal_fmt">
         <item quantity="one">%1$s سعرة حرارية</item>
         <item quantity="two">%1$s سعرتان حراريتان</item>
@@ -218,6 +208,15 @@
     <string name="com_post_deleting">جارٍ حذف المنشور…</string>
     <string name="com_comment_deleting">جارٍ حذف التعليق…</string>
     <string name="com_post_delete_error">تعذّر حذف المنشور. حاول مرة أخرى.</string>
+    <!-- شكل الخلاصة على طريقة Strava (المنطقة B): أعمدة إحصاءات معنوَنة + صف التشجيع. -->
+    <string name="com_stat_distance">المسافة</string>
+    <string name="com_stat_time">الوقت</string>
+    <string name="com_stat_pace">الوتيرة</string>
+    <string name="com_stat_steps">الخطوات</string>
+    <string name="com_stat_kcal">السعرات الحرارية</string>
+    <string name="com_pace_fmt">%1$s / %2$s</string>
+    <string name="com_kudos">تشجيع</string>
+    <string name="com_kudos_error">تعذّر حفظ التشجيع. حاول مرة أخرى.</string>
 
     <!-- الملف الشخصي -->
     <string name="prof_title">الملف الشخصي</string>
@@ -478,6 +477,12 @@
     <string name="his_share_error">تعذّرت المشاركة. حاول مرة أخرى.</string>
     <string name="his_kcal_note">السعرات محسوبة بمعدل ثابت ٠٫٠٤٤ سعرة حرارية لكل خطوة.</string>
     <string name="his_no_gps_single">كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.</string>
+    <!-- Area C: شاشة تفاصيل المشية + خريطة المسار (بلاطات OSM). -->
+    <string name="his_detail_title">تفاصيل المشية</string>
+    <string name="his_detail_not_found">هذه المشية لم تعد متاحة.</string>
+    <string name="his_map_route">المسار</string>
+    <string name="his_map_unavailable">الخريطة غير متاحة. تحقّق من الاتصال وحاول مرة أخرى.</string>
+    <string name="his_map_attribution">© OpenStreetMap contributors</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="his_duration_min_fmt">
         <item quantity="one">%1$s دقيقة</item>
@@ -629,6 +634,9 @@
     <string name="steps_goal_fmt">الهدف اليومي: %1$s</string>
     <string name="steps_last_7_days">الخطوات خلال آخر 7 أيام</string>
     <string name="steps_avg_fmt">المتوسط %1$s</string>
+    <string name="steps_legend_goal_met">تم تحقيق الهدف</string>
+    <string name="steps_legend_goal_missed">لم يتحقق الهدف</string>
+    <string name="steps_legend_goal">الهدف</string>
     <string name="steps_badge_progress">تقدّم الشارات</string>
     <string name="steps_badge_none">لم تحقق هدفك اليومي بعد. حقق هدفك اليوم لتبدأ سلسلة.</string>
     <string name="steps_no_data">لا توجد خطوات مسجلة في آخر 7 أيام بعد.</string>

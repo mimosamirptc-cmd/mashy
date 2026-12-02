@@ -958,9 +958,17 @@ class MashyFeatures(
      * the newest posts (time DESC, so the first identical match is
      * the newest one — if it is outside the window, no older one can
      * be inside it). Steps are part of the match so a post attached
-     * to a walk is not collapsed into an identical plain-text post.
-     * The whole check+insert runs under [postMutex] so two in-flight
-     * creates cannot both pass the check and both insert.
+     * to a walk is not collapsed into an identical plain-text post,
+     * and the walk id is part of it too (Area C): the same text +
+     * steps from a DIFFERENT walk is a different post, not a
+     * duplicate. The whole check+insert runs under [postMutex] so two
+     * in-flight creates cannot both pass the check and both insert.
+     *
+     * Area C: the walk id is now STORED on the row ([PostEntity.walkId])
+     * — the old code took a walkId, read the walk for its steps, then
+     * dropped the link, so the post's route could never be shown. Only
+     * a walk that actually exists is linked: a dangling id is stored
+     * as null rather than pointing at a walk that is not there.
      */
     suspend fun createPost(text: String, walkId: Long? = null): Long {
         val trimmed = text.trim()
@@ -972,6 +980,7 @@ class MashyFeatures(
             val steps = walk?.steps
             val duplicate = postDao.page(50, 0).firstOrNull {
                 it.authorId == "me" && it.text == trimmed && it.steps == steps &&
+                    it.walkId == walk?.id &&
                     now - it.time in 0..postDedupeWindowMs
             }
             if (duplicate != null) return@withLock duplicate.id
@@ -983,22 +992,85 @@ class MashyFeatures(
                 kcal = Constants.kcalForSteps(walk.steps, profile.weightKg)
             }
             postDao.insert(
-                PostEntity(author = profile.name, authorId = "me", text = trimmed, steps = steps, distanceKm = km, kcal = kcal, time = now, isMine = true)
+                PostEntity(author = profile.name, authorId = "me", text = trimmed, steps = steps, distanceKm = km, kcal = kcal, time = now, isMine = true, walkId = walk?.id)
             )
         }
     }
 
+    /**
+     * Area C: toggles the kudos ("like") on a post. Runs under
+     * [postMutex] — the same serialisation as createPost — so two
+     * in-flight toggles cannot both read the same count and both
+     * write the same result (a lost kudo). The count follows the
+     * flag (+1 on kudo, -1 on un-kudo) and is clamped at 0, so a
+     * hand-edited row can never go negative. Returns the new liked
+     * state (true = kudo given, false = kudo removed), or null
+     * when the post does not exist (nothing to toggle — no row is
+     * created, and the caller must not change the count: null is
+     * not a removal, so applying -1 on it would drop the count
+     * for a post that was deleted mid-toggle).
+     * Local-only: there is no server, so the count is this device's
+     * own count; [PostDao.update] is the write, no new DAO method
+     * was needed (it already existed).
+     */
+    suspend fun toggleKudos(postId: Long): Boolean? {
+        return postMutex.withLock {
+            val post = postDao.get(postId) ?: return@withLock null
+            val liked = !post.likedByMe
+            val count = (post.kudosCount + if (liked) 1 else -1).coerceAtLeast(0)
+            postDao.update(post.copy(likedByMe = liked, kudosCount = count))
+            liked
+        }
+    }
+
+    /** Area C: one walk by id, or null when it does not exist (e.g.
+     * deleted since the list was loaded). Used by the walk-detail
+     * screen and by CommunityScreen.loadWalkExtras. */
+    suspend fun getWalk(id: Long): WalkEntity? = walkDao.get(id)
+
+    /**
+     * Area C: the GPS route points of a walk, for the route map.
+     * Loads the walk by id and decodes its stored routeJson
+     * ([MashyRepository.decodePoints]). Returns an empty list when
+     * the walk is missing or has no route — never throws, so the
+     * detail screen can show "no route recorded" instead of
+     * crashing. No new route-points table: the points already live
+     * in [WalkEntity.routeJson].
+     */
+    suspend fun walkRoutePoints(walkId: Long): List<Pair<Double, Double>> {
+        return try {
+            val walk = walkDao.get(walkId) ?: return emptyList()
+            repo.decodePoints(walk.routeJson)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Deletes a post and its comments. Runs under [postMutex] — the
+     * same serialisation as [toggleKudos] — so a toggle racing a
+     * delete cannot read the post and then update 0 rows while
+     * reporting liked=true: either the toggle runs first (and the
+     * delete then removes the toggled row) or the delete runs first
+     * (and the toggle sees the missing post and returns null).
+     * No other mutex is held here, so no lock ordering exists to
+     * deadlock against [toggleKudos] / createPost.
+     */
     suspend fun deletePost(postId: Long) {
-        val post = postDao.get(postId) ?: return
-        // PostCommentEntity has no FK/CASCADE, so the post's comments
-        // must be deleted explicitly or they are orphaned in the DB.
-        // deleteByPost is added to PostCommentDao by the contract agent.
-        // Atomic: if the post delete throws after the comments are gone,
-        // the comments would be lost while the post remains — run both in
-        // one transaction so either both happen or neither does.
-        db.withTransaction {
-            commentDao.deleteByPost(postId)
-            postDao.delete(post)
+        postMutex.withLock {
+            val post = postDao.get(postId) ?: return@withLock
+            // PostCommentEntity has no FK/CASCADE, so the post's comments
+            // must be deleted explicitly or they are orphaned in the DB.
+            // deleteByPost is added to PostCommentDao by the contract agent.
+            // Atomic: if the post delete throws after the comments are gone,
+            // the comments would be lost while the post remains — run both in
+            // one transaction so either both happen or neither does.
+            db.withTransaction {
+                commentDao.deleteByPost(postId)
+                postDao.delete(post)
+            }
         }
     }
 
@@ -1060,8 +1132,14 @@ class MashyFeatures(
                     it.startDate == startDate
             }
             if (existing != null) return@withLock existing.id
+            // Joined by definition: creating a challenge IS joining
+            // it — the Challenges screen lists joined challenges
+            // only, so a created row must show there. Stated
+            // explicitly here because ChallengeEntity.joined
+            // defaults to false (D19 footgun: a bare construction
+            // must never silently arrive joined).
             challengeDao.upsert(
-                ChallengeEntity(title = title, type = type.name, targetSteps = targetSteps, targetGoalDays = targetGoalDays, startDate = startDate, endDate = endDate)
+                ChallengeEntity(title = title, type = type.name, targetSteps = targetSteps, targetGoalDays = targetGoalDays, startDate = startDate, endDate = endDate, joined = true)
             )
         }
     }

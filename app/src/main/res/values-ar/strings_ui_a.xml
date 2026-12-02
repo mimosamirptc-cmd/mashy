@@ -30,8 +30,6 @@
         <item quantity="many">من %1$s خطوة</item>
         <item quantity="other">من %1$s خطوة</item>
     </plurals>
-    <string name="home_km">كم مشيت</string>
-    <string name="home_kcal">السعرات الحرارية المحروقة</string>
     <string name="home_find_buddy">ابحث عن رفيق مشي</string>
     <!-- R15 H-1: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
     <plurals name="home_day_streak">
@@ -56,6 +54,20 @@
     <string name="home_weekly_challenge">تحدي الأسبوع</string>
     <string name="home_walks_this_week">مشيات هذا الأسبوع</string>
     <string name="home_no_walks_week">لا توجد مشيات بعد هذا الأسبوع</string>
+    <string name="home_steps">خطوات</string>
+    <string name="home_active_time">الوقت النشط</string>
+    <plurals name="home_active_min">
+        <item quantity="one">%1$s دقيقة</item>
+        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="few">%1$s دقائق</item>
+        <item quantity="many">%1$s دقيقة</item>
+        <item quantity="other">%1$s دقيقة</item>
+    </plurals>
+    <string name="home_calories">السعرات</string>
+    <string name="home_distance">المسافة</string>
+    <string name="home_week_chart">آخر ٧ أيام</string>
+    <string name="home_exercise">التمرين</string>
+    <string name="home_no_walks_yet">لا توجد مشيات بعد</string>
     <!-- R15 H-3: صيغ الجمع — العدد الحاكم هو الخطوات المقطوعة (%1$s)،
          فأُعيدت صياغة الجملة إلى "%1$s خطوة من أصل %2$s" بدلاً من
          "%1$s من %2$s خطوة". -->

@@ -1,7 +1,9 @@
 package com.mashy.walkers.ui.screens
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsWalk
@@ -43,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -66,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
@@ -102,6 +107,13 @@ fun HomeScreen(
 
     var streak by remember { mutableStateOf<com.mashy.walkers.data.Streak.Result?>(null) }
     var weekTotalSteps by remember { mutableStateOf(0) }
+    // A-AREA (Samsung Health restyle): per-day points for the 7-day bar
+    // chart, the latest finished walk for the exercise card, and
+    // today's recorded walk time for the active-time metric — all from
+    // sources this screen already observes (weekReport, walks).
+    var weekDays by remember { mutableStateOf<List<com.mashy.walkers.data.MashyFeatures.DayPoint>>(emptyList()) }
+    var latestWalk by remember { mutableStateOf<com.mashy.walkers.data.WalkEntity?>(null) }
+    var activeTimeSecToday by remember { mutableStateOf(0L) }
     var walksThisWeek by remember { mutableStateOf(0) }
     var liveSession by remember { mutableStateOf<com.mashy.walkers.data.LiveWalkSessionEntity?>(null) }
     var buddyName by remember { mutableStateOf<String?>(null) }
@@ -200,6 +212,32 @@ fun HomeScreen(
                 val weekStart = Dates.weekStart(Dates.todayLocalDate())
                 val report = features.weekReport(weekStart)
                 weekTotalSteps = report.totalSteps
+                // A-AREA: last 7 days ending today spans two
+                // Saturday-start weeks when today is early in the week,
+                // so the previous week's report is fetched with the same
+                // existing call — no new data source. Future days of the
+                // current week are dropped (they have no steps yet); the
+                // chart shows the 7 real days ending today.
+                val prevReport = features.weekReport(weekStart.minusWeeks(1))
+                val todayStr = Dates.today()
+                weekDays = (prevReport.days + report.days)
+                    .filter { it.date <= todayStr }
+                    .takeLast(7)
+                // A-AREA: walksPage is newest-first, so today's walks are
+                // always inside the 500-row page — a user cannot finish
+                // 500 walks in one day. Only FINISHED rows count: a
+                // RUNNING row exists while a live walk is in progress and
+                // has no final duration yet.
+                val recentWalks = repository.walksPage(500, 0)
+                latestWalk = recentWalks.firstOrNull {
+                    it.status == com.mashy.walkers.data.WalkStatus.FINISHED.name
+                }
+                activeTimeSecToday = recentWalks
+                    .filter {
+                        it.status == com.mashy.walkers.data.WalkStatus.FINISHED.name &&
+                            it.date == todayStr
+                    }
+                    .sumOf { it.durationSec.toLong() }
                 // R8-15: count from the DB, not from a 500-row page —
                 // walksPage(500, 0) undercounted once the user had more
                 // than 500 walks in total. Week start in millis, same
@@ -243,6 +281,9 @@ fun HomeScreen(
                 // leaving last week's streak / session on screen.
                 streak = null
                 weekTotalSteps = 0
+                weekDays = emptyList()
+                latestWalk = null
+                activeTimeSecToday = 0L
                 walksThisWeek = 0
                 liveSession = null
                 buddyName = null
@@ -420,6 +461,23 @@ fun HomeScreen(
     val kcal = Constants.kcalForSteps(steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
     val progress = if (goal > 0) steps.toFloat() / goal else 0f
 
+    // A-AREA: elapsed seconds of the in-progress walk, net of pauses —
+    // the N3a open-pause subtraction the resume banner used, lifted
+    // here so the active-time metric counts a running walk too, not
+    // only finished ones. The banner below reuses this value, so the
+    // two can never disagree.
+    val liveElapsedSec = liveSession?.let { session ->
+        val openPausedMs = if (session.paused && session.pausedSinceMs > 0L) {
+            (nowMs - session.pausedSinceMs).coerceIn(
+                0L, (nowMs - session.startedAt).coerceAtLeast(0L)
+            )
+        } else 0L
+        ((nowMs - session.startedAt - session.totalPausedMs - openPausedMs) / 1000).coerceAtLeast(0)
+    } ?: 0L
+    // A-AREA: whole recorded walk minutes today, for the metric card —
+    // finished walks plus the walk in progress, if any.
+    val activeMinToday = ((activeTimeSecToday + liveElapsedSec) / 60).toInt()
+
     // M12: the greeting hour comes from the same Cairo clock as
     // Dates.todayLocalDate(), not the device timezone.
     val hour = LocalDateTime.now(Dates.CAIRO).hour
@@ -522,45 +580,69 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Step ring
-        StepRing(
-            progress = progress,
-            centreTop = formatNum(steps, arabic),
-            // A1-5: plural — the goal count selects one/other (EN) or
-            // one/two/few/many/other (AR); the formatted number is the
-            // display arg, the raw goal is the quantity.
-            centreBottom = pluralStringResource(R.plurals.home_steps_of_goal, goal, formatNum(goal, arabic))
-        )
+        // A-AREA: Samsung Health-style hero card — the step ring stays
+        // the hero, larger, with the last-7-days bar chart under it in
+        // the same card. Same ring, same data, only the presentation
+        // changes.
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                StepRing(
+                    progress = progress,
+                    centreTop = formatNum(steps, arabic),
+                    // A1-5: plural — the goal count selects one/other (EN) or
+                    // one/two/few/many/other (AR); the formatted number is the
+                    // display arg, the raw goal is the quantity.
+                    centreBottom = pluralStringResource(R.plurals.home_steps_of_goal, goal, formatNum(goal, arabic)),
+                    size = 240.dp
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                WeekBarChart(
+                    days = weekDays,
+                    goal = goal,
+                    arabic = arabic,
+                    locale = locale
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // km + kcal
+        // A-AREA: metric cards row (Samsung Health's Active time /
+        // kcal / km row, plus Steps). Steps, calories and distance come
+        // from today's row — the same values the old km + kcal row
+        // showed, now as cards; active time is today's recorded walk
+        // time. The old row's flame icon is dropped in the restyle.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = formatKm(km, arabic),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(stringResource(R.string.home_km), style = MaterialTheme.typography.bodySmall)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Filled.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
-                Text(
-                    text = formatKcal(kcal, arabic) + " " +
-                        stringResource(R.string.common_kcal),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(stringResource(R.string.home_kcal), style = MaterialTheme.typography.bodySmall)
-            }
+            MetricCard(
+                value = formatNum(steps, arabic),
+                label = stringResource(R.string.home_steps),
+                modifier = Modifier.weight(1f)
+            )
+            MetricCard(
+                value = pluralStringResource(
+                    R.plurals.home_active_min,
+                    activeMinToday,
+                    formatNum(activeMinToday, arabic)
+                ),
+                label = stringResource(R.string.home_active_time),
+                modifier = Modifier.weight(1f)
+            )
+            MetricCard(
+                value = formatKcal(kcal, arabic),
+                label = stringResource(R.string.home_calories),
+                modifier = Modifier.weight(1f)
+            )
+            MetricCard(
+                value = formatKm(km, arabic) + " " + stringResource(R.string.common_km),
+                label = stringResource(R.string.home_distance),
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -576,6 +658,17 @@ fun HomeScreen(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // A-AREA: exercise card (Samsung Health's Exercise card) — the
+        // latest finished walk, or an honest empty state; Start opens
+        // the same walk flow as the Start walk button below.
+        ExerciseCard(
+            latestWalk = latestWalk,
+            arabic = arabic,
+            onStartWalk = onStartWalk
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -638,15 +731,9 @@ fun HomeScreen(
         // Repository half) — never wall-clock — and the distance is
         // labelled GPS vs estimated, honestly.
         liveSession?.let { session ->
-            // N3a: while paused, also subtract the still-open interval
-            // (now - pausedSinceMs); banked totalPausedMs alone lets the
-            // banner elapsed grow during a pause. Guarded: a zero or
-            // stale pause start contributes nothing.
-            val openPausedMs = if (session.paused && session.pausedSinceMs > 0L) {
-                (nowMs - session.pausedSinceMs).coerceIn(
-                    0L, (nowMs - session.startedAt).coerceAtLeast(0L)
-                )
-            } else 0L
+            // A-AREA: the elapsed time comes from liveElapsedSec above
+            // (net of pauses, N3a) — the banner and the active-time
+            // metric share it.
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -667,10 +754,7 @@ fun HomeScreen(
                         text = pluralStringResource(
                             R.plurals.home_walk_detail_fmt,
                             session.steps,
-                            formatDuration(
-                                ((nowMs - session.startedAt - session.totalPausedMs - openPausedMs) / 1000).coerceAtLeast(0),
-                                arabic
-                            ),
+                            formatDuration(liveElapsedSec, arabic),
                             formatKm(
                                 if (session.gpsKm > 0) session.gpsKm
                                 else Constants.kmForSteps(session.steps),
@@ -1039,5 +1123,204 @@ private fun QuickSetupContent(
     Spacer(modifier = Modifier.height(12.dp))
     TextButton(onClick = onLater, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.later))
+    }
+}
+
+/**
+ * A-AREA: small 7-day bar chart under the step ring (Samsung Health
+ * style). Bars scale to the largest of the current daily goal and the
+ * week's biggest day, so the goal line always sits inside the chart.
+ * A day that met the current daily goal is solid green, a day with
+ * steps below goal is translucent green, a zero-step day is a minimal
+ * track-coloured bar — never a fake value. Today has a bold label.
+ * RTL-aware: the Row follows layout direction, so the week reads
+ * right-to-left in Arabic. Renders nothing when the list is empty
+ * (a failed load clears it — see refresh()).
+ */
+@Composable
+private fun WeekBarChart(
+    days: List<com.mashy.walkers.data.MashyFeatures.DayPoint>,
+    goal: Int,
+    arabic: Boolean,
+    locale: Locale
+) {
+    if (days.isEmpty()) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.home_week_chart),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            val maxSteps = maxOf(goal, days.maxOfOrNull { it.steps } ?: 0, 1)
+            val todayStr = Dates.today()
+            days.forEach { day ->
+                val fraction = day.steps.toFloat() / maxSteps
+                val isToday = day.date == todayStr
+                // Goal-met is judged against the CURRENT daily goal
+                // (the `goal` param, same definition as StepsScreen),
+                // not the goal stored on each past day's row.
+                val metGoal = goal > 0 && day.steps >= goal
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((fraction * 64).dp.coerceAtLeast(4.dp))
+                            .background(
+                                color = if (metGoal) MaterialTheme.colorScheme.primary
+                                else if (day.steps > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
+                            )
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = Dates.parse(day.date).dayOfWeek
+                            .getDisplayName(TextStyle.NARROW, locale),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isToday) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A-AREA: one card of the metric-cards row — a value over a label,
+ * both shrunk to one line with an ellipsis as a last resort (standing
+ * text rule: a label that does not fit must shrink, never wrap).
+ */
+@Composable
+private fun MetricCard(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * A-AREA: Samsung Health-style Exercise card — the latest finished
+ * walk (date, duration, steps, GPS distance when the walk recorded
+ * one) with a Start entry point into the same walk flow as the Start
+ * walk button. No walks yet shows an honest empty state, never a
+ * placeholder walk. Distance is shown only when the walk has a real
+ * GPS distance — a no-GPS walk shows duration + steps, not an
+ * estimate presented as measured.
+ */
+@Composable
+private fun ExerciseCard(
+    latestWalk: com.mashy.walkers.data.WalkEntity?,
+    arabic: Boolean,
+    onStartWalk: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.home_exercise),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = onStartWalk) {
+                    Text(
+                        text = stringResource(R.string.home_start_walk),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (latestWalk == null) {
+                Text(
+                    text = stringResource(R.string.home_no_walks_yet),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                Text(
+                    text = formatDisplayDate(latestWalk.date, arabic),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val stepsWord = stringResource(R.string.steps_steps)
+                val gpsKm = latestWalk.gpsKm?.takeIf { it > 0 }
+                Text(
+                    text = buildString {
+                        append(formatDuration(latestWalk.durationSec.toLong(), arabic))
+                        append(" · ")
+                        append(formatNum(latestWalk.steps, arabic))
+                        append(" ")
+                        append(stepsWord)
+                        if (gpsKm != null) {
+                            append(" · ")
+                            append(formatKm(gpsKm, arabic))
+                            append(" ")
+                            append(stringResource(R.string.common_km))
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

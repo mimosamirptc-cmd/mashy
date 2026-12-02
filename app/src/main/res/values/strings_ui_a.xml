@@ -29,8 +29,6 @@
         <item quantity="one">of %1$s step</item>
         <item quantity="other">of %1$s steps</item>
     </plurals>
-    <string name="home_km">km walked</string>
-    <string name="home_kcal">Calories burned</string>
     <string name="home_find_buddy">Find a Walking Buddy</string>
     <!-- R15 H-1: plurals — the streak count selects one/other; the
          wording is identical in both, the plural form is required so
@@ -51,6 +49,19 @@
     <string name="home_weekly_challenge">Weekly challenge</string>
     <string name="home_walks_this_week">Walks this week</string>
     <string name="home_no_walks_week">No walks yet this week</string>
+    <string name="home_steps">Steps</string>
+    <string name="home_active_time">Active time</string>
+    <!-- A-AREA: the active-time metric counts whole recorded walk
+         minutes; the minute count selects the form (AR needs it). -->
+    <plurals name="home_active_min">
+        <item quantity="one">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <string name="home_calories">Calories</string>
+    <string name="home_distance">Distance</string>
+    <string name="home_week_chart">Last 7 days</string>
+    <string name="home_exercise">Exercise</string>
+    <string name="home_no_walks_yet">No walks yet</string>
     <!-- R15 H-3: plurals — the walked count (%1$s) governs, so the
          "steps" noun belongs to the goal (%2$s): both EN items keep
          "steps", exactly as the plain string read before. -->

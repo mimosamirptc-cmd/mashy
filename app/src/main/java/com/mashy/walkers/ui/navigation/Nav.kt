@@ -48,6 +48,7 @@ import com.mashy.walkers.ui.screens.ChatScreen
 import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
 import com.mashy.walkers.ui.screens.HomeScreen
+import com.mashy.walkers.ui.screens.WalkDetailScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
@@ -68,6 +69,7 @@ object Routes {
     const val PROFILE = "profile"
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
+    const val WALK_DETAIL = "walk_detail/{walkId}"
     const val STEPS = "steps"
     const val LOGIN = "login"
 
@@ -78,6 +80,9 @@ object Routes {
         "chat/${Uri.encode(chatId)}/$isGroup"
 
     fun report(period: String): String = "report/$period"
+
+    /** Area C: one walk's detail screen (stats + route map). */
+    fun walkDetail(walkId: Long): String = "walk_detail/$walkId"
 }
 
 /**
@@ -297,6 +302,18 @@ fun MashyNavHost(
                 )
             }
             composable(Routes.HISTORY) { HistoryScreen(navController) }
+            // Area C: walk-detail screen (not a bottom tab: no bottom
+            // bar here, same as History/Report — Back returns to the
+            // history list).
+            composable(
+                route = Routes.WALK_DETAIL,
+                arguments = listOf(navArgument("walkId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                WalkDetailScreen(
+                    navController = navController,
+                    walkId = backStackEntry.arguments?.getLong("walkId") ?: -1L
+                )
+            }
             // Steps detail screen (not a bottom tab: no bottom bar here,
             // same as History/Report — Back returns to Home).
             composable(Routes.STEPS) { StepsScreen(navController) }

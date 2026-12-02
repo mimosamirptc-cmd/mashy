@@ -138,7 +138,20 @@ data class PostEntity(
     val distanceKm: Double? = null,
     val kcal: Double? = null,
     val time: Long = 0L,
-    val isMine: Boolean = false
+    val isMine: Boolean = false,
+    /**
+     * Area C (v11): the walk this post was shared from, if any. Null
+     * for plain-text posts and for posts created before v11. The
+     * post's route map reads the walk's stored routeJson through
+     * this id — the link used to be dropped by createPost even
+     * though it took a walkId.
+     */
+    val walkId: Long? = null,
+    /** Area C (v11): kudos ("likes") on this post. Local-only: there
+     * is no server, so the count is the device's own count and
+     * [likedByMe] is whether this device gave a kudo. Never < 0. */
+    val kudosCount: Int = 0,
+    val likedByMe: Boolean = false
 )
 
 @Entity(tableName = "post_comments")
@@ -163,7 +176,12 @@ data class ChallengeEntity(
     val endDate: String,
     val progressSteps: Int = 0,
     val goalDaysDone: Int = 0,
-    val joined: Boolean = true
+    // Defaults to false (D19 footgun): a bare construction must
+    // never silently arrive joined. The only site that creates a
+    // joined row — Features.createChallenge, where creating IS
+    // joining — passes joined = true explicitly; backup restore
+    // passes the stored value explicitly too.
+    val joined: Boolean = false
 )
 
 @Entity(tableName = "walkers")

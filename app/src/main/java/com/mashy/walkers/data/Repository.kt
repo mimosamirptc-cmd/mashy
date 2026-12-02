@@ -979,7 +979,7 @@ class MashyRepository(
             },
             messages = emptyList(), // filled below from raw query (all chats)
             posts = allPosts().map {
-                Backup.PostJson(it.author, it.authorId, it.text, it.steps, it.distanceKm, it.kcal, it.time, it.isMine, it.id)
+                Backup.PostJson(it.author, it.authorId, it.text, it.steps, it.distanceKm, it.kcal, it.time, it.isMine, it.id, it.walkId, it.kudosCount, it.likedByMe)
             },
             postComments = emptyList(),
             challenges = challengeDao.observeAll().first().map {
@@ -1323,7 +1323,17 @@ class MashyRepository(
         // Round 25: post steps is a display counter — clamp a negative
         // value to 0 instead of dropping the row (steps is nullable, so
         // a null stays null).
-        for (p in parsed.posts) postDao.insert(PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps?.coerceAtLeast(0), distanceKm = p.distanceKm?.coerceAtLeast(0.0), kcal = p.kcal?.coerceAtLeast(0.0), time = p.time, isMine = p.isMine))
+        for (p in parsed.posts) postDao.insert(PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps?.coerceAtLeast(0), distanceKm = p.distanceKm?.coerceAtLeast(0.0), kcal = p.kcal?.coerceAtLeast(0.0), time = p.time, isMine = p.isMine,
+            // Area C (v11): restore the walk link + kudos. The walk id
+            // is the OLD walk id, so it is remapped through the same
+            // oldWalkIdToNewId map the walks loop above built — a
+            // link to a walk that was not restored (dropped row)
+            // becomes null rather than a dangling id. A negative
+            // kudos count from a hand-edited backup clamps to 0 —
+            // and likedByMe is dropped with it (count <= 0), so a
+            // hand-edited backup cannot restore liked=true with
+            // no kudos behind it.
+            walkId = p.walkId?.let { oldWalkIdToNewId[it] }, kudosCount = p.kudosCount.coerceAtLeast(0), likedByMe = p.likedByMe && p.kudosCount > 0))
         // Comments reference the ORIGINAL post ids. The old code treated
         // a 1-based, non-contiguous post id as a 0-based index into the
         // restored list, attaching comments to the wrong post (off by one,

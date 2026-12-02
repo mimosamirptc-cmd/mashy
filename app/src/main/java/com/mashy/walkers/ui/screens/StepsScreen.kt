@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -70,7 +71,10 @@ import java.time.LocalDate
 /**
  * Steps detail screen, shaped like the Samsung Health Steps screen the
  * user sent as reference (Today card, 7-day bars with average, badge
- * progress) — built ONLY from Mashy's own daily_steps data.
+ * progress) — built ONLY from Mashy's own daily_steps data. The weekly
+ * bars use Samsung Health's mini-chart language: rounded bars, solid
+ * green for a day the daily goal was met, pale grey-green for a day it
+ * was missed, a dashed average line, and a solid goal line.
  *
  * Deliberately NOT built:
  * - "Compare my steps": needs other users' data and a backend, which
@@ -286,7 +290,7 @@ fun StepsScreen(navController: NavController) {
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth(),
-                        color = MashyGreen,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -363,8 +367,22 @@ fun StepsScreen(navController: NavController) {
                     Spacer(modifier = Modifier.height(12.dp))
                     val days = week ?: List(7) { 0 }
                     val maxSteps = (days.maxOrNull() ?: 0).coerceAtLeast(1)
-                    val barColor = MaterialTheme.colorScheme.primary
+                    // The goal line must stay inside the chart even on
+                    // a week where no day reached it, so the scale
+                    // covers the current daily goal too. Bars and both
+                    // lines share this scale, so a bar that crosses
+                    // the goal line is exactly a goal-met day.
+                    val chartMax = maxSteps.coerceAtLeast(goal).coerceAtLeast(1)
+                    // Samsung Health mini-chart language: solid green
+                    // for a goal-met day, the same green faded to a
+                    // pale grey-green for a missed day. Theme primary
+                    // keeps both correct in light and dark themes.
+                    val hitColor = MaterialTheme.colorScheme.primary
+                    val missedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
                     val avgColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    // Amber, the theme tertiary: distinct from the
+                    // green bars and the grey dashed average line.
+                    val goalColor = MaterialTheme.colorScheme.tertiary
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -373,9 +391,63 @@ fun StepsScreen(navController: NavController) {
                         val slot = size.width / 7f
                         val barWidth = slot * 0.5f
                         val chartHeight = size.height
+                        // RTL: the Canvas draws in raw coordinates, but
+                        // the day-label Row below is RTL-aware — in
+                        // Arabic the oldest day sits at the far right.
+                        // Mirror the bar position so each bar stays
+                        // under its own label in both directions.
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        days.forEachIndexed { index, value ->
+                            // A day with no data is an honest 4 dp tick,
+                            // never a fabricated height.
+                            val barHeight = if (value <= 0) 4.dp.toPx()
+                            else (chartHeight * value.toFloat() / chartMax)
+                                .coerceAtLeast(4.dp.toPx())
+                            val drawIndex = if (rtl) 6 - index else index
+                            val left = drawIndex * slot + (slot - barWidth) / 2f
+                            val top = chartHeight - barHeight
+                            drawRoundRect(
+                                // Goal-met vs missed is judged against
+                                // the current daily goal — the same goal
+                                // the Today card shows and the goal line
+                                // marks, so colour and line agree.
+                                color = if (goal > 0 && value >= goal) hitColor
+                                else missedColor,
+                                topLeft = Offset(left, top),
+                                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
+                                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                            )
+                        }
+                        // Both lines are inset by half the stroke width
+                        // so a line at the chart edge (goal == chartMax,
+                        // average == 0) is not half-clipped by the
+                        // Canvas top/bottom edge.
+                        val halfStroke = 2.dp.toPx() / 2f
+                        fun insetY(y: Float) =
+                            y.coerceIn(halfStroke, chartHeight - halfStroke)
+                        // Solid goal line at the current daily goal's
+                        // height, drawn over the bars so it is never
+                        // hidden behind one.
+                        if (goal > 0) {
+                            val goalY = insetY(
+                                chartHeight - (chartHeight * goal.toFloat() / chartMax)
+                            )
+                            drawLine(
+                                color = goalColor,
+                                start = Offset(0f, goalY),
+                                end = Offset(size.width, goalY),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
                         // Dotted average line across the chart, at the
                         // average's height (0 average sits on the baseline).
-                        val avgY = chartHeight - (chartHeight * weekAvg.toFloat() / maxSteps)
+                        // Drawn last — after the goal line — so when
+                        // goal == average the dashes still show over
+                        // the solid line instead of being hidden by it.
+                        val avgY = insetY(
+                            chartHeight - (chartHeight * weekAvg.toFloat() / chartMax)
+                        )
                         drawLine(
                             color = avgColor,
                             start = Offset(0f, avgY),
@@ -384,27 +456,6 @@ fun StepsScreen(navController: NavController) {
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
                             cap = StrokeCap.Round
                         )
-                        days.forEachIndexed { index, value ->
-                            // A day with no data is an honest 4 dp tick,
-                            // never a fabricated height.
-                            val barHeight = if (value <= 0) 4.dp.toPx()
-                            else (chartHeight * value.toFloat() / maxSteps)
-                                .coerceAtLeast(4.dp.toPx())
-                            val left = index * slot + (slot - barWidth) / 2f
-                            val top = chartHeight - barHeight
-                            drawRoundRect(
-                                // Today is the full-strength bar; past
-                                // days are the same Mashy green at half
-                                // strength, so today stands out in both
-                                // light and dark themes without copying
-                                // Samsung's blue/green split.
-                                color = if (index == 6) barColor
-                                else barColor.copy(alpha = 0.55f),
-                                topLeft = Offset(left, top),
-                                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-                            )
-                        }
                     }
                     Row(modifier = Modifier.fillMaxWidth()) {
                         (0..6).forEach { offset ->
@@ -420,6 +471,75 @@ fun StepsScreen(navController: NavController) {
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    // Legend for the bar/line language above. Rows are
+                    // RTL-aware, so the swatch stays next to its label
+                    // in Arabic too; labels shrink to one line, never wrap.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 12.dp, height = 8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(hitColor)
+                            )
+                            Text(
+                                text = stringResource(R.string.steps_legend_goal_met),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 12.dp, height = 8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(missedColor)
+                            )
+                            Text(
+                                text = stringResource(R.string.steps_legend_goal_missed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 16.dp, height = 2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(goalColor)
+                            )
+                            Text(
+                                text = stringResource(R.string.steps_legend_goal),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

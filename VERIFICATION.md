@@ -1,12 +1,15 @@
-# Mashy native Android — verification status (2026-11-30, updated — round-46 re-test CLEAN)
+# Mashy native Android — verification status (2026-12-02, updated — UI-redesign re-test CLEAN, CI pending)
 
 ## Bottom line
-**Round-46 re-test (2026-11-30) is CLEAN — zero defects in code.**
-The full fix/test loop (rounds 10–46) is done: the code reads clean across
-every file (compile-read pass), string parity is exact (613 keys, EN = AR),
-the database is at v8, and login is deliberately deferred (no backend, so
-no fake login screens). The APK itself is produced by the GitHub Actions
-workflow (`.github/workflows/android.yml`), because Gradle still cannot run
+**Round-46 re-test (2026-11-30) was CLEAN, but the later UI-redesign
+re-test (2026-12-02) found new defects; the fixes for RT1 D1–D6, RT3
+D4/D6–D8, RT2/RT4 D4 and RT4 D5 are in the working tree and still need
+the re-test + CI build to prove them.** The full fix/test loop (rounds
+10–46) is done: the code reads clean across every file (compile-read
+pass), string parity is exact (658 keys, EN = AR), the database is at
+v11, and login is deliberately deferred (no backend, so no fake login
+screens). The APK itself is produced by the GitHub Actions workflow
+(`.github/workflows/android.yml`), because Gradle still cannot run
 in this sandbox — the CI build is the authoritative compile proof. The
 first APK (run 46267202001) and the defect-fix APK (run 46306975875,
 commit `b23ca1f1`, 24 MB) were delivered to Mahmoud on 2026-11-29; the
@@ -19,7 +22,7 @@ Play — publishing stays the owner's job.
   platforms;android-34, build-tools 34.0.0), Gradle 8.7 — all under
   `~/workspace/mashy-android/` (excluded from git; CI installs its own).
 - Data layer (`app/src/main/java/com/mashy/walkers/data/`, 10 files) +
-  `MashyApp.kt`: 17 Room entities, DAOs, Room database v8, repository (live
+  `MashyApp.kt`: 17 Room entities, DAOs, Room database v11, repository (live
   walks, Health Connect delta sync, backup export/import), features (Walk
   Now, planned requests, chat, posts/comments, challenges, block/unblock,
   ratings, trusted contacts, notifications, groups/routes, leaderboard,
@@ -50,7 +53,7 @@ Play — publishing stays the owner's job.
     no-send drill. Message carries name, time and a Maps link when a fix
     exists.
   - `BootReceiver.kt` — re-arms reminder + sync + tracking after reboot.
-- UI: 11 Compose screens, navigation, theme, 613 string keys (565 strings + 48 plurals, en + ar, sets identical).
+- UI: 11 Compose screens, navigation, theme, 658 string keys (609 strings + 49 plurals, en + ar, sets identical).
 - Manifest declares the foreground service (`health|location`) and the
   boot receiver; MainActivity arms the reminder scheduler and the periodic
   Health Connect sync on launch.
@@ -153,7 +156,7 @@ AARs and a generated `R` stub.
    reminder, real SOS, Buddy accept + chat, backup export/import — plus the
    round-40–46 live checks (overlapping History deletes, weight-field
    behaviour, Health Connect `countedSteps` delta in exports).
-3. On-device items only he can prove: DB v8 migration on his existing
+3. On-device items only he can prove: DB v11 migration on his existing
    install (must not crash on upgrade), background counting stopping when
    he stops, DV-1 digit rendering (`%1$d` in notifications/Profile
    plurals) in Arabic.

@@ -36,6 +36,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * not safe on every bundled SQLite version, so the table is
  * recreated without the columns and every surviving column is
  * copied verbatim; no other table changes. See MIGRATION_9_10.
+ * v10 -> v11 (Area C): post -> walk link + kudos ([PostEntity.walkId],
+ * [PostEntity.kudosCount], [PostEntity.likedByMe]) — the route map
+ * and the feed's kudos button. All three columns only ADD; existing
+ * posts keep text/steps/time untouched, pre-v11 posts have no walk
+ * (null) and no kudos (0 / false). See MIGRATION_10_11.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -95,7 +100,7 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         // again for this DB. The column definition itself is unchanged
         // (DEFAULT 0, matching the entity default), so Room's schema
         // validation sees exactly what it saw before — only row values
-        // change. DB version is now 10 (MIGRATION_9_10, drop dead
+        // change. DB version is now 11 (MIGRATION_9_10, drop dead
         // walker columns): no extra migration version was needed for
         // this guard,
         // because a v8->v9 migration could not tell a row the
@@ -198,6 +203,19 @@ val MIGRATION_9_10: Migration = object : Migration(9, 10) {
     }
 }
 
+val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Area C: the post -> walk link (nullable: pre-v11 posts and
+        // plain-text posts have no walk) and the kudos counters
+        // (0 / false for every pre-v11 row: no post predating kudos
+        // can claim a kudo). Defensive like the rest: a no-op when
+        // a column is already there (re-run / partial upgrade path).
+        db.addColumnIfMissing("posts", "walkId", "INTEGER")
+        db.addColumnIfMissing("posts", "kudosCount", "INTEGER NOT NULL DEFAULT 0")
+        db.addColumnIfMissing("posts", "likedByMe", "INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -223,7 +241,7 @@ val MIGRATION_9_10: Migration = object : Migration(9, 10) {
         BlockEntity::class,
         LiveWalkSessionEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class MashyDatabase : RoomDatabase() {

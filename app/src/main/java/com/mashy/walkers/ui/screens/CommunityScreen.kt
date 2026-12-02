@@ -1,6 +1,8 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,12 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,10 +46,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -49,6 +62,8 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.PostCommentEntity
 import com.mashy.walkers.data.PostEntity
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.RouteMap
+import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
@@ -73,6 +88,18 @@ private const val LATEST_COMMENTS_LIMIT = 200
  * Community feed: composer at the TOP, paginated posts, expandable comment
  * threads, groups with Join/Leave + group chat entry, routes, and a
  * leaderboard (Weekly/Monthly) — all totals from live data, never invented.
+ *
+ * Post cards follow Strava's feed shape (approved MIX direction): avatar +
+ * name + time header, title text, labelled stats row (Distance / Time /
+ * Pace / Steps / Calories), the walked route on a real map, and a Kudos +
+ * comments row. Kudos counts are the real persisted counts (0 for the
+ * seeded friends' posts — nobody has kudoed them yet); a walk post with
+ * no route points shows no map area at all, never a placeholder map.
+ * Time + Pace come from the walk itself (durationSec + gpsKm), loaded
+ * lazily per walk post by loadWalkExtras via Features.getWalk — never
+ * invented; while the walk has not loaded, those columns are omitted.
+ * When the loaded walk has no gpsKm, Pace falls back to the post's
+ * stored distanceKm (duration still from the walk).
  *
  * Removed (H5/M17): the share-walk attach flow. Nothing ever passed a
  * walk id here, there was no Share button anywhere, and the composer could
@@ -372,6 +399,109 @@ fun CommunityScreen(navController: NavController) {
     // succeeds, even when the refresh had to wait for an in-flight load.
     var pendingRefreshCallbacks by remember { mutableStateOf<List<((Boolean) -> Unit)>>(emptyList()) }
 
+    // ---- walk extras: route points + kudos (Strava feed shape) --------------
+    // Route points per walk post, loaded lazily (only when post.walkId
+    // != null) and cached per post: a cached entry is never refetched
+    // on recomposition. Text-only posts (walkId == null) never trigger
+    // a load. A failed load is recorded in routeFailedIds and shows no
+    // map — the same as a walk with no points — never a fake map.
+    val routePointsByPost = remember { mutableStateMapOf<Long, List<Pair<Double, Double>>>() }
+    val routeLoadingIds = remember { mutableStateOf(setOf<Long>()) }
+    val routeFailedIds = remember { mutableStateOf(setOf<Long>()) }
+    // Walk duration + distance per walk post, loaded by the same
+    // loadWalkExtras call as the route points (one getWalk per post)
+    // and cached the same way: a cached entry is never refetched on
+    // recomposition. They feed PostCard's Time + Pace columns; a
+    // missing entry means the walk has not loaded (or is gone), and
+    // the columns are omitted, never faked. Pruned with the post on
+    // a reset refresh / delete, like routePointsByPost.
+    val walkDurationByPost = remember { mutableStateMapOf<Long, Int>() }
+    val walkDistanceByPost = remember { mutableStateMapOf<Long, Double>() }
+    // Kudos overrides: the `posts` list holds PostEntity snapshots, so
+    // a toggle would not show until the next page load. The override
+    // (liked, count) is applied on top of the snapshot right after
+    // toggleKudos returns, and the next loadPosts refresh replaces both
+    // with the persisted DB values (source of truth). The count is
+    // derived from toggleKudos' returned liked state exactly as the
+    // contract guarantees (toggle, never below 0) — never invented.
+    // A null return means the post is gone (deleted mid-toggle):
+    // toggleKudosNow changes nothing then, no count, no error.
+    val kudosOverrides = remember { mutableStateMapOf<Long, Pair<Boolean, Int>>() }
+    val kudosBusyIds = remember { mutableStateOf(setOf<Long>()) }
+    val kudosErrorIds = remember { mutableStateOf(setOf<Long>()) }
+
+    // Walk extras (Time + Pace): the stats row's Time + Pace columns
+    // need the walk itself (durationSec + gpsKm), loaded here with
+    // Features.getWalk(walkId) alongside walkRoutePoints — the
+    // getter exists (Area C) and this loader uses it. Both loads
+    // are lazy (only when post.walkId != null), cached per post,
+    // and guarded the same way: a cached entry is never refetched,
+    // a stale result (post gone while loading) is dropped, and a
+    // failed route load is recorded in routeFailedIds. A walk that
+    // fails to load (or is gone) simply leaves Time/Pace uncached,
+    // so PostCard omits those columns instead of inventing numbers
+    // — and a walk failure must not poison the route load, so the
+    // getWalk call has its own guard and never marks the route failed.
+    suspend fun loadWalkExtras(postId: Long, walkId: Long) {
+        if (postId in routePointsByPost || postId in routeLoadingIds.value ||
+            postId in routeFailedIds.value
+        ) return
+        routeLoadingIds.value += postId
+        try {
+            val walk = try {
+                features.getWalk(walkId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val points = features.walkRoutePoints(walkId)
+            // Drop a stale result: the post left the loaded list
+            // (deleted, or pushed off the page by a reset refresh)
+            // while loading — writing it would recreate pruned state
+            // (same guard as loadComments).
+            if (posts.none { it.id == postId }) return
+            routePointsByPost[postId] = points
+            if (walk != null) {
+                walkDurationByPost[postId] = walk.durationSec
+                walk.gpsKm?.let { walkDistanceByPost[postId] = it }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (posts.any { it.id == postId }) routeFailedIds.value += postId
+        } finally {
+            routeLoadingIds.value -= postId
+        }
+    }
+
+    // The kudos toggle, with the same synchronous busy guard as the
+    // post/comment deletes (M-10 shape): a same-frame second tap
+    // returns before launching a second toggle for the same post.
+    fun toggleKudosNow(post: PostEntity) {
+        if (post.id in kudosBusyIds.value) return
+        kudosBusyIds.value += post.id
+        scope.launch {
+            try {
+                val liked = features.toggleKudos(post.id)
+                    ?: return@launch // Post deleted mid-toggle: the
+                // count is untouched and no error is shown — a null
+                // is "missing", not a removal, so applying -1 here
+                // would spuriously drop the count.
+                val base = kudosOverrides[post.id]?.second ?: post.kudosCount
+                val updated = (base + if (liked) 1 else -1).coerceAtLeast(0)
+                kudosOverrides[post.id] = liked to updated
+                kudosErrorIds.value -= post.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                kudosErrorIds.value += post.id
+            } finally {
+                kudosBusyIds.value -= post.id
+            }
+        }
+    }
+
     // onComplete reports whether THIS load's fetch succeeded (false
     // when it was dropped, failed, or cancelled). Callers that must
     // act only on a successful refresh — the post-delete flow — pass
@@ -440,7 +570,9 @@ fun CommunityScreen(navController: NavController) {
                         commentDrafts.keys + commentErrorRes.keys + loadingEarlier.keys +
                         postingComment.keys + commentLoadSeq.keys + countsFailed.value +
                         commentsFullyLoaded.value +
-                        loadingComments.keys + postDeleteErrorIds.value)
+                        loadingComments.keys + postDeleteErrorIds.value +
+                        routePointsByPost.keys + walkDurationByPost.keys +
+                        walkDistanceByPost.keys + kudosOverrides.keys)
                         .filter { it !in pageIds }
                     for (id in staleIds) {
                         expanded.remove(id)
@@ -455,6 +587,14 @@ fun CommunityScreen(navController: NavController) {
                         commentLoadSeq.remove(id)
                         loadingComments.remove(id)
                         postDeleteErrorIds.value -= id
+                        routePointsByPost.remove(id)
+                        routeLoadingIds.value -= id
+                        routeFailedIds.value -= id
+                        walkDurationByPost.remove(id)
+                        walkDistanceByPost.remove(id)
+                        kudosOverrides.remove(id)
+                        kudosBusyIds.value -= id
+                        kudosErrorIds.value -= id
                     }
                     // The delete-comment errors are owned by (post,
                     // comment) pairs: prune them with their post, or
@@ -590,6 +730,14 @@ fun CommunityScreen(navController: NavController) {
                         postingComment.remove(post.id)
                         commentLoadSeq.remove(post.id)
                         loadingComments.remove(post.id)
+                        routePointsByPost.remove(post.id)
+                        routeLoadingIds.value -= post.id
+                        routeFailedIds.value -= post.id
+                        walkDurationByPost.remove(post.id)
+                        walkDistanceByPost.remove(post.id)
+                        kudosOverrides.remove(post.id)
+                        kudosBusyIds.value -= post.id
+                        kudosErrorIds.value -= post.id
                         // N3: clear only this post's error, only
                         // once the refresh confirms it is gone —
                         // another post's delete error survives.
@@ -864,6 +1012,16 @@ fun CommunityScreen(navController: NavController) {
         // measured a route row. Namespaced String keys make a
         // collision impossible by construction.
         items(visiblePosts, key = { "post-${it.id}" }) { post ->
+            // Lazy route load: only walk posts (walkId != null) trigger
+            // one, and loadWalkExtras guards against refetching a
+            // cached / in-flight / failed post on recomposition.
+            // Text-only posts (walkId == null) never trigger a load.
+            val walkId = post.walkId
+            if (walkId != null) {
+                LaunchedEffect(post.id, walkId) {
+                    loadWalkExtras(post.id, walkId)
+                }
+            }
             PostCard(
                 post = post,
                 arabic = arabic,
@@ -913,6 +1071,21 @@ fun CommunityScreen(navController: NavController) {
                 // same post) each keep their own error.
                 deleteCommentErrorOwners = deleteCommentErrorOwners.value,
                 deletingCommentIds = deletingCommentIds.value,
+                // Strava shape: the real persisted kudos (a toggle
+                // override applied on top of the snapshot) + the cached
+                // route points (empty until the lazy load lands, or when
+                // the walk has no route — PostCard shows no map then).
+                kudosCount = kudosOverrides[post.id]?.second ?: post.kudosCount,
+                likedByMe = kudosOverrides[post.id]?.first ?: post.likedByMe,
+                routePoints = routePointsByPost[post.id] ?: emptyList(),
+                // Time + Pace from the lazily loaded walk (see
+                // loadWalkExtras): null until the load lands, and
+                // PostCard omits those columns rather than faking them.
+                walkDurationSec = walkDurationByPost[post.id],
+                walkDistanceKm = walkDistanceByPost[post.id],
+                kudosBusy = post.id in kudosBusyIds.value,
+                kudosError = post.id in kudosErrorIds.value,
+                onToggleKudos = { toggleKudosNow(post) },
                 onDraftChange = { commentDrafts[post.id] = it },
                 onToggleComments = {
                     val now = expanded[post.id] != true
@@ -1379,6 +1552,21 @@ private fun PostCard(
     // indicators.
     deleteCommentErrorOwners: Set<Pair<Long, Long>> = emptySet(),
     deletingCommentIds: Set<Long> = emptySet(),
+    // Strava shape: the real persisted kudos + the cached route points
+    // for this post's walk (empty while the lazy load is in flight, or
+    // when the walk has no route — no map renders then).
+    // walkDurationSec / walkDistanceKm feed the Time + Pace columns;
+    // both are null until the lazy walk load lands (see
+    // loadWalkExtras, which fetches them via Features.getWalk) —
+    // the columns are omitted, never faked.
+    kudosCount: Int = 0,
+    likedByMe: Boolean = false,
+    routePoints: List<Pair<Double, Double>> = emptyList(),
+    walkDurationSec: Int? = null,
+    walkDistanceKm: Double? = null,
+    kudosBusy: Boolean = false,
+    kudosError: Boolean = false,
+    onToggleKudos: () -> Unit = {},
     onDraftChange: (String) -> Unit,
     onToggleComments: () -> Unit,
     onLoadEarlier: () -> Unit,
@@ -1400,6 +1588,61 @@ private fun PostCard(
         }.format(Date(post.time))
         if (arabic) toArabicDigits(raw) else raw
     }
+    // Own posts are labelled "You" (L6).
+    // R51/D6: a blank author (post made while the profile name
+    // is empty) reads bare "You" for own posts, and the generic
+    // "Walking buddy" for others' — never " · You" with a blank
+    // hole before it. The avatar circle below shows this name's
+    // first letter (a post has no photo to show).
+    val authorText = if (post.author.isBlank()) {
+        if (post.isMine) stringResource(R.string.common_you)
+        else stringResource(R.string.chat_walker_fallback)
+    } else post.author +
+        if (post.isMine) " · " + stringResource(R.string.common_you) else ""
+    // Pace (Strava's "8:32 /mi" shape, metric here): minutes per km
+    // from the loaded walk, falling back to the post's stored
+    // distanceKm when the walk has no gpsKm. Null when the walk is
+    // not loaded (or has no usable duration/distance) — the Pace
+    // column is then omitted, never faked (see loadWalkExtras).
+    val paceText = if (walkDurationSec != null && walkDurationSec > 0) {
+        val km = walkDistanceKm ?: post.distanceKm
+        if (km != null) formatPaceMinPerKm(walkDurationSec, km, arabic) else null
+    } else null
+    // Labelled stats row (Strava's Distance / Time / Pace columns,
+    // then the stored Steps / Calories). Text-only posts (walkId ==
+    // null) have no walk, so they show only the stored stats; a post
+    // with no stats at all shows no row. The walk cannot be loaded,
+    // the row still renders from the stored stats alone.
+    val stats = buildList {
+        post.distanceKm?.let {
+            add(
+                R.string.com_stat_distance to
+                    formatKm(it, arabic) + " " + stringResource(R.string.common_km)
+            )
+        }
+        if (walkDurationSec != null && walkDurationSec > 0) {
+            add(R.string.com_stat_time to formatDuration(walkDurationSec.toLong(), arabic))
+        }
+        paceText?.let {
+            add(
+                R.string.com_stat_pace to
+                    stringResource(R.string.com_pace_fmt, it, stringResource(R.string.common_km))
+            )
+        }
+        post.steps?.let {
+            add(R.string.com_stat_steps to formatNum(it.toLong(), arabic))
+        }
+        post.kcal?.let {
+            add(
+                R.string.com_stat_kcal to
+                    pluralStringResource(
+                        R.plurals.com_walk_stats_kcal_fmt,
+                        it.roundToInt(),
+                        formatKcal(it, arabic)
+                    )
+            )
+        }
+    }
     Card(modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f)) {
         Column(Modifier.padding(16.dp)) {
             if (deleting) {
@@ -1413,37 +1656,58 @@ private fun PostCard(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            // Strava header: avatar + name + time. The name shrinks to
+            // one line (standing rule) instead of wrapping.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Own posts are labelled "You" (L6).
-                // R51/D6: a blank author (post made while the profile name
-                // is empty) reads bare "You" for own posts, and the generic
-                // "Walking buddy" for others' — never " · You" with a blank
-                // hole before it.
-                Text(
-                    text = if (post.author.isBlank()) {
-                        if (post.isMine) stringResource(R.string.common_you)
-                        else stringResource(R.string.chat_walker_fallback)
-                    } else post.author +
-                        if (post.isMine) " · " + stringResource(R.string.common_you) else "",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = authorText.firstOrNull()?.uppercaseChar()?.toString() ?: "",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = authorText,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        dateText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 // Own posts can be deleted (M6), after a confirm sheet.
                 if (post.isMine) {
                     TextButton(onClick = onDeletePost, enabled = !deleting) {
-                        Text(stringResource(R.string.common_delete))
+                        Text(
+                            stringResource(R.string.common_delete),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
-            Text(
-                dateText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             // N3: this post's own delete error (M-11/M-14 pattern): the
             // global banner is gone, so a failed delete is shown here,
             // on the post that failed, visible without expanding its
@@ -1467,61 +1731,147 @@ private fun PostCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(post.text)
-            if (post.steps != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    // R15 sweep: steps and calories each govern their
-                    // own plural — one quantity cannot govern both.
-                    // The km sits between them with its unit, like
-                    // ReportScreen's totals (never a bare number).
-                    text = pluralStringResource(
-                        R.plurals.com_walk_stats_steps_fmt,
-                        post.steps!!,
-                        formatNum(post.steps!!.toLong(), arabic)
-                    ) + " · " + formatKm(post.distanceKm ?: 0.0, arabic) + " " +
-                        stringResource(R.string.common_km) +
-                        " · " + pluralStringResource(
-                        R.plurals.com_walk_stats_kcal_fmt,
-                        (post.kcal ?: 0.0).roundToInt(),
-                        formatKcal(post.kcal ?: 0.0, arabic)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
+            // Title / text — Strava's bold activity title.
+            Text(
+                post.text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (stats.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for ((labelRes, value) in stats) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            // Route map — only when the walk actually has a route (2+
+            // points). No points, no map area at all, never a placeholder
+            // map. RouteMap renders the route on real OpenStreetMap tiles.
+            if (routePoints.size >= 2) {
+                Spacer(Modifier.height(12.dp))
+                RouteMap(
+                    points = routePoints,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onToggleComments) {
-                Text(
-                    text = if (expanded) stringResource(R.string.com_hide_comments)
-                    else if (countUnknown) {
-                        // Count failed to load: show no count at all
-                        // rather than a stale or 0 count as fact. A
-                        // successful reload (expanding the thread, or a
-                        // fresh post list) restores the number.
-                        stringResource(R.string.com_show_comments)
+            // Kudos + comments row (Strava's bottom row): the kudos
+            // button shows the real persisted count and fills when the
+            // user has kudoed this post; the comments button keeps the
+            // exact old label behaviour (count, red when unknown).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = onToggleKudos,
+                    enabled = !kudosBusy,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (kudosBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    } else if (likedByMe) {
+                        Icon(
+                            imageVector = Icons.Filled.ThumbUp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     } else {
-                        // D2 (R18): once loaded, the collapsed count is
-                        // the visible comments actually in hand
-                        // (comments.size — the filtered list), so it
-                        // matches the thread that expands instead of the
-                        // stored total, which still counts blocked
-                        // comments beyond the loaded window and dropped
-                        // after expanding. Before the first load the
-                        // stored total is the only number available.
-                        val count = if (commentsLoaded) comments.size else commentCount ?: 0
-                        stringResource(R.string.com_show_comments) + " (" +
-                            formatNum(count.toLong(), arabic) + ")"
-                    },
-                    // Count failed to load: the button itself turns red,
-                    // so the failure is visible on the collapsed button
-                    // instead of being undiscoverable until the thread is
-                    // expanded — the plain label used to read exactly
-                    // like a count that had not loaded yet. Expanding
-                    // retries the load and reveals the per-post error
-                    // if it fails again.
-                    color = if (!expanded && countUnknown) MaterialTheme.colorScheme.error
-                    else Color.Unspecified
+                        Icon(
+                            imageVector = Icons.Outlined.ThumbUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.com_kudos) + " · " +
+                            formatNum(kudosCount.toLong(), arabic),
+                        color = if (likedByMe) MaterialTheme.colorScheme.primary
+                        else Color.Unspecified,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onToggleComments,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (expanded) stringResource(R.string.com_hide_comments)
+                        else if (countUnknown) {
+                            // Count failed to load: show no count at all
+                            // rather than a stale or 0 count as fact. A
+                            // successful reload (expanding the thread, or a
+                            // fresh post list) restores the number.
+                            stringResource(R.string.com_show_comments)
+                        } else {
+                            // D2 (R18): once loaded, the collapsed count is
+                            // the visible comments actually in hand
+                            // (comments.size — the filtered list), so it
+                            // matches the thread that expands instead of the
+                            // stored total, which still counts blocked
+                            // comments beyond the loaded window and dropped
+                            // after expanding. Before the first load the
+                            // stored total is the only number available.
+                            val count = if (commentsLoaded) comments.size else commentCount ?: 0
+                            stringResource(R.string.com_show_comments) + " (" +
+                                formatNum(count.toLong(), arabic) + ")"
+                        },
+                        // Count failed to load: the button itself turns red,
+                        // so the failure is visible on the collapsed button
+                        // instead of being undiscoverable until the thread is
+                        // expanded — the plain label used to read exactly
+                        // like a count that had not loaded yet. Expanding
+                        // retries the load and reveals the per-post error
+                        // if it fails again.
+                        color = if (!expanded && countUnknown) MaterialTheme.colorScheme.error
+                        else Color.Unspecified,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            // This post's own kudos error: tapping Kudos again retries
+            // (the button stays enabled), so no separate Retry is needed.
+            if (kudosError) {
+                Text(
+                    text = stringResource(R.string.com_kudos_error),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
             if (expanded) {
@@ -1715,4 +2065,20 @@ private fun PostCard(
             }
         }
     }
+}
+
+/**
+ * Pace as "M:SS" per km (Strava's "8:32 /mi" shape, metric here), or
+ * null when it cannot be computed honestly (no/zero distance or
+ * duration). Never throws, never invents a pace.
+ */
+private fun formatPaceMinPerKm(durationSec: Int, km: Double, arabic: Boolean): String? {
+    if (durationSec <= 0 || km <= 0.0) return null
+    val totalSecPerKm = durationSec / km
+    val minutes = (totalSecPerKm / 60).toInt()
+    val seconds = (totalSecPerKm % 60).roundToInt()
+    // 59.6s rounds to 60 — carry into the next minute ("8:60" is nonsense).
+    val (m, s) = if (seconds >= 60) minutes + 1 to 0 else minutes to seconds
+    val text = "%d:%02d".format(Locale.US, m, s)
+    return if (arabic) toArabicDigits(text) else text
 }

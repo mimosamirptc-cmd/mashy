@@ -137,13 +137,6 @@
     <string name="com_posts">Posts</string>
     <string name="com_no_posts">No posts yet.</string>
     <string name="com_no_visible_posts">No visible posts — all posts are from walkers you blocked.</string>
-    <!-- R15 sweep: split — one plurals quantity cannot govern both the
-         steps (%1$s) and the calories (%3$s) in the old single string.
-         The two new plurals compose to the same rendered line. -->
-    <plurals name="com_walk_stats_steps_fmt">
-        <item quantity="one">%1$s step</item>
-        <item quantity="other">%1$s steps</item>
-    </plurals>
     <plurals name="com_walk_stats_kcal_fmt">
         <item quantity="one">%1$s kcal</item>
         <item quantity="other">%1$s kcal</item>
@@ -182,6 +175,15 @@
     <string name="com_post_deleting">Deleting post…</string>
     <string name="com_comment_deleting">Deleting comment…</string>
     <string name="com_post_delete_error">Could not delete the post. Try again.</string>
+    <!-- Strava-shaped feed (Area B): labelled stat columns + kudos row. -->
+    <string name="com_stat_distance">Distance</string>
+    <string name="com_stat_time">Time</string>
+    <string name="com_stat_pace">Pace</string>
+    <string name="com_stat_steps">Steps</string>
+    <string name="com_stat_kcal">Calories</string>
+    <string name="com_pace_fmt">%1$s / %2$s</string>
+    <string name="com_kudos">Kudos</string>
+    <string name="com_kudos_error">Could not save your kudos. Try again.</string>
 
     <!-- Profile -->
     <string name="prof_title">Profile</string>
@@ -406,6 +408,12 @@
     <string name="his_share_error">Sharing failed. Try again.</string>
     <string name="his_kcal_note">Calories are calculated at 0.044 kcal per step.</string>
     <string name="his_no_gps_single">All recorded points are in the same place, so there is no route to draw.</string>
+    <!-- Area C: walk-detail screen + route map (OSM tiles). -->
+    <string name="his_detail_title">Walk details</string>
+    <string name="his_detail_not_found">This walk is no longer available.</string>
+    <string name="his_map_route">Route</string>
+    <string name="his_map_unavailable">Map unavailable. Check your connection and try again.</string>
+    <string name="his_map_attribution">© OpenStreetMap contributors</string>
     <!-- R15 sweep: plurals — the minute count governs; "min" is
          invariant in EN, so both items read the same. -->
     <plurals name="his_duration_min_fmt">
@@ -537,6 +545,9 @@
     <string name="steps_goal_fmt">Daily goal: %1$s</string>
     <string name="steps_last_7_days">Steps over last 7 days</string>
     <string name="steps_avg_fmt">Avg %1$s</string>
+    <string name="steps_legend_goal_met">Goal met</string>
+    <string name="steps_legend_goal_missed">Goal missed</string>
+    <string name="steps_legend_goal">Goal</string>
     <string name="steps_badge_progress">Badge progress</string>
     <string name="steps_badge_none">You haven\u2019t met your daily target yet. Reach your goal today to start a streak.</string>
     <string name="steps_no_data">No steps recorded in the last 7 days yet.</string>

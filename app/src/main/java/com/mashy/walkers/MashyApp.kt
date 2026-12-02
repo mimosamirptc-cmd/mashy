@@ -11,6 +11,7 @@ import com.mashy.walkers.data.MIGRATION_5_6
 import com.mashy.walkers.data.MIGRATION_6_7
 import com.mashy.walkers.data.MIGRATION_7_8
 import com.mashy.walkers.data.MIGRATION_8_9
+import com.mashy.walkers.data.MIGRATION_10_11
 import com.mashy.walkers.data.MIGRATION_9_10
 import com.mashy.walkers.data.AuthRepository
 import com.mashy.walkers.data.FirestoreRepository
@@ -49,7 +50,7 @@ object AppContainer {
             context.applicationContext,
             MashyDatabase::class.java,
             "mashy.db"
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
         repository = MashyRepository(db, context.applicationContext)
         firestoreRepository = FirestoreRepository(context.applicationContext)
         authRepository = AuthRepository(repository, firestoreRepository)

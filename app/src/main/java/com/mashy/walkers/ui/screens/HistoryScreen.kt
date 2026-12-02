@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -49,8 +51,11 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.WalkEntity
+import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.RouteMap
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
@@ -382,6 +387,9 @@ fun HistoryScreen(navController: NavController) {
                 weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
                 isDeleting = walk.id in deletingWalkIds.value,
                 deleteError = walk.id in deleteErrorWalkIds.value,
+                // Area C: tapping a row (not its Share/Delete buttons)
+                // opens the walk-detail screen with the route map.
+                onOpen = { navController.navigate(Routes.walkDetail(walk.id)) },
                 onDelete = { deleteWalk = walk },
                 // A3-D4: re-attempts this walk's delete directly — no
                 // Delete + confirm again (the user already confirmed
@@ -438,6 +446,10 @@ private fun WalkHistoryCard(
     // L-19: per-row deleting state and row-owned delete error.
     isDeleting: Boolean = false,
     deleteError: Boolean = false,
+    // Area C: tapping the card (not Share/Delete) opens the
+    // walk-detail screen. Default no-op so the card stays usable
+    // wherever it is constructed without a detail destination.
+    onOpen: () -> Unit = {},
     onDelete: () -> Unit,
     // A3-D4: inline retry for a failed delete — re-attempts the delete
     // for this walk without Delete + confirm again.
@@ -485,7 +497,12 @@ private fun WalkHistoryCard(
         " · " + pluralStringResource(R.plurals.his_kcal_fmt, kcal.roundToInt(), formatKcal(kcal, arabic))
 
     // L-19: a deleting row is dimmed so the in-flight delete is visible.
-    Card(modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f)) {
+    // Area C: the whole card is tappable to open the walk detail; the
+    // Share/Delete buttons inside still consume their own taps.
+    Card(
+        modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f),
+        onClick = onOpen
+    ) {
         Column(Modifier.padding(16.dp)) {
             Text(dateText, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
@@ -690,5 +707,221 @@ private fun RouteMiniMap(points: List<Pair<Double, Double>>) {
         }
         drawCircle(color = Color.Green, radius = 8f, center = mapped.first())
         drawCircle(color = dotColor, radius = 8f, center = mapped.last())
+    }
+}
+
+/**
+ * Area C — one walk in full: stats + the route map (Strava half of
+ * the MIX direction). Reached by tapping a row in [HistoryScreen];
+ * Back returns to the list. The list, pagination, delete and retry
+ * behaviour are untouched — this screen only reads.
+ *
+ * Route honesty: the map shows only when the walk has >= 2 recorded
+ * GPS points (loaded via Features.walkRoutePoints). Fewer points
+ * shows the same honest "no GPS track" line as the list — no map,
+ * no fake route. All points in one place shows the single-place
+ * line, same as the list.
+ */
+@Composable
+fun WalkDetailScreen(navController: NavController, walkId: Long) {
+    val repository = AppContainer.repository
+    val features = AppContainer.features
+    val profile by repository.profileFlow().collectAsState(initial = null)
+    val arabic = profile?.language == "ar"
+
+    var walk by remember { mutableStateOf<WalkEntity?>(null) }
+    // Empty list = loaded, no route. A separate `loaded` flag (not
+    // points == null) decides the spinner: a deleted walk loads
+    // null with no points, and must show "not available", not spin.
+    var points by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf(false) }
+    var reloadToken by remember { mutableIntStateOf(0) }
+    var buddyName by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(walkId, reloadToken) {
+        try {
+            val w = features.getWalk(walkId)
+            walk = w
+            if (w != null) {
+                points = features.walkRoutePoints(walkId)
+                if (w.kind == WalkKind.BUDDY.name && w.buddyId != null) {
+                    buddyName = features.getWalker(w.buddyId)?.name
+                }
+            }
+            loaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadError = true
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { navController.popBackStack() }) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back)
+                )
+            }
+            Text(
+                text = stringResource(R.string.his_detail_title),
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+        when {
+            loadError -> {
+                ErrorText(stringResource(R.string.dt2_his_load_error))
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { loadError = false; loaded = false; reloadToken++ }) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
+            walk == null && !loaded -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.common_loading))
+                }
+            }
+            walk == null -> {
+                Text(stringResource(R.string.his_detail_not_found))
+            }
+            else -> {
+                WalkDetailBody(walk!!, points, arabic, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG, buddyName)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun WalkDetailBody(
+    walk: WalkEntity,
+    points: List<Pair<Double, Double>>,
+    arabic: Boolean,
+    weightKg: Int,
+    buddyName: String?
+) {
+    val timePart = remember(walk.startedAt, arabic) {
+        val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
+            timeZone = TimeZone.getTimeZone(com.mashy.walkers.data.Dates.CAIRO)
+        }.format(Date(walk.startedAt))
+        if (arabic) toArabicDigits(raw) else raw
+    }
+    val dateText = formatDisplayDate(walk.date, arabic) + ", " + timePart
+    val isGps = walk.gpsKm != null
+    val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
+    val kcal = Constants.kcalForSteps(walk.steps, weightKg)
+    val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
+    val coincident = points.size >= 2 && points.distinct().size == 1
+    // Kind, localised — never the raw enum. A Buddy walk whose walker
+    // row is gone falls back to the generic "Walking buddy" label,
+    // never a raw id.
+    val kindText = if (walk.kind == WalkKind.BUDDY.name) {
+        stringResource(R.string.home_walk_buddy_fmt, buddyName ?: stringResource(R.string.chat_walker_fallback))
+    } else {
+        stringResource(R.string.home_walk_solo)
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                dateText,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = kindText,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = pluralStringResource(
+                    R.plurals.his_steps_fmt,
+                    walk.steps,
+                    formatNum(walk.steps.toLong(), arabic)
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_duration_min_fmt,
+                    mins,
+                    formatNum(mins.toLong(), arabic)
+                ) + " · " + stringResource(
+                    R.string.his_distance_fmt,
+                    formatKm(km, arabic)
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_kcal_fmt,
+                    kcal.roundToInt(),
+                    formatKcal(kcal, arabic)
+                ),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    if (isGps) R.string.live_gps_distance else R.string.live_estimated_distance
+                ) + " · " + stringResource(R.string.his_kcal_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Text(
+        text = stringResource(R.string.his_map_route),
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
+    Spacer(Modifier.height(8.dp))
+    if (points.size < 2) {
+        Text(
+            stringResource(R.string.his_no_gps),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else if (coincident) {
+        Text(
+            stringResource(R.string.his_no_gps_single),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        RouteMap(
+            points = points,
+            modifier = Modifier.fillMaxWidth().height(240.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
