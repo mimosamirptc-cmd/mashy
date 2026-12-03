@@ -354,7 +354,17 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         MashyNavHost(
                             navController = navController,
-                            startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.ONBOARDING
+                            // First-run order (Mahmoud 2026-12-03): the
+                            // sign-in / sign-up choice comes FIRST, before
+                            // the name/weight onboarding. A fresh install
+                            // (profile never completed) starts on the
+                            // login screen — sign-up leads, sign-in sits
+                            // below it, and the skip continues to
+                            // onboarding. A completed profile goes straight
+                            // to Home either way (signed in or signed
+                            // out); sign-in stays available in Profile →
+                            // Account.
+                            startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.login(Routes.LOGIN_MODE_SIGNUP)
                         )
                         if (seedFailed) {
                             if (seedBannerDismissed) {

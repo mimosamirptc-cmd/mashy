@@ -73,6 +73,23 @@ object Routes {
     const val STEPS = "steps"
     const val LOGIN = "login"
 
+    /** Full route pattern for the login destination. The mode is an
+     * optional query argument with a "signup" default, so navigating
+     * to the bare "login" route still works (first-run safety net).
+     * NOTE: popUpTo must NOT use the bare "login" string — this
+     * pattern is the destination's route, so LoginScreen pops by
+     * destination id instead (see there). */
+    const val LOGIN_ROUTE = "login?mode={mode}"
+
+    /** Login modes: SIGNUP leads with the create-account options
+     * (first launch); SIGNIN opens the sign-in form directly
+     * (Profile / sign-in gates). */
+    const val LOGIN_MODE_SIGNUP = "signup"
+    const val LOGIN_MODE_SIGNIN = "signin"
+
+    /** Login route for the given mode. */
+    fun login(mode: String = LOGIN_MODE_SIGNUP): String = "login?mode=$mode"
+
     /** SavedStateHandle key for a chat's title (see [navigateToChat]). */
     const val CHAT_TITLE_KEY = "chat_title"
 
@@ -277,7 +294,7 @@ fun MashyNavHost(
                         }
                     }
                     currentUser == null && chatKind == ChatKind.CLOUD -> {
-                        SignInGateBox(onSignIn = { navController.navigate(Routes.LOGIN) })
+                        SignInGateBox(onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) })
                     }
                     else -> {
                         ChatScreen(
@@ -318,9 +335,29 @@ fun MashyNavHost(
             // same as History/Report — Back returns to Home).
             composable(Routes.STEPS) { StepsScreen(navController) }
             // Login screen (not a bottom tab: no bottom bar here, same
-            // as Steps/History — a successful sign-in pops back to the
-            // screen that opened it).
-            composable(Routes.LOGIN) { LoginScreen(navController) }
+            // as Steps/History). It is both the first-run gate and the
+            // Profile / sign-in-gate entry point: on a successful
+            // sign-in it pops back to the caller when the profile is
+            // already done, and continues to onboarding (popping the
+            // login off the stack) when the profile is not set up yet.
+            // The skip link does the same onboarding step.
+            // The ?mode= argument decides the opening state: SIGNUP
+            // (default, first launch) leads with the sign-up options;
+            // SIGNIN opens the sign-in form directly, with no skip
+            // link. An unknown mode falls back to SIGNUP.
+            composable(
+                route = Routes.LOGIN_ROUTE,
+                arguments = listOf(
+                    navArgument("mode") {
+                        type = NavType.StringType
+                        defaultValue = Routes.LOGIN_MODE_SIGNUP
+                    }
+                )
+            ) { backStackEntry ->
+                val mode = backStackEntry.arguments?.getString("mode")
+                    ?: Routes.LOGIN_MODE_SIGNUP
+                LoginScreen(navController, mode = mode)
+            }
         }
     }
 }

@@ -11,11 +11,16 @@
     <!-- Login screen -->
     <string name="login_title">Sign in</string>
     <string name="login_sign_in_needed_note">Sign in to use Walking Buddy, chat and walk requests.</string>
-    <string name="login_google">Continue with Google</string>
-    <string name="login_email">Continue with email</string>
+    <string name="login_signup_title">Create your account</string>
+    <string name="login_signup_note">Create an account to use Walking Buddy, chat and walk requests.</string>
+    <string name="login_signup_google">Sign up with Google</string>
+    <string name="login_signin_google">Sign in with Google</string>
+    <string name="login_signup_email">Sign up with Email</string>
+    <string name="login_have_account">Already have an account? Sign in</string>
+    <string name="login_new_to_mashy">New to Mashy? Sign up</string>
+    <string name="login_skip">Continue without an account</string>
     <string name="login_google_unavailable">Google sign-in isn\'t set up yet. Try email, or check again later.</string>
     <string name="login_error_google_failed">Google sign-in failed. Please try again.</string>
-    <string name="login_email_title">Email</string>
     <string name="login_email_label">Email</string>
     <string name="login_password_label">Password</string>
     <string name="login_sign_in">Sign in</string>

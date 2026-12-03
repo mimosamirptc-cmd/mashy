@@ -2061,7 +2061,7 @@ fun ProfileScreen(navController: NavController) {
                             // fresh sign-in: the error renders below the
                             // card now, outside the authUser branch.
                             signOutErrorRes = null
-                            navController.navigate(Routes.LOGIN)
+                            navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN))
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

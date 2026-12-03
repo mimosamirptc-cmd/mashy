@@ -29,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -62,17 +65,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val LOGIN_TIMEOUT_MS = 30_000L
 
 /**
- * Sign-in with two methods: Google and email/password. Session
- * persistence is FirebaseAuth's own — no second session store is built
- * here. On a successful sign-in of either method this screen pops the
- * back stack; the caller decides where to go next. Every long action
- * shows waiting / success / error state and its button re-enables for
- * a retry.
+ * Sign-in / sign-up with two methods: Google and email/password.
+ * Session persistence is FirebaseAuth's own — no second session store
+ * is built here. Every long action shows waiting / success / error
+ * state and its button re-enables for a retry.
  *
- * The screen is a centered chooser: a Google button (starts the flow
- * directly) and an Email button (expands the email form in place).
+ * The screen leads with SIGN-UP, like a normal auth landing: a Google
+ * sign-up button (starts the flow directly) and an Email sign-up
+ * button (expands the email form in create mode), with a quieter
+ * "Already have an account? Sign in" line underneath that opens the
+ * same email form in sign-in mode. A small "Continue without an
+ * account" link at the bottom (first launch only) skips the account
+ * entirely and continues to onboarding, so the app stays usable
+ * without an account.
+ *
+ * The [mode] argument ([Routes.LOGIN_MODE_SIGNUP] / [Routes.LOGIN_MODE_SIGNIN],
+ * default signup) decides the opening state. SIGNIN mode — reached
+ * from a button labelled "Sign in" (Profile → Account, the Buddy /
+ * chat sign-in gates) — opens on the sign-in form directly: the
+ * Google sign-in button above the email sign-in form, with a "New to
+ * Mashy? Sign up" link below to flip to sign-up. There is no skip
+ * link in sign-in mode, and no sign-up chooser: Back from the
+ * sign-up form returns to the sign-in form, Back from the sign-in
+ * form leaves the screen.
+ *
+ * Where a successful sign-in goes depends on the local profile:
+ * already completed (opened from Profile / a sign-in gate) → pop back
+ * to the caller, as before; not set up yet (first launch) → continue
+ * to the existing onboarding, popping the login off the stack so Back
+ * from onboarding exits instead of returning to it. The skip takes
+ * the same onboarding step.
+ *
  * The back arrow collapses the email form back to the chooser first
- * and only pops the screen when the chooser is showing.
+ * and only leaves the screen when the chooser is showing. On the
+ * start destination there is nothing to pop, so Back finishes the
+ * activity — the standard first-screen behaviour. The arrow itself is
+ * hidden on the start destination (no back target).
  *
  * Phone sign-in was removed from this UI: Firebase phone-auth SMS
  * needs the Blaze (pay-as-you-go) plan since Sept 2024 and this
@@ -92,16 +120,75 @@ private const val LOGIN_TIMEOUT_MS = 30_000L
  * runtime lookup is kept as a guard in case the file ever regresses.
  */
 @Composable
-fun LoginScreen(navController: NavController) {
+fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_SIGNUP) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val authRepository = AppContainer.authRepository
 
-    // Chooser state: false shows the two big buttons, true shows the
+    // Opening mode, from the route's ?mode= argument (default signup):
+    // SIGNUP leads with the create-account options (first launch);
+    // SIGNIN opens the sign-in form directly (Profile / sign-in
+    // gates) with no skip link. Fixed per back-stack entry, so a
+    // plain val is enough — no remember needed.
+    val isSignInMode = mode == Routes.LOGIN_MODE_SIGNIN
+
+    // First-run gate state: the profile row always exists after
+    // seeding; onboardingDone tells whether the local profile was
+    // ever completed. False means this screen is the start destination
+    // (fresh install): sign-in success and the skip both continue to
+    // onboarding, and the skip link is shown. True means it was opened
+    // from Profile / a sign-in gate: success pops back to the caller
+    // and there is no skip.
+    val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
+    val onboardingDone = profile?.onboardingDone == true
+
+    // Chooser state: false shows the sign-up options, true shows the
     // email form in place. Saveable so rotation keeps the form open
     // (and the typed email/password below) instead of dropping the
-    // user back to the chooser mid-sign-in.
-    var showEmailForm by rememberSaveable { mutableStateOf(false) }
+    // user back to the chooser mid-sign-in. Sign-in mode opens on the
+    // form directly, so it starts true there.
+    var showEmailForm by rememberSaveable { mutableStateOf(isSignInMode) }
+
+    // Email form mode: true = create account (sign-up), false = sign
+    // in. The chooser sets it explicitly for each entry point (Email
+    // sign-up button vs "Already have an account?" line), and the
+    // in-form switch link flips it. Sign-in mode starts in sign-in
+    // flavour.
+    var emailIsSignUp by rememberSaveable { mutableStateOf(!isSignInMode) }
+
+    // Where a successful sign-in goes (see the KDoc): profile done →
+    // back to the caller; profile not set up (first launch) → the
+    // existing onboarding, with the login popped off the stack.
+    // Declared before the Google/email flows below: local functions
+    // must be declared before use.
+    fun onSignedIn() {
+        if (onboardingDone) {
+            navController.popBackStack()
+        } else {
+            navController.navigate(Routes.ONBOARDING) {
+                // The login route now carries an optional ?mode=
+                // query argument, so the bare "login" string no
+                // longer identifies this destination for
+                // popUpTo(route) — pop by destination id instead,
+                // which is exact. (The id is this screen's own
+                // destination: these callbacks only run while the
+                // login screen is displayed.)
+                navController.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
+            }
+        }
+    }
+
+    // Skip (first launch only): the same onboarding step as a
+    // successful first-launch sign-in — the app stays usable without
+    // an account.
+    fun skipToOnboarding() {
+        navController.navigate(Routes.ONBOARDING) {
+            // Same destination-id pop as onSignedIn (see above): the
+            // bare "login" route no longer identifies this
+            // destination once it carries the ?mode= argument.
+            navController.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
+        }
+    }
 
     // ---- Google ------------------------------------------------------
     var googleBusy by remember { mutableStateOf(false) }
@@ -134,7 +221,7 @@ fun LoginScreen(navController: NavController) {
                 if (authResult == null) {
                     googleErrorRes = R.string.login_error_timeout
                 } else if (authResult.isSuccess) {
-                    navController.popBackStack()
+                    onSignedIn()
                 } else {
                     googleErrorRes = mapAuthError(authResult.exceptionOrNull())
                 }
@@ -212,7 +299,7 @@ fun LoginScreen(navController: NavController) {
                 if (emailResult == null) {
                     emailErrorRes = R.string.login_error_timeout
                 } else if (emailResult.isSuccess) {
-                    navController.popBackStack()
+                    onSignedIn()
                 } else {
                     emailErrorRes = mapAuthError(emailResult.exceptionOrNull())
                 }
@@ -226,18 +313,39 @@ fun LoginScreen(navController: NavController) {
         }
     }
 
-    // Back first collapses the email form to the chooser; only when
-    // the chooser is showing does it pop the screen. Applies to the
-    // top back arrow and the system back gesture alike.
+    // Back is mode-aware. Sign-up mode: back first collapses the
+    // email form to the chooser (resetting it to the sign-up mode the
+    // chooser leads with); only when the chooser is showing does it
+    // leave the screen. Sign-in mode has no chooser — the form opens
+    // directly — so back from the sign-up form returns to the sign-in
+    // form, and back from the sign-in form leaves the screen. From a
+    // caller that pops back to it; on the start destination there is
+    // nothing to pop, so the activity finishes — the standard
+    // first-screen back behaviour. Applies to the top back arrow and
+    // the system back gesture alike.
     fun onBack() {
-        if (showEmailForm) {
+        if (showEmailForm && !isSignInMode) {
             showEmailForm = false
+            emailIsSignUp = true
             emailErrorRes = null
-        } else {
-            navController.popBackStack()
+        } else if (showEmailForm && isSignInMode && emailIsSignUp) {
+            emailIsSignUp = false
+            emailErrorRes = null
+        } else if (!navController.popBackStack()) {
+            (context as? Activity)?.finish()
         }
     }
     BackHandler(onBack = ::onBack)
+
+    // The header follows the mode: the sign-up framing on the chooser
+    // and on the create-account form, the existing sign-in framing on
+    // the sign-in form.
+    val isSignInForm = showEmailForm && !emailIsSignUp
+    // No back target on the start destination (fresh install): the
+    // arrow is hidden there and the title keeps its position via the
+    // placeholder. previousBackStackEntry is fixed for this screen
+    // instance, so reading it once per composition is enough.
+    val isRoot = navController.previousBackStackEntry == null
 
     Column(
         modifier = Modifier
@@ -245,14 +353,20 @@ fun LoginScreen(navController: NavController) {
             .padding(24.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onBack() }) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
-                )
+            if (isRoot) {
+                Box(modifier = Modifier.size(48.dp))
+            } else {
+                IconButton(onClick = { onBack() }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back)
+                    )
+                }
             }
             Text(
-                text = stringResource(R.string.login_title),
+                text = stringResource(
+                    if (isSignInForm) R.string.login_title else R.string.login_signup_title
+                ),
                 style = MaterialTheme.typography.headlineMedium,
                 maxLines = 1,
                 softWrap = false,
@@ -261,12 +375,14 @@ fun LoginScreen(navController: NavController) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.login_sign_in_needed_note),
+            text = stringResource(
+                if (isSignInForm) R.string.login_sign_in_needed_note else R.string.login_signup_note
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // The two sign-in options (or the email form) sit centered
+        // The sign-up options (or the email form) sit centered
         // vertically in the middle of the page, with generous spacing.
         // The inner column scrolls if the form ever outgrows the space
         // (small screen + open keyboard) instead of clipping.
@@ -283,8 +399,11 @@ fun LoginScreen(navController: NavController) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Sign-up mode only: in sign-in mode the form opens
+                // directly (showEmailForm starts true and Back never
+                // collapses it), so this chooser never renders there.
                 if (!showEmailForm) {
-                    // (1) Google — starts the sign-in flow directly.
+                    // (1) Google sign-up — starts the flow directly.
                     Button(
                         onClick = { startGoogleSignIn() },
                         enabled = !googleBusy,
@@ -301,7 +420,7 @@ fun LoginScreen(navController: NavController) {
                         }
                         Text(
                             text = stringResource(
-                                if (googleBusy) R.string.login_signing_in else R.string.login_google
+                                if (googleBusy) R.string.login_signing_in else R.string.login_signup_google
                             ),
                             maxLines = 1,
                             softWrap = false,
@@ -311,24 +430,80 @@ fun LoginScreen(navController: NavController) {
                     googleErrorRes?.let {
                         ErrorText(stringResource(it))
                     }
-                    // (2) Email — expands the email form in place.
+                    // (2) Email sign-up — expands the email form in
+                    // create mode.
                     OutlinedButton(
-                        onClick = { showEmailForm = true },
+                        onClick = { emailIsSignUp = true; showEmailForm = true },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.login_email),
+                            text = stringResource(R.string.login_signup_email),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    // (3) Returning user — a quieter line under the
+                    // sign-up options; opens the same email form in
+                    // sign-in mode.
+                    TextButton(onClick = { emailIsSignUp = false; showEmailForm = true }) {
+                        Text(
+                            text = stringResource(R.string.login_have_account),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
-                    // Email form, revealed in place.
+                    // The Google button sits above the email form
+                    // whenever the form is in sign-in flavour — in
+                    // sign-in mode, and in sign-up mode after tapping
+                    // "Already have an account?". Its label follows
+                    // the form's current flavour (the switch link
+                    // below flips the whole screen between sign-in
+                    // and sign-up). In the create-account form the
+                    // chooser's Google button is the only one.
+                    if (isSignInMode || !emailIsSignUp) {
+                        Button(
+                            onClick = { startGoogleSignIn() },
+                            enabled = !googleBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                        ) {
+                            if (googleBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .padding(end = 8.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        googleBusy -> R.string.login_signing_in
+                                        emailIsSignUp -> R.string.login_signup_google
+                                        else -> R.string.login_signin_google
+                                    }
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        googleErrorRes?.let {
+                            ErrorText(stringResource(it))
+                        }
+                    }
+                    // Email form, revealed in place. Its title and
+                    // primary button follow the mode: create account
+                    // for sign-up, sign in for the returning user.
                     Text(
-                        text = stringResource(R.string.login_email_title),
+                        text = stringResource(
+                            if (emailIsSignUp) R.string.login_create_account else R.string.login_sign_in
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         softWrap = false,
@@ -357,46 +532,72 @@ fun LoginScreen(navController: NavController) {
                     emailErrorRes?.let {
                         ErrorText(stringResource(it))
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // One primary button for the current mode — the
+                    // other mode is one quiet tap away below it.
+                    Button(
+                        onClick = { submitEmail(createAccount = emailIsSignUp) },
+                        enabled = !emailBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
-                            onClick = { submitEmail(createAccount = false) },
-                            enabled = !emailBusy,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (emailBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .padding(end = 8.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(
-                                    if (emailBusy) R.string.login_signing_in else R.string.login_sign_in
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                        if (emailBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .padding(end = 8.dp)
                             )
                         }
-                        OutlinedButton(
-                            onClick = { submitEmail(createAccount = true) },
-                            enabled = !emailBusy,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (emailBusy) R.string.login_creating else R.string.login_create_account
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = stringResource(
+                                when {
+                                    emailBusy && emailIsSignUp -> R.string.login_creating
+                                    emailBusy -> R.string.login_signing_in
+                                    emailIsSignUp -> R.string.login_create_account
+                                    else -> R.string.login_sign_in
+                                }
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    // Switch modes without leaving the form; the typed
+                    // email/password stay, the error clears.
+                    TextButton(
+                        onClick = { emailIsSignUp = !emailIsSignUp; emailErrorRes = null }
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (emailIsSignUp) R.string.login_have_account else R.string.login_new_to_mashy
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        // First launch only: a quiet tertiary link at the bottom that
+        // skips the account entirely and continues to the existing
+        // onboarding — the app stays usable without an account. Hidden
+        // once the profile is done (opened from Profile / a gate),
+        // where skipping would make no sense, and never shown in
+        // sign-in mode: a "Sign in" button must open the sign-in form,
+        // not a way out of it.
+        if (!onboardingDone && !isSignInMode) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                TextButton(onClick = { skipToOnboarding() }) {
+                    Text(
+                        text = stringResource(R.string.login_skip),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

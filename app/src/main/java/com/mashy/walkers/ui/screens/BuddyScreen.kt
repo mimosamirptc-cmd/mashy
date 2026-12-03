@@ -180,7 +180,7 @@ fun BuddyScreen(navController: NavController) {
                     modifier = Modifier.weight(1f)
                 )
             }
-            SignInGateBox(onSignIn = { navController.navigate(Routes.LOGIN) })
+            SignInGateBox(onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) })
         }
     } else {
         BuddySignedIn(navController = navController, myUid = myUid)
