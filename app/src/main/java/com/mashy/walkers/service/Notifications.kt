@@ -308,7 +308,7 @@ object Notifications {
             )
         }
         val builder = NotificationCompat.Builder(ctx, CHANNEL_WALK)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openAppIntent(context))
@@ -384,7 +384,7 @@ object Notifications {
             val ctx = localizedContext(context, cachedProfileLanguage(context))
             createChannels(ctx)
             val notification = NotificationCompat.Builder(ctx, CHANNEL_ALERTS)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
