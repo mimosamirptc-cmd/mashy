@@ -3,6 +3,7 @@ package com.mashy.walkers.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,6 +64,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Network-call timeout: a hung sign-in never spins forever — it ends in
  * an honest timeout error with a retry (the button re-enables). */
 private const val LOGIN_TIMEOUT_MS = 30_000L
+private const val TAG = "LoginScreen"
 
 /**
  * Sign-in / sign-up with two methods: Google and email/password.
@@ -74,27 +76,24 @@ private const val LOGIN_TIMEOUT_MS = 30_000L
  * sign-up button (starts the flow directly) and an Email sign-up
  * button (expands the email form in create mode), with a quieter
  * "Already have an account? Sign in" line underneath that opens the
- * same email form in sign-in mode. A small "Continue without an
- * account" link at the bottom (first launch only) skips the account
- * entirely and continues to onboarding, so the app stays usable
- * without an account.
+ * same email form in sign-in mode. There is no way past this screen
+ * without an account: first launch continues to onboarding only after
+ * a successful sign-in or sign-up.
  *
  * The [mode] argument ([Routes.LOGIN_MODE_SIGNUP] / [Routes.LOGIN_MODE_SIGNIN],
  * default signup) decides the opening state. SIGNIN mode — reached
  * from a button labelled "Sign in" (Profile → Account, the Buddy /
  * chat sign-in gates) — opens on the sign-in form directly: the
  * Google sign-in button above the email sign-in form, with a "New to
- * Mashy? Sign up" link below to flip to sign-up. There is no skip
- * link in sign-in mode, and no sign-up chooser: Back from the
- * sign-up form returns to the sign-in form, Back from the sign-in
- * form leaves the screen.
+ * Mashy? Sign up" link below to flip to sign-up. There is no
+ * sign-up chooser: Back from the sign-up form returns to the sign-in
+ * form, Back from the sign-in form leaves the screen.
  *
  * Where a successful sign-in goes depends on the local profile:
  * already completed (opened from Profile / a sign-in gate) → pop back
  * to the caller, as before; not set up yet (first launch) → continue
  * to the existing onboarding, popping the login off the stack so Back
- * from onboarding exits instead of returning to it. The skip takes
- * the same onboarding step.
+ * from onboarding exits instead of returning to it.
  *
  * The back arrow collapses the email form back to the chooser first
  * and only leaves the screen when the chooser is showing. On the
@@ -128,17 +127,16 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     // Opening mode, from the route's ?mode= argument (default signup):
     // SIGNUP leads with the create-account options (first launch);
     // SIGNIN opens the sign-in form directly (Profile / sign-in
-    // gates) with no skip link. Fixed per back-stack entry, so a
-    // plain val is enough — no remember needed.
+    // gates). Fixed per back-stack entry, so a plain val is enough —
+    // no remember needed.
     val isSignInMode = mode == Routes.LOGIN_MODE_SIGNIN
 
     // First-run gate state: the profile row always exists after
     // seeding; onboardingDone tells whether the local profile was
     // ever completed. False means this screen is the start destination
-    // (fresh install): sign-in success and the skip both continue to
-    // onboarding, and the skip link is shown. True means it was opened
-    // from Profile / a sign-in gate: success pops back to the caller
-    // and there is no skip.
+    // (fresh install): a successful sign-in continues to onboarding.
+    // True means it was opened from Profile / a sign-in gate: success
+    // pops back to the caller.
     val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
     val onboardingDone = profile?.onboardingDone == true
 
@@ -178,18 +176,6 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
         }
     }
 
-    // Skip (first launch only): the same onboarding step as a
-    // successful first-launch sign-in — the app stays usable without
-    // an account.
-    fun skipToOnboarding() {
-        navController.navigate(Routes.ONBOARDING) {
-            // Same destination-id pop as onSignedIn (see above): the
-            // bare "login" route no longer identifies this
-            // destination once it carries the ?mode= argument.
-            navController.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
-        }
-    }
-
     // ---- Google ------------------------------------------------------
     var googleBusy by remember { mutableStateOf(false) }
     var googleErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -197,10 +183,16 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     val googleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            // Chooser dismissed / user backed out mid-flow: that is a
-            // cancellation, not a failure — clear any error and reset
-            // busy without showing an error line.
+        if (result.resultCode != Activity.RESULT_OK && result.data == null) {
+            // Chooser dismissed with no result: the user backed out
+            // mid-flow. That is a cancellation, not a failure — clear
+            // any error and reset busy without showing an error line.
+            // (A cancelled attempt must not show "failed".)
+            // NOTE: a non-OK result that DOES carry data is not a plain
+            // back-out — it is a sign-in that died after account
+            // selection, so it falls through below and its failure is
+            // extracted from the intent and shown instead of swallowed.
+            Log.w(TAG, "Google sign-in cancelled (resultCode=${result.resultCode}, no data)")
             googleErrorRes = null
             googleBusy = false
             return@rememberLauncherForActivityResult
@@ -574,30 +566,6 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-        }
-        // First launch only: a quiet tertiary link at the bottom that
-        // skips the account entirely and continues to the existing
-        // onboarding — the app stays usable without an account. Hidden
-        // once the profile is done (opened from Profile / a gate),
-        // where skipping would make no sense, and never shown in
-        // sign-in mode: a "Sign in" button must open the sign-in form,
-        // not a way out of it.
-        if (!onboardingDone && !isSignInMode) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                TextButton(onClick = { skipToOnboarding() }) {
-                    Text(
-                        text = stringResource(R.string.login_skip),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

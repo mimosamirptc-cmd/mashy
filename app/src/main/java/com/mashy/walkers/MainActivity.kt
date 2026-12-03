@@ -359,11 +359,11 @@ class MainActivity : ComponentActivity() {
                             // the name/weight onboarding. A fresh install
                             // (profile never completed) starts on the
                             // login screen — sign-up leads, sign-in sits
-                            // below it, and the skip continues to
-                            // onboarding. A completed profile goes straight
-                            // to Home either way (signed in or signed
-                            // out); sign-in stays available in Profile →
-                            // Account.
+                            // below it. There is no way past the login
+                            // screen without an account. A completed
+                            // profile goes straight to Home either way
+                            // (signed in or signed out); sign-in stays
+                            // available in Profile → Account.
                             startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.login(Routes.LOGIN_MODE_SIGNUP)
                         )
                         if (seedFailed) {

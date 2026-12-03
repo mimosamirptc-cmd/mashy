@@ -17,7 +17,6 @@
     <string name="login_signup_email">إنشاء حساب بالبريد الإلكتروني</string>
     <string name="login_have_account">عندك حساب؟ تسجيل الدخول</string>
     <string name="login_new_to_mashy">جديد على Mashy؟ أنشئ حسابًا</string>
-    <string name="login_skip">المتابعة بدون حساب</string>
     <string name="login_google_unavailable">تسجيل الدخول باستخدام Google غير جاهز بعد. جرّب البريد الإلكتروني، أو حاول لاحقًا.</string>
     <string name="login_error_google_failed">تعذّر تسجيل الدخول باستخدام Google. حاول مرة أخرى.</string>
     <string name="login_email_label">البريد الإلكتروني</string>

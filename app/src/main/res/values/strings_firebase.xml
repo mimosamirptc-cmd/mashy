@@ -18,7 +18,6 @@
     <string name="login_signup_email">Sign up with Email</string>
     <string name="login_have_account">Already have an account? Sign in</string>
     <string name="login_new_to_mashy">New to Mashy? Sign up</string>
-    <string name="login_skip">Continue without an account</string>
     <string name="login_google_unavailable">Google sign-in isn\'t set up yet. Try email, or check again later.</string>
     <string name="login_error_google_failed">Google sign-in failed. Please try again.</string>
     <string name="login_email_label">Email</string>

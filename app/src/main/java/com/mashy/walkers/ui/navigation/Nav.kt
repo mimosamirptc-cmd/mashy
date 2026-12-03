@@ -340,11 +340,10 @@ fun MashyNavHost(
             // sign-in it pops back to the caller when the profile is
             // already done, and continues to onboarding (popping the
             // login off the stack) when the profile is not set up yet.
-            // The skip link does the same onboarding step.
             // The ?mode= argument decides the opening state: SIGNUP
             // (default, first launch) leads with the sign-up options;
-            // SIGNIN opens the sign-in form directly, with no skip
-            // link. An unknown mode falls back to SIGNUP.
+            // SIGNIN opens the sign-in form directly. An unknown mode
+            // falls back to SIGNUP.
             composable(
                 route = Routes.LOGIN_ROUTE,
                 arguments = listOf(
