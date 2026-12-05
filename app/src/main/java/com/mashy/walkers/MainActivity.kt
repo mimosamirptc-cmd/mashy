@@ -54,6 +54,7 @@ import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.navigation.MashyNavHost
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
+import com.mashy.walkers.ui.navigation.navigateToTab
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -326,7 +327,12 @@ class MainActivity : ComponentActivity() {
                             )
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = { runSeed() }) {
-                                Text(stringResource(R.string.common_retry))
+                                Text(
+                                    stringResource(R.string.common_retry),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     } else {
@@ -413,7 +419,12 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.weight(1f)
                                         )
                                         Button(onClick = { runSeed() }) {
-                                            Text(stringResource(R.string.common_retry))
+                                            Text(
+                                                stringResource(R.string.common_retry),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         // L-11: dismiss collapses the
                                         // banner to the warning chip above
@@ -523,11 +534,14 @@ class MainActivity : ComponentActivity() {
         try {
             when {
                 destination == Notifications.DEST_BUDDY -> {
-                    navController.navigate(Routes.BUDDY) {
-                        popUpTo(Routes.HOME) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
+                    // B-L4 (round 2): the notification path goes through
+                    // navigateToTab — the same tab navigation as the
+                    // bottom bar — instead of duplicating its NavOptions
+                    // inline. The old inline copy bypassed the helper
+                    // and could restore a stale Buddy stack from a
+                    // notification tap; the shared helper is the one
+                    // place the save/restore flags live.
+                    navController.navigateToTab(Routes.BUDDY)
                 }
                 destination == Notifications.DEST_LIVE_WALK -> {
                     navController.navigate(Routes.LIVE_WALK) { launchSingleTop = true }

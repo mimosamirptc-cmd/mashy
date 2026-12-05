@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,11 +52,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -72,6 +74,10 @@ import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
@@ -1172,13 +1178,17 @@ fun LiveWalkScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = MashyScreenSidePadding, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Defect 8: the shared headlineMedium screen title, one line (D12).
         Text(
             text = stringResource(R.string.live_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -1197,24 +1207,35 @@ fun LiveWalkScreen(
             Text(
                 text = stringResource(R.string.live_finish_done),
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.live_summary_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            Spacer(modifier = Modifier.height(MashyCardGap))
+            // Defect 8: the finish summary is a proper card with the
+            // step total as its hero number (Google Fit's big-value
+            // style), not bare text.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(
                             R.string.live_steps
                         ) + ": " + formatNum(fwSteps, arabic),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = (if (finishedIsGps) {
@@ -1223,32 +1244,44 @@ fun LiveWalkScreen(
                             stringResource(R.string.live_estimated_distance)
                         }) + ": " + formatKm(fwKm, arabic) + " " +
                             stringResource(R.string.common_km),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.live_time) + ": " +
                             formatDuration(finishedDurationSec, arabic),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.live_calories) + ": " +
                             formatKcal(fwKcal, arabic) + " " +
                             stringResource(R.string.common_kcal),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
             }
             if (finishedPoints.size >= 2) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
+                Spacer(modifier = Modifier.height(MashyCardGap))
+                SectionTitle(
                     text = stringResource(R.string.live_map_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 // A finished route has no "current position" any more.
-                LiveMap(points = finishedPoints, showCurrentPosition = false)
+                // Defect 8: the map sits in a 16dp-rounded frame.
+                Box(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    LiveMap(points = finishedPoints, showCurrentPosition = false)
+                }
             }
             // H3: star rating after a Buddy walk (rateWalker only accepts
             // a finished Buddy walk with this walker — enforced in Features).
@@ -1265,7 +1298,10 @@ fun LiveWalkScreen(
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -1352,7 +1388,8 @@ fun LiveWalkScreen(
                 // shareWalk too — the enabled flag alone is not enough
                 // for a same-frame double-tap).
                 enabled = !shareBusy,
-                modifier = Modifier.fillMaxWidth()
+                // Defect 8: 56dp primary actions, like Home's.
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 Icon(Icons.Filled.Share, contentDescription = null)
                 Text(stringResource(R.string.live_summary_share))
@@ -1369,7 +1406,7 @@ fun LiveWalkScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = onWalkFinished,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) { Text(stringResource(R.string.common_done)) }
         } else if (!sessionLoaded || starting || (s == null && !needsStartConfirm && !walkEndedExternally)) {
             // Loading state first: the confirm UI must never render
@@ -1391,7 +1428,12 @@ fun LiveWalkScreen(
             } else {
                 CircularProgressIndicator()
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(stringResource(R.string.loading))
+                Text(
+                    stringResource(R.string.loading),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else if (s == null) {
             // H7: no session — ask before creating anything.
@@ -1421,7 +1463,10 @@ fun LiveWalkScreen(
                     text = stringResource(R.string.live_start_confirm),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -1433,7 +1478,7 @@ fun LiveWalkScreen(
                 Button(
                     onClick = { startSoloWalk() },
                     enabled = !starting,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) { Text(stringResource(R.string.live_start)) }
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -1465,8 +1510,9 @@ fun LiveWalkScreen(
             // the name comes from the request doc (see the M16 effect);
             // until it resolves, the button stays hidden.
             if (isBuddyWalk) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the buddy line is the
+                // bold hero line (titleLarge), one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         val shownBuddyName = buddyName
                         if (shownBuddyName != null) {
                             Text(
@@ -1474,8 +1520,11 @@ fun LiveWalkScreen(
                                     R.string.live_buddy_with_fmt,
                                     shownBuddyName
                                 ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
@@ -1521,9 +1570,8 @@ fun LiveWalkScreen(
                                 )
                             }
                         }
-                    }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(MashyCardGap))
             }
 
             // M17: no sensor, or step permission denied — explain instead
@@ -1531,8 +1579,9 @@ fun LiveWalkScreen(
             if (stepSensorAvailable != null &&
                 (stepSensorAvailable == false || !activityGranted)
             ) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the warning title is bold
+                // and one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = stringResource(
                                 if (stepSensorAvailable == false) {
@@ -1541,8 +1590,11 @@ fun LiveWalkScreen(
                                     R.string.live_no_step_permission_title
                                 }
                             ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(
@@ -1586,9 +1638,8 @@ fun LiveWalkScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(stringResource(R.string.live_open_settings)) }
                         }
-                    }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(MashyCardGap))
             }
 
             // H6: GPS failed — say why, offer retry / enable-location.
@@ -1600,8 +1651,9 @@ fun LiveWalkScreen(
                 gpsState == TrackingService.GPS_OFF ||
                 gpsState == TrackingService.GPS_ERROR
             ) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the GPS title is bold and
+                // one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = stringResource(
                                 when (gpsState) {
@@ -1610,8 +1662,11 @@ fun LiveWalkScreen(
                                     else -> R.string.live_gps_off
                                 }
                             ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(
@@ -1677,16 +1732,18 @@ fun LiveWalkScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(stringResource(R.string.live_gps_enable)) }
                         }
-                    }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(MashyCardGap))
             }
 
             if (s.paused) {
                 Text(
                     text = stringResource(R.string.live_paused),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1702,73 +1759,109 @@ fun LiveWalkScreen(
             Text(
                 text = formatNum(steps, arabic),
                 style = MaterialTheme.typography.displayMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(stringResource(R.string.live_steps), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = stringResource(R.string.live_steps),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = formatDuration(elapsedSec, arabic),
-                style = MaterialTheme.typography.headlineMedium
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(stringResource(R.string.live_time), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = stringResource(R.string.live_time),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashyCardGap))
 
             // Distance: GPS km only once GPS is reliable, otherwise the
             // step estimate — one consistent display, labelled honestly.
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card, value titleLarge bold, label
+            // one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (gpsReliable) stringResource(R.string.live_gps_distance)
                         else stringResource(R.string.live_estimated_distance),
-                        style = MaterialTheme.typography.titleSmall
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = formatKm(distanceKm, arabic) + " " +
                             stringResource(R.string.common_km),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashyCardGap))
 
             // Calories burned so far, at the flat 0.044 kcal/step.
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card, same shape as the distance card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.live_calories),
-                        style = MaterialTheme.typography.titleSmall
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = formatKcal(kcal, arabic) + " " +
                             stringResource(R.string.common_kcal),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashyCardGap))
 
             // H2: live route map (same Canvas polyline approach as the
             // History mini-map, with the current position marked).
-            Text(
+            SectionTitle(
                 text = stringResource(R.string.live_map_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(4.dp))
             if (routePoints.size >= 2) {
-                LiveMap(points = routePoints)
+                // Defect 8: the map sits in a 16dp-rounded frame.
+                Box(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    LiveMap(points = routePoints)
+                }
             } else {
                 Text(
                     text = stringResource(R.string.live_gps_waiting),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1779,7 +1872,8 @@ fun LiveWalkScreen(
                 OutlinedButton(
                     onClick = { togglePause() },
                     enabled = !pauseBusy,
-                    modifier = Modifier.weight(1f)
+                    // Defect 8: 56dp action buttons, like Home's.
+                    modifier = Modifier.weight(1f).height(56.dp)
                 ) {
                     Icon(
                         if (s.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
@@ -1811,7 +1905,7 @@ fun LiveWalkScreen(
             Button(
                 onClick = { finishWalk() },
                 enabled = !finishing,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 Text(
                     if (finishing) stringResource(R.string.live_finishing)
@@ -2037,14 +2131,18 @@ fun LiveWalkScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // M1: live share now really shares the live walk stats.
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card; the share title is titleMedium
+            // bold, one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Share, contentDescription = null)
                         Text(
                             text = stringResource(R.string.live_share_title),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp)
                         )
                     }
@@ -2067,7 +2165,6 @@ fun LiveWalkScreen(
                     if (shareError) {
                         ErrorText(stringResource(R.string.live_share_error))
                     }
-                }
             }
         }
     }
@@ -2100,7 +2197,17 @@ fun LiveWalkScreen(
     if (showStillWalking && s != null) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text(stringResource(R.string.live_still_walking_title)) },
+            // Defect 8: the dialog title is bold, one line (D12).
+            title = {
+                Text(
+                    text = stringResource(R.string.live_still_walking_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 Column {
                     Text(stringResource(R.string.live_still_walking_body))
@@ -2305,18 +2412,27 @@ private fun SosCard(
         context.startActivity(intent)
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    // Defect 8: the SOS card is a 24dp soft card, its title bold and
+    // one line (D12). All SOS logic, latches and guards are untouched.
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.live_sos_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(8.dp))
 
             if (contacts.isEmpty()) {
                 // No trusted contacts: inline add-contact form inside the SOS card.
-                Text(stringResource(R.string.live_sos_no_contact))
+                Text(
+                    stringResource(R.string.live_sos_no_contact),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
@@ -2380,7 +2496,12 @@ private fun SosCard(
                 ) { Text(stringResource(R.string.setup_add_contact)) }
             } else {
                 // Contacts exist: show exactly who would be alerted.
-                Text(stringResource(R.string.live_sos_would_alert))
+                Text(
+                    stringResource(R.string.live_sos_would_alert),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
                 contacts.forEach { contact ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -2392,7 +2513,12 @@ private fun SosCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("${contact.name} (${contact.phone})")
+                        Text(
+                            "${contact.name} (${contact.phone})",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -2404,7 +2530,10 @@ private fun SosCard(
                             sosLocationStatus
                         ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -2517,7 +2646,10 @@ private fun SosCard(
                             sosUnknownNames
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.tertiary
+                        color = MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (sosFailedNames.isNotBlank()) {
@@ -2562,6 +2694,5 @@ private fun SosCard(
             TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.close))
             }
-        }
     }
 }

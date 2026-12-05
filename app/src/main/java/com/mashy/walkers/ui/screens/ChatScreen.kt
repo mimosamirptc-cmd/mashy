@@ -1,5 +1,6 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -42,12 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
@@ -56,6 +60,7 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.data.WalkerEntity
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatNum
@@ -743,10 +748,15 @@ fun ChatScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             Column(modifier = Modifier.weight(1f)) {
+                // Defect 8: one line (D12) — a long chat title must
+                // shrink, never wrap under the Info button.
                 Text(
                     text = title.ifBlank { stringResource(R.string.chat_title) },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 // Cloud phase 1: the "demo" note is gone — a real chat
                 // never labels itself demo, and a legacy chat says so
@@ -771,7 +781,12 @@ fun ChatScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(stringResource(R.string.chat_loading))
+                        Text(
+                            stringResource(R.string.chat_loading),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -790,13 +805,23 @@ fun ChatScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(stringResource(R.string.chat_loading))
+                        Text(
+                            stringResource(R.string.chat_loading),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
             isCloudChat && cloudMessages!!.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.chat_no_messages))
+                    Text(
+                        stringResource(R.string.chat_no_messages),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             !isCloudChat && loading && messages.isEmpty() -> {
@@ -804,7 +829,12 @@ fun ChatScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(stringResource(R.string.chat_loading))
+                        Text(
+                            stringResource(R.string.chat_loading),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -820,14 +850,19 @@ fun ChatScreen(
             }
             !isCloudChat && messages.isEmpty() -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.chat_no_messages))
+                    Text(
+                        stringResource(R.string.chat_no_messages),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             else -> {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (hasMore) {
@@ -867,14 +902,30 @@ fun ChatScreen(
                     }) { row ->
                         when (row) {
                             is ChatRow.Day -> {
-                                // Day separator, year included.
-                                Text(
-                                    text = formatDisplayDate(row.date, arabic == true),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                                )
+                                // Day separator, year included — in a
+                                // muted pill, like WhatsApp/Telegram day
+                                // separators (defect 8), not bare text.
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = formatDisplayDate(row.date, arabic == true),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                             is ChatRow.Msg -> {
                                 val msg = row.msg
@@ -883,19 +934,27 @@ fun ChatScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                                 ) {
+                                    // Defect 8: chat bubbles get the
+                                    // rounded 16dp bubble shape (not the
+                                    // default M3 card corners) and a
+                                    // touch more inner padding.
                                     Card(
                                         colors = CardDefaults.cardColors(
                                             containerColor = if (mine) MaterialTheme.colorScheme.primaryContainer
                                             else MaterialTheme.colorScheme.surfaceVariant
                                         ),
+                                        shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.widthIn(max = 280.dp)
                                     ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
                                             if (!mine) {
                                                 Text(
                                                     text = msg.senderName.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_walker_fallback),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             Text(text = msg.text, style = MaterialTheme.typography.bodyMedium)
@@ -910,7 +969,10 @@ fun ChatScreen(
                                                     else "${formatDisplayDate(day, arabic == true)}, $time"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             // Every own message here is
                                             // stored in the database, and
@@ -921,7 +983,10 @@ fun ChatScreen(
                                                 Text(
                                                     text = stringResource(R.string.chat_sent),
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -936,7 +1001,7 @@ fun ChatScreen(
 
         if (loadError.isNotBlank() && messages.isNotEmpty()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ErrorText(
@@ -952,7 +1017,7 @@ fun ChatScreen(
         // live stream failed after messages had already loaded.
         if (isCloudChat && cloudLoadError && cloudMessages?.isNotEmpty() == true) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ErrorText(
@@ -965,12 +1030,12 @@ fun ChatScreen(
             }
         }
         when (sendError) {
-            "failed" -> ErrorText(stringResource(R.string.chat_send_error), modifier = Modifier.padding(horizontal = 16.dp))
-            "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = 16.dp))
+            "failed" -> ErrorText(stringResource(R.string.chat_send_error), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
+            "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
         }
 
         // Input + Send
-        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             // Cloud phase 1: a legacy local chat (seed walker or seed
             // group) has nobody real on the other side, so sending is
             // disabled and the history is read-only. The note says so
@@ -1115,7 +1180,16 @@ fun ChatScreen(
     if (showMembers) {
         AlertDialog(
             onDismissRequest = { showMembers = false },
-            title = { Text(stringResource(R.string.chat_members_title)) },
+            title = {
+                Text(
+                    stringResource(R.string.chat_members_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 // Scrollable: the list used to be a plain Column, which
                 // overflows once a real roster lands (group rosters are
@@ -1128,7 +1202,12 @@ fun ChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                Text(stringResource(R.string.chat_loading))
+                                Text(
+                                    stringResource(R.string.chat_loading),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                         membersError -> {
@@ -1147,7 +1226,10 @@ fun ChatScreen(
                             Text(
                                 text = title.ifBlank { stringResource(R.string.chat_walker_fallback) },
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = stringResource(R.string.chat_cloud_member_note),
@@ -1163,8 +1245,18 @@ fun ChatScreen(
                         // the blocked state instead; the walker is
                         // unblocked in Profile. Nothing is auto-unblocked
                         // or auto-closed here.
-                        !isGroup && isWalkerBlocked -> Text(stringResource(R.string.chat_blocked_walker))
-                        members.isEmpty() -> Text(stringResource(R.string.chat_no_members))
+                        !isGroup && isWalkerBlocked -> Text(
+                            stringResource(R.string.chat_blocked_walker),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        members.isEmpty() -> Text(
+                            stringResource(R.string.chat_no_members),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     // A failed block/report is visible, never silent: the
                     // member stays listed (the action did not happen) and
@@ -1206,7 +1298,10 @@ fun ChatScreen(
                                     else stringResource(R.string.chat_member_you, displayName)
                                 } else displayName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (!isMe) {
                             TextButton(onClick = {
@@ -1279,7 +1374,10 @@ fun ChatScreen(
                                 else -> memberNotice
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

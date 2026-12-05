@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,6 +66,7 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -281,17 +283,26 @@ fun OnboardingScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
+        // Defect 8: bold one-line app title (D12), like the other
+        // screens' headers.
         Text(
             text = stringResource(R.string.ob_app_name),
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.ob_step_of, (step + 1).coerceAtMost(3), 3),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(24.dp))
 
@@ -304,7 +315,11 @@ fun OnboardingScreen(navController: NavController) {
             0 -> {
                 Text(
                     text = stringResource(R.string.ob_welcome_title),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -314,7 +329,11 @@ fun OnboardingScreen(navController: NavController) {
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.ob_lang_title),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -385,7 +404,11 @@ fun OnboardingScreen(navController: NavController) {
             1 -> {
                 Text(
                     text = stringResource(R.string.ob_profile_title),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -414,7 +437,11 @@ fun OnboardingScreen(navController: NavController) {
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.ob_avatar_title),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(12.dp))
                 ObAvatarPicker(
@@ -454,7 +481,11 @@ fun OnboardingScreen(navController: NavController) {
             2 -> {
                 Text(
                     text = stringResource(R.string.ob_goal_title),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(16.dp))
                 // 5 preset chips do not fit in one Row on a 360dp phone
@@ -473,10 +504,16 @@ fun OnboardingScreen(navController: NavController) {
                 }
                 Spacer(Modifier.height(16.dp))
                 // Custom goal: presets alone can't pick e.g. 12,000.
+                // Defect 8: the goal is the step's hero number (Google
+                // Fit's big-value style), not a body title.
                 Text(
                     text = formatNum(goal.toLong(), arabic) + " " +
                         stringResource(R.string.common_steps),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Slider(
                     value = goal.toFloat(),
@@ -518,7 +555,10 @@ fun OnboardingScreen(navController: NavController) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (step > 0) {
-                OutlinedButton(onClick = { step -= 1; errorRes = null }) {
+                OutlinedButton(
+                    onClick = { step -= 1; errorRes = null },
+                    modifier = Modifier.height(56.dp)
+                ) {
                     Text(
                         stringResource(R.string.common_back),
                         maxLines = 1,
@@ -527,8 +567,11 @@ fun OnboardingScreen(navController: NavController) {
                     )
                 }
             }
+            // Defect 8: the primary action fills the row at 56dp,
+            // matching the auth buttons' height.
             Button(
                 enabled = !saving,
+                modifier = Modifier.weight(1f).height(56.dp),
                 onClick = {
                     // LOW: same clamp as the content above — a restored
                     // step 3 takes the goal step's Finish path for the

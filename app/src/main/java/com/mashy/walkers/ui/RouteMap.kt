@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -327,6 +330,61 @@ private sealed interface RouteMapState {
 }
 
 /**
+ * The "© OpenStreetMap contributors" pill (OSM licence requirement),
+ * always visible over the map's corner — shared by [RouteMap] and
+ * [SearchAreaMap].
+ */
+@Composable
+private fun BoxScope.OsmAttribution() {
+    Text(
+        text = stringResource(R.string.his_map_attribution),
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(4.dp)
+            .background(
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                RoundedCornerShape(4.dp)
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+/**
+ * Draw the loaded OSM tiles for [grid] under the given canvas
+ * transform — shared by [RouteMap] and [SearchAreaMap] so the two maps
+ * can never drift apart. drawImage takes IntOffset/IntSize (this
+ * Compose version has no Offset/Size overload), so tiles are rasterised
+ * to integer pixels. The right/bottom edges round the same float values
+ * the next tile's left/top edges use, so adjacent tiles abut exactly —
+ * no hairline seams.
+ */
+private fun DrawScope.drawOsmTiles(
+    grid: TileGrid,
+    tiles: Map<Pair<Int, Int>, Bitmap>,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float
+) {
+    for ((tile, bitmap) in tiles) {
+        val (x, y) = tile
+        val tilePx = OSM_TILE_SIZE_PX * scale
+        val left = (offsetX + (x - grid.minTileX) * tilePx).roundToInt()
+        val top = (offsetY + (y - grid.minTileY) * tilePx).roundToInt()
+        val right = (offsetX + (x + 1 - grid.minTileX) * tilePx).roundToInt()
+        val bottom = (offsetY + (y + 1 - grid.minTileY) * tilePx).roundToInt()
+        drawImage(
+            image = bitmap.asImageBitmap(),
+            dstOffset = IntOffset(left, top),
+            dstSize = IntSize(right - left, bottom - top)
+        )
+    }
+}
+
+/**
  * The walked route drawn on real OpenStreetMap tiles.
  *
  * Contract: [points] must have at least 2 entries. Fewer renders an
@@ -390,7 +448,10 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
                         Text(
                             text = stringResource(R.string.his_map_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = { retryToken++ }) {
@@ -411,25 +472,7 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
                         grid, size.width, size.height, 8f
                     )
                     // Tiles first, then the route on top of them.
-                    for ((tile, bitmap) in s.tiles) {
-                        val (x, y) = tile
-                        // drawImage takes IntOffset/IntSize (this Compose
-                        // version has no Offset/Size overload), so
-                        // rasterise the tile to integer pixels. The
-                        // right/bottom edges round the same float values
-                        // the next tile's left/top edges use, so adjacent
-                        // tiles abut exactly — no hairline seams.
-                        val tilePx = OSM_TILE_SIZE_PX * scale
-                        val left = (offsetX + (x - grid.minTileX) * tilePx).roundToInt()
-                        val top = (offsetY + (y - grid.minTileY) * tilePx).roundToInt()
-                        val right = (offsetX + (x + 1 - grid.minTileX) * tilePx).roundToInt()
-                        val bottom = (offsetY + (y + 1 - grid.minTileY) * tilePx).roundToInt()
-                        drawImage(
-                            image = bitmap.asImageBitmap(),
-                            dstOffset = IntOffset(left, top),
-                            dstSize = IntSize(right - left, bottom - top)
-                        )
-                    }
+                    drawOsmTiles(grid, s.tiles, scale, offsetX, offsetY)
                     val mapped = points.map { (lat, lng) ->
                         val (px, py) = projectPoint(lat, lng, grid, size.width, size.height, 8f)
                         Offset(px, py)
@@ -451,20 +494,153 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
         // error and loaded alike — as a small pill over the corner.
         // (The <2-points empty box above returns before this, by
         // contract: it renders nothing at all.)
-        Text(
-            text = stringResource(R.string.his_map_attribution),
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(4.dp)
-                .background(
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                    RoundedCornerShape(4.dp)
-                )
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+        OsmAttribution()
+    }
+}
+
+/**
+ * D7 — the Walk Now searching map: the user's position on real
+ * OpenStreetMap tiles with the search-range radius drawn around it
+ * (Uber/inDrive-like), instead of a route polyline. Reuses this file's
+ * tile loading (same cache, same User-Agent, same no-key / no-billing
+ * constraint), the same all-or-nothing error state and the same
+ * always-visible OSM attribution as [RouteMap].
+ *
+ * Contract: [centerLat]/[centerLng] is the user's real position (a
+ * fresh GPS fix — the Walk Now gate guarantees one at send time, and
+ * the search screen re-acquires one); [radiusKm] is the range the user
+ * chose for the request. The zoom is picked from the circle's bounding
+ * box, so the whole radius fits in at most 3x3 tiles. Never shows
+ * walkers, routes or any other marker — only the user and the radius:
+ * anything else would be invented.
+ */
+@Composable
+fun SearchAreaMap(
+    centerLat: Double,
+    centerLng: Double,
+    radiusKm: Int,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    // Bounding box of the search circle: the tile grid must cover the
+    // whole radius, not just the centre point.
+    val points = remember(centerLat, centerLng, radiusKm) {
+        val radiusM = radiusKm * 1000.0
+        val dLat = radiusM / 111_320.0
+        // Longitude degrees shrink towards the poles; the 0.2 floor
+        // keeps the division sane at extreme latitudes (Cairo is ~30°,
+        // cos ≈ 0.87, so this never bites in practice).
+        val dLng = radiusM / (111_320.0 * cos(Math.toRadians(centerLat)).coerceAtLeast(0.2))
+        listOf(
+            centerLat + dLat to centerLng - dLng,
+            centerLat + dLat to centerLng + dLng,
+            centerLat - dLat to centerLng - dLng,
+            centerLat - dLat to centerLng + dLng
         )
+    }
+    val grid = remember(points) { tileGridFor(points) }
+    var state by remember(grid) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
+    var retryToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(grid, retryToken) {
+        state = RouteMapState.Loading
+        state = try {
+            val loaded = coroutineScope {
+                grid.tiles().map { (x, y) ->
+                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y) }
+                }.awaitAll()
+            }
+            // All-or-nothing, like RouteMap: one missing tile means the
+            // error state, not a map with blank squares under a radius
+            // that would look like a real search area.
+            if (loaded.any { it.second == null }) RouteMapState.Error
+            else RouteMapState.Loaded(loaded.associate { it.first to it.second!! })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            RouteMapState.Error
+        }
+    }
+
+    Box(modifier = modifier) {
+        when (val s = state) {
+            RouteMapState.Loading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            RouteMapState.Error -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Honest failure: no map, no fake search area —
+                    // the text says so and Retry re-runs the same fetch.
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = stringResource(R.string.his_map_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(onClick = { retryToken++ }) {
+                            Text(
+                                stringResource(R.string.common_retry),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            is RouteMapState.Loaded -> {
+                val primary = MaterialTheme.colorScheme.primary
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val (scale, offsetX, offsetY) = mapTransform(
+                        grid, size.width, size.height, 8f
+                    )
+                    drawOsmTiles(grid, s.tiles, scale, offsetX, offsetY)
+                    val (cx, cy) = projectPoint(
+                        centerLat, centerLng, grid, size.width, size.height, 8f
+                    )
+                    // Canvas pixels per metre at this zoom (Web-Mercator):
+                    // one tile is 256 px = 156543.03392 * cos(lat) /
+                    // 2^zoom metres, times the canvas scale.
+                    val pxPerMetre = scale.toDouble() * (1 shl grid.zoom) /
+                        (156543.03392 * cos(Math.toRadians(centerLat)))
+                    val radiusPx = (radiusKm * 1000.0 * pxPerMetre).toFloat()
+                    // Radius disc + outline, then the user marker: a
+                    // white ring with the primary dot, so it stays
+                    // visible on any tile.
+                    drawCircle(
+                        color = primary.copy(alpha = 0.12f),
+                        radius = radiusPx,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = primary,
+                        radius = radiusPx,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2f)
+                    )
+                    drawCircle(color = Color.White, radius = 12f, center = Offset(cx, cy))
+                    drawCircle(color = primary, radius = 9f, center = Offset(cx, cy))
+                }
+            }
+        }
+        // OSM licence: attribution is ALWAYS visible — loading,
+        // error and loaded alike — as a small pill over the corner.
+        OsmAttribution()
     }
 }

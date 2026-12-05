@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -342,7 +344,7 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp)
+            .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (isRoot) {
@@ -360,6 +362,7 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                     if (isSignInForm) R.string.login_title else R.string.login_signup_title
                 ),
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -496,7 +499,10 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                         text = stringResource(
                             if (emailIsSignUp) R.string.login_create_account else R.string.login_sign_in
                         ),
-                        style = MaterialTheme.typography.titleMedium,
+                        // Defect 8: the form title uses the shared
+                        // titleLarge scale, like other section titles.
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -526,10 +532,12 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                     }
                     // One primary button for the current mode — the
                     // other mode is one quiet tap away below it.
+                    // Defect 8: 56dp like the Google / Email buttons
+                    // above, so all primary actions match.
                     Button(
                         onClick = { submitEmail(createAccount = emailIsSignUp) },
                         enabled = !emailBusy,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
                         if (emailBusy) {
                             CircularProgressIndicator(

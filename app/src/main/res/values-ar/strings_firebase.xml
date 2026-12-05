@@ -59,7 +59,7 @@
     <string name="gate_body">تسجيل الدخول ضروري لمقابلة أشخاص حقيقيين والمحادثة وإرسال طلبات المشي.</string>
 
     <!-- Cloud Buddy -->
-    <string name="buddy_cloud_no_walkers">لا يوجد مشاة قريبون بعد — كن أول من يدعو صديقًا إلى ماشي.</string>
+    <string name="buddy_cloud_no_walkers">لا يوجد مشاة بعد — كن أول من يدعو صديقًا إلى ماشي.</string>
     <string name="buddy_cloud_published">تم نشر الطلب. ستراه بالأسفل أثناء انتظار قبول أحدهم.</string>
     <string name="buddy_cloud_scheduled">تم إرسال الطلب. مشيتك الاحتياطية مجدولة ليوم %1$s الساعة %2$s.</string>
     <string name="buddy_cloud_block_message">لن ترى %1$s بعد الآن في قائمة المشاة. أي مشيات مشتركة بينكما ستبقى كما هي. يمكنك إلغاء الحظر لاحقًا.</string>

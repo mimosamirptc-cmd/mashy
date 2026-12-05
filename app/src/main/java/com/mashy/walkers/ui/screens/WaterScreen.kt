@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +52,10 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.WaterEntryEntity
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
@@ -249,8 +252,9 @@ fun WaterScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = MashyScreenSidePadding),
+        // Defect 8: the shared 20dp section rhythm.
+        verticalArrangement = Arrangement.spacedBy(MashySectionGap)
     ) {
         // Header with back — same pattern as HistoryScreen/StepsScreen.
         Row(
@@ -275,8 +279,9 @@ fun WaterScreen(navController: NavController) {
         }
 
         // ---- Today progress ----
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        // Defect 8: the shared MashyCard (24dp corners, soft elevation,
+        // 20dp padding) in place of the default M3 card.
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(
                         R.string.wtr_today_fmt,
@@ -310,12 +315,10 @@ fun WaterScreen(navController: NavController) {
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
         }
 
         // ---- Quick add ----
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -323,7 +326,7 @@ fun WaterScreen(navController: NavController) {
                     Button(
                         onClick = { addWater(250) },
                         enabled = !addBusy,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(56.dp)
                     ) {
                         Text(
                             stringResource(R.string.wtr_add_glass),
@@ -335,7 +338,7 @@ fun WaterScreen(navController: NavController) {
                     Button(
                         onClick = { addWater(500) },
                         enabled = !addBusy,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(56.dp)
                     ) {
                         Text(
                             stringResource(R.string.wtr_add_bottle),
@@ -347,7 +350,7 @@ fun WaterScreen(navController: NavController) {
                     Button(
                         onClick = { addWater(100) },
                         enabled = !addBusy,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(56.dp)
                     ) {
                         Text(
                             stringResource(R.string.wtr_add_small),
@@ -392,7 +395,8 @@ fun WaterScreen(navController: NavController) {
                                 addWater(amount)
                             }
                         },
-                        enabled = !addBusy
+                        enabled = !addBusy,
+                        modifier = Modifier.height(56.dp)
                     ) {
                         Text(
                             stringResource(R.string.wtr_add),
@@ -426,12 +430,11 @@ fun WaterScreen(navController: NavController) {
                         )
                     }
                 }
-            }
         }
 
         // ---- Daily goal ----
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        // Defect 8: the shared MashyCard, like the other cards here.
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = goalText,
                     onValueChange = {
@@ -460,7 +463,11 @@ fun WaterScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = { saveGoal() }, enabled = !goalBusy) {
+                Button(
+                    onClick = { saveGoal() },
+                    enabled = !goalBusy,
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
                     Text(
                         stringResource(R.string.common_save),
                         maxLines = 1,
@@ -480,25 +487,19 @@ fun WaterScreen(navController: NavController) {
                     Spacer(modifier = Modifier.height(4.dp))
                     ErrorText(stringResource(R.string.common_error))
                 }
-            }
         }
 
         // ---- Today's entries ----
-        Text(
-            text = stringResource(R.string.wtr_today_entries),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        // Defect 8: the shared SectionTitle scale for section headers.
+        SectionTitle(text = stringResource(R.string.wtr_today_entries))
         when {
             !listsLoaded && listsError -> {
                 ErrorText(stringResource(R.string.common_error))
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     enabled = !addBusy,
-                    onClick = { listsError = false; listsToken++ }
+                    onClick = { listsError = false; listsToken++ },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) {
                     Text(
                         stringResource(R.string.common_retry),
@@ -599,17 +600,10 @@ fun WaterScreen(navController: NavController) {
         }
 
         // ---- Last 7 days ----
-        Text(
-            text = stringResource(R.string.wtr_last_7_days),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        SectionTitle(text = stringResource(R.string.wtr_last_7_days))
         if (listsLoaded) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: the shared MashyCard, like the other cards here.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     last7.forEach { (date, total) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -636,7 +630,6 @@ fun WaterScreen(navController: NavController) {
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                     }
-                }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))

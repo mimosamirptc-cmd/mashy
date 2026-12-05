@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -56,7 +60,13 @@ import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyCardPadding
+import com.mashy.walkers.ui.MashyCardShape
+import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.RouteMap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
@@ -322,7 +332,7 @@ fun HistoryScreen(navController: NavController) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = MashyScreenSidePadding)
     ) {
         item {
             // Header with back — Report has one; History previously had no
@@ -340,6 +350,7 @@ fun HistoryScreen(navController: NavController) {
                 Text(
                     text = stringResource(R.string.his_title),
                     style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -354,7 +365,11 @@ fun HistoryScreen(navController: NavController) {
             item { ErrorText(stringResource(R.string.dt2_his_load_error)) }
             item {
                 Spacer(Modifier.height(8.dp))
-                Button(enabled = !loading, onClick = { load(reset = true) }) {
+                Button(
+                    enabled = !loading,
+                    onClick = { load(reset = true) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
                     Text(
                         stringResource(R.string.common_retry),
                         maxLines = 1,
@@ -394,7 +409,14 @@ fun HistoryScreen(navController: NavController) {
             item { ErrorText(stringResource(R.string.dt2_his_load_error)) }
             item {
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(enabled = !loading, onClick = { load(reset = false) }) {
+                // Round 3, L-6: same 56dp primary-action height as the
+                // first-load Retry above (D-L7) — this Retry is the same
+                // action class, it must not stay default-height.
+                OutlinedButton(
+                    enabled = !loading,
+                    onClick = { load(reset = false) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
                     Text(
                         stringResource(R.string.common_retry),
                         maxLines = 1,
@@ -423,14 +445,16 @@ fun HistoryScreen(navController: NavController) {
                 // once). Disabled while the row is deleting.
                 onRetryDelete = { deleteWalkNow(walk) }
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(MashyCardGap))
         }
         if (hasMore && loaded && !loadError) {
             item {
                 OutlinedButton(
                     enabled = !loading,
                     onClick = { load(reset = false) },
-                    modifier = Modifier.fillMaxWidth()
+                    // Round 3, L-6 sweep: Load more is a primary action
+                    // (D-L7) — 56dp like both Retries on this screen.
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) {
                     Text(
                         stringResource(R.string.common_load_more),
@@ -534,14 +558,18 @@ private fun WalkHistoryCard(
     // L-19: a deleting row is dimmed so the in-flight delete is visible.
     // Area C: the whole card is tappable to open the walk detail; the
     // Share/Delete buttons inside still consume their own taps.
+    // Defect 8: 24dp corners + soft elevation, like every other card.
     Card(
         modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f),
-        onClick = onOpen
+        onClick = onOpen,
+        shape = MashyCardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(MashyCardPadding)) {
             Text(
                 dateText,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -819,7 +847,7 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = MashyScreenSidePadding)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -834,6 +862,7 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             Text(
                 text = stringResource(R.string.his_detail_title),
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -844,7 +873,12 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             loadError -> {
                 ErrorText(stringResource(R.string.dt2_his_load_error))
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { loadError = false; loaded = false; reloadToken++ }) {
+                // Round 3, L-6 sweep: Retry is a primary action (D-L7) —
+                // 56dp like the list screen's Retries.
+                Button(
+                    onClick = { loadError = false; loaded = false; reloadToken++ },
+                    modifier = Modifier.height(56.dp)
+                ) {
                     Text(
                         stringResource(R.string.common_retry),
                         maxLines = 1,
@@ -912,11 +946,12 @@ private fun WalkDetailBody(
         stringResource(R.string.home_walk_solo)
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
+    // Defect 8: the shared MashyCard + SectionTitle, like the list rows.
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 dateText,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -1004,16 +1039,9 @@ private fun WalkDetailBody(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
     }
-    Spacer(Modifier.height(16.dp))
-    Text(
-        text = stringResource(R.string.his_map_route),
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis
-    )
+    Spacer(Modifier.height(MashyCardGap))
+    SectionTitle(text = stringResource(R.string.his_map_route))
     Spacer(Modifier.height(8.dp))
     if (points.size < 2) {
         Text(
@@ -1034,9 +1062,12 @@ private fun WalkDetailBody(
             overflow = TextOverflow.Ellipsis
         )
     } else {
+        // Defect 8: the map sits in a 16dp-rounded frame, like every
+        // other map frame in the app.
         RouteMap(
             points = points,
             modifier = Modifier.fillMaxWidth().height(240.dp)
+                .clip(RoundedCornerShape(16.dp))
         )
         Spacer(modifier = Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

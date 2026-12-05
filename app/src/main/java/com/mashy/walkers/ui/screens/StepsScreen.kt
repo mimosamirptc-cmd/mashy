@@ -64,6 +64,8 @@ import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.formatPlainInt
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
 import com.mashy.walkers.ui.theme.MashyGreen
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
@@ -187,8 +189,9 @@ fun StepsScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = MashyScreenSidePadding),
+        // Defect 8: the shared 20dp section rhythm.
+        verticalArrangement = Arrangement.spacedBy(MashySectionGap)
     ) {
         // Header with back — same pattern as HistoryScreen.
         Row(
@@ -248,7 +251,8 @@ fun StepsScreen(navController: NavController) {
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     // Date pill, like Samsung's "Today" pill — the real
@@ -367,7 +371,8 @@ fun StepsScreen(navController: NavController) {
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(
@@ -645,7 +650,8 @@ fun StepsScreen(navController: NavController) {
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(

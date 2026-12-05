@@ -94,6 +94,11 @@
     <string name="setup_health_connected">متصل</string>
     <string name="setup_health_not_connected">غير متصل بعد</string>
     <string name="setup_health_never_synced">لا توجد مزامنة بعد</string>
+    <!-- Defect 2: one-time Health Connect offer shown on Home after
+         onboarding / sign-in. Title, sub-line, Connect button and all
+         sync statuses reuse the Profile strings (prof_hc_*); only this
+         body line is new. -->
+    <string name="hc_offer_body">Mashy يحسب خطواتك بالفعل. اربط Samsung Health عبر Health Connect لجلب الخطوات من ساعتك أو تطبيقات الصحة الأخرى أيضًا.</string>
 
     <!-- المشي المباشر -->
     <string name="live_title">مشي مباشر</string>
@@ -130,13 +135,31 @@
     <string name="buddy_tab_quick">سريع</string>
     <string name="buddy_tab_scheduled">مجدول</string>
     <string name="buddy_walk_now">امشِ الآن</string>
-    <string name="buddy_fallback">إذا لم يكن أحد في النطاق الآن، اجدوله</string>
+    <string name="buddy_fallback">جدّول مشية كمان لو محدش قبل</string>
     <string name="buddy_fallback_date">تاريخ الجدولة</string>
     <string name="buddy_fallback_time">وقت الجدولة</string>
     <string name="buddy_send_request">إرسال طلب «امشِ الآن»</string>
     <string name="buddy_sending">جارٍ الإرسال…</string>
     <string name="buddy_send_error">تعذّر إرسال الطلب. حاول مرة أخرى.</string>
-    <string name="buddy_near_you">مشاة قريبون منك</string>
+    <!-- D1: one-line explainer notes (D12 triple on the Text), so the
+         wording is short enough to fit one line at the default size.
+         A-L1/A-L2: the Quick tab sends a request NOW — said plainly —
+         and nothing promises "nearby": no distance filtering exists
+         in phase 1 (the request carries only the profile city). -->
+    <string name="buddy_explainer_quick">رفيق المشي: ابعت طلب دلوقتي تتمشى مع حد.</string>
+    <string name="buddy_explainer_scheduled">جدّول مشية: حدّد يوم ووقت يشاركك فيه حد.</string>
+    <!-- D7: Walk Now location gate dialog + acquiring state. -->
+    <string name="buddy_location_title">الموقع مطلوب</string>
+    <string name="buddy_location_off_message">«امشِ الآن» محتاج موقعك الحالي عشان يبعت الطلب. شغّل الموقع وبعدين حاول تاني.</string>
+    <string name="buddy_location_no_fix_message">لسه مش قادرين نحدد موقعك الحالي. اتأكد إن الموقع شغال وبعدين حاول تاني.</string>
+    <string name="buddy_location_permission_message">ماشي محتاج إذن الموقع عشان يبعت طلب «امشِ الآن». اسمح بالوصول للموقع وبعدين حاول تاني.</string>
+    <string name="buddy_location_open_settings">فتح إعدادات الموقع</string>
+    <string name="buddy_location_allow">السماح بالموقع</string>
+    <!-- A-L5: no-fix dialog action — Settings cannot produce a fix, so
+         this re-runs the location gate (the send) instead. -->
+    <string name="buddy_location_try_again">حاول مرة أخرى</string>
+    <string name="buddy_getting_location">جارٍ تحديد موقعك…</string>
+    <string name="buddy_near_you">مشاة آخرون</string>
     <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
     <string name="buddy_message">مراسلة</string>
     <string name="buddy_block">حظر</string>
@@ -145,7 +168,7 @@
     <string name="buddy_accepted_by">قبل الطلب %1$s</string>
     <string name="buddy_waiting">بانتظار قبول أحدهم…</string>
     <string name="buddy_meeting_points">أماكن لقاء مقترحة</string>
-    <string name="buddy_meeting_suggestions">اقتراحات طرق قريبة (خارج منطقتك)</string>
+    <string name="buddy_meeting_suggestions">اقتراحات طرق (خارج منطقتك)</string>
     <string name="buddy_kind_planned">مجدولة</string>
     <string name="buddy_start_with">ابدأ المشي مع %1$s</string>
     <string name="buddy_cancel_request">إلغاء الطلب</string>
@@ -293,6 +316,20 @@
     <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول مرة أخرى.</string>
     <string name="buddy_refresh">تحديث</string>
     <string name="buddy_no_meeting_points">لا توجد أماكن لقاء في هذه المنطقة بعد.</string>
+    <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
+    <string name="buddy_open_search">عرض البحث</string>
+    <string name="buddy_search_title">جارٍ البحث عن مشاة</string>
+    <string name="buddy_search_searching">في انتظار حد يقبل طلبك…</string>
+    <string name="buddy_search_accepted">%1$s قبل طلب المشي!</string>
+    <string name="buddy_search_open_chat">افتح الشات</string>
+    <string name="buddy_search_no_one_yet">لسه محدش قبل الطلب.</string>
+    <string name="buddy_search_cancelled">تم إلغاء هذا الطلب.</string>
+    <string name="buddy_search_expired">انتهت صلاحية الطلب قبل ما حد يقبله.</string>
+    <string name="buddy_search_completed">تم المشي.</string>
+    <string name="buddy_search_load_error">تعذّر تحميل الطلب. تحقق من اتصالك وحاول مرة أخرى.</string>
+    <string name="buddy_search_location_unavailable">موقعك غير متاح، فلا يمكن عرض الخريطة.</string>
+    <string name="buddy_search_range">النطاق الذي اخترته: %1$s كم (تقريبًا)</string>
+    <string name="buddy_search_gone">هذا الطلب لم يعد متاحًا.</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="buddy_duration_min">
         <item quantity="one">%1$s دقيقة</item>

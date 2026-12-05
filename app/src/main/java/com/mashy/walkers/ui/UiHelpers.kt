@@ -3,12 +3,16 @@ package com.mashy.walkers.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
@@ -43,6 +48,86 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val ARABIC_INDIC = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+
+// Defect 8 (whole-app polish) — one shared design language, taken from
+// the references the user sent, so every screen feels like the same app
+// instead of per-screen guesses:
+// - Samsung Health: big soft cards (~24-28dp corners, generous padding),
+//   bold section titles, big hero numbers, muted secondary labels,
+//   generous vertical rhythm between sections.
+// - Google Fit: airy whitespace, a hero number with a coloured bold
+//   metric row (value over small grey label), list rows with an icon +
+//   title + subtitle and a right-aligned value, section headers.
+// - Apple Health: bold section titles, coloured chart cards.
+// No behaviour, data, navigation or string changes live here — only the
+// shared shapes, spacing and typography the screens below use.
+
+/** Corner radius of every content card (Samsung Health's soft cards). */
+val MashyCardShape = RoundedCornerShape(24.dp)
+
+/** Horizontal margin of a screen's content column. */
+val MashyScreenSidePadding = 20.dp
+
+/** Gap between major sections on a screen (Samsung Health's rhythm). */
+val MashySectionGap = 20.dp
+
+/** Gap between two cards inside one section. */
+val MashyCardGap = 16.dp
+
+/** Inner padding of a content card. */
+val MashyCardPadding = 20.dp
+
+/**
+ * The app's standard content card: 24dp corners, soft 2dp elevation,
+ * 20dp inner padding. Same look on every screen. Pass [onClick] only
+ * for cards that are already tappable — it changes nothing else.
+ */
+@Composable
+fun MashyCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = modifier,
+            shape = MashyCardShape,
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(MashyCardPadding), content = content)
+        }
+    } else {
+        Card(
+            modifier = modifier,
+            shape = MashyCardShape,
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(MashyCardPadding), content = content)
+        }
+    }
+}
+
+/**
+ * A section/card title in the shared scale: titleLarge bold, one line
+ * with an ellipsis (D12) — the bold headers of Google Fit / Apple
+ * Health, replacing the mixed titleMedium / titleSmall headers.
+ */
+@Composable
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
 
 /** Convert Latin digits in [text] to Arabic-Indic digits. */
 fun toArabicDigits(text: String): String =
@@ -223,6 +308,7 @@ fun StepRing(
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Text(
@@ -231,13 +317,18 @@ fun StepRing(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }
 }
 
-/** Small red error line. */
+/** Small red error line.
+ * D12 note (round 3, L-8 decision): the D12 triple is deliberately NOT
+ * applied here (or to [SuccessText] below) — these are message banners,
+ * not labels, and truncating an error/success message to one line could
+ * hide information the user needs to act on. Do not re-flag this site. */
 @Composable
 fun ErrorText(text: String, modifier: Modifier = Modifier) {
     if (text.isNotBlank()) {
@@ -293,7 +384,10 @@ fun ConfirmSheet(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(text = message, style = MaterialTheme.typography.bodyMedium)
@@ -308,7 +402,12 @@ fun ConfirmSheet(
                 enabled = !confirmed,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(confirmLabel)
+                Text(
+                    text = confirmLabel,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {

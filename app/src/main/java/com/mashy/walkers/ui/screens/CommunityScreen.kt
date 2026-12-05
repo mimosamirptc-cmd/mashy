@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -62,7 +63,13 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.PostCommentEntity
 import com.mashy.walkers.data.PostEntity
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyCardPadding
+import com.mashy.walkers.ui.MashyCardShape
+import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.RouteMap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
@@ -837,21 +844,27 @@ fun CommunityScreen(navController: NavController) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = MashyScreenSidePadding),
+        // Defect 8: the shared 16dp card rhythm.
+        verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
         item {
+            // Defect 8: bold one-line screen title (D12).
             Text(
                 text = stringResource(R.string.com_title),
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 16.dp)
             )
         }
 
         // ---- composer at the TOP ---------------------------------------------
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+            // Defect 8: the shared MashyCard, like every other card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = composerText,
                         onValueChange = { composerText = it; composerStatus = null },
@@ -873,8 +886,11 @@ fun CommunityScreen(navController: NavController) {
                         )
                         Spacer(Modifier.height(8.dp))
                     }
+                    // Defect 8: the Post action is a full-width
+                    // primary button, like other primary actions.
                     Button(
                         enabled = !posting,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
                         onClick = {
                             // Synchronous guard (M-16): enabled = !posting
                             // only takes effect after recomposition, so a
@@ -915,16 +931,12 @@ fun CommunityScreen(navController: NavController) {
                             Text(stringResource(R.string.com_post))
                         }
                     }
-                }
             }
         }
 
         // ---- posts -------------------------------------------------------------
         item {
-            Text(
-                text = stringResource(R.string.com_posts),
-                style = MaterialTheme.typography.titleMedium
-            )
+            SectionTitle(text = stringResource(R.string.com_posts))
         }
         if (!postsLoaded) {
             // First load: loading OR error+retry, never both at once (M15).
@@ -950,7 +962,12 @@ fun CommunityScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                        Text(stringResource(R.string.common_loading))
+                        Text(
+                            stringResource(R.string.common_loading),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -998,7 +1015,10 @@ fun CommunityScreen(navController: NavController) {
                     stringResource(
                         if (posts.isEmpty()) R.string.com_no_posts
                         else R.string.com_no_visible_posts
-                    )
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1248,7 +1268,10 @@ fun CommunityScreen(navController: NavController) {
                 Text(
                     stringResource(R.string.common_end_of_list),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1258,26 +1281,40 @@ fun CommunityScreen(navController: NavController) {
         // empty state instead of vanishing.
         item {
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.com_groups),
-                style = MaterialTheme.typography.titleMedium
-            )
+            SectionTitle(text = stringResource(R.string.com_groups))
             if (!groupsLoaded) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.common_loading))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else if (groups.isEmpty()) {
-                Text(stringResource(R.string.com_no_groups))
+                Text(
+                    stringResource(R.string.com_no_groups),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         items(groups, key = { "group-${it.id}" }) { group ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(group.name, style = MaterialTheme.typography.titleMedium)
+            // Defect 8: the shared MashyCard, like every other card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        group.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     // The count beside the group is the listed-member
                     // headcount (L-27), not the stored memberCount: the
                     // stored count is the unfiltered roster headcount
@@ -1300,7 +1337,10 @@ fun CommunityScreen(navController: NavController) {
                             group.area
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1373,7 +1413,6 @@ fun CommunityScreen(navController: NavController) {
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                }
             }
         }
 
@@ -1381,50 +1420,72 @@ fun CommunityScreen(navController: NavController) {
         // Header always shown (L9) with an explicit empty state; rows are
         // plain info rows — no click, no chevron (M3: they do nothing).
         item {
-            Text(
-                text = stringResource(R.string.com_routes),
-                style = MaterialTheme.typography.titleMedium
-            )
+            SectionTitle(text = stringResource(R.string.com_routes))
             if (!routesLoaded) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.common_loading))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else if (routes.isEmpty()) {
-                Text(stringResource(R.string.com_no_routes))
+                Text(
+                    stringResource(R.string.com_no_routes),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         items(routes, key = { "route-${it.id}" }) { route ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(route.name)
+                    // Defect 8: Google Fit list-row scale — a bold
+                    // title over a muted subtitle, value right-aligned.
+                    Text(
+                        route.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         route.area,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
                     stringResource(
                         R.string.com_route_km_fmt,
                         formatKm(route.distanceKm, arabic)
-                    )
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         // ---- leaderboard -----------------------------------------------------------
         item {
-            Text(
-                text = stringResource(R.string.com_leaderboard),
-                style = MaterialTheme.typography.titleMedium
-            )
+            SectionTitle(text = stringResource(R.string.com_leaderboard))
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
@@ -1454,7 +1515,14 @@ fun CommunityScreen(navController: NavController) {
                 }
             }
         } else if (board.isEmpty()) {
-            item { Text(stringResource(R.string.com_no_board)) }
+            item {
+                Text(
+                    stringResource(R.string.com_no_board),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         items(board.withIndex().toList(), key = { "board-${it.value.walkerId}" }) { (index, entry) ->
             Row(
@@ -1467,6 +1535,11 @@ fun CommunityScreen(navController: NavController) {
                     formatNum((index + 1).toLong(), arabic) + ". " +
                         if (entry.isMe) stringResource(R.string.common_you)
                         else entry.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1476,7 +1549,12 @@ fun CommunityScreen(navController: NavController) {
                         R.plurals.common_steps_fmt,
                         entry.steps.toInt(),
                         formatNum(entry.steps, arabic)
-                    )
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1643,15 +1721,24 @@ private fun PostCard(
             )
         }
     }
-    Card(modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f)) {
-        Column(Modifier.padding(16.dp)) {
+    // Defect 8: 24dp corners + soft elevation, 20dp padding, like
+    // every other card in the app.
+    Card(
+        modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f),
+        shape = MashyCardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.padding(MashyCardPadding)) {
             if (deleting) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     Text(
                         text = stringResource(R.string.com_post_deleting),
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = 8.dp)
+                        modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1731,10 +1818,13 @@ private fun PostCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Title / text — Strava's bold activity title.
+            // Title / text — Strava's bold activity title. User-written
+            // body text, so it wraps like a chat message (D12's one-line
+            // rule is for labels, not body content) — only the scale
+            // changes here.
             Text(
                 post.text,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             if (stats.isNotEmpty()) {
@@ -1774,7 +1864,7 @@ private fun PostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -1884,7 +1974,12 @@ private fun PostCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                        Text(stringResource(R.string.common_loading))
+                        Text(
+                            stringResource(R.string.common_loading),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else if (commentErrorRes != null && comments.isEmpty()) {
                     // Failure, not empty: the error shows here, in place
@@ -1911,7 +2006,10 @@ private fun PostCard(
                         stringResource(
                             if (hasBlockedComments) R.string.com_no_visible_comments
                             else R.string.com_no_comments
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     // Escape hatch (same D3 reasoning as the feed's
                     // Load-more, R19): when the window is incomplete,
@@ -1962,6 +2060,9 @@ private fun PostCard(
                                     } else comment.author +
                                         if (comment.isMine) " · " + stringResource(R.string.common_you) else "",
                                     style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (comment.isMine) {
@@ -1987,7 +2088,10 @@ private fun PostCard(
                                     Text(
                                         text = stringResource(R.string.com_comment_deleting),
                                         style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(start = 8.dp)
+                                        modifier = Modifier.padding(start = 8.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -2026,13 +2130,19 @@ private fun PostCard(
                                     if (arabic) toArabicDigits(raw) else raw
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (!comment.isMine && comment.author == post.author) {
                                 Text(
                                     text = stringResource(R.string.com_reply_by_author),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

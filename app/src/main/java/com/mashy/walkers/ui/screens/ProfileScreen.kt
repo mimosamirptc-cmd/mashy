@@ -19,20 +19,25 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,10 +71,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -88,6 +96,9 @@ import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatKcal
@@ -122,15 +133,17 @@ private const val SIGN_OUT_TIMEOUT_MS = 30_000L
 private const val HEALTH_APP_KEY = "Health Connect"
 
 /**
- * Profile, in this order: header (avatar, level + progress from lifetime km),
- * badges grid, walk history (paginated, delete with confirm sheet),
- * settings (language, goal presets + slider + goals (D19), weight), Step source,
- * trusted contacts, notification preferences, block list,
- * backup (export / import / undo), app version.
+ * Profile, in this order (Defect 6): header (avatar, level + progress from
+ * lifetime km), height / weight (saved-value rows with pencil edit, Defect 5)
+ * + Weight & BMI entry, Health Connect (deep-link target, Defect 3), walk
+ * history (paginated, delete with confirm sheet), settings (language, goal
+ * presets + slider + goals (D19)), Step source, account, trusted contacts,
+ * notification preferences, block list, backup (export / import / undo), app
+ * version, badges grid at the end.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(navController: NavController) {
+fun ProfileScreen(navController: NavController, initialSection: String? = null) {
     val context = LocalContext.current
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -392,6 +405,12 @@ fun ProfileScreen(navController: NavController) {
     var heightText by rememberSaveable { mutableStateOf("") }
     var heightStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var heightError by rememberSaveable { mutableStateOf(false) }
+    // Defect 5: a saved height / weight shows as a display row with a
+    // pencil; these flags open the inline editor for that row only.
+    // An unset value never opens the editor by itself — it shows a
+    // "Not set" row with an Add button instead.
+    var editingHeight by rememberSaveable { mutableStateOf(false) }
+    var editingWeight by rememberSaveable { mutableStateOf(false) }
     // Seed the settings fields from a profile object. Used both when the
     // profile flow first emits AND after an import/undo: re-seeding from
     // the restored profile directly avoids the race where re-seeding runs
@@ -1015,232 +1034,681 @@ fun ProfileScreen(navController: NavController) {
     val fixedBadgeIds = allBadges.map { it.id }.toSet()
     val earnedFixedCount = earnedBadges.count { it.id in fixedBadgeIds }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.prof_title),
-            style = MaterialTheme.typography.headlineMedium
-        )
-        Spacer(Modifier.height(16.dp))
+    // Defect 3 (deep link): the Health Connect section's scroll index
+    // is computed from this list — never a hardcoded magic number — so
+    // it stays correct when sections move (defect 6 reorder). The
+    // LazyColumn below has exactly one item per key, in this order.
+    val profileSectionKeys = listOf(
+        "title_header", "height_weight", "health_connect", "history",
+        "settings", "step_source", "account", "contacts",
+        "notifications", "block_list", "backup", "version", "badges"
+    )
+    val profileListState = rememberLazyListState()
+    // Defect 3 (deep link): scroll to Health Connect on first
+    // composition with section=health_connect. LaunchedEffect
+    // (initialSection) fires once per composition with that value; a
+    // repeat deep-link with the same section value does NOT re-fire
+    // it, and a re-scroll on plain back-navigation to a Profile HC
+    // entry is accepted behaviour (round 3, C-L2: the earlier
+    // destination-changed listener / nonce mechanism claimed to
+    // exclude back-nav, but that claim was false — the listener
+    // fires on (re)mount and plain back-nav happens while Profile
+    // is not composed, so the stack shrink was never observed — and
+    // it has been removed). Residual edge, still open: whether
+    // navigation-compose 2.7.7 dispatches on an identical-args
+    // launchSingleTop re-nav, and whether NavHost recomposes
+    // ProfileScreen with refreshed args on entry reuse.
+    LaunchedEffect(initialSection) {
+        if (initialSection == "health_connect") {
+            // C-L1: indexOf returns -1 if the key is ever removed from
+            // profileSectionKeys — scrollToItem(-1) throws, so degrade
+            // safely (stay at the top) instead.
+            val index = profileSectionKeys.indexOf("health_connect")
+            if (index >= 0) {
+                profileListState.scrollToItem(index)
+            }
+        }
+    }
 
-        // ---- header ------------------------------------------------------------------
-        val p = profile
-        if (p == null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                Text(stringResource(R.string.common_loading))
-            }
-        } else {
-            AvatarView(
-                uri = p.avatarUri,
-                index = p.avatarIndex,
-                name = p.name,
-                size = 72.dp
-            )
-            Spacer(Modifier.height(8.dp))
-            // R51/D6: blank name (fresh install / restored blank-name
-            // backup) shows the neutral "You" label — the same placeholder
-            // the leaderboard and group members use — never an empty title
-            // line. A blank city line is omitted entirely.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = profileListState,
+        // Defect 8: the shared 20dp side padding.
+        contentPadding = PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp)
+    ) {
+        item(key = "title_header") {
+            // Defect 8: the screen title is bold, one line (D12).
             Text(
-                p.name.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_you),
-                style = MaterialTheme.typography.titleLarge
+                text = stringResource(R.string.prof_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            if (p.city.isNotBlank()) {
-                Text(p.city, style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(
-                    R.string.prof_level_fmt,
-                    level.index + 1,
-                    levelName(level.index, arabic)
+            Spacer(Modifier.height(16.dp))
+
+            // ---- header ------------------------------------------------------------------
+            val p = profile
+            if (p == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                AvatarView(
+                    uri = p.avatarUri,
+                    index = p.avatarIndex,
+                    name = p.name,
+                    size = 72.dp
                 )
-            )
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { levelFraction },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(
-                    R.string.prof_level_progress_fmt,
-                    formatKm(lifetimeKm, arabic),
-                    formatKm(nextLevel.thresholdKm, arabic),
-                    levelName(nextLevel.index, arabic)
-                ),
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                text = stringResource(
-                    R.string.prof_total_km_fmt,
-                    formatKm(lifetimeKm, arabic)
-                ) + " · " + pluralStringResource(
-                    // R15 sweep: the walk count governs.
-                    R.plurals.prof_total_walks_fmt, totalWalks, totalWalks
-                ) + " · " + pluralStringResource(
-                    // R15 sweep: the streak count governs.
-                    R.plurals.prof_streak_fmt, streakNow, streakNow
-                ),
-                style = MaterialTheme.typography.bodySmall
-            )
+                Spacer(Modifier.height(8.dp))
+                // R51/D6: blank name (fresh install / restored blank-name
+                // backup) shows the neutral "You" label — the same placeholder
+                // the leaderboard and group members use — never an empty title
+                // line. A blank city line is omitted entirely.
+                // Defect 8: the profile name is bold, one line (D12).
+                Text(
+                    p.name.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_you),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (p.city.isNotBlank()) {
+                    Text(
+                        p.city,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(
+                        R.string.prof_level_fmt,
+                        level.index + 1,
+                        levelName(level.index, arabic)
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { levelFraction },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(
+                        R.string.prof_level_progress_fmt,
+                        formatKm(lifetimeKm, arabic),
+                        formatKm(nextLevel.thresholdKm, arabic),
+                        levelName(nextLevel.index, arabic)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(
+                        R.string.prof_total_km_fmt,
+                        formatKm(lifetimeKm, arabic)
+                    ) + " · " + pluralStringResource(
+                        // R15 sweep: the walk count governs.
+                        R.plurals.prof_total_walks_fmt, totalWalks, totalWalks
+                    ) + " · " + pluralStringResource(
+                        // R15 sweep: the streak count governs.
+                        R.plurals.prof_streak_fmt, streakNow, streakNow
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        // ---- badges ------------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_badges),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            // R15 sweep: plurals — the earned-badge count governs
-            // (the total is the second arg).
-            pluralStringResource(
-                R.plurals.prof_badges_earned_fmt,
-                earnedFixedCount,
-                earnedFixedCount,
-                allBadges.size
-            ),
-            style = MaterialTheme.typography.bodySmall
-        )
-        Spacer(Modifier.height(8.dp))
-        for (row in allBadges.chunked(3)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                for (badge in row) {
-                    val earned = badge.id in earnedIds
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Column(Modifier.padding(8.dp)) {
+        item(key = "height_weight") {
+            // Defect 6: height / weight / info sit right under the
+            // header, in their own card (Google Fit / Samsung Health
+            // style: one card, one row per measurement, small muted
+            // sub-lines). The Weight & BMI screen entry sits under
+            // the card, where it was.
+            // Defect 5: a saved height / weight shows as a value with
+            // a pencil; tapping it opens the inline editor (field +
+            // Save/Cancel). An unset value shows "Not set" with an Add
+            // button instead of a display row. The BMI card stays in
+            // the Weight screen (there is no BMI card on Profile).
+            val heightCm = profile?.heightCm
+            val weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_hw_title))
+            Spacer(Modifier.height(8.dp))
+            // Defect 8: 24dp soft card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    // ---- height -------------------------------------------------
+                    if (editingHeight) {
+                        Text(
+                            text = stringResource(R.string.prof_height),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = heightText,
+                            onValueChange = {
+                                // C-L3/C-L4: no silent stripping — letters,
+                                // "-", "." and anything else stay in the
+                                // field so Save can reject them with an
+                                // error instead of silently collapsing them
+                                // to a blank (which would clear the stored
+                                // height and still report "Height saved")
+                                // or to a positive number ("-175" -> 175).
+                                heightText = it
+                                heightError = false
+                                heightStatus = null
+                            },
+                            label = { Text(stringResource(R.string.prof_height)) },
+                            placeholder = { Text(stringResource(R.string.prof_height_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                // D-L7: 56dp high like the other primary
+                                // actions.
+                                modifier = Modifier.height(56.dp),
+                                onClick = {
+                                    // This Save reports only about height
+                                    // (heightStatus). The banners are
+                                    // cleared INSIDE the coroutine, just
+                                    // before this save's own banner is set
+                                    // — see the name/city Save for why a
+                                    // synchronous clear shows two "Saved"
+                                    // banners at once.
+                                    // A blank field means "unset" (null):
+                                    // the height is cleared. Only a
+                                    // non-blank value is validated — a
+                                    // non-numeric or out-of-range entry
+                                    // still errors and saves nothing. A
+                                    // non-blank value that fails to parse
+                                    // (e.g. 10+ digits overflowing Int)
+                                    // is an error too, never a silent
+                                    // "unset". The field is NOT stripped
+                                    // at typing (C-L3/C-L4), so "abc",
+                                    // "-175" and "175.5" all reach this
+                                    // validation and error here instead of
+                                    // collapsing to a blank or a positive.
+                                    // On success the editor closes, so the
+                                    // display row returns with the updated
+                                    // value.
+                                    val normalised = normaliseDigits(heightText.trim())
+                                    val height = if (normalised.isBlank()) null else normalised.toIntOrNull()
+                                    if (normalised.isNotBlank() && height == null) {
+                                        heightError = true
+                                    } else if (height == null || height in 100..250) {
+                                        // Snapshot the field text at tap
+                                        // time — the save below suspends
+                                        // on the DB write, and the resumed
+                                        // coroutine must only re-display
+                                        // the saved height if the user has
+                                        // not typed since the tap.
+                                        val textAtTap = heightText
+                                        scope.launch {
+                                            try {
+                                                repository.updateHeight(height)
+                                                clearSaveStatuses()
+                                                heightStatus = "saved"
+                                                heightError = false
+                                                // Re-display the saved
+                                                // height — a blank save
+                                                // clears it, so the field
+                                                // must show blank (never a
+                                                // stale value). A typed
+                                                // value is unchanged by
+                                                // this (same string back).
+                                                // Only if the field is
+                                                // unchanged since the tap —
+                                                // text typed during the
+                                                // save must survive, never
+                                                // be overwritten.
+                                                if (heightText == textAtTap) heightText = height?.toString() ?: ""
+                                                editingHeight = false
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                clearSaveStatuses()
+                                                heightStatus = "error"
+                                            }
+                                        }
+                                    } else {
+                                        // Was a silent dead tap: invalid
+                                        // height did nothing.
+                                        heightError = true
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.common_save),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    // Cancel drops the draft and restores
+                                    // the stored value in the field, so a
+                                    // half-typed edit never lingers.
+                                    editingHeight = false
+                                    heightText = heightCm?.toString() ?: ""
+                                    heightError = false
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.common_cancel),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (heightError) {
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                // R16: streak/walks badges are <plurals>
-                                // (qty != 0 selects the form, arg is the
-                                // locale-formatted number); the km badge
-                                // is a plain string (qty == 0) — a
-                                // pluralStringResource call on it would
-                                // crash, so the two paths stay distinct.
-                                if (badge.nameResId != 0) {
-                                    if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
-                                    else stringResource(badge.nameResId, badge.arg)
-                                } else badge.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                // LOW: a long badge name must not wrap
-                                // onto a second line inside the ~1/3-width
-                                // card — one line, truncated (standing
-                                // shrink rule).
+                                stringResource(R.string.prof_height_error),
+                                color = MaterialTheme.colorScheme.error,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (earned) MaterialTheme.colorScheme.onSurface
-                                else Color.Gray
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (heightStatus == "error") {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.dt2_prof_save_error),
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else if (heightCm != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // D12: the label shares the row with the
+                            // value and the pencil — one line, no wrap,
+                            // Ellipsis instead of wrapping/breaking apart.
+                            Text(
+                                text = stringResource(R.string.prof_height),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (earned) {
-                                    // R16: see the badge-name Text above —
-                                    // plurals for streak/walks (qty != 0),
-                                    // plain string for the km badge.
-                                    if (badge.descResId != 0) {
-                                        if (badge.qty != 0) pluralStringResource(badge.descResId, badge.qty, badge.arg)
-                                        else stringResource(badge.descResId, badge.arg)
-                                    } else badge.description
-                                } else stringResource(R.string.prof_locked),
+                                text = stringResource(
+                                    R.string.prof_height_value_fmt,
+                                    formatNum(heightCm.toLong(), arabic)
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { editingHeight = true }) {
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = stringResource(R.string.prof_edit_height)
+                                )
+                            }
+                        }
+                        if (heightStatus == "saved") {
+                            Text(
+                                stringResource(R.string.prof_height_saved),
                                 style = MaterialTheme.typography.bodySmall,
-                                // LOW: same shrink rule as the name — the
-                                // description gets at most two lines, then
-                                // truncates instead of growing the card.
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                color = Color.Gray
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.prof_height),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.prof_not_set),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(onClick = { editingHeight = true }) {
+                                Text(
+                                    stringResource(R.string.prof_add),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (heightStatus == "saved") {
+                            Text(
+                                stringResource(R.string.prof_height_saved),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    Spacer(Modifier.height(12.dp))
+                    // ---- weight -------------------------------------------------
+                    // Mirrors the height row exactly: saved value +
+                    // pencil, "Not set" + Add when unset (D6: 0 = no
+                    // weight set, DEFAULT_WEIGHT_KG), inline editor on
+                    // tap. Same validation as before: 30..300 kg, blank
+                    // = keep the stored weight, non-blank unparseable =
+                    // error, never a silent clear.
+                    if (editingWeight) {
+                        Text(
+                            text = stringResource(R.string.prof_weight),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = weightText,
+                            onValueChange = {
+                                // C-L3/C-L4: no silent stripping — the old
+                                // filter dropped letters and "-", so "abc"
+                                // collapsed to a blank (kept the weight yet
+                                // still reported "Weight saved") and "-80"
+                                // collapsed to 80 and saved. Invalid input
+                                // now stays in the field so Save can reject
+                                // it with an error. "." and "٫" stay
+                                // admittable because decimals are accepted
+                                // on Save (C-L6).
+                                weightText = it
+                                weightError = false
+                                weightStatus = null
+                            },
+                            label = { Text(stringResource(R.string.prof_weight)) },
+                            placeholder = { Text(stringResource(R.string.prof_weight_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                // C-L7: disabled until the profile flow has
+                                // first emitted — a blank Save before that
+                                // would read weight = null and show a
+                                // spurious weight error.
+                                // D-L7: 56dp high like the other primary
+                                // actions.
+                                enabled = profile != null,
+                                modifier = Modifier.height(56.dp),
+                                onClick = {
+                                    // This Save reports only about weight
+                                    // (weightStatus). The banners are
+                                    // cleared INSIDE the coroutine, just
+                                    // before this save's own banner is set
+                                    // — see the name/city Save for why a
+                                    // synchronous clear shows two "Saved"
+                                    // banners at once.
+                                    // Round 42: a blank field means "keep
+                                    // the stored weight", as the error
+                                    // string promises ("or leave it
+                                    // empty") and as Onboarding's Finish
+                                    // does (`?: p.weightKg`). Only a
+                                    // non-blank value is validated.
+                                    // C-L6: decimals are accepted like
+                                    // WeightScreen — the Arabic decimal
+                                    // separator '٫' is normalised to '.',
+                                    // the value parses as a Double and is
+                                    // rounded to the nearest whole kilogram
+                                    // for storage (profile weight is an
+                                    // Int), so "75.5" saves as 76 instead
+                                    // of always erroring.
+                                    // C-L3/C-L4/C-L5: a typed value must
+                                    // parse AND round into 30..300 — "abc"
+                                    // (unparseable), "-80" (negative) and
+                                    // "0" (neither blank nor in range) all
+                                    // error and save nothing; nothing is
+                                    // silently stripped or flipped at
+                                    // typing any more. On success the
+                                    // editor closes, so the display row
+                                    // returns with the updated value.
+                                    val normalised = normaliseDigits(weightText.trim()).replace('٫', '.')
+                                    val weight: Int? = if (normalised.isBlank()) {
+                                        profile?.weightKg
+                                    } else {
+                                        normalised.toDoubleOrNull()?.roundToInt()?.takeIf { it in 30..300 }
+                                    }
+                                    if (normalised.isNotBlank() && weight == null) {
+                                        // Typed but unparseable or out of
+                                        // range (including 0 and negatives):
+                                        // error, save nothing.
+                                        weightError = true
+                                    } else if (weight != null) {
+                                        // Round 44: snapshot the field text
+                                        // at tap time — the save below
+                                        // suspends on the DB write, and the
+                                        // resumed coroutine must only
+                                        // re-display the kept weight if the
+                                        // user has not typed since the tap.
+                                        val textAtTap = weightText
+                                        scope.launch {
+                                            try {
+                                                repository.updateProfileAtomically { it.copy(weightKg = weight) }
+                                                clearSaveStatuses()
+                                                weightStatus = "saved"
+                                                weightError = false
+                                                // Round 43: re-display the
+                                                // kept weight — a blank save
+                                                // keeps the stored value, so
+                                                // the field must show it
+                                                // (e.g. "75"), not stay
+                                                // empty under "Saved". A
+                                                // typed value is unchanged
+                                                // by this (same string back).
+                                                // Round 44: only if the
+                                                // field is unchanged since
+                                                // the tap — text typed
+                                                // during the save must
+                                                // survive, never be
+                                                // overwritten.
+                                                // D6 (round 51): an unset
+                                                // weight (0) shows blank,
+                                                // never "0".
+                                                if (weightText == textAtTap) weightText = if (weight == Constants.DEFAULT_WEIGHT_KG) "" else weight.toString()
+                                                editingWeight = false
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                clearSaveStatuses()
+                                                weightStatus = "error"
+                                            }
+                                        }
+                                    } else {
+                                        // Blank field while the profile has
+                                        // not emitted yet (C-L7): the Save
+                                        // button is disabled until it does,
+                                        // so this is unreachable in practice
+                                        // — ignore the tap, never show a
+                                        // spurious weight error for it.
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.common_save),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    // Cancel drops the draft and restores
+                                    // the stored value in the field, so a
+                                    // half-typed edit never lingers. D6: an
+                                    // unset weight shows blank, never "0".
+                                    editingWeight = false
+                                    weightText = if (weightKg == Constants.DEFAULT_WEIGHT_KG) "" else weightKg.toString()
+                                    weightError = false
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.common_cancel),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (weightError) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.dt2_prof_weight_error),
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (weightStatus == "error") {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.dt2_prof_save_error),
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else if (weightKg != Constants.DEFAULT_WEIGHT_KG) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.prof_weight),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.prof_weight_value_fmt,
+                                    formatNum(weightKg.toLong(), arabic)
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { editingWeight = true }) {
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = stringResource(R.string.prof_edit_weight)
+                                )
+                            }
+                        }
+                        if (weightStatus == "saved") {
+                            Text(
+                                stringResource(R.string.prof_weight_saved),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.prof_weight),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.prof_not_set),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(onClick = { editingWeight = true }) {
+                                Text(
+                                    stringResource(R.string.prof_add),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (weightStatus == "saved") {
+                            Text(
+                                stringResource(R.string.prof_weight_saved),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
             }
-        }
-
-        // ---- walk history -------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_history),
-            style = MaterialTheme.typography.titleMedium
-        )
-        historyStatus?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(it))
-        }
-        if (historyLoadError) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_his_load_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        if (history.isEmpty() && !historyLoading) {
-            Text(stringResource(R.string.prof_no_walks))
-        }
-        for (walk in history) {
-            HistoryRow(
-                walk = walk,
-                arabic = arabic,
-                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
-                deleteEnabled = !deleteWalkBusy,
-                onDelete = { deleteWalk = walk }
-            )
+            // Weight & BMI screen entry, in the same section as the
+            // weight / height rows (it was in settings with the fields).
             Spacer(Modifier.height(8.dp))
-        }
-        if (historyHasMore) {
             OutlinedButton(
-                enabled = !historyLoading,
-                onClick = { loadHistory(reset = false) },
-                modifier = Modifier.fillMaxWidth()
+                onClick = { navController.navigate(Routes.WEIGHT) },
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 // D12: one line, no wrap, Ellipsis.
                 Text(
-                    stringResource(R.string.common_load_more),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        // Full History and Report screens exist but had no entry point
-        // anywhere in the app — these buttons open them.
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { navController.navigate(Routes.HISTORY) },
-                modifier = Modifier.weight(1f)
-            ) {
-                // D12: each label shares a half-width button — one
-                // line, no wrap, Ellipsis.
-                Text(
-                    stringResource(R.string.prof_view_history),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            OutlinedButton(
-                onClick = { navController.navigate(Routes.report("week")) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    stringResource(R.string.prof_view_reports),
+                    stringResource(R.string.wgt_open),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -1248,1172 +1716,240 @@ fun ProfileScreen(navController: NavController) {
             }
         }
 
-        // ---- settings -------------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_settings),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = nameText,
-            onValueChange = { nameText = it; nameCityError = null; nameCityStatus = null },
-            label = { Text(stringResource(R.string.ob_name_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = cityText,
-            onValueChange = { cityText = it; nameCityError = null; nameCityStatus = null },
-            label = { Text(stringResource(R.string.ob_city_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = {
-                // This Save reports only about name/city (nameCityStatus).
-                // The banners are cleared INSIDE the coroutine, just
-                // before this save's own banner is set (as the avatar /
-                // goal / language saves do): clearing them synchronously
-                // here let a goal/avatar/language save completing in
-                // the window set its "Saved" first, and this save then
-                // set its own — two "Saved" banners at once.
-                when {
-                    nameText.isBlank() -> nameCityError = R.string.ob_name_required
-                    cityText.isBlank() -> nameCityError = R.string.ob_city_required
-                    else -> {
-                        nameCityError = null
-                        scope.launch {
-                            try {
-                                repository.updateProfileAtomically {
-                                    it.copy(
-                                        name = nameText.trim(),
-                                        city = cityText.trim()
-                                    )
-                                }
-                                clearSaveStatuses()
-                                nameCityStatus = "saved"
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                clearSaveStatuses()
-                                nameCityStatus = "error"
-                            }
-                        }
-                    }
-                }
-            }
-        ) {
-            Text(stringResource(R.string.common_save))
-        }
-        nameCityError?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
-        }
-        if (nameCityStatus == "saved") {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.prof_saved))
-        }
-        if (nameCityStatus == "error") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_prof_save_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        AvatarPicker(
-            avatarUri = profile?.avatarUri,
-            avatarIndex = profile?.avatarIndex ?: -1,
-            name = profile?.name ?: "",
-            onPickPhoto = { photoPickerLauncher.launch("image/*") },
-            onRemovePhoto = {
-                // Invalidate any photo copy still in flight: the
-                // removal must not be undone when that copy lands.
-                avatarPickGen += 1
-                scope.launch {
-                    try {
-                        // Keep avatarIndex: removing the photo only drops
-                        // the photo; the illustrated avatar is the fallback.
-                        val previous = repository.getProfile()
-                        // The removed photo is about to become
-                        // unreferenced: delete its private file BEFORE
-                        // the save (L-28) instead of orphaning it — a
-                        // crash after the save would leave it behind.
-                        // File I/O off Main (canonicalPath + delete).
-                        withContext(Dispatchers.IO) {
-                            deletePrivateAvatarFile(context, previous.avatarUri)
-                        }
-                        repository.updateProfileAtomically { it.copy(avatarUri = null) }
-                        clearSaveStatuses()
-                        settingsStatus = "saved"
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        clearSaveStatuses()
-                        settingsStatus = "error"
-                    }
-                }
-            },
-            onPickIllustrated = { pickIllustratedAvatar(it) }
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.prof_language), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = language == "en",
-                enabled = !languageSaving,
-                onClick = {
-                    // P-4: synchronous check-and-set — enabled alone
-                    // does not stop a second tap landing before
-                    // recomposition. A failed persist needs no revert
-                    // here (unlike Onboarding): the language comes
-                    // from the profile flow, so the chip shows the
-                    // stored language — except for a legacy unknown
-                    // value, which the normalised `language` val
-                    // above displays as "en" (display only; the DB
-                    // still holds the unknown value until a chip
-                    // is tapped).
-                    if (languageSaving) return@FilterChip
-                    languageSaving = true
-                    scope.launch {
-                        try {
-                            repository.updateProfileAtomically { it.copy(language = "en") }
-                            clearSaveStatuses()
-                            settingsStatus = "saved"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            clearSaveStatuses()
-                            settingsStatus = "error"
-                        } finally {
-                            languageSaving = false
-                        }
-                    }
-                },
-                label = { Text(stringResource(R.string.ob_lang_en)) }
-            )
-            FilterChip(
-                selected = language == "ar",
-                enabled = !languageSaving,
-                onClick = {
-                    if (languageSaving) return@FilterChip
-                    languageSaving = true
-                    scope.launch {
-                        try {
-                            repository.updateProfileAtomically { it.copy(language = "ar") }
-                            clearSaveStatuses()
-                            settingsStatus = "saved"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            clearSaveStatuses()
-                            settingsStatus = "error"
-                        } finally {
-                            languageSaving = false
-                        }
-                    }
-                },
-                label = { Text(stringResource(R.string.ob_lang_ar)) }
-            )
-        }
-        Text(
-            stringResource(R.string.prof_lang_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.prof_goal) + ": " +
-                formatNum(goalState.toLong(), arabic),
-            style = MaterialTheme.typography.labelLarge
-        )
-        // Goal presets wrap like the Onboarding chips (FlowRow):
-        // five chips in one Row overflowed on narrow screens.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (preset in Constants.GOAL_PRESETS) {
-                FilterChip(
-                    selected = goalState == preset,
-                    onClick = { saveGoal(preset) },
-                    label = { Text(formatNum(preset.toLong(), arabic)) }
-                )
-            }
-        }
-        Slider(
-            value = goalSlider,
-            onValueChange = {
-                goalSlider = it
-                goalState = (it / 1000).toInt() * 1000
-            },
-            onValueChangeFinished = { saveGoal(goalState) },
-            valueRange = 3000f..20000f,
-            steps = 16,
-            modifier = Modifier.fillMaxWidth()
-        )
-        // ---- D19: goals -------------------------------------------------------
-        // The old challenge presets (weekly 56,000 / monthly 20 days)
-        // live here now as GOALS, not as challenges the user never
-        // joined. Daily is the user's own goal setting (goalState,
-        // live — change the presets/slider above and this row follows);
-        // weekly is that goal x 7; monthly goal days has NO stored
-        // setting in ProfileEntity, so 20 is the example value (the
-        // middle of the old 15/20/25 presets and the old seed value)
-        // — the note above says so, honestly. Each goal row carries
-        // the badge tied to it, reusing the badge grid's own data and
-        // rendering (Levels.badgesFor / allFixedBadges, same resId +
-        // qty plural path as the grid above, no new badge art): the
-        // highest badge of that kind earned so far, or the next one to
-        // unlock, shown with prof_locked. Streak badges track hitting
-        // the daily goal day after day; km badges track the weekly
-        // distance; walks badges track finishing walks across the
-        // month. D12: every label row here is shrink-to-fit
-        // (maxLines = 1, softWrap = false, Ellipsis), never wrapped
-        // into a narrow column.
-        val weeklyGoal = goalState * 7
-        val monthlyGoalDays = 20
-        // Badge name through the grid's own R16 path (plurals for
-        // streak/walks badges, plain string for the km badge).
-        val goalBadgeName: @Composable (Levels.Badge) -> String = { badge ->
-            if (badge.nameResId != 0) {
-                if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
-                else stringResource(badge.nameResId, badge.arg)
-            } else badge.name
-        }
-        // Highest earned badge of this kind, or the next one to unlock.
-        fun goalBadge(prefix: String): Pair<Levels.Badge, Boolean> {
-            val topEarned = earnedBadges.filter { it.id.startsWith(prefix) }.lastOrNull()
-            if (topEarned != null) return topEarned to true
-            val next = allBadges.firstOrNull { it.id.startsWith(prefix) && it.id !in earnedIds }
-            return (next ?: allBadges.first { it.id.startsWith(prefix) }) to false
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.prof_goal_title),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = stringResource(R.string.prof_goal_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(8.dp))
-        // Daily goal (the user's own setting) + its streak badge.
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        item(key = "health_connect") {
+            // D13/D14: ONE merged Health Connect option — Samsung Health
+            // and Health Connect are not two options (picking one must not
+            // cancel the other; it is the same thing). The section is
+            // labelled "Samsung Health (Health Connect)" with a clarifying
+            // sub-line, and holds the Connect flow, the sync status, and
+            // the "Open Samsung Health" helper (which only opens the app so
+            // the user can enable step sharing in Settings → Health
+            // Connect — Samsung Health has no direct link API, D11).
+            // The ONLY "Connected" shown anywhere is the Health Connect
+            // link state + last sync below: the old per-card Samsung
+            // "Connected" badge was unverifiable and is gone.
+            // D12: the label gets its own full-width line — it never shares
+            // a row with the Connect button again (that squeeze broke it
+            // word-by-word, D12). Buttons sit in a FlowRow and wrap instead
+            // of squeezing each other; every button label is one line,
+            // no-wrap, Ellipsis.
+            // Defect 6: 24 dp, like every other section lead on this screen.
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_health_app))
+            Spacer(Modifier.height(8.dp))
+            // Defect 8: 24dp soft card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = stringResource(R.string.prof_goal_daily),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.common_steps_fmt,
-                            goalState,
-                            formatNum(goalState.toLong(), arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
+                        stringResource(R.string.prof_hc_merged_label),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                Spacer(Modifier.height(4.dp))
-                val (dailyBadge, dailyBadgeEarned) = goalBadge("streak-")
-                Text(
-                    text = goalBadgeName(dailyBadge) +
-                        if (dailyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (dailyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        // Weekly goal (daily goal x 7) + its distance badge.
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.prof_goal_weekly),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        stringResource(R.string.prof_hc_merged_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = pluralStringResource(
-                            R.plurals.ch_preset_weekly_fmt,
-                            weeklyGoal,
-                            formatNum(weeklyGoal.toLong(), arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                val (weeklyBadge, weeklyBadgeEarned) = goalBadge("km-")
-                Text(
-                    text = goalBadgeName(weeklyBadge) +
-                        if (weeklyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (weeklyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        // Monthly goal days (example: 20) + its walks badge.
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.prof_goal_monthly),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.ch_preset_monthly_fmt,
-                            monthlyGoalDays,
-                            formatNum(monthlyGoalDays.toLong(), arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                val (monthlyBadge, monthlyBadgeEarned) = goalBadge("walks-")
-                Text(
-                    text = goalBadgeName(monthlyBadge) +
-                        if (monthlyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (monthlyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = weightText,
-            onValueChange = {
-                weightText = it.filter { c -> isNormalisableDigit(c) || c == '.' || c == '٫' }
-                weightError = false
-                weightStatus = null
-            },
-            label = { Text(stringResource(R.string.prof_weight)) },
-            placeholder = { Text(stringResource(R.string.prof_weight_hint)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = {
-                // This Save reports only about weight (weightStatus).
-                // The banners are cleared INSIDE the coroutine, just
-                // before this save's own banner is set (as the avatar /
-                // goal / language saves do) — see the name/city Save
-                // above for why a synchronous clear shows two "Saved"
-                // banners at once.
-                // Round 42: a blank field means "keep the stored
-                // weight", as the error string promises ("or leave
-                // it empty") and as Onboarding's Finish does
-                // (`?: p.weightKg`). Only a non-blank value is
-                // validated — a decimal, non-numeric or out-of-range
-                // entry still errors and saves nothing.
-                val normalised = normaliseDigits(weightText)
-                val weight = normalised.toIntOrNull()
-                    ?: if (normalised.isBlank()) profile?.weightKg else null
-                // D6 (round 51): 0 = no weight set (DEFAULT_WEIGHT_KG).
-                // A blank field over an unset weight is a no-op save,
-                // not an error — the old 30..300-only guard would have
-                // shown the invalid-weight error to a user who never
-                // set a weight and tapped Save on a blank field.
-                if (weight != null && (weight == Constants.DEFAULT_WEIGHT_KG || weight in 30..300)) {
-                    // Round 44: snapshot the field text at tap time —
-                    // the save below suspends on the DB write, and the
-                    // resumed coroutine must only re-display the kept
-                    // weight if the user has not typed since the tap.
-                    val textAtTap = weightText
-                    scope.launch {
-                        try {
-                            repository.updateProfileAtomically { it.copy(weightKg = weight) }
-                            clearSaveStatuses()
-                            weightStatus = "saved"
-                            weightError = false
-                            // Round 43: re-display the kept weight —
-                            // a blank save keeps the stored value, so
-                            // the field must show it (e.g. "75"), not
-                            // stay empty under "Saved". A typed value
-                            // is unchanged by this (same string back).
-                            // Round 44: only if the field is unchanged
-                            // since the tap — text typed during the
-                            // save must survive, never be overwritten.
-                            // D6 (round 51): an unset weight (0) shows
-                            // blank, never "0".
-                            if (weightText == textAtTap) weightText = if (weight == Constants.DEFAULT_WEIGHT_KG) "" else weight.toString()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            clearSaveStatuses()
-                            weightStatus = "error"
-                        }
-                    }
-                } else {
-                    // Was a silent dead tap: invalid weight did nothing.
-                    weightError = true
-                }
-            }
-        ) {
-            Text(stringResource(R.string.common_save))
-        }
-        if (weightError) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_prof_weight_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        if (weightStatus == "saved") {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.prof_saved))
-        }
-        if (weightStatus == "error") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_prof_save_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        // Height field, mirroring the weight field's pattern exactly:
-        // rememberSaveable text, blank = unset, integer cm, its own
-        // Save with status/error lines. Null = no height set — no
-        // default height is ever invented or displayed.
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = heightText,
-            onValueChange = {
-                heightText = it.filter { c -> isNormalisableDigit(c) }
-                heightError = false
-                heightStatus = null
-            },
-            label = { Text(stringResource(R.string.prof_height)) },
-            placeholder = { Text(stringResource(R.string.prof_height_hint)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = {
-                // This Save reports only about height (heightStatus).
-                // The banners are cleared INSIDE the coroutine, just
-                // before this save's own banner is set — see the weight
-                // Save above for why a synchronous clear shows two
-                // "Saved" banners at once.
-                // A blank field means "unset" (null): the height is
-                // cleared. Only a non-blank value is validated — a
-                // non-numeric or out-of-range entry still errors and
-                // saves nothing. A non-blank value that fails to parse
-                // (e.g. 10+ digits overflowing Int) is an error too,
-                // never a silent "unset" — mirroring the weight Save
-                // next to it, which treats non-blank + unparseable as
-                // invalid instead of blank.
-                val normalised = normaliseDigits(heightText)
-                val height = if (normalised.isBlank()) null else normalised.toIntOrNull()
-                if (normalised.isNotBlank() && height == null) {
-                    heightError = true
-                } else if (height == null || height in 100..250) {
-                    // Snapshot the field text at tap time — the save
-                    // below suspends on the DB write, and the resumed
-                    // coroutine must only re-display the saved height
-                    // if the user has not typed since the tap.
-                    val textAtTap = heightText
-                    scope.launch {
-                        try {
-                            repository.updateHeight(height)
-                            clearSaveStatuses()
-                            heightStatus = "saved"
-                            heightError = false
-                            // Re-display the saved height — a blank save
-                            // clears it, so the field must show blank
-                            // (never a stale value). A typed value is
-                            // unchanged by this (same string back).
-                            // Only if the field is unchanged since the
-                            // tap — text typed during the save must
-                            // survive, never be overwritten.
-                            if (heightText == textAtTap) heightText = height?.toString() ?: ""
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            clearSaveStatuses()
-                            heightStatus = "error"
-                        }
-                    }
-                } else {
-                    // Was a silent dead tap: invalid height did nothing.
-                    heightError = true
-                }
-            }
-        ) {
-            Text(stringResource(R.string.common_save))
-        }
-        if (heightError) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.prof_height_error),
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (heightStatus == "saved") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.prof_height_saved),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (heightStatus == "error") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_prof_save_error),
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        // Weight & BMI screen entry, in the same settings section as
-        // the weight / height fields.
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { navController.navigate(Routes.WEIGHT) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            // D12: one line, no wrap, Ellipsis.
-            Text(
-                stringResource(R.string.wgt_open),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        // Shared status for the avatar / goal / language saves only —
-        // the two Save buttons above report through their own states.
-        if (settingsStatus == "saved") {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.prof_saved))
-        }
-        if (settingsStatus == "error") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.dt2_prof_save_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        // ---- step source ------------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_step_source),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        // Today's per-source breakdown: live walks, background sensor steps,
-        // Health Connect imports and manual entries are separate buckets (H11).
-        todayRow?.let { row ->
-            if (row.steps > 0) {
-                Text(
-                    stringResource(R.string.prof_breakdown_title),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(
-                    stringResource(
-                        R.string.prof_breakdown_fmt,
-                        formatNum(row.liveWalkSteps, arabic),
-                        formatNum(row.backgroundSteps, arabic),
-                        formatNum(row.healthSteps, arabic),
-                        formatNum(row.manualSteps, arabic)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-        // D17: Built-in is ALWAYS ON and can never be turned off — it
-        // is the foundation, not a choice, so it is shown as a
-        // non-toggleable row, never a chip/radio/toggle. Health Connect
-        // (merged section below) and Manual (fallback below) add steps
-        // ON TOP of it; they never replace it or switch it off.
-        // D12: the label shares its row with the "Always on" badge, so
-        // both shrink to one line (maxLines=1, softWrap=false,
-        // Ellipsis) instead of wrapping/breaking apart.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.prof_source_builtin),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                stringResource(R.string.prof_source_always_on),
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Text(
-            stringResource(R.string.prof_source_builtin_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(16.dp))
-        // Manual entry (H1/D16): date + steps, wired to addManualSteps().
-        // Always shown — it is the fallback for when the built-in
-        // sensor does not count steps, not a source that replaces
-        // Built-in (D17: Built-in stays on; Manual adds on top).
-        Text(
-            stringResource(R.string.prof_manual_title),
-            style = MaterialTheme.typography.labelLarge
-        )
-        Text(
-            stringResource(R.string.prof_source_manual_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = manualDate,
-            onValueChange = {
-                // A4-1: same door filter as the steps field below —
-                // Devanagari digits are not normalisable (see
-                // isNormalisableDigit), so reject them — and anything
-                // but the '-' separator — at input instead of
-                // surfacing the generic manual error at parse.
-                manualDate = it.filter { c -> isNormalisableDigit(c) || c == '-' }
-                manualStatus = null
-            },
-            label = { Text(stringResource(R.string.prof_manual_date)) },
-            placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = {
-                showDatePicker(context, normaliseDigits(manualDate.trim())) {
-                    manualDate = it
-                    manualStatus = null
-                }
-            }
-        ) {
-            Text(stringResource(R.string.prof_manual_pick_date))
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = manualStepsText,
-            onValueChange = {
-                manualStepsText = it.filter { c -> isNormalisableDigit(c) }
-                manualStatus = null
-            },
-            label = { Text(stringResource(R.string.prof_manual_steps)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            enabled = !manualBusy,
-            onClick = {
-                // Synchronous guard: the enabled flag alone does not
-                // stop a second tap landing before recomposition.
-                if (manualBusy) return@Button
-                val steps = normaliseDigits(manualStepsText).toIntOrNull()
-                // LOW-3 (round 24): strict parse — Dates.parse is
-                // SMART and silently resolves "2026-02-30" to
-                // 2026-02-28, crediting the steps to a different
-                // date than typed. parseStrictIsoDate returns null
-                // for an impossible date, so the existing check
-                // below reports manualStatus = "error".
-                // Arabic-Indic digits in the date field normalise
-                // just like steps/weight (previously only those did).
-                val parsed = parseStrictIsoDate(normaliseDigits(manualDate.trim()))
-                // 0 steps is not a successful entry: it used to report
-                // "added" while adding nothing.
-                if (steps == null || steps <= 0 || parsed == null ||
-                    parsed.isAfter(Dates.todayLocalDate())
-                ) {
-                    manualStatus = "error"
-                } else {
-                    manualBusy = true
-                    scope.launch {
-                        try {
-                            repository.addManualSteps(Dates.format(parsed), steps)
-                            manualStatus = "added:$steps:${Dates.format(parsed)}"
-                            manualStepsText = ""
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            manualStatus = "error"
-                        } finally {
-                            manualBusy = false
-                        }
-                    }
-                }
-            }
-        ) {
-            Text(stringResource(R.string.prof_manual_add))
-        }
-        manualStatus?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                when {
-                    it.startsWith("added:") -> {
-                        val parts = it.removePrefix("added:").split(":")
-                        // R15 sweep: plurals — the added-steps
-                        // count governs.
-                        val addedSteps =
-                            parts.getOrNull(0)?.toIntOrNull() ?: 0
-                        pluralStringResource(
-                            R.plurals.prof_manual_added_fmt,
-                            addedSteps,
-                            formatNum(addedSteps, arabic),
-                            formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
-                        )
-                    }
-                    else -> stringResource(R.string.prof_manual_error)
-                },
-                color = if (it == "error") MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        // ---- account (Firebase login) -------------------------------------------
-        // Signed-in state comes from the LIVE Firebase user flow
-        // (AuthRepository.currentUser, kept in sync by an
-        // AuthStateListener) — never from a stored flag and never from
-        // a remember-initialised currentUid() snapshot, which only
-        // re-reads on ON_RESUME and goes stale when the session
-        // changes elsewhere (m2). The method shown here is the local
-        // profile's stored authMethod (written by AuthRepository at
-        // sign-in); the id line is the live Firebase user's
-        // email/phone, with the stored authId only as a fallback. An
-        // unknown or blank method string falls back to the generic
-        // signed-in line rather than inventing a method name. Sign-out
-        // is two-tap and goes through AuthRepository.signOut(), which
-        // also clears the local firebaseUid — this screen never clears
-        // it itself.
-        // Live Firebase user (email / phone for the account line below,
-        // and the signed-in gate). Declared here, unconditionally: a
-        // collectAsState inside the signed-in branch would be a
-        // conditional composable call.
-        val authUser by AppContainer.authRepository.currentUser.collectAsState()
-        var signOutArmed by remember { mutableStateOf(false) }
-        var signOutBusy by remember { mutableStateOf(false) }
-        // LOW: rememberSaveable, not remember — a rotation landing
-        // after auth.signOut() but before the Room unlink result would
-        // otherwise write the error into a detached state object and
-        // the fresh composition would show the signed-out branch with
-        // no error (local profile still linked). Int? is Bundle-safe.
-        var signOutErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            signOutArmed = false
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.login_account_title),
-            style = MaterialTheme.typography.labelLarge
-        )
-        Spacer(Modifier.height(8.dp))
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                // m2: gated on the live authUser flow, not on a
-                // remember-initialised uid snapshot.
-                if (authUser != null) {
-                    // authMethod is a stored String: compare the raw
-                    // value, not the AuthMethod enum (NONE, GOOGLE,
-                    // PHONE, EMAIL). An unrecognised value shows the
-                    // generic line.
-                    val methodLabel = when (profile?.authMethod) {
-                        "GOOGLE" -> stringResource(R.string.login_method_google)
-                        "PHONE" -> stringResource(R.string.login_method_phone)
-                        "EMAIL" -> stringResource(R.string.login_method_email)
-                        else -> null
-                    }
-                    Text(
-                        text = if (methodLabel != null) {
-                            stringResource(R.string.login_signed_in_via_fmt, methodLabel)
-                        } else {
-                            stringResource(R.string.login_signed_in)
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // The email/phone comes from the live Firebase user;
-                    // the stored authId is only the fallback — linkProfile
-                    // writes authId = UID at sign-in, so it is usually
-                    // the UID; a blank id must simply hide the line,
-                    // never render as an empty row.
-                    val accountId = authUser?.email?.takeIf { it.isNotBlank() }
-                        ?: authUser?.phoneNumber?.takeIf { it.isNotBlank() }
-                        ?: profile?.authId.orEmpty()
-                    if (accountId.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = accountId,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = {
-                            if (signOutBusy) return@OutlinedButton
-                            if (!signOutArmed) {
-                                signOutArmed = true
-                                return@OutlinedButton
-                            }
-                            signOutArmed = false
-                            signOutErrorRes = null
-                            signOutBusy = true
-                            scope.launch {
-                                try {
-                                    // m4: 30 s timeout like LoginScreen —
-                                    // a hung unlink must end in a visible
-                                    // error, not a forever spinner. m3:
-                                    // signOut() returns false when the
-                                    // local unlink write failed; only a
-                                    // true result means signed out (the
-                                    // branch itself follows the live
-                                    // authUser flow, so no local uid flag
-                                    // is cleared here).
-                                    val unlinked = withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
-                                        AppContainer.authRepository.signOut()
-                                    }
-                                    when (unlinked) {
-                                        true -> { /* authUser flow flips the branch */ }
-                                        false -> signOutErrorRes =
-                                            R.string.login_error_sign_out
-                                        null -> signOutErrorRes =
-                                            R.string.login_error_timeout
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    signOutErrorRes = R.string.login_error_sign_out
-                                } finally {
-                                    signOutBusy = false
-                                }
-                            }
-                        },
-                        enabled = !signOutBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (signOutBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .padding(end = 8.dp)
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                if (signOutArmed) R.string.login_sign_out_tap_again
-                                else R.string.login_sign_out
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    Text(
-                        text = stringResource(R.string.login_sign_in_needed_note),
-                        style = MaterialTheme.typography.bodyMedium,
+                        stringResource(R.string.prof_hc_samsung_hint),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            // A stale sign-out error must not survive a
-                            // fresh sign-in: the error renders below the
-                            // card now, outside the authUser branch.
-                            signOutErrorRes = null
-                            navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.login_sign_in),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-        // MINOR-1: the sign-out error renders OUTSIDE the authUser
-        // branch (same pattern as disconnectStatus below): signOut()
-        // signs out of Firebase first and only then runs the Room
-        // unlink, so by the time the unlink result sets this value the
-        // signed-in branch has already un-composed — rendered inside
-        // it, the error was never seen.
-        signOutErrorRes?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(it),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        // D13/D14: ONE merged Health Connect option — Samsung Health
-        // and Health Connect are not two options (picking one must not
-        // cancel the other; it is the same thing). The section is
-        // labelled "Samsung Health (Health Connect)" with a clarifying
-        // sub-line, and holds the Connect flow, the sync status, and
-        // the "Open Samsung Health" helper (which only opens the app so
-        // the user can enable step sharing in Settings → Health
-        // Connect — Samsung Health has no direct link API, D11).
-        // The ONLY "Connected" shown anywhere is the Health Connect
-        // link state + last sync below: the old per-card Samsung
-        // "Connected" badge was unverifiable and is gone.
-        // D12: the label gets its own full-width line — it never shares
-        // a row with the Connect button again (that squeeze broke it
-        // word-by-word, D12). Buttons sit in a FlowRow and wrap instead
-        // of squeezing each other; every button label is one line,
-        // no-wrap, Ellipsis.
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.prof_health_app),
-            style = MaterialTheme.typography.labelLarge
-        )
-        Spacer(Modifier.height(8.dp))
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(
-                    stringResource(R.string.prof_hc_merged_label),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.prof_hc_merged_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.prof_hc_samsung_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                if (profile?.healthConnected == true) {
-                    val lastSync = profile?.healthLastSync ?: 0L
-                    Text(
-                        stringResource(
-                            R.string.prof_connected_fmt,
-                            if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !syncBusy, onClick = { syncNow() }) {
-                            Text(
-                                if (syncBusy) stringResource(R.string.prof_syncing)
-                                else stringResource(R.string.prof_sync_now),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(onClick = { showDisconnectConfirm = true }) {
-                            Text(
-                                stringResource(R.string.prof_disconnect),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(onClick = { openSamsungHealth() }) {
-                            Text(
-                                stringResource(R.string.prof_samsung_open),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !syncBusy, onClick = { connectApp() }) {
-                            Text(
-                                stringResource(R.string.prof_connect_short),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(onClick = { openSamsungHealth() }) {
-                            Text(
-                                stringResource(R.string.prof_samsung_open),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        // Disconnect feedback lives OUTSIDE the healthConnected block:
-        // inside it, the text un-composed the moment disconnect succeeded
-        // (healthConnected became false) and the user saw nothing.
-        disconnectStatus?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (it == "done") stringResource(R.string.prof_disconnected)
-                else stringResource(R.string.dt2_prof_save_error),
-                color = if (it == "done") MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.error
-            )
-        }
-        // No "Connected before / Last sync: <old date>" branch: disconnect
-        // fully clears the link (H12), so a stale last-sync date can never
-        // be shown here.
-        syncStatus?.let { status ->
-            val isError = status == "failed" || status == "denied" ||
-                status == "hc_not_installed" || status == "hc_unavailable" ||
-                status == "hc_update_required" || status == "hc_unsupported" ||
-                status == "hc_unreachable"
-            // Unknown / empty status renders nothing at all (no Spacer,
-            // no empty Text): the old else -> "" still emitted both.
-            // The retry blocks below only match known statuses, so they
-            // are unaffected.
-            val syncText = when {
-                    status.startsWith("added:") -> {
-                        // R15 sweep: plurals — the added-steps count
-                        // governs.
-                        val addedSteps =
-                            status.removePrefix("added:").toLongOrNull() ?: 0L
-                        pluralStringResource(
-                            R.plurals.prof_synced_fmt,
-                            addedSteps.toInt(),
-                            formatNum(addedSteps, arabic)
-                        )
-                    }
-                    status == "none" -> stringResource(R.string.prof_sync_no_new)
-                    status == "failed" -> stringResource(R.string.prof_sync_failed)
-                    status == "denied" -> stringResource(R.string.prof_hc_denied)
-                    // D4 (round 51): same legacy alias as Onboarding —
-                    // "hc_unavailable" is only ever a pre-round-51 saved
-                    // value now; it renders as not-installed + Install.
-                    status == "hc_not_installed" || status == "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
-                    status == "hc_update_required" -> stringResource(R.string.prof_hc_update_required)
-                    status == "hc_unsupported" -> stringResource(R.string.prof_hc_unsupported)
-                    status == "hc_unreachable" -> stringResource(R.string.prof_hc_unreachable)
-                    status == "no_linked_app" -> stringResource(R.string.prof_no_linked_app)
-                    else -> null
-                }
-            if (syncText != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    syncText,
-                    color = if (isError) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface
-                )
-            }
-            if (status == "hc_not_installed" || status == "hc_unavailable" ||
-                status == "hc_update_required"
-            ) {
-                Spacer(Modifier.height(8.dp))
-                // R50: FlowRow, not Row — same borderline shape as the
-                // Onboarding Install/Retry pair.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // D4 (round 51): the button is derived from the
-                    // status itself, never from a stored hcCanInstall
-                    // flag (removed — D4-4): not-installed always offers
-                    // Install, an outdated provider always offers Update,
-                    // so no stale flag can ever hide the button.
-                    Button(
-                        // D11: leaving Mashy for the Play Store — the
-                        // return re-sync re-probes and reports the link
-                        // result.
-                        onClick = {
-                            // The flag is set only if the Play Store (or
-                            // fallback browser) actually opened — a failed
-                            // launch must not arm the ON_RESUME re-sync.
-                            leftForExternalApp =
-                                HealthConnectManager.openHealthConnectInPlayStore(context)
-                        }
-                    ) {
+                    if (profile?.healthConnected == true) {
+                        val lastSync = profile?.healthLastSync ?: 0L
                         Text(
                             stringResource(
-                                if (status == "hc_update_required") R.string.prof_hc_update
-                                else R.string.prof_hc_install
+                                R.string.prof_connected_fmt,
+                                if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
                             ),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                modifier = Modifier.height(56.dp),
+                                enabled = !syncBusy, onClick = { syncNow() }) {
+                                Text(
+                                    if (syncBusy) stringResource(R.string.prof_syncing)
+                                    else stringResource(R.string.prof_sync_now),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(onClick = { showDisconnectConfirm = true }) {
+                                Text(
+                                    stringResource(R.string.prof_disconnect),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(onClick = { openSamsungHealth() }) {
+                                Text(
+                                    stringResource(R.string.prof_samsung_open),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                modifier = Modifier.height(56.dp),
+                                enabled = !syncBusy, onClick = { connectApp() }) {
+                                Text(
+                                    stringResource(R.string.prof_connect_short),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(onClick = { openSamsungHealth() }) {
+                                Text(
+                                    stringResource(R.string.prof_samsung_open),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
+            }
+            // Disconnect feedback lives OUTSIDE the healthConnected block:
+            // inside it, the text un-composed the moment disconnect succeeded
+            // (healthConnected became false) and the user saw nothing.
+            disconnectStatus?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (it == "done") stringResource(R.string.prof_disconnected)
+                    else stringResource(R.string.dt2_prof_save_error),
+                    color = if (it == "done") MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // No "Connected before / Last sync: <old date>" branch: disconnect
+            // fully clears the link (H12), so a stale last-sync date can never
+            // be shown here.
+            syncStatus?.let { status ->
+                val isError = status == "failed" || status == "denied" ||
+                    status == "hc_not_installed" || status == "hc_unavailable" ||
+                    status == "hc_update_required" || status == "hc_unsupported" ||
+                    status == "hc_unreachable"
+                // Unknown / empty status renders nothing at all (no Spacer,
+                // no empty Text): the old else -> "" still emitted both.
+                // The retry blocks below only match known statuses, so they
+                // are unaffected.
+                val syncText = when {
+                        status.startsWith("added:") -> {
+                            // R15 sweep: plurals — the added-steps count
+                            // governs.
+                            val addedSteps =
+                                status.removePrefix("added:").toLongOrNull() ?: 0L
+                            pluralStringResource(
+                                R.plurals.prof_synced_fmt,
+                                addedSteps.toInt(),
+                                formatNum(addedSteps, arabic)
+                            )
+                        }
+                        status == "none" -> stringResource(R.string.prof_sync_no_new)
+                        status == "failed" -> stringResource(R.string.prof_sync_failed)
+                        status == "denied" -> stringResource(R.string.prof_hc_denied)
+                        // D4 (round 51): same legacy alias as Onboarding —
+                        // "hc_unavailable" is only ever a pre-round-51 saved
+                        // value now; it renders as not-installed + Install.
+                        status == "hc_not_installed" || status == "hc_unavailable" -> stringResource(R.string.prof_hc_unavailable)
+                        status == "hc_update_required" -> stringResource(R.string.prof_hc_update_required)
+                        status == "hc_unsupported" -> stringResource(R.string.prof_hc_unsupported)
+                        status == "hc_unreachable" -> stringResource(R.string.prof_hc_unreachable)
+                        status == "no_linked_app" -> stringResource(R.string.prof_no_linked_app)
+                        else -> null
+                    }
+                if (syncText != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        syncText,
+                        color = if (isError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (status == "hc_not_installed" || status == "hc_unavailable" ||
+                    status == "hc_update_required"
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    // R50: FlowRow, not Row — same borderline shape as the
+                    // Onboarding Install/Retry pair.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // D4 (round 51): the button is derived from the
+                        // status itself, never from a stored hcCanInstall
+                        // flag (removed — D4-4): not-installed always offers
+                        // Install, an outdated provider always offers Update,
+                        // so no stale flag can ever hide the button.
+                        Button(
+                            // D11: leaving Mashy for the Play Store — the
+                            // return re-sync re-probes and reports the link
+                            // result.
+                            // D-L7 (round 4): 56dp high like the other
+                            // primary actions.
+                            modifier = Modifier.height(56.dp),
+                            onClick = {
+                                // The flag is set only if the Play Store (or
+                                // fallback browser) actually opened — a failed
+                                // launch must not arm the ON_RESUME re-sync.
+                                leftForExternalApp =
+                                    HealthConnectManager.openHealthConnectInPlayStore(context)
+                            }
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (status == "hc_update_required") R.string.prof_hc_update
+                                    else R.string.prof_hc_install
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            enabled = lastAttemptKey != null && !syncBusy,
+                            onClick = { connectApp() }
+                        ) {
+                            Text(
+                                stringResource(R.string.common_retry),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else if (status == "denied" || status == "failed" || status == "hc_unreachable") {
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(
+                        // D-L7 (round 4): 56dp high like the other primary
+                        // actions — this Retry is the SOLE action of its
+                        // denied/failed/unreachable state, not a side-by-side
+                        // pair member like the Install/Retry one above.
+                        modifier = Modifier.height(56.dp),
                         enabled = lastAttemptKey != null && !syncBusy,
                         onClick = { connectApp() }
                     ) {
+                        // D12: one line, no wrap, Ellipsis — like the
+                        // Install/Retry pair above.
                         Text(
                             stringResource(R.string.common_retry),
                             maxLines = 1,
@@ -2422,519 +1958,1572 @@ fun ProfileScreen(navController: NavController) {
                         )
                     }
                 }
-            } else if (status == "denied" || status == "failed" || status == "hc_unreachable") {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    enabled = lastAttemptKey != null && !syncBusy,
-                    onClick = { connectApp() }
-                ) {
-                    // D12: one line, no wrap, Ellipsis — like the
-                    // Install/Retry pair above.
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.prof_sync_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // ---- trusted contacts ---------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_contacts),
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (contacts.isEmpty()) {
-            Text(stringResource(R.string.prof_no_contacts))
-        }
-        for (contact in contacts) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    // D12: name/phone share the row with the Delete
-                    // button — one line each, no wrap, Ellipsis, so a
-                    // long name can never squeeze into a narrow column.
-                    Text(
-                        contact.name,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        contact.phone,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                OutlinedButton(onClick = { deleteContact = contact }) {
-                    Text(stringResource(R.string.common_delete))
-                }
-            }
-        }
-        if (contactDeleteError) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(R.string.dt2_prof_delete_error),
-                color = MaterialTheme.colorScheme.error
+                stringResource(R.string.prof_sync_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = contactName,
-            onValueChange = { contactName = it; contactStatus = null },
-            label = { Text(stringResource(R.string.prof_contact_name)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = contactPhone,
-            onValueChange = { contactPhone = it; contactStatus = null },
-            label = { Text(stringResource(R.string.prof_contact_phone)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            enabled = !contactBusy,
-            onClick = {
-                // Synchronous guard: the enabled flag alone does not stop
-                // a second tap landing before recomposition.
-                if (contactBusy) return@Button
-                contactBusy = true
-                scope.launch {
-                    try {
-                        val result = features.addContact(contactName, contactPhone)
-                        if (result.isSuccess) {
-                            contactName = ""
-                            contactPhone = ""
-                            contactStatus = "added"
-                        } else {
-                            contactStatus = "error"
+
+        item(key = "history") {
+            // ---- walk history -------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_history))
+            historyStatus?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(it),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (historyLoadError) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_his_load_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            if (history.isEmpty() && !historyLoading) {
+                Text(
+                    stringResource(R.string.prof_no_walks),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            for (walk in history) {
+                HistoryRow(
+                    walk = walk,
+                    arabic = arabic,
+                    weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+                    deleteEnabled = !deleteWalkBusy,
+                    onDelete = { deleteWalk = walk }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (historyHasMore) {
+                OutlinedButton(
+                    enabled = !historyLoading,
+                    onClick = { loadHistory(reset = false) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    // D12: one line, no wrap, Ellipsis.
+                    Text(
+                        stringResource(R.string.common_load_more),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            // Full History and Report screens exist but had no entry point
+            // anywhere in the app — these buttons open them.
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { navController.navigate(Routes.HISTORY) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    // D12: each label shares a half-width button — one
+                    // line, no wrap, Ellipsis.
+                    Text(
+                        stringResource(R.string.prof_view_history),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = { navController.navigate(Routes.report("week")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        stringResource(R.string.prof_view_reports),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        item(key = "settings") {
+            // ---- settings -------------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_settings))
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it; nameCityError = null; nameCityStatus = null },
+                label = { Text(stringResource(R.string.ob_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = cityText,
+                onValueChange = { cityText = it; nameCityError = null; nameCityStatus = null },
+                label = { Text(stringResource(R.string.ob_city_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                // D-L7 (round 4): 56dp high like the other primary actions.
+                modifier = Modifier.height(56.dp),
+                onClick = {
+                    // This Save reports only about name/city (nameCityStatus).
+                    // The banners are cleared INSIDE the coroutine, just
+                    // before this save's own banner is set (as the avatar /
+                    // goal / language saves do): clearing them synchronously
+                    // here let a goal/avatar/language save completing in
+                    // the window set its "Saved" first, and this save then
+                    // set its own — two "Saved" banners at once.
+                    when {
+                        nameText.isBlank() -> nameCityError = R.string.ob_name_required
+                        cityText.isBlank() -> nameCityError = R.string.ob_city_required
+                        else -> {
+                            nameCityError = null
+                            scope.launch {
+                                try {
+                                    repository.updateProfileAtomically {
+                                        it.copy(
+                                            name = nameText.trim(),
+                                            city = cityText.trim()
+                                        )
+                                    }
+                                    clearSaveStatuses()
+                                    nameCityStatus = "saved"
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    clearSaveStatuses()
+                                    nameCityStatus = "error"
+                                }
+                            }
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        contactStatus = "error"
-                    } finally {
-                        contactBusy = false
                     }
                 }
+            ) {
+                Text(
+                    stringResource(R.string.common_save),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-        ) {
-            Text(
-                if (contactBusy) stringResource(R.string.prof_adding)
-                else stringResource(R.string.prof_add)
-            )
-        }
-        if (contactStatus == "error") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.prof_contact_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        if (contactStatus == "added") {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.prof_contact_added))
-        }
-
-        // ---- notification preferences ------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_notifications),
-            style = MaterialTheme.typography.titleMedium
-        )
-        // (No "mute friend notifications" switch: the profile field exists
-        // and is backed up, but no friend/chat notification type exists
-        // anywhere, so the switch was a placebo. Removed, not wired to an
-        // invented notification type. The mute-requests switch below is
-        // real — walk-request notifications exist.)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // D12: the label shares the row with the Switch — one
-            // line, no wrap, Ellipsis instead of wrapping/breaking apart.
-            Text(
-                stringResource(R.string.prof_mute_requests),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Switch(
-                checked = profile?.muteRequestNotifications == true,
-                onCheckedChange = { checked ->
+            nameCityError?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(it),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (nameCityStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (nameCityStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            AvatarPicker(
+                avatarUri = profile?.avatarUri,
+                avatarIndex = profile?.avatarIndex ?: -1,
+                name = profile?.name ?: "",
+                onPickPhoto = { photoPickerLauncher.launch("image/*") },
+                onRemovePhoto = {
+                    // Invalidate any photo copy still in flight: the
+                    // removal must not be undone when that copy lands.
+                    avatarPickGen += 1
                     scope.launch {
                         try {
-                            repository.updateProfileAtomically { it.copy(muteRequestNotifications = checked) }
-                            notifError = false
+                            // Keep avatarIndex: removing the photo only drops
+                            // the photo; the illustrated avatar is the fallback.
+                            val previous = repository.getProfile()
+                            // The removed photo is about to become
+                            // unreferenced: delete its private file BEFORE
+                            // the save (L-28) instead of orphaning it — a
+                            // crash after the save would leave it behind.
+                            // File I/O off Main (canonicalPath + delete).
+                            withContext(Dispatchers.IO) {
+                                deletePrivateAvatarFile(context, previous.avatarUri)
+                            }
+                            repository.updateProfileAtomically { it.copy(avatarUri = null) }
+                            clearSaveStatuses()
+                            settingsStatus = "saved"
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            notifError = true
+                            clearSaveStatuses()
+                            settingsStatus = "error"
                         }
                     }
-                }
+                },
+                onPickIllustrated = { pickIllustratedAvatar(it) }
             )
-        }
-        // Step-counting notification toggle: hides JUST the persistent
-        // "counting your steps" foreground notification, never the
-        // alerts channel (reminders, walk requests, SOS, sync keep
-        // working) and never step counting itself. The flip is
-        // synchronous — setStepNotificationShown writes the preference
-        // and recreates the walk channel (IMPORTANCE_NONE when hidden,
-        // IMPORTANCE_LOW when shown), then refreshNotification re-posts
-        // the foreground notification at once, so the change applies
-        // immediately instead of waiting for the next step event.
-        // No setOngoing change: the notification stays ongoing and not
-        // swipe-dismissible — this toggle is the only off-switch.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // D12: the label shares the row with the Switch — one
-            // line, no wrap, Ellipsis instead of wrapping/breaking apart.
+            Spacer(Modifier.height(16.dp))
             Text(
-                stringResource(R.string.prof_show_step_notification),
-                modifier = Modifier.weight(1f),
+                stringResource(R.string.prof_language),
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            Switch(
-                checked = showStepNotification,
-                onCheckedChange = { checked ->
-                    showStepNotification = checked
-                    Notifications.setStepNotificationShown(context, checked)
-                    TrackingService.refreshNotification(context)
-                }
-            )
-        }
-        Text(
-            stringResource(R.string.prof_show_step_notification_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (notifError) {
-            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = language == "en",
+                    enabled = !languageSaving,
+                    onClick = {
+                        // P-4: synchronous check-and-set — enabled alone
+                        // does not stop a second tap landing before
+                        // recomposition. A failed persist needs no revert
+                        // here (unlike Onboarding): the language comes
+                        // from the profile flow, so the chip shows the
+                        // stored language — except for a legacy unknown
+                        // value, which the normalised `language` val
+                        // above displays as "en" (display only; the DB
+                        // still holds the unknown value until a chip
+                        // is tapped).
+                        if (languageSaving) return@FilterChip
+                        languageSaving = true
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically { it.copy(language = "en") }
+                                clearSaveStatuses()
+                                settingsStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                clearSaveStatuses()
+                                settingsStatus = "error"
+                            } finally {
+                                languageSaving = false
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(R.string.ob_lang_en)) }
+                )
+                FilterChip(
+                    selected = language == "ar",
+                    enabled = !languageSaving,
+                    onClick = {
+                        if (languageSaving) return@FilterChip
+                        languageSaving = true
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically { it.copy(language = "ar") }
+                                clearSaveStatuses()
+                                settingsStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                clearSaveStatuses()
+                                settingsStatus = "error"
+                            } finally {
+                                languageSaving = false
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(R.string.ob_lang_ar)) }
+                )
+            }
             Text(
-                stringResource(R.string.dt2_prof_save_error),
-                color = MaterialTheme.colorScheme.error
+                stringResource(R.string.prof_lang_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.prof_goal) + ": " +
+                    formatNum(goalState.toLong(), arabic),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Goal presets wrap like the Onboarding chips (FlowRow):
+            // five chips in one Row overflowed on narrow screens.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (preset in Constants.GOAL_PRESETS) {
+                    FilterChip(
+                        selected = goalState == preset,
+                        onClick = { saveGoal(preset) },
+                        label = { Text(formatNum(preset.toLong(), arabic)) }
+                    )
+                }
+            }
+            Slider(
+                value = goalSlider,
+                onValueChange = {
+                    goalSlider = it
+                    goalState = (it / 1000).toInt() * 1000
+                },
+                onValueChangeFinished = { saveGoal(goalState) },
+                valueRange = 3000f..20000f,
+                steps = 16,
+                modifier = Modifier.fillMaxWidth()
+            )
+            // ---- D19: goals -------------------------------------------------------
+            // The old challenge presets (weekly 56,000 / monthly 20 days)
+            // live here now as GOALS, not as challenges the user never
+            // joined. Daily is the user's own goal setting (goalState,
+            // live — change the presets/slider above and this row follows);
+            // weekly is that goal x 7; monthly goal days has NO stored
+            // setting in ProfileEntity, so 20 is the example value (the
+            // middle of the old 15/20/25 presets and the old seed value)
+            // — the note above says so, honestly. Each goal row carries
+            // the badge tied to it, reusing the badge grid's own data and
+            // rendering (Levels.badgesFor / allFixedBadges, same resId +
+            // qty plural path as the grid at the end of this screen, no new
+            // badge art): the
+            // highest badge of that kind earned so far, or the next one to
+            // unlock, shown with prof_locked. Streak badges track hitting
+            // the daily goal day after day; km badges track the weekly
+            // distance; walks badges track finishing walks across the
+            // month. D12: every label row here is shrink-to-fit
+            // (maxLines = 1, softWrap = false, Ellipsis), never wrapped
+            // into a narrow column.
+            val weeklyGoal = goalState * 7
+            val monthlyGoalDays = 20
+            // Badge name through the grid's own R16 path (plurals for
+            // streak/walks badges, plain string for the km badge).
+            val goalBadgeName: @Composable (Levels.Badge) -> String = { badge ->
+                if (badge.nameResId != 0) {
+                    if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
+                    else stringResource(badge.nameResId, badge.arg)
+                } else badge.name
+            }
+            // Highest earned badge of this kind, or the next one to unlock.
+            fun goalBadge(prefix: String): Pair<Levels.Badge, Boolean> {
+                val topEarned = earnedBadges.filter { it.id.startsWith(prefix) }.lastOrNull()
+                if (topEarned != null) return topEarned to true
+                val next = allBadges.firstOrNull { it.id.startsWith(prefix) && it.id !in earnedIds }
+                return (next ?: allBadges.first { it.id.startsWith(prefix) }) to false
+            }
+            Spacer(Modifier.height(16.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_goal_title))
+            Text(
+                text = stringResource(R.string.prof_goal_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            // Daily goal (the user's own setting) + its streak badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_daily),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.common_steps_fmt,
+                                goalState,
+                                formatNum(goalState.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (dailyBadge, dailyBadgeEarned) = goalBadge("streak-")
+                    Text(
+                        text = goalBadgeName(dailyBadge) +
+                            if (dailyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (dailyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
+            // Weekly goal (daily goal x 7) + its distance badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_weekly),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.ch_preset_weekly_fmt,
+                                weeklyGoal,
+                                formatNum(weeklyGoal.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (weeklyBadge, weeklyBadgeEarned) = goalBadge("km-")
+                    Text(
+                        text = goalBadgeName(weeklyBadge) +
+                            if (weeklyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (weeklyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
+            // Monthly goal days (example: 20) + its walks badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_monthly),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.ch_preset_monthly_fmt,
+                                monthlyGoalDays,
+                                formatNum(monthlyGoalDays.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (monthlyBadge, monthlyBadgeEarned) = goalBadge("walks-")
+                    Text(
+                        text = goalBadgeName(monthlyBadge) +
+                            if (monthlyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (monthlyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
+
+            // Shared status for the avatar / goal / language saves only —
+            // the name/city Save above reports through its own state, and
+            // the height / weight Saves live in the height-weight card
+            // above settings with their own states too.
+            if (settingsStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (settingsStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        // ---- block list ------------------------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_block_list),
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (blockedIds.isEmpty()) {
-            Text(stringResource(R.string.prof_no_blocks))
-        }
-        if (blockError) {
-            Text(
-                stringResource(R.string.dt2_prof_unblock_error),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        if (unblockNotice.isNotBlank()) {
-            Text(stringResource(R.string.prof_unblocked_fmt, unblockNotice))
-        }
-        for (walkerId in blockedIds) {
-            val walker = walkers.firstOrNull { it.id == walkerId }
-            // A blocked walker with no walker row must never leak its
-            // raw internal id into the UI (A4-25): generic label instead.
-            val blockedName = walker?.name
-                ?: stringResource(R.string.prof_blocked_walker_unknown)
+        item(key = "step_source") {
+            // ---- step source ------------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_step_source))
+            Spacer(Modifier.height(8.dp))
+            // Today's per-source breakdown: live walks, background sensor steps,
+            // Health Connect imports and manual entries are separate buckets (H11).
+            todayRow?.let { row ->
+                if (row.steps > 0) {
+                    // D12: one line, no wrap, Ellipsis (round 3, L-5).
+                    Text(
+                        stringResource(R.string.prof_breakdown_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(
+                            R.string.prof_breakdown_fmt,
+                            formatNum(row.liveWalkSteps, arabic),
+                            formatNum(row.backgroundSteps, arabic),
+                            formatNum(row.healthSteps, arabic),
+                            formatNum(row.manualSteps, arabic)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            // D17: Built-in is ALWAYS ON and can never be turned off — it
+            // is the foundation, not a choice, so it is shown as a
+            // non-toggleable row, never a chip/radio/toggle. Health Connect
+            // (merged section below) and Manual (fallback below) add steps
+            // ON TOP of it; they never replace it or switch it off.
+            // D12: the label shares its row with the "Always on" badge, so
+            // both shrink to one line (maxLines=1, softWrap=false,
+            // Ellipsis) instead of wrapping/breaking apart.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // D12: the name shares the row with the Unblock
-                // button — one line, no wrap, Ellipsis.
                 Text(
-                    blockedName,
+                    stringResource(R.string.prof_source_builtin),
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
-                OutlinedButton(
-                    onClick = {
+                Text(
+                    stringResource(R.string.prof_source_always_on),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                stringResource(R.string.prof_source_builtin_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            // Manual entry (H1/D16): date + steps, wired to addManualSteps().
+            // Always shown — it is the fallback for when the built-in
+            // sensor does not count steps, not a source that replaces
+            // Built-in (D17: Built-in stays on; Manual adds on top).
+            // Defect 8: the manual-entry sub-title is bold, one line (D12).
+            Text(
+                stringResource(R.string.prof_manual_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(R.string.prof_source_manual_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = manualDate,
+                onValueChange = {
+                    // A4-1: same door filter as the steps field below —
+                    // Devanagari digits are not normalisable (see
+                    // isNormalisableDigit), so reject them — and anything
+                    // but the '-' separator — at input instead of
+                    // surfacing the generic manual error at parse.
+                    manualDate = it.filter { c -> isNormalisableDigit(c) || c == '-' }
+                    manualStatus = null
+                },
+                label = { Text(stringResource(R.string.prof_manual_date)) },
+                placeholder = { Text(stringResource(R.string.prof_manual_date_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    showDatePicker(context, normaliseDigits(manualDate.trim())) {
+                        manualDate = it
+                        manualStatus = null
+                    }
+                }
+            ) {
+                Text(
+                    stringResource(R.string.prof_manual_pick_date),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = manualStepsText,
+                onValueChange = {
+                    manualStepsText = it.filter { c -> isNormalisableDigit(c) }
+                    manualStatus = null
+                },
+                label = { Text(stringResource(R.string.prof_manual_steps)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                // D-L7 (round 4): 56dp high like the other primary actions.
+                modifier = Modifier.height(56.dp),
+                enabled = !manualBusy,
+                onClick = {
+                    // Synchronous guard: the enabled flag alone does not
+                    // stop a second tap landing before recomposition.
+                    if (manualBusy) return@Button
+                    val steps = normaliseDigits(manualStepsText).toIntOrNull()
+                    // LOW-3 (round 24): strict parse — Dates.parse is
+                    // SMART and silently resolves "2026-02-30" to
+                    // 2026-02-28, crediting the steps to a different
+                    // date than typed. parseStrictIsoDate returns null
+                    // for an impossible date, so the existing check
+                    // below reports manualStatus = "error".
+                    // Arabic-Indic digits in the date field normalise
+                    // just like steps/weight (previously only those did).
+                    val parsed = parseStrictIsoDate(normaliseDigits(manualDate.trim()))
+                    // 0 steps is not a successful entry: it used to report
+                    // "added" while adding nothing.
+                    if (steps == null || steps <= 0 || parsed == null ||
+                        parsed.isAfter(Dates.todayLocalDate())
+                    ) {
+                        manualStatus = "error"
+                    } else {
+                        manualBusy = true
                         scope.launch {
                             try {
-                                features.unblockWalker(walkerId)
-                                blockedIds = blockedIds - walkerId
-                                blockError = false
-                                unblockNotice = blockedName
+                                repository.addManualSteps(Dates.format(parsed), steps)
+                                manualStatus = "added:$steps:${Dates.format(parsed)}"
+                                manualStepsText = ""
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                manualStatus = "error"
+                            } finally {
+                                manualBusy = false
+                            }
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    stringResource(R.string.prof_manual_add),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            manualStatus?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when {
+                        it.startsWith("added:") -> {
+                            val parts = it.removePrefix("added:").split(":")
+                            // R15 sweep: plurals — the added-steps
+                            // count governs.
+                            val addedSteps =
+                                parts.getOrNull(0)?.toIntOrNull() ?: 0
+                            pluralStringResource(
+                                R.plurals.prof_manual_added_fmt,
+                                addedSteps,
+                                formatNum(addedSteps, arabic),
+                                formatDisplayDate(parts.getOrNull(1) ?: "", arabic)
+                            )
+                        }
+                        else -> stringResource(R.string.prof_manual_error)
+                    },
+                    color = if (it == "error") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        item(key = "account") {
+            // ---- account (Firebase login) -------------------------------------------
+            // Signed-in state comes from the LIVE Firebase user flow
+            // (AuthRepository.currentUser, kept in sync by an
+            // AuthStateListener) — never from a stored flag and never from
+            // a remember-initialised currentUid() snapshot, which only
+            // re-reads on ON_RESUME and goes stale when the session
+            // changes elsewhere (m2). The method shown here is the local
+            // profile's stored authMethod (written by AuthRepository at
+            // sign-in); the id line is the live Firebase user's
+            // email/phone, with the stored authId only as a fallback. An
+            // unknown or blank method string falls back to the generic
+            // signed-in line rather than inventing a method name. Sign-out
+            // is two-tap and goes through AuthRepository.signOut(), which
+            // also clears the local firebaseUid — this screen never clears
+            // it itself.
+            // Live Firebase user (email / phone for the account line below,
+            // and the signed-in gate). Declared here, unconditionally: a
+            // collectAsState inside the signed-in branch would be a
+            // conditional composable call.
+            val authUser by AppContainer.authRepository.currentUser.collectAsState()
+            var signOutArmed by remember { mutableStateOf(false) }
+            var signOutBusy by remember { mutableStateOf(false) }
+            // LOW: rememberSaveable, not remember — a rotation landing
+            // after auth.signOut() but before the Room unlink result would
+            // otherwise write the error into a detached state object and
+            // the fresh composition would show the signed-out branch with
+            // no error (local profile still linked). Int? is Bundle-safe.
+            var signOutErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                signOutArmed = false
+            }
+            // Defect 6: 24 dp, like every other section lead on this screen.
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.login_account_title))
+            Spacer(Modifier.height(8.dp))
+            // Defect 8: 24dp soft card.
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    // m2: gated on the live authUser flow, not on a
+                    // remember-initialised uid snapshot.
+                    if (authUser != null) {
+                        // authMethod is a stored String: compare the raw
+                        // value, not the AuthMethod enum (NONE, GOOGLE,
+                        // PHONE, EMAIL). An unrecognised value shows the
+                        // generic line.
+                        val methodLabel = when (profile?.authMethod) {
+                            "GOOGLE" -> stringResource(R.string.login_method_google)
+                            "PHONE" -> stringResource(R.string.login_method_phone)
+                            "EMAIL" -> stringResource(R.string.login_method_email)
+                            else -> null
+                        }
+                        Text(
+                            text = if (methodLabel != null) {
+                                stringResource(R.string.login_signed_in_via_fmt, methodLabel)
+                            } else {
+                                stringResource(R.string.login_signed_in)
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        // The email/phone comes from the live Firebase user;
+                        // the stored authId is only the fallback — linkProfile
+                        // writes authId = UID at sign-in, so it is usually
+                        // the UID; a blank id must simply hide the line,
+                        // never render as an empty row.
+                        val accountId = authUser?.email?.takeIf { it.isNotBlank() }
+                            ?: authUser?.phoneNumber?.takeIf { it.isNotBlank() }
+                            ?: profile?.authId.orEmpty()
+                        if (accountId.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = accountId,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                if (signOutBusy) return@OutlinedButton
+                                if (!signOutArmed) {
+                                    signOutArmed = true
+                                    return@OutlinedButton
+                                }
+                                signOutArmed = false
+                                signOutErrorRes = null
+                                signOutBusy = true
+                                scope.launch {
+                                    try {
+                                        // m4: 30 s timeout like LoginScreen —
+                                        // a hung unlink must end in a visible
+                                        // error, not a forever spinner. m3:
+                                        // signOut() returns false when the
+                                        // local unlink write failed; only a
+                                        // true result means signed out (the
+                                        // branch itself follows the live
+                                        // authUser flow, so no local uid flag
+                                        // is cleared here).
+                                        val unlinked = withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
+                                            AppContainer.authRepository.signOut()
+                                        }
+                                        when (unlinked) {
+                                            true -> { /* authUser flow flips the branch */ }
+                                            false -> signOutErrorRes =
+                                                R.string.login_error_sign_out
+                                            null -> signOutErrorRes =
+                                                R.string.login_error_timeout
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        signOutErrorRes = R.string.login_error_sign_out
+                                    } finally {
+                                        signOutBusy = false
+                                    }
+                                }
+                            },
+                            enabled = !signOutBusy,
+                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                        ) {
+                            if (signOutBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .padding(end = 8.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (signOutArmed) R.string.login_sign_out_tap_again
+                                    else R.string.login_sign_out
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.login_sign_in_needed_note),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                // A stale sign-out error must not survive a
+                                // fresh sign-in: the error renders below the
+                                // card now, outside the authUser branch.
+                                signOutErrorRes = null
+                                navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN))
+                            },
+                            // D-L7 (round 4): 56dp high like the other
+                            // primary actions.
+                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.login_sign_in),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+            }
+            // MINOR-1: the sign-out error renders OUTSIDE the authUser
+            // branch (same pattern as disconnectStatus below): signOut()
+            // signs out of Firebase first and only then runs the Room
+            // unlink, so by the time the unlink result sets this value the
+            // signed-in branch has already un-composed — rendered inside
+            // it, the error was never seen.
+            signOutErrorRes?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(it),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        item(key = "contacts") {
+            // ---- trusted contacts ---------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_contacts))
+            if (contacts.isEmpty()) {
+                Text(
+                    stringResource(R.string.prof_no_contacts),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            for (contact in contacts) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        // D12: name/phone share the row with the Delete
+                        // button — one line each, no wrap, Ellipsis, so a
+                        // long name can never squeeze into a narrow column.
+                        Text(
+                            contact.name,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            contact.phone,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(onClick = { deleteContact = contact }) {
+                        Text(
+                            stringResource(R.string.common_delete),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            if (contactDeleteError) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_delete_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = contactName,
+                onValueChange = { contactName = it; contactStatus = null },
+                label = { Text(stringResource(R.string.prof_contact_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = contactPhone,
+                onValueChange = { contactPhone = it; contactStatus = null },
+                label = { Text(stringResource(R.string.prof_contact_phone)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                // D-L7 (round 4): 56dp high like the other primary actions.
+                modifier = Modifier.height(56.dp),
+                enabled = !contactBusy,
+                onClick = {
+                    // Synchronous guard: the enabled flag alone does not stop
+                    // a second tap landing before recomposition.
+                    if (contactBusy) return@Button
+                    contactBusy = true
+                    scope.launch {
+                        try {
+                            val result = features.addContact(contactName, contactPhone)
+                            if (result.isSuccess) {
+                                contactName = ""
+                                contactPhone = ""
+                                contactStatus = "added"
+                            } else {
+                                contactStatus = "error"
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            contactStatus = "error"
+                        } finally {
+                            contactBusy = false
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    if (contactBusy) stringResource(R.string.prof_adding)
+                    else stringResource(R.string.prof_add),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (contactStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_contact_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (contactStatus == "added") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_contact_added),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        item(key = "notifications") {
+            // ---- notification preferences ------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_notifications))
+            // (No "mute friend notifications" switch: the profile field exists
+            // and is backed up, but no friend/chat notification type exists
+            // anywhere, so the switch was a placebo. Removed, not wired to an
+            // invented notification type. The mute-requests switch below is
+            // real — walk-request notifications exist.)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // D12: the label shares the row with the Switch — one
+                // line, no wrap, Ellipsis instead of wrapping/breaking apart.
+                Text(
+                    stringResource(R.string.prof_mute_requests),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Switch(
+                    checked = profile?.muteRequestNotifications == true,
+                    onCheckedChange = { checked ->
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically { it.copy(muteRequestNotifications = checked) }
+                                notifError = false
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                blockError = true
+                                notifError = true
+                            }
+                        }
+                    }
+                )
+            }
+            // Step-counting notification toggle: hides JUST the persistent
+            // "counting your steps" foreground notification, never the
+            // alerts channel (reminders, walk requests, SOS, sync keep
+            // working) and never step counting itself. The flip is
+            // synchronous — setStepNotificationShown writes the preference
+            // and recreates the walk channel (IMPORTANCE_NONE when hidden,
+            // IMPORTANCE_LOW when shown), then refreshNotification re-posts
+            // the foreground notification at once, so the change applies
+            // immediately instead of waiting for the next step event.
+            // No setOngoing change: the notification stays ongoing and not
+            // swipe-dismissible — this toggle is the only off-switch.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // D12: the label shares the row with the Switch — one
+                // line, no wrap, Ellipsis instead of wrapping/breaking apart.
+                Text(
+                    stringResource(R.string.prof_show_step_notification),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Switch(
+                    checked = showStepNotification,
+                    onCheckedChange = { checked ->
+                        showStepNotification = checked
+                        Notifications.setStepNotificationShown(context, checked)
+                        TrackingService.refreshNotification(context)
+                    }
+                )
+            }
+            Text(
+                stringResource(R.string.prof_show_step_notification_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (notifError) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        item(key = "block_list") {
+            // ---- block list ------------------------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_block_list))
+            if (blockedIds.isEmpty()) {
+                Text(
+                    stringResource(R.string.prof_no_blocks),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (blockError) {
+                Text(
+                    stringResource(R.string.dt2_prof_unblock_error),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (unblockNotice.isNotBlank()) {
+                Text(
+                    stringResource(R.string.prof_unblocked_fmt, unblockNotice),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            for (walkerId in blockedIds) {
+                val walker = walkers.firstOrNull { it.id == walkerId }
+                // A blocked walker with no walker row must never leak its
+                // raw internal id into the UI (A4-25): generic label instead.
+                val blockedName = walker?.name
+                    ?: stringResource(R.string.prof_blocked_walker_unknown)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // D12: the name shares the row with the Unblock
+                    // button — one line, no wrap, Ellipsis.
+                    Text(
+                        blockedName,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    features.unblockWalker(walkerId)
+                                    blockedIds = blockedIds - walkerId
+                                    blockError = false
+                                    unblockNotice = blockedName
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    blockError = true
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            stringResource(R.string.prof_unblock),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "backup") {
+            // ---- backup --------------------------------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_backup))
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    // Disabled while an import, an undo or a walk delete
+                    // runs too (round 10): import/undo replace the whole
+                    // database, so an export running concurrently would
+                    // read torn data; a delete in flight changes the rows
+                    // being exported. Same guard on Export /
+                    // Import-confirm / Undo.
+                    // D-L7 (round 4): 56dp high like the other primary
+                    // actions.
+                    modifier = Modifier.height(56.dp),
+                    enabled = !backupBusy && !importBusy && !undoBusy && !deleteWalkBusy,
+                    onClick = {
+                        // Synchronous guard: the enabled flag alone does not
+                        // stop a second tap landing before recomposition —
+                        // two rapid taps used to launch two concurrent
+                        // exports and two share sheets.
+                        if (backupBusy || importBusy || undoBusy || deleteWalkBusy) return@Button
+                        backupBusy = true
+                        scope.launch {
+                            try {
+                                // JSON encode + file write off Main: the whole
+                                // export (DAO reads dispatch internally, the
+                                // encode and writeText do not) runs on IO.
+                                val file = withContext(Dispatchers.IO) {
+                                    val json = repository.exportBackupJson()
+                                    // Share a real file (EXTRA_STREAM via the
+                                    // FileProvider), not the whole JSON as intent
+                                    // text — the text form is truncated by some
+                                    // share targets and has no success feedback.
+                                    val dir = File(context.cacheDir, "backup").apply { mkdirs() }
+                                    File(dir, "mashy-backup.json")
+                                        .apply { writeText(json) }
+                                }
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file
+                                )
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        intent,
+                                        context.getString(R.string.prof_export_share_title)
+                                    )
+                                )
+                                backupStatus = "export_ready"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                backupStatus = "export_error"
+                            } finally {
+                                backupBusy = false
                             }
                         }
                     }
                 ) {
-                    Text(stringResource(R.string.prof_unblock))
+                    // D12: button labels are one line, no wrap, Ellipsis.
+                    if (backupBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .padding(end = 8.dp)
+                        )
+                        Text(
+                            stringResource(R.string.prof_exporting),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.prof_export),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                OutlinedButton(
+                    // Disabled while an import, an undo, an export or a
+                    // walk delete runs (L-22): import replaces the whole
+                    // database, export reads it, and a delete in flight
+                    // changes the rows being imported. Also disabled while
+                    // a picked file is still being read.
+                    // D-L7 (round 4): 56dp high like the other primary
+                    // actions.
+                    modifier = Modifier.height(56.dp),
+                    enabled = !importBusy && !undoBusy && !importReading && !backupBusy && !deleteWalkBusy,
+                    onClick = { importLauncher.launch("application/json") }
+                ) {
+                    // While a picked backup file is still being read the
+                    // button is disabled but must still show busy feedback
+                    // (spinner + importing label), like the importBusy state
+                    // — not a plain "Import" that looks like a dead tap.
+                    // D12: button labels are one line, no wrap, Ellipsis.
+                    if (importBusy || importReading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .padding(end = 8.dp)
+                        )
+                        Text(
+                            stringResource(R.string.prof_importing),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.prof_import),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
-        }
-
-        // ---- backup --------------------------------------------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_backup),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                // Disabled while an import, an undo or a walk delete
-                // runs too (round 10): import/undo replace the whole
-                // database, so an export running concurrently would
-                // read torn data; a delete in flight changes the rows
-                // being exported. Same guard on Export /
-                // Import-confirm / Undo.
-                enabled = !backupBusy && !importBusy && !undoBusy && !deleteWalkBusy,
+            backupStatus?.let {
+                // Unknown / empty status renders nothing at all (no Spacer,
+                // no empty Text): the old else -> "" still emitted both.
+                val backupText = when (it) {
+                        "import_error" -> stringResource(R.string.prof_import_error)
+                        "import_failed" -> stringResource(R.string.prof_restore_failed)
+                        "import_done" -> stringResource(R.string.prof_import_done)
+                        "undo_done" -> stringResource(R.string.prof_undo_done)
+                        "undo_error" -> stringResource(R.string.prof_undo_error)
+                        "undo_failed" -> stringResource(R.string.prof_restore_failed)
+                        "export_error" -> stringResource(R.string.dt2_prof_export_error)
+                        "export_ready" -> stringResource(R.string.prof_export_ready)
+                        else -> null
+                    }
+                if (backupText != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        backupText,
+                        color = if (it == "import_error" || it == "import_failed" ||
+                            it == "undo_error" || it == "undo_failed" || it == "export_error") {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                // Same four-way guard as Export / Import-confirm:
+                // an undo launched while an import, an export or
+                // a walk delete runs would have its pre-import auto-backup
+                // capture already-replaced data, silently destroying the
+                // undo chain (or export/delete torn data). Round 29 LOW-3:
+                // also disabled after a successful undo (undoDone) until
+                // the next successful import — a second Undo would
+                // otherwise re-apply the import and still report success.
+                // D-L7 (round 4): 56dp high like the other primary actions.
+                modifier = Modifier.height(56.dp),
+                enabled = !undoBusy && !importBusy && !backupBusy && !deleteWalkBusy && !undoDone,
                 onClick = {
-                    // Synchronous guard: the enabled flag alone does not
-                    // stop a second tap landing before recomposition —
-                    // two rapid taps used to launch two concurrent
-                    // exports and two share sheets.
-                    if (backupBusy || importBusy || undoBusy || deleteWalkBusy) return@Button
-                    backupBusy = true
+                    // Synchronous guard: the enabled flag alone does not stop
+                    // a second tap landing before recomposition. It checks
+                    // all four flags (see enabled above), plus undoDone.
+                    if (undoBusy || importBusy || backupBusy || deleteWalkBusy || undoDone) return@OutlinedButton
+                    undoBusy = true
                     scope.launch {
                         try {
-                            // JSON encode + file write off Main: the whole
-                            // export (DAO reads dispatch internally, the
-                            // encode and writeText do not) runs on IO.
-                            val file = withContext(Dispatchers.IO) {
-                                val json = repository.exportBackupJson()
-                                // Share a real file (EXTRA_STREAM via the
-                                // FileProvider), not the whole JSON as intent
-                                // text — the text form is truncated by some
-                                // share targets and has no success feedback.
-                                val dir = File(context.cacheDir, "backup").apply { mkdirs() }
-                                File(dir, "mashy-backup.json")
-                                    .apply { writeText(json) }
+                            // JSON decode + auto-backup file read + DB replace
+                            // off Main: the undo runs on Dispatchers.IO.
+                            val result = withContext(Dispatchers.IO) {
+                                repository.undoLastImport()
                             }
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                file
-                            )
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/json"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            backupStatus = when {
+                                result.isSuccess -> "undo_done"
+                                // Only "no auto-backup exists" gets the
+                                // "no backup to undo to" text: a corrupt
+                                // auto-backup or a DB error mid-undo is a
+                                // failed restore, not an absent backup.
+                                result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
+                                else -> "undo_failed"
                             }
-                            context.startActivity(
-                                Intent.createChooser(
-                                    intent,
-                                    context.getString(R.string.prof_export_share_title)
-                                )
-                            )
-                            backupStatus = "export_ready"
+                            if (result.isSuccess) {
+                                // Round 29 LOW-3: a successful undo consumes
+                                // the one undo — disable until the next import.
+                                undoDone = true
+                                statsVersion += 1
+                                loadHistory(reset = true)
+                                // Seed from the restored profile directly —
+                                // do not wait on the flow emission timing.
+                                result.getOrNull()?.let { seedSettings(it) }
+                            }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (e: Exception) {
-                            backupStatus = "export_error"
+                        } catch (_: Exception) {
+                            backupStatus = "undo_failed"
                         } finally {
-                            backupBusy = false
+                            undoBusy = false
                         }
                     }
                 }
             ) {
-                // D12: button labels are one line, no wrap, Ellipsis.
-                if (backupBusy) {
+                // D12: button label is one line, no wrap, Ellipsis.
+                if (undoBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .size(18.dp)
                             .padding(end = 8.dp)
                     )
                     Text(
-                        stringResource(R.string.prof_exporting),
+                        stringResource(R.string.prof_undoing),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     Text(
-                        stringResource(R.string.prof_export),
+                        stringResource(R.string.prof_undo_import),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            OutlinedButton(
-                // Disabled while an import, an undo, an export or a
-                // walk delete runs (L-22): import replaces the whole
-                // database, export reads it, and a delete in flight
-                // changes the rows being imported. Also disabled while
-                // a picked file is still being read.
-                enabled = !importBusy && !undoBusy && !importReading && !backupBusy && !deleteWalkBusy,
-                onClick = { importLauncher.launch("application/json") }
-            ) {
-                // While a picked backup file is still being read the
-                // button is disabled but must still show busy feedback
-                // (spinner + importing label), like the importBusy state
-                // — not a plain "Import" that looks like a dead tap.
-                // D12: button labels are one line, no wrap, Ellipsis.
-                if (importBusy || importReading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .padding(end = 8.dp)
-                    )
-                    Text(
-                        stringResource(R.string.prof_importing),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.prof_import),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        backupStatus?.let {
-            // Unknown / empty status renders nothing at all (no Spacer,
-            // no empty Text): the old else -> "" still emitted both.
-            val backupText = when (it) {
-                    "import_error" -> stringResource(R.string.prof_import_error)
-                    "import_failed" -> stringResource(R.string.prof_restore_failed)
-                    "import_done" -> stringResource(R.string.prof_import_done)
-                    "undo_done" -> stringResource(R.string.prof_undo_done)
-                    "undo_error" -> stringResource(R.string.prof_undo_error)
-                    "undo_failed" -> stringResource(R.string.prof_restore_failed)
-                    "export_error" -> stringResource(R.string.dt2_prof_export_error)
-                    "export_ready" -> stringResource(R.string.prof_export_ready)
-                    else -> null
-                }
-            if (backupText != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    backupText,
-                    color = if (it == "import_error" || it == "import_failed" ||
-                        it == "undo_error" || it == "undo_failed" || it == "export_error") {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            // Same four-way guard as Export / Import-confirm:
-            // an undo launched while an import, an export or
-            // a walk delete runs would have its pre-import auto-backup
-            // capture already-replaced data, silently destroying the
-            // undo chain (or export/delete torn data). Round 29 LOW-3:
-            // also disabled after a successful undo (undoDone) until
-            // the next successful import — a second Undo would
-            // otherwise re-apply the import and still report success.
-            enabled = !undoBusy && !importBusy && !backupBusy && !deleteWalkBusy && !undoDone,
-            onClick = {
-                // Synchronous guard: the enabled flag alone does not stop
-                // a second tap landing before recomposition. It checks
-                // all four flags (see enabled above), plus undoDone.
-                if (undoBusy || importBusy || backupBusy || deleteWalkBusy || undoDone) return@OutlinedButton
-                undoBusy = true
-                scope.launch {
-                    try {
-                        // JSON decode + auto-backup file read + DB replace
-                        // off Main: the undo runs on Dispatchers.IO.
-                        val result = withContext(Dispatchers.IO) {
-                            repository.undoLastImport()
-                        }
-                        backupStatus = when {
-                            result.isSuccess -> "undo_done"
-                            // Only "no auto-backup exists" gets the
-                            // "no backup to undo to" text: a corrupt
-                            // auto-backup or a DB error mid-undo is a
-                            // failed restore, not an absent backup.
-                            result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
-                            else -> "undo_failed"
-                        }
-                        if (result.isSuccess) {
-                            // Round 29 LOW-3: a successful undo consumes
-                            // the one undo — disable until the next import.
-                            undoDone = true
-                            statsVersion += 1
-                            loadHistory(reset = true)
-                            // Seed from the restored profile directly —
-                            // do not wait on the flow emission timing.
-                            result.getOrNull()?.let { seedSettings(it) }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        backupStatus = "undo_failed"
-                    } finally {
-                        undoBusy = false
-                    }
-                }
-            }
-        ) {
-            // D12: button label is one line, no wrap, Ellipsis.
-            if (undoBusy) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .padding(end = 8.dp)
-                )
-                Text(
-                    stringResource(R.string.prof_undoing),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                Text(
-                    stringResource(R.string.prof_undo_import),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.prof_version),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(16.dp))
+        item(key = "version") {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.prof_version),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+
+        item(key = "badges") {
+            // ---- badges ------------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_badges))
+            Text(
+                // R15 sweep: plurals — the earned-badge count governs
+                // (the total is the second arg).
+                pluralStringResource(
+                    R.plurals.prof_badges_earned_fmt,
+                    earnedFixedCount,
+                    earnedFixedCount,
+                    allBadges.size
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            for (row in allBadges.chunked(3)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (badge in row) {
+                        val earned = badge.id in earnedIds
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                Text(
+                                    // R16: streak/walks badges are <plurals>
+                                    // (qty != 0 selects the form, arg is the
+                                    // locale-formatted number); the km badge
+                                    // is a plain string (qty == 0) — a
+                                    // pluralStringResource call on it would
+                                    // crash, so the two paths stay distinct.
+                                    if (badge.nameResId != 0) {
+                                        if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
+                                        else stringResource(badge.nameResId, badge.arg)
+                                    } else badge.name,
+                                    // Defect 6: the label is one line in a
+                                    // ~1/3-width card — "25,000 km walked"
+                                    // truncated to "10,000 km wal…" at
+                                    // labelMedium (12sp), so every badge
+                                    // label renders one step smaller
+                                    // (10sp) with 2 dp more text width.
+                                    // The D12 triple below stays as the
+                                    // backstop for the endless generated
+                                    // tiers (e.g. "56,250 km walked").
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                                    // LOW: a long badge name must not wrap
+                                    // onto a second line inside the ~1/3-width
+                                    // card — one line, truncated (standing
+                                    // shrink rule).
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (earned) MaterialTheme.colorScheme.onSurface
+                                    else Color.Gray
+                                )
+                                Text(
+                                    if (earned) {
+                                        // R16: see the badge-name Text above —
+                                        // plurals for streak/walks (qty != 0),
+                                        // plain string for the km badge.
+                                        if (badge.descResId != 0) {
+                                            if (badge.qty != 0) pluralStringResource(badge.descResId, badge.qty, badge.arg)
+                                            else stringResource(badge.descResId, badge.arg)
+                                        } else badge.description
+                                    } else stringResource(R.string.prof_locked),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    // LOW: same shrink rule as the name — the
+                                    // description gets at most two lines, then
+                                    // truncates instead of growing the card.
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 
     // ---- confirm sheets (only after an explicit tap) ------------------------------------------------------
@@ -3123,8 +3712,8 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
     // "2 min" in both places, not "1 min" here and "2 min" there.
     // A walk under a minute still reads at least 1 min, never "0 min".
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
+    // Defect 8: 24dp soft card.
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -3143,7 +3732,12 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
                 // second walk's delete mid-flight would otherwise leave a
                 // sheet whose Confirm button is permanently dead.
                 OutlinedButton(enabled = deleteEnabled, onClick = onDelete) {
-                    Text(stringResource(R.string.common_delete))
+                    Text(
+                        stringResource(R.string.common_delete),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Text(
@@ -3174,7 +3768,6 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-        }
     }
 }
 
@@ -3282,7 +3875,10 @@ private fun AvatarPicker(
     Column {
         Text(
             stringResource(R.string.prof_avatar_title),
-            style = MaterialTheme.typography.labelLarge
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3295,12 +3891,22 @@ private fun AvatarPicker(
             Spacer(Modifier.width(12.dp))
             Column {
                 OutlinedButton(onClick = onPickPhoto) {
-                    Text(stringResource(R.string.prof_avatar_upload))
+                    Text(
+                        stringResource(R.string.prof_avatar_upload),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (!avatarUri.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onRemovePhoto) {
-                        Text(stringResource(R.string.prof_avatar_remove_photo))
+                        Text(
+                            stringResource(R.string.prof_avatar_remove_photo),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

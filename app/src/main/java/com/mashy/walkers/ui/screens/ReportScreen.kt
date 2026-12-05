@@ -36,10 +36,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,9 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MashyFeatures
 import com.mashy.walkers.data.Streak
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
@@ -255,8 +260,10 @@ fun ReportScreen(navController: NavController, period: String = "week") {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = MashyScreenSidePadding, vertical = 16.dp)
     ) {
+        // Defect 8: bold one-line screen title (D12), like the other
+        // detail screens.
         Text(
             text = stringResource(
                 when (selectedPeriod) {
@@ -265,7 +272,11 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     else -> R.string.rep_title_week
                 }
             ),
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(12.dp))
 
@@ -289,7 +300,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                 label = { Text(stringResource(R.string.rep_period_year)) }
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(MashySectionGap))
 
         if (loading) {
             CircularProgressIndicator()
@@ -516,7 +527,10 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             // simulation's end balance (refreshed daily), so it is not
             // a period figure either and is never shown here.
             periodStreak?.let { streak ->
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(MashySectionGap))
+                // Defect 8: the streak summary lives in a card, like
+                // Google Fit's "Your daily goals" card.
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // A3-2 (R17): periodStreak is simulated with today =
                     // periodEnd, so on a past month/year the streak is
@@ -571,11 +585,16 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
         // Back is always rendered (M13): loading / error never hide it.
-        Button(onClick = { navController.popBackStack() }) {
+        // Defect 8: a full-width 56dp primary button, like Home's.
+        Button(
+            onClick = { navController.popBackStack() },
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) {
             Text(stringResource(R.string.common_back))
         }
     }
@@ -592,10 +611,15 @@ private fun TotalsBlock(
     totalWalks: Int,
     arabic: Boolean
 ) {
+    // Defect 8: totals live in a card, with the total steps as the
+    // hero number (Google Fit's big-value style).
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(R.string.rep_total_steps) + ": " +
                 formatNum(totalSteps.toLong(), arabic),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
@@ -653,6 +677,7 @@ private fun TotalsBlock(
             overflow = TextOverflow.Ellipsis
         )
     }
+    }
 }
 
 /**
@@ -698,10 +723,13 @@ private fun BarChart(values: List<Float>, labels: List<String>, arabic: Boolean)
             values.forEachIndexed { index, value ->
                 val h = plotH * (value / max)
                 val x = index * (barWidth + gap) + gap / 2f
-                drawRect(
+                // Defect 8: pill-rounded bars, like Samsung Health's
+                // weekly chart — same values, same scale.
+                drawRoundRect(
                     color = barColor,
                     topLeft = androidx.compose.ui.geometry.Offset(x, size.height - h),
-                    size = androidx.compose.ui.geometry.Size(barWidth, h)
+                    size = androidx.compose.ui.geometry.Size(barWidth, h),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                 )
             }
             // Baseline axis.

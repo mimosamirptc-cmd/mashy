@@ -213,6 +213,10 @@
     <string name="prof_height_hint">Height in cm, e.g. 175</string>
     <string name="prof_height_error">Enter a height between 100 and 250 cm, or leave it blank</string>
     <string name="prof_height_saved">Height saved</string>
+    <string name="prof_hw_title">Height &amp; weight</string>
+    <string name="prof_not_set">Not set</string>
+    <string name="prof_height_value_fmt">%1$s cm</string>
+    <string name="prof_edit_height">Edit height</string>
     <string name="prof_title">Profile</string>
     <string name="prof_level_fmt">Level %1$d · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s km of %2$s km to %3$s</string>
@@ -257,6 +261,9 @@
     <string name="prof_weight">Weight (kg)</string>
     <string name="prof_weight_hint">e.g. 70</string>
     <string name="prof_saved">Saved.</string>
+    <string name="prof_weight_value_fmt">%1$s kg</string>
+    <string name="prof_edit_weight">Edit weight</string>
+    <string name="prof_weight_saved">Weight saved</string>
     <string name="prof_step_source">Step source</string>
     <string name="prof_source_builtin">Built-in step sensor</string>
     <string name="prof_source_builtin_note">Steps counted by this phone’s sensor.</string>
@@ -527,7 +534,7 @@
     <string name="dt2_his_load_error">Could not load more walks. Try again.</string>
     <string name="dt2_ob_save_error">Could not save your profile. Try again.</string>
     <string name="dt2_prof_save_error">Could not save. Try again.</string>
-    <string name="dt2_prof_weight_error">Enter a whole number between 30 and 300 kg, or leave it empty.</string>
+    <string name="dt2_prof_weight_error">Enter a weight between 30 and 300 kg (decimals are rounded), or leave it empty.</string>
     <string name="dt2_prof_unblock_error">Could not unblock. Try again.</string>
     <string name="dt2_prof_delete_error">Could not remove it. Try again.</string>
     <string name="dt2_prof_export_error">Could not export the backup. Try again.</string>

@@ -1,9 +1,17 @@
 package com.mashy.walkers.ui.screens
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.provider.Settings
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +34,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
@@ -70,9 +80,15 @@ import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.data.WalkRequestEntity
 import com.mashy.walkers.data.WalkStatus
+import com.mashy.walkers.service.GpsTracker
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyCardShape
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
@@ -85,9 +101,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Locale
+import kotlin.coroutines.resume
 
 // T-1 (round 16): past-requests archive page size — the cap used by
 // archived.take(...) / size checks and the "N more" note in both tabs.
@@ -170,13 +188,18 @@ fun BuddyScreen(navController: NavController) {
     if (myUid == null) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Defect 8: the shared headlineMedium screen title, one
+                // line (D12).
                 Text(
                     text = stringResource(R.string.buddy_title),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -618,13 +641,18 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Defect 8: the shared headlineMedium screen title, one
+            // line (D12).
             Text(
                 text = stringResource(R.string.buddy_title),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = { refresh() }) {
@@ -633,10 +661,20 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
         }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }) {
-                Text(stringResource(R.string.buddy_tab_quick), modifier = Modifier.padding(12.dp))
+                Text(
+                    stringResource(R.string.buddy_tab_quick), modifier = Modifier.padding(12.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Tab(selected = tab == 1, onClick = { tab = 1 }) {
-                Text(stringResource(R.string.buddy_tab_scheduled), modifier = Modifier.padding(12.dp))
+                Text(
+                    stringResource(R.string.buddy_tab_scheduled), modifier = Modifier.padding(12.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (tab == 0) {
@@ -660,7 +698,11 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) }
+                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) },
+                // D7: the searching screen (route registered by the
+                // Navigation agent: Routes.walkNowSearch).
+                onWalkNowSent = { requestId -> navController.navigate(Routes.walkNowSearch(requestId)) },
+                onOpenSearch = { requestId -> navController.navigate(Routes.walkNowSearch(requestId)) }
             )
         } else {
             ScheduledTab(
@@ -712,13 +754,13 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
         if (startFailed) {
             ErrorText(
                 stringResource(R.string.dt2_buddy_start_error),
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = MashyScreenSidePadding)
             )
         }
         if (startWrongWalk) {
             ErrorText(
                 stringResource(R.string.dt2_buddy_walk_busy),
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = MashyScreenSidePadding)
             )
         }
     }
@@ -744,7 +786,13 @@ private fun QuickTab(
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
     onOpenChat: (String, Boolean, String) -> Unit,
-    onStartBuddyWalk: (String, Long?, String?) -> Unit
+    onStartBuddyWalk: (String, Long?, String?) -> Unit,
+    // D7: after a successful Walk Now send, and from a waiting
+    // request's card — both open the searching screen for a request id.
+    // The Navigation agent maps the id to the chat destination from
+    // there; this file only navigates to the search route.
+    onWalkNowSent: (String) -> Unit,
+    onOpenSearch: (String) -> Unit
 ) {
     val features = AppContainer.features
     val firestore = AppContainer.firestoreRepository
@@ -761,15 +809,24 @@ private fun QuickTab(
     var fallbackDurationMin by rememberSaveable { mutableStateOf(45) }
     var sending by rememberSaveable { mutableStateOf(false) }
     // In-flight send flag, cleared ONLY by this composition's send
-    // coroutine (its finally): the 8 s stale-clear below clears
-    // `sending` while the coroutine may still be running, so `sending`
-    // alone cannot stop a re-tap from inserting a second NOW row.
-    // Saveable, so a rotation mid-send keeps the button disabled until
-    // the stale-clear below reconciles it — the old coroutine's finally
-    // writes to the detached pre-rotation state, so a restored true is
-    // cleared by that effect (and by the backstop effect below it) after
-    // the grace period.
+    // coroutine (its finally) or — after a rotation killed that
+    // coroutine — by the stale-clear below, once it has established
+    // no coroutine is alive (see sendAlive). `sending` alone cannot
+    // stop a re-tap from inserting a second NOW row, because the
+    // stale-clear used to clear it while the coroutine was still
+    // running. Saveable, so a rotation mid-send keeps the button
+    // disabled until the stale-clear reconciles it — the old
+    // coroutine's finally writes to the detached pre-rotation state,
+    // so a restored true is cleared by that effect (and by the
+    // backstop effect below it) after the grace period.
     var sendInFlight by rememberSaveable { mutableStateOf(false) }
+    // M1: true while THIS composition's send coroutine is alive.
+    // Plain remember, deliberately NOT saveable: a rotation kills the
+    // coroutine with the composition, so the restored composition
+    // must see false. That is how the stale-clear below tells a live
+    // send (never touch its flags or judge it) from restored stale
+    // flags (no coroutine behind them — safe to reconcile).
+    var sendAlive by remember { mutableStateOf(false) }
     // Start time of the current send, for the stale-clear
     // reconciliation below: a row created at/after this time proves the
     // send landed even though its callback belonged to a dead
@@ -788,6 +845,13 @@ private fun QuickTab(
     // Saveable: an error set before a rotation must survive it — a
     // plain remember used to drop the banner on rotation.
     var sendError by rememberSaveable { mutableStateOf("") }
+    // D7 location gate state: which location dialog is open (null =
+    // none; "permission" | "gps_off" | "no_fix"), and whether a live
+    // GPS fix is being acquired for the send (visible "Getting your
+    // location…" on the Send button, and an extra in-flight guard the
+    // 8 s stale-clear below does not clear).
+    var locationDialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var acquiringLocation by rememberSaveable { mutableStateOf(false) }
     // Saveable ids (not the entities): rotation must not silently dismiss
     // an open confirm sheet. Resolved against the live lists below.
     var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -838,18 +902,46 @@ private fun QuickTab(
     // are therefore only ever stale: clear them after a grace period so
     // the button does not stay disabled forever. The callback clears
     // them first in the normal path.
-    // The clear is NOT silent: first re-read the live requests — a NOW
-    // row created since this send started proves it landed, so the
-    // flags just clear and the waiting card speaks for itself. No such
-    // row means the send never resolved in this composition, so the
-    // error is the honest state. The re-read is live
-    // (observeMyRequests().first()): the `myRequests` parameter is a
-    // snapshot captured when this effect launched. A failed or timed-out
-    // re-read counts as not landed.
+    // M1: this effect is ONLY the rotation backstop — it must never
+    // judge or clear a send whose coroutine is still alive in THIS
+    // composition. The old version fired at 8 s unconditionally: on a
+    // cold GPS start it set "failed" while the gate was still
+    // acquiring a fix (up to 15 s) and the button still said "Getting
+    // your location…", and it cleared sendInFlight mid-write, so a
+    // second tap could launch a second send (duplicate NOW row +
+    // duplicate fallback PLANNED row). `sendAlive` tells the two
+    // apart: true while this composition's coroutine runs, false
+    // after a rotation restores the flags with no coroutine behind
+    // them. The clear is NOT silent: first re-read the live
+    // requests — a NOW row created since this send started proves it
+    // landed, so the flags just clear and the waiting card speaks for
+    // itself. No such row means the send never resolved in this
+    // composition, so the error is the honest state. The re-read is
+    // live (observeMyRequests().first()): the `myRequests` parameter
+    // is a snapshot captured when this effect launched. A failed or
+    // timed-out re-read counts as not landed.
     LaunchedEffect(sending) {
         if (sending) {
             delay(8000)
             if (!sending) return@LaunchedEffect
+            // M1: the send coroutine is alive in this composition —
+            // its finally owns the flags and the real outcome. Return
+            // without judging or clearing anything.
+            if (sendAlive) return@LaunchedEffect
+            // M1: the gate may still be acquiring a fix (up to 15 s)
+            // — the send has not reached the cloud yet, so a "failed"
+            // verdict now would be a lie told while the button still
+            // says "Getting your location…". Wait for acquisition to
+            // finish before judging; bounded by the acquisition
+            // timeout + the acquiringLocation backstop below (a
+            // restored acquiringLocation is stale and that backstop
+            // clears it, so this wait is bounded there too).
+            var waitedMs = 0L
+            while (acquiringLocation && waitedMs < ACQUIRE_FIX_TIMEOUT_MS + 5000L) {
+                delay(500)
+                waitedMs += 500
+            }
+            if (!sending || sendAlive) return@LaunchedEffect
             val live = try {
                 withTimeoutOrNull(5000) { firestore.observeMyRequests(myUid).first().getOrNull() } ?: emptyList()
             } catch (e: CancellationException) {
@@ -872,10 +964,27 @@ private fun QuickTab(
     // Backstop for a restored sendInFlight whose `sending` twin was
     // already cleared before rotation (so no effect keyed on `sending`
     // will ever fire for it): clear it after the same grace period so
-    // the button does not stay disabled forever.
+    // the button does not stay disabled forever. M1: never while a
+    // send coroutine is alive — a live coroutine's finally owns it.
     LaunchedEffect(sendInFlight, sending) {
-        if (sendInFlight && !sending) { delay(8000); sendInFlight = false }
+        if (sendInFlight && !sending && !sendAlive) {
+            delay(8000)
+            if (sendInFlight && !sending && !sendAlive) sendInFlight = false
+        }
     }
+    // D7: a rotation mid-acquisition kills this tab's scope, so the
+    // restored `acquiringLocation` is stale — clear it after the
+    // acquisition timeout + grace so Send does not stay disabled.
+    LaunchedEffect(acquiringLocation) {
+        if (acquiringLocation) { delay(ACQUIRE_FIX_TIMEOUT_MS + 5000L); acquiringLocation = false }
+    }
+    // D7: location permission request for the gate dialog's "Allow
+    // location" button. A grant does not auto-send — the user taps Send
+    // again and the gate re-runs (permission is normally already
+    // granted at app launch by MainActivity).
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* result handled on the next Send tap (see above) */ }
     // Accept grace: a restored acceptingId (rotation mid-accept) clears
     // after the same period. The clear is NOT silent: re-read the open
     // requests — the request still OPEN means the accept never landed,
@@ -959,28 +1068,283 @@ private fun QuickTab(
         }
     }
 
+    // A-L5: the send, as a named lambda so the no-fix location dialog
+    // can re-run it ("Try again") instead of opening Settings, which
+    // cannot produce a fix. The Send button below and the dialog both
+    // call this — one path, no duplication. All guards live here, so a
+    // dialog re-run is exactly a Send tap (duplicate guards, gate,
+    // fallback validation).
+    val startSend: () -> Unit = {
+        // Synchronous guards, before launching: the
+        // check-and-set used to happen inside the
+        // coroutine, so two taps in the same frame
+        // both passed before either set the flag.
+        // `sending` alone is not enough: the 8 s
+        // stale-clear used to clear it while this
+        // coroutine was still running, so
+        // sendInFlight — cleared only by the
+        // coroutine's finally, or by the stale-clear
+        // after a rotation (never while alive, see
+        // sendAlive) — is the real in-flight guard. A live OPEN
+        // NOW row (or an accepted one) is the
+        // duplicate guard after a rotation, when the
+        // old coroutine is dead but its row survived:
+        // block with an honest error instead of
+        // stacking a second "Waiting…" card.
+        if (sending || sendInFlight || acquiringLocation) return@startSend
+        if (acceptedNow != null || openNow.isNotEmpty()) {
+            sendError = "already_open"
+            touchBanners()
+            return@startSend
+        }
+        // The fallback slot is validated up front:
+        // a past slot or a slot the user already
+        // holds is refused before anything is
+        // created, like the old local DUPLICATE /
+        // PAST_DATE errors.
+        if (fallbackOn && isPastSlot(fallbackDate, fallbackTime)) {
+            sendError = "past"
+            touchBanners()
+            return@startSend
+        }
+        if (fallbackOn && myRequests.any {
+                it.kind == RequestKind.PLANNED.name &&
+                    (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                    it.date == fallbackDate && it.time == fallbackTime
+            }) {
+            sendError = "duplicate"
+            touchBanners()
+            return@startSend
+        }
+        sending = true
+        sendInFlight = true
+        // M1: mark this composition's coroutine alive
+        // BEFORE it launches, so the stale-clear
+        // above can tell a live send from restored
+        // stale flags. Cleared last in the finally.
+        sendAlive = true
+        sendStartedAt = System.currentTimeMillis()
+        // A2-8: snapshot the send's picker values
+        // now, before the coroutine runs. B-3 (round
+        // 15): capture them into locals FIRST and
+        // snapshot the same locals — the launch below
+        // must send with the tapped values, not
+        // whatever the live pickers say when the
+        // coroutine starts (a picker change landing in
+        // between would send with the new values
+        // while the banners report the old snapshot).
+        val sendRangeKm = rangeKm
+        val sendFallbackOn = fallbackOn
+        val sendFallbackDate = fallbackDate
+        val sendFallbackTime = fallbackTime
+        val sendFallbackDurationMin = fallbackDurationMin
+        sentFallbackDate = sendFallbackDate
+        sentFallbackTime = sendFallbackTime
+        sendResult = ""
+        sendError = ""
+        scope.launch {
+            try {
+                val nowMs = sendStartedAt
+                // D7: location gate — no Walk Now
+                // request without a real position.
+                // The 2026-12-05 phantom was sent
+                // with location OFF and still created
+                // a waiting request with no location
+                // basis. The gate runs here, before
+                // ANY createRequest in this send — the
+                // NOW row and its fallback PLANNED row
+                // are created in the same send, so
+                // gating the send gates both. A failed
+                // gate shows the dialog and returns
+                // without creating anything.
+                when (checkWalkNowLocationGate(context)) {
+                    LocationGateResult.Ready -> Unit
+                    LocationGateResult.NoPermission -> {
+                        locationDialog = "permission"
+                        return@launch
+                    }
+                    LocationGateResult.GpsOff -> {
+                        locationDialog = "gps_off"
+                        return@launch
+                    }
+                    LocationGateResult.NeedsFix -> {
+                        // Permission + provider are
+                        // fine but no fresh fix exists
+                        // yet (e.g. GPS just turned
+                        // on): wait briefly for a live
+                        // fix instead of refusing
+                        // outright. The button shows
+                        // "Getting your location…"
+                        // while this runs.
+                        acquiringLocation = true
+                        try {
+                            if (acquireFreshFix(context) == null) {
+                                locationDialog = "no_fix"
+                                return@launch
+                            }
+                        } finally {
+                            acquiringLocation = false
+                        }
+                    }
+                }
+                // Cloud phase 1: one OPEN NOW request.
+                // There is no simulated accepter
+                // anymore — nobody accepts instantly,
+                // nobody is faked in. The request
+                // stays OPEN until a real user accepts
+                // it (live flow) or the user cancels
+                // it. No auto-expiry in phase 1: the
+                // waiting card below is the way to
+                // cancel it.
+                // createRequest returns "" (not a
+                // throw) when the write fails, so the
+                // id is always checked: a blank id is
+                // a failed send, never a success with
+                // a waiting card that will never fill.
+                val nowId = firestore.createRequest(
+                    CloudWalkRequest(
+                        id = "",
+                        creatorUid = myUid,
+                        creatorName = myName,
+                        creatorCity = myCity,
+                        kind = RequestKind.NOW.name,
+                        status = RequestStatus.OPEN.name,
+                        date = Dates.today(),
+                        time = Dates.timeOfDay(nowMs),
+                        area = myCity,
+                        durationMin = sendFallbackDurationMin,
+                        rangeKm = sendRangeKm,
+                        accepterUid = "",
+                        accepterName = "",
+                        createdAt = nowMs
+                    )
+                )
+                if (nowId.isBlank()) {
+                    sendError = "failed"
+                    return@launch
+                }
+                // The backup write can fail while the
+                // NOW write landed: the error must
+                // survive the stale-clear reset below.
+                var fallbackFailed = false
+                if (sendFallbackOn) {
+                    // The fallback cannot wait to see whether anyone
+                    // accepts: the cloud has no presence check in
+                    // phase 1, and no worker exists to
+                    // convert the NOW request later.
+                    // So the backup PLANNED request is
+                    // created up front, at the chosen
+                    // slot — the user can cancel it
+                    // from the Scheduled tab if the
+                    // Walk Now gets accepted first.
+                    // If this write fails, the NOW
+                    // request above still landed (its
+                    // waiting card shows below) — the
+                    // error only says the backup did
+                    // not save.
+                    val plannedId = firestore.createRequest(
+                        CloudWalkRequest(
+                            id = "",
+                            creatorUid = myUid,
+                            creatorName = myName,
+                            creatorCity = myCity,
+                            kind = RequestKind.PLANNED.name,
+                            status = RequestStatus.OPEN.name,
+                            date = sendFallbackDate,
+                            time = sendFallbackTime,
+                            area = myCity,
+                            durationMin = sendFallbackDurationMin,
+                            rangeKm = sendRangeKm,
+                            accepterUid = "",
+                            accepterName = "",
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                    if (plannedId.isBlank()) {
+                        fallbackFailed = true
+                        sendError = "failed"
+                    } else {
+                        sendResult = "scheduled"
+                    }
+                }
+                // A stale-clear may have shown
+                // "failed" while this send was still
+                // running past 8 s: the send did land,
+                // so the error must not outlive it —
+                // unless the backup write really
+                // failed, in which case the error stays.
+                if (!fallbackFailed) sendError = ""
+                onRefresh()
+                // D7: the NOW request landed — open the
+                // searching screen for it. The user
+                // tapped Send, so navigating is their
+                // choice. A failed fallback keeps the
+                // user here with the error instead:
+                // the backup did not save.
+                if (!fallbackFailed) onWalkNowSent(nowId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sendError = "failed"
+            } finally {
+                sending = false
+                sendInFlight = false
+                // M1: cleared LAST, after the flags:
+                // any stale-clear wake-up sees
+                // sending=false first and returns,
+                // so it can never judge a send that
+                // just landed.
+                sendAlive = false
+                touchBanners()
+            }
+        }
+    }
+
     LazyColumn(
         // M-AJOR-1: weighted by the caller (see the modifier param),
         // never fillMaxSize on its own — the banners below the tab
         // must stay inside the visible bounds.
+        // Defect 8: the shared 20dp side padding and 16dp card rhythm.
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
+        // D1: what Walking Buddy is, at the top of the tab — a new user
+        // otherwise has no way to know. One line by the D12 rule, so
+        // the wording is short enough to fit it (see the strings).
+        item {
+            Text(
+                text = stringResource(R.string.buddy_explainer_quick),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         // Walk Now card
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card; the Walk Now title is the
+            // bold hero line (titleLarge), one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.buddy_walk_now),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // Distances come from the profile's stored area, not
                     // live positions — labelled approximate, never
                     // presented as live GPS.
-                    Text(stringResource(R.string.buddy_range_approx))
+                    Text(
+                        stringResource(R.string.buddy_range_approx),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     // R50: FlowRow, not Row — at an enlarged font the
                     // three chips' widths exceed the card, and a plain
                     // Row crushed the last chip into a vertical letter
@@ -1011,7 +1375,10 @@ private fun QuickTab(
                         Text(
                             text = stringResource(R.string.buddy_fallback),
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Switch(checked = fallbackOn, onCheckedChange = { fallbackOn = it })
                     }
@@ -1048,7 +1415,12 @@ private fun QuickTab(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(stringResource(R.string.buddy_schedule_duration))
+                        Text(
+                            stringResource(R.string.buddy_schedule_duration),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         // R50: FlowRow, not Row — same vertical-crush
                         // shape as the range chips (short labels, but a
                         // large font scale can still squeeze the last one).
@@ -1071,180 +1443,21 @@ private fun QuickTab(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
-                        onClick = {
-                            // Synchronous guards, before launching: the
-                            // check-and-set used to happen inside the
-                            // coroutine, so two taps in the same frame
-                            // both passed before either set the flag.
-                            // `sending` alone is not enough: the 8 s
-                            // stale-clear above clears it while this
-                            // coroutine may still be running, so
-                            // sendInFlight — cleared only by the
-                            // coroutine's finally (or the stale-clear)
-                            // — is the real in-flight guard. A live OPEN
-                            // NOW row (or an accepted one) is the
-                            // duplicate guard after a rotation, when the
-                            // old coroutine is dead but its row survived:
-                            // block with an honest error instead of
-                            // stacking a second "Waiting…" card.
-                            if (sending || sendInFlight) return@Button
-                            if (acceptedNow != null || openNow.isNotEmpty()) {
-                                sendError = "already_open"
-                                touchBanners()
-                                return@Button
-                            }
-                            // The fallback slot is validated up front:
-                            // a past slot or a slot the user already
-                            // holds is refused before anything is
-                            // created, like the old local DUPLICATE /
-                            // PAST_DATE errors.
-                            if (fallbackOn && isPastSlot(fallbackDate, fallbackTime)) {
-                                sendError = "past"
-                                touchBanners()
-                                return@Button
-                            }
-                            if (fallbackOn && myRequests.any {
-                                    it.kind == RequestKind.PLANNED.name &&
-                                        (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
-                                        it.date == fallbackDate && it.time == fallbackTime
-                                }) {
-                                sendError = "duplicate"
-                                touchBanners()
-                                return@Button
-                            }
-                            sending = true
-                            sendInFlight = true
-                            sendStartedAt = System.currentTimeMillis()
-                            // A2-8: snapshot the send's picker values
-                            // now, before the coroutine runs. B-3 (round
-                            // 15): capture them into locals FIRST and
-                            // snapshot the same locals — the launch below
-                            // must send with the tapped values, not
-                            // whatever the live pickers say when the
-                            // coroutine starts (a picker change landing in
-                            // between would send with the new values
-                            // while the banners report the old snapshot).
-                            val sendRangeKm = rangeKm
-                            val sendFallbackOn = fallbackOn
-                            val sendFallbackDate = fallbackDate
-                            val sendFallbackTime = fallbackTime
-                            val sendFallbackDurationMin = fallbackDurationMin
-                            sentFallbackDate = sendFallbackDate
-                            sentFallbackTime = sendFallbackTime
-                            sendResult = ""
-                            sendError = ""
-                            scope.launch {
-                                try {
-                                    val nowMs = sendStartedAt
-                                    // Cloud phase 1: one OPEN NOW request.
-                                    // There is no simulated accepter
-                                    // anymore — nobody accepts instantly,
-                                    // nobody is faked in. The request
-                                    // stays OPEN until a real user accepts
-                                    // it (live flow) or the user cancels
-                                    // it. No auto-expiry in phase 1: the
-                                    // waiting card below is the way to
-                                    // cancel it.
-                                    // createRequest returns "" (not a
-                                    // throw) when the write fails, so the
-                                    // id is always checked: a blank id is
-                                    // a failed send, never a success with
-                                    // a waiting card that will never fill.
-                                    val nowId = firestore.createRequest(
-                                        CloudWalkRequest(
-                                            id = "",
-                                            creatorUid = myUid,
-                                            creatorName = myName,
-                                            creatorCity = myCity,
-                                            kind = RequestKind.NOW.name,
-                                            status = RequestStatus.OPEN.name,
-                                            date = Dates.today(),
-                                            time = Dates.timeOfDay(nowMs),
-                                            area = myCity,
-                                            durationMin = sendFallbackDurationMin,
-                                            rangeKm = sendRangeKm,
-                                            accepterUid = "",
-                                            accepterName = "",
-                                            createdAt = nowMs
-                                        )
-                                    )
-                                    if (nowId.isBlank()) {
-                                        sendError = "failed"
-                                        return@launch
-                                    }
-                                    // The backup write can fail while the
-                                    // NOW write landed: the error must
-                                    // survive the stale-clear reset below.
-                                    var fallbackFailed = false
-                                    if (sendFallbackOn) {
-                                        // The fallback cannot wait for a
-                                        // "nobody in range" verdict: the
-                                        // cloud has no presence check in
-                                        // phase 1, and no worker exists to
-                                        // convert the NOW request later.
-                                        // So the backup PLANNED request is
-                                        // created up front, at the chosen
-                                        // slot — the user can cancel it
-                                        // from the Scheduled tab if the
-                                        // Walk Now gets accepted first.
-                                        // If this write fails, the NOW
-                                        // request above still landed (its
-                                        // waiting card shows below) — the
-                                        // error only says the backup did
-                                        // not save.
-                                        val plannedId = firestore.createRequest(
-                                            CloudWalkRequest(
-                                                id = "",
-                                                creatorUid = myUid,
-                                                creatorName = myName,
-                                                creatorCity = myCity,
-                                                kind = RequestKind.PLANNED.name,
-                                                status = RequestStatus.OPEN.name,
-                                                date = sendFallbackDate,
-                                                time = sendFallbackTime,
-                                                area = myCity,
-                                                durationMin = sendFallbackDurationMin,
-                                                rangeKm = sendRangeKm,
-                                                accepterUid = "",
-                                                accepterName = "",
-                                                createdAt = System.currentTimeMillis()
-                                            )
-                                        )
-                                        if (plannedId.isBlank()) {
-                                            fallbackFailed = true
-                                            sendError = "failed"
-                                        } else {
-                                            sendResult = "scheduled"
-                                        }
-                                    }
-                                    // A stale-clear may have shown
-                                    // "failed" while this send was still
-                                    // running past 8 s: the send did land,
-                                    // so the error must not outlive it —
-                                    // unless the backup write really
-                                    // failed, in which case the error stays.
-                                    if (!fallbackFailed) sendError = ""
-                                    onRefresh()
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    sendError = "failed"
-                                } finally {
-                                    sending = false
-                                    sendInFlight = false
-                                    touchBanners()
-                                }
-                            }
-                        },
+                        onClick = startSend,
                         // While an accepted Walk Now exists, sending another
                         // would orphan it — the button stays disabled and
                         // the accepted card below is the way forward.
-                        enabled = !sending && !sendInFlight && acceptedNow == null,
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = !sending && !sendInFlight && !acquiringLocation && acceptedNow == null,
+                        // Defect 8: 56dp primary action, like Home's.
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
                         Text(
-                            if (sending || sendInFlight) stringResource(R.string.buddy_sending)
-                            else stringResource(R.string.buddy_send_request)
+                            if (acquiringLocation) stringResource(R.string.buddy_getting_location)
+                            else if (sending || sendInFlight) stringResource(R.string.buddy_sending)
+                            else stringResource(R.string.buddy_send_request),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (acceptedNow != null) {
@@ -1252,7 +1465,10 @@ private fun QuickTab(
                         Text(
                             text = stringResource(R.string.buddy_already_accepted, acceptedName),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     when {
@@ -1268,7 +1484,6 @@ private fun QuickTab(
                         sendError == "already_open" -> ErrorText(stringResource(R.string.buddy_now_already_open))
                         sendError == "failed" -> ErrorText(stringResource(R.string.buddy_send_error))
                     }
-                }
             }
         }
 
@@ -1278,22 +1493,28 @@ private fun QuickTab(
         // instead of a fake success.
         if (incoming.isNotEmpty()) {
             item {
-                Text(
-                    text = stringResource(R.string.buddy_incoming_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // Defect 8: the shared section header.
+                SectionTitle(text = stringResource(R.string.buddy_incoming_title))
             }
             items(incoming, key = { it.id }) { req ->
                 val creatorName = req.creatorName.takeIf { it.isNotBlank() } ?: walkerFallback
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the requester's name is the
+                // bold line (titleMedium), one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = creatorName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(requestDateLine(req.date, req.time, req.area, arabic))
+                        Text(
+                            requestDateLine(req.date, req.time, req.area, arabic),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         // Localised kind label — never the raw enum
                         // ("NOW"/"PLANNED") in the UI.
                         val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
@@ -1304,12 +1525,18 @@ private fun QuickTab(
                         Text(
                             text = kindLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (req.kind == RequestKind.PLANNED.name) {
                             Text(
                                 text = pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1326,7 +1553,6 @@ private fun QuickTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
                 }
             }
             if (acceptError.isNotBlank()) {
@@ -1360,11 +1586,8 @@ private fun QuickTab(
         // rating UI in phase 1 (see CloudCompletedRequestCard).
         if (completedNow.isNotEmpty()) {
             item {
-                Text(
-                    text = stringResource(R.string.buddy_done_list),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // Defect 8: the shared section header.
+                SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedNow, key = { it.id }) { req ->
                 CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
@@ -1373,29 +1596,52 @@ private fun QuickTab(
 
         // Open (waiting) requests
         items(openNow, key = { it.id }) { req ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card; "Waiting" is the bold line
+            // (titleMedium), one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.buddy_waiting),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(requestDateLine(req.date, req.time, req.area, arabic))
+                    Text(
+                        requestDateLine(req.date, req.time, req.area, arabic),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // D7: the searching screen is reachable from a
+                    // waiting request too — e.g. after pressing Back
+                    // from it, or for a request sent before this
+                    // screen existed. The request itself is untouched.
+                    OutlinedButton(onClick = { onOpenSearch(req.id) }) {
+                        Text(
+                            stringResource(R.string.buddy_open_search),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(onClick = { cancelTargetId = req.id }) {
-                        Text(stringResource(R.string.buddy_cancel_request))
+                        Text(
+                            stringResource(R.string.buddy_cancel_request),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
             }
         }
 
-        // Near-you walker cards
+        // Other-walker cards
         item {
-            Text(
-                text = stringResource(R.string.buddy_near_you),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.buddy_near_you))
         }
         // A2-2: while the first blocked-read has not landed, the walker
         // list is deliberately empty (see BuddySignedIn) — that is "not
@@ -1412,7 +1658,12 @@ private fun QuickTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.loading))
+                    Text(
+                        stringResource(R.string.loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -1420,7 +1671,14 @@ private fun QuickTab(
         // there is nobody to show — never a seed walker standing in for
         // a real person.
         if (walkers.isEmpty() && walkersLoaded) {
-            item { Text(stringResource(R.string.buddy_cloud_no_walkers)) }
+            item {
+                Text(
+                    stringResource(R.string.buddy_cloud_no_walkers),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         items(walkers, key = { it.uid }) { walker ->
             CloudWalkerCard(
@@ -1434,16 +1692,20 @@ private fun QuickTab(
         // at the latest 50 with a note when there are more.
         if (archivedCount > 0) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the archive title is bold
+                // (titleMedium), one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = stringResource(R.string.buddy_archive_title),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { archiveExpanded = !archiveExpanded }) {
@@ -1467,7 +1729,12 @@ private fun QuickTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel")
+                                Text(
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
@@ -1478,13 +1745,22 @@ private fun QuickTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel")
+                                Text(
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
-                                Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
+                                Text(
+                                    pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    }
                 }
             }
         }
@@ -1498,6 +1774,84 @@ private fun QuickTab(
         if (cancelError) {
             item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
         }
+    }
+
+    // D7: location gate dialog — no request is created while this is
+    // open. The primary action depends on the reason: a missing
+    // permission is fixed by granting it (in-app request), a switched-
+    // off GPS by the system location settings, and a missing fix by
+    // trying again — Settings cannot produce a fix (A-L5), so the
+    // no-fix action re-runs the gate (the send) instead.
+    locationDialog?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { locationDialog = null },
+            title = {
+                // Defect 8: the dialog title is bold, one line (D12).
+                Text(
+                    text = stringResource(R.string.buddy_location_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        when (reason) {
+                            "permission" -> R.string.buddy_location_permission_message
+                            "gps_off" -> R.string.buddy_location_off_message
+                            else -> R.string.buddy_location_no_fix_message
+                        }
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    locationDialog = null
+                    when (reason) {
+                        "permission" -> {
+                            try {
+                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            } catch (_: Exception) {
+                                // A failed launch leaves the dialog closed
+                                // and nothing sent — the user taps Send again.
+                            }
+                        }
+                        "gps_off" -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        // A-L5: no fix yet, but permission + provider are
+                        // fine — Settings cannot produce a fix, so
+                        // re-run the gate (startSend) instead. If the
+                        // fix still does not come, the dialog reopens.
+                        else -> startSend()
+                    }
+                }) {
+                    Text(
+                        text = stringResource(
+                            when (reason) {
+                                "permission" -> R.string.buddy_location_allow
+                                "gps_off" -> R.string.buddy_location_open_settings
+                                else -> R.string.buddy_location_try_again
+                            }
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { locationDialog = null }) {
+                    Text(
+                        text = stringResource(R.string.common_cancel),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        )
     }
 
     // Block confirm sheet
@@ -1638,9 +1992,10 @@ private fun CloudAcceptedRequestCard(
     // Suggested meeting points: request.area is the profile CITY ("Giza")
     // while routes are stored by DISTRICT ("Zamalek"/"Dokki"/"Haram"), so
     // match through the district→city map — never a raw area equality
-    // that matches nothing. When no route is in the area, nearby routes
-    // are shown only under an explicit "suggestions (outside your area)"
-    // label, never presented as "your meeting point".
+    // that matches nothing. When no route is in the area, routes from
+    // other areas are shown only under an explicit "route suggestions
+    // (outside your area)" label, never presented as "your meeting
+    // point".
     val meetingPoints = remember(routes, request.area) {
         routes.filter { cityForDistrict(it.area) == cityForDistrict(request.area) }.take(3)
     }
@@ -1652,19 +2007,33 @@ private fun CloudAcceptedRequestCard(
         }
     }
 
+    // Defect 8: the accepted card keeps its primaryContainer tint
+    // (it is a highlighted state, not a plain card) but takes the
+    // shared 24dp shape, 2dp elevation and 20dp padding; its title
+    // is the bold hero line (titleLarge), one line (D12).
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = MashyCardShape,
+        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = androidx.compose.material3.CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = stringResource(R.string.buddy_accepted_by, name),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(requestDateLine(request.date, request.time, request.area, arabic))
+            Text(
+                requestDateLine(request.date, request.time, request.area, arabic),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
                 // commitment — shown on the card, never hidden.
@@ -1672,7 +2041,10 @@ private fun CloudAcceptedRequestCard(
                     text = "${stringResource(R.string.buddy_schedule_duration)}: ${
                         pluralStringResource(R.plurals.buddy_duration_min, request.durationMin, formatNum(request.durationMin, arabic))
                     }",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (meetingPoints.isNotEmpty()) {
@@ -1680,7 +2052,10 @@ private fun CloudAcceptedRequestCard(
                 Text(
                     text = stringResource(R.string.buddy_meeting_points),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 meetingPoints.forEach { route ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1693,7 +2068,12 @@ private fun CloudAcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)))
+                        Text(
+                            stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             } else if (suggestedRoutes.isNotEmpty()) {
@@ -1701,7 +2081,10 @@ private fun CloudAcceptedRequestCard(
                 Text(
                     text = stringResource(R.string.buddy_meeting_suggestions),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 suggestedRoutes.forEach { route ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1714,7 +2097,12 @@ private fun CloudAcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)))
+                        Text(
+                            stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             } else {
@@ -1722,7 +2110,10 @@ private fun CloudAcceptedRequestCard(
                 Text(
                     text = stringResource(R.string.buddy_no_meeting_points),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -1814,19 +2205,30 @@ private fun CloudCompletedRequestCard(
 ) {
     val fallbackName = stringResource(R.string.chat_walker_fallback)
     val name = request.otherName(myUid, fallbackName)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    // Defect 8: 24dp soft card; the "walk done" title is the bold
+    // hero line (titleLarge), one line (D12).
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.buddy_walk_done),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(stringResource(R.string.buddy_walk_done_with, name))
+            Text(
+                stringResource(R.string.buddy_walk_done_with, name),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 requestDateLine(request.date, request.time, request.area, arabic),
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-        }
     }
 }
 
@@ -1840,15 +2242,28 @@ private fun CloudWalkerCard(
     // generic "Walking buddy" title, same fallback as the other cards.
     val displayName = walker.name.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.chat_walker_fallback)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    // Defect 8: 24dp soft card; the walker's name is the bold hero
+    // line (titleLarge), one line (D12).
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                displayName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             // The cloud profile carries a city, not a district, and no
             // distance: the city is shown bare, never with an invented
             // "km away". A blank city omits the line entirely rather
             // than rendering a blank line.
             if (walker.city.isNotBlank()) {
-                Text(walker.city)
+                Text(
+                    walker.city,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             // The daily step goal is the one comparable number the
             // profile carries — shown when set (> 0). No lifetime steps,
@@ -1861,7 +2276,10 @@ private fun CloudWalkerCard(
                         walker.goal,
                         formatNum(walker.goal, arabic)
                     ),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -1885,7 +2303,6 @@ private fun CloudWalkerCard(
                     )
                 }
             }
-        }
     }
 }
 
@@ -1924,6 +2341,13 @@ private fun ScheduledTab(
     // first is still running. Saveable, so a rotation mid-publish keeps
     // the button disabled until the stale-clear reconciles it.
     var publishInFlight by rememberSaveable { mutableStateOf(false) }
+    // M1: true while THIS composition's publish coroutine is alive.
+    // Plain remember, deliberately NOT saveable: a rotation kills the
+    // coroutine with the composition, so the restored composition
+    // must see false. That is how the stale-clear below tells a live
+    // publish (never touch its flags or judge it) from restored stale
+    // flags (no coroutine behind them — safe to reconcile).
+    var publishAlive by remember { mutableStateOf(false) }
     // Start time of the current publish, for the stale-clear
     // reconciliation below — same story as QuickTab's sendStartedAt.
     var publishStartedAt by rememberSaveable { mutableStateOf(0L) }
@@ -1977,6 +2401,10 @@ private fun ScheduledTab(
         if (publishing) {
             delay(8000)
             if (!publishing) return@LaunchedEffect
+            // M1: the publish coroutine is alive in this composition —
+            // its finally owns the flags and the real outcome. Return
+            // without judging or clearing anything.
+            if (publishAlive) return@LaunchedEffect
             val live = try {
                 withTimeoutOrNull(5000) { firestore.observeMyRequests(myUid).first().getOrNull() } ?: emptyList()
             } catch (e: CancellationException) {
@@ -2008,9 +2436,14 @@ private fun ScheduledTab(
     // Backstop for a restored publishInFlight whose `publishing` twin
     // was already cleared before rotation (so no effect keyed on
     // `publishing` will ever fire for it): same story as QuickTab's
-    // sendInFlight backstop — clear it after the grace period.
+    // sendInFlight backstop — clear it after the grace period. M1:
+    // never while a publish coroutine is alive — a live coroutine's
+    // finally owns it.
     LaunchedEffect(publishInFlight, publishing) {
-        if (publishInFlight && !publishing) { delay(8000); publishInFlight = false }
+        if (publishInFlight && !publishing && !publishAlive) {
+            delay(8000)
+            if (publishInFlight && !publishing && !publishAlive) publishInFlight = false
+        }
     }
 
     val openPlanned = requests.filter { it.status == RequestStatus.OPEN.name }
@@ -2034,24 +2467,46 @@ private fun ScheduledTab(
         // M-AJOR-1: weighted by the caller (see the modifier param),
         // never fillMaxSize on its own — the banners below the tab
         // must stay inside the visible bounds.
+        // Defect 8: the shared 20dp side padding and 16dp card rhythm.
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
+        // D1: what scheduling a walk is, at the top of the tab — same
+        // reason as the Quick tab's note. One line by the D12 rule.
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.buddy_explainer_scheduled),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        item {
+            // Defect 8: 24dp soft card; the schedule title is the bold
+            // hero line (titleLarge), one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.buddy_schedule_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // R51/D6: blank area (empty profile city) — omit the
                     // "Area: " line entirely rather than "Area: " with
                     // nothing after it.
                     if (area.isNotBlank()) {
-                        Text("${stringResource(R.string.buddy_schedule_area)}: $area")
+                        Text(
+                            "${stringResource(R.string.buddy_schedule_area)}: $area",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                     // R50: stacked full-width buttons, not a Row —
@@ -2086,7 +2541,12 @@ private fun ScheduledTab(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(stringResource(R.string.buddy_schedule_duration))
+                    Text(
+                        stringResource(R.string.buddy_schedule_duration),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     // R50: FlowRow, not Row — same vertical-crush fix
                     // as the Quick tab duration chips.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2106,7 +2566,12 @@ private fun ScheduledTab(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(stringResource(R.string.buddy_range_approx))
+                    Text(
+                        stringResource(R.string.buddy_range_approx),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     // R50: FlowRow, not Row — same vertical-crush fix
                     // as the Quick tab range chips.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2157,6 +2622,11 @@ private fun ScheduledTab(
                             }
                             publishing = true
                             publishInFlight = true
+                            // M1: mark this composition's coroutine alive
+                            // BEFORE it launches, so the stale-clear
+                            // above can tell a live publish from restored
+                            // stale flags. Cleared last in the finally.
+                            publishAlive = true
                             publishStartedAt = System.currentTimeMillis()
                             // A2-8: snapshot the publish's date/time now.
                             // B-3 (round 15): capture all four picker
@@ -2204,33 +2674,39 @@ private fun ScheduledTab(
                                 } finally {
                                     publishing = false
                                     publishInFlight = false
+                                    // M1: cleared LAST, after the flags:
+                                    // any stale-clear wake-up sees
+                                    // publishing=false first and returns,
+                                    // so it can never judge a publish that
+                                    // just landed.
+                                    publishAlive = false
                                     touchBanners()
                                 }
                             }
                         },
                         enabled = !publishing && !publishInFlight,
-                        modifier = Modifier.fillMaxWidth()
+                        // Defect 8: 56dp primary action, like Home's.
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
                         Text(
                             if (publishing || publishInFlight) stringResource(R.string.buddy_publishing)
-                            else stringResource(R.string.buddy_publish)
+                            else stringResource(R.string.buddy_publish),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (publishResult == "ok") SuccessText(stringResource(R.string.buddy_cloud_published))
                     if (publishResult == "past") ErrorText(stringResource(R.string.buddy_past_date))
                     if (publishResult == "duplicate") ErrorText(stringResource(R.string.buddy_duplicate))
                     if (publishResult == "failed") ErrorText(stringResource(R.string.buddy_publish_error))
-                }
             }
         }
 
         if (acceptedPlanned.isNotEmpty() || openPlanned.isNotEmpty() || completedPlanned.isNotEmpty()) {
             item {
-                Text(
-                    text = stringResource(R.string.buddy_scheduled_list),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // Defect 8: the shared section header.
+                SectionTitle(text = stringResource(R.string.buddy_scheduled_list))
             }
         }
         if (cancelError) {
@@ -2252,33 +2728,47 @@ private fun ScheduledTab(
         }
         if (completedPlanned.isNotEmpty()) {
             item {
-                Text(
-                    text = stringResource(R.string.buddy_done_list),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // Defect 8: the shared section header.
+                SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedPlanned, key = { it.id }) { req ->
                 CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
             }
         }
         items(openPlanned, key = { it.id }) { req ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            // Defect 8: 24dp soft card; the date line is the bold line
+            // (titleMedium), one line (D12).
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         requestDateLine(req.date, req.time, req.area, arabic),
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(stringResource(R.string.buddy_waiting))
+                    Text(
+                        stringResource(R.string.buddy_waiting),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(onClick = { cancelTargetId = req.id }) {
-                        Text(stringResource(R.string.buddy_cancel_request))
+                        Text(
+                            stringResource(R.string.buddy_cancel_request),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
             }
         }
 
@@ -2287,16 +2777,20 @@ private fun ScheduledTab(
         // when there are more.
         if (archivedCount > 0) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // Defect 8: 24dp soft card; the archive title is bold
+                // (titleMedium), one line (D12).
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = stringResource(R.string.buddy_archive_title),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { archiveExpanded = !archiveExpanded }) {
@@ -2313,19 +2807,33 @@ private fun ScheduledTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel")
+                                Text(
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text("${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel")
+                                Text(
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
-                                Text(pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)))
+                                Text(
+                                    pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    }
                 }
             }
         }
@@ -2341,6 +2849,83 @@ private fun ScheduledTab(
             onDone = { cancelTargetId = null; cancelError = false; onRefresh() },
             onError = { cancelTargetId = null; cancelError = true; touchBanners() }
         )
+    }
+}
+
+// ------------------------------------------------------------------ D7 location gate
+// Walk Now must REQUIRE a real position: the 2026-12-05 phantom was
+// sent with location OFF and still created a waiting request with no
+// location basis. The gate runs inside QuickTab's send coroutine,
+// before ANY createRequest in that send — the NOW row and its fallback
+// PLANNED row are created in the same send, so gating the send gates
+// both. `area` stays the profile city (the existing convention — a
+// cloud request carries no lat/lng field in phase 1); the gate proves
+// the user is really located, it does not reverse-geocode a district
+// (no Geocoder in the app, and a network geocode would add a failure
+// mode to the send path).
+
+/** Outcome of the synchronous Walk Now location check. */
+internal enum class LocationGateResult {
+    /** A fresh GPS fix exists — the send may proceed. */
+    Ready,
+    /** ACCESS_FINE_LOCATION is not granted. */
+    NoPermission,
+    /** The GPS provider is turned off. */
+    GpsOff,
+    /** Permission + provider are fine, but no fresh fix exists yet —
+     * the caller should try a live acquisition before giving up. */
+    NeedsFix
+}
+
+/**
+ * Synchronous Walk Now location gate: permission, then GPS provider,
+ * then a fresh (< 5 min, same rule as SOS) last-known GPS fix. A fix
+ * older than that — or none at all — is not a position: it proves
+ * nothing about where the user is now, so it must not green-light a
+ * request.
+ */
+internal fun checkWalkNowLocationGate(context: Context): LocationGateResult {
+    if (ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) != PackageManager.PERMISSION_GRANTED
+    ) return LocationGateResult.NoPermission
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return LocationGateResult.GpsOff
+    return if (GpsTracker(context).lastKnownFix() != null) LocationGateResult.Ready
+    else LocationGateResult.NeedsFix
+}
+
+/** How long [acquireFreshFix] waits for a live GPS fix. */
+internal const val ACQUIRE_FIX_TIMEOUT_MS = 15_000L
+
+/**
+ * Acquire a fresh GPS fix: the last-known fix first (fast path), else a
+ * live [GpsTracker] wait of up to [ACQUIRE_FIX_TIMEOUT_MS]. Returns null
+ * when no fix arrives in time — the caller shows the location dialog,
+ * never a request. The tracker is always stopped before returning.
+ * Shared with WalkNowSearchScreen (same package), which centres its map
+ * on the same fix.
+ */
+internal suspend fun acquireFreshFix(context: Context): Location? {
+    val tracker = GpsTracker(context)
+    tracker.lastKnownFix()?.let { return it }
+    return try {
+        withTimeoutOrNull(ACQUIRE_FIX_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val started = tracker.start { _, _, _ ->
+                    val fix = tracker.lastLocation
+                    if (fix != null && cont.isActive) cont.resume(fix)
+                }
+                if (!started && cont.isActive) cont.resume(null)
+                cont.invokeOnCancellation { tracker.stop() }
+            }
+        }?.also { tracker.stop() } ?: run { tracker.stop(); null }
+    } catch (e: CancellationException) {
+        tracker.stop()
+        throw e
+    } catch (_: Exception) {
+        tracker.stop()
+        null
     }
 }
 

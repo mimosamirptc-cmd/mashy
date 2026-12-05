@@ -85,6 +85,11 @@
     <string name="setup_health_connected">Connected</string>
     <string name="setup_health_not_connected">Not connected yet</string>
     <string name="setup_health_never_synced">No sync yet</string>
+    <!-- Defect 2: one-time Health Connect offer shown on Home after
+         onboarding / sign-in. Title, sub-line, Connect button and all
+         sync statuses reuse the Profile strings (prof_hc_*); only this
+         body line is new. -->
+    <string name="hc_offer_body">Mashy already counts your steps. Connect Samsung Health through Health Connect to also bring in steps from your watch or other health apps.</string>
 
     <!-- Live walk -->
     <string name="live_title">Live walk</string>
@@ -121,13 +126,31 @@
     <string name="buddy_tab_quick">Quick</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
     <string name="buddy_walk_now">Walk Now</string>
-    <string name="buddy_fallback">If no one is in range right now, schedule it</string>
+    <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
     <string name="buddy_fallback_date">Fallback date</string>
     <string name="buddy_fallback_time">Fallback time</string>
     <string name="buddy_send_request">Send Walk Now request</string>
     <string name="buddy_sending">Sending…</string>
     <string name="buddy_send_error">Could not send the request. Try again.</string>
-    <string name="buddy_near_you">Walkers near you</string>
+    <!-- D1: one-line explainer notes (D12 triple on the Text), so the
+         wording is short enough to fit one line at the default size.
+         A-L1/A-L2: the Quick tab sends a request NOW — said plainly —
+         and nothing promises "nearby": no distance filtering exists
+         in phase 1 (the request carries only the profile city). -->
+    <string name="buddy_explainer_quick">Walking Buddy: send a request now to walk with someone.</string>
+    <string name="buddy_explainer_scheduled">Schedule a walk: pick a day and time others can join.</string>
+    <!-- D7: Walk Now location gate dialog + acquiring state. -->
+    <string name="buddy_location_title">Location is needed</string>
+    <string name="buddy_location_off_message">Walk Now needs your current location to send the request. Turn on location, then try again.</string>
+    <string name="buddy_location_no_fix_message">We could not get your current location yet. Make sure location is on, then try again.</string>
+    <string name="buddy_location_permission_message">Mashy needs location permission to send a Walk Now request. Allow location access, then try again.</string>
+    <string name="buddy_location_open_settings">Open location settings</string>
+    <string name="buddy_location_allow">Allow location</string>
+    <!-- A-L5: no-fix dialog action — Settings cannot produce a fix, so
+         this re-runs the location gate (the send) instead. -->
+    <string name="buddy_location_try_again">Try again</string>
+    <string name="buddy_getting_location">Getting your location…</string>
+    <string name="buddy_near_you">Other walkers</string>
     <!-- R15 sweep: plurals — total walked steps (%1$s) govern. -->
     <string name="buddy_message">Message</string>
     <string name="buddy_block">Block</string>
@@ -136,7 +159,7 @@
     <string name="buddy_accepted_by">Accepted by %1$s</string>
     <string name="buddy_waiting">Waiting for someone to accept…</string>
     <string name="buddy_meeting_points">Suggested meeting points</string>
-    <string name="buddy_meeting_suggestions">Nearby route suggestions (outside your area)</string>
+    <string name="buddy_meeting_suggestions">Route suggestions (outside your area)</string>
     <string name="buddy_kind_planned">Planned</string>
     <string name="buddy_start_with">Start the walk with %1$s</string>
     <string name="buddy_cancel_request">Cancel request</string>
@@ -270,6 +293,20 @@
     <string name="buddy_load_error">Could not load your walks. Try again.</string>
     <string name="buddy_refresh">Refresh</string>
     <string name="buddy_no_meeting_points">No meeting points in this area yet.</string>
+    <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
+    <string name="buddy_open_search">View search</string>
+    <string name="buddy_search_title">Searching for walkers</string>
+    <string name="buddy_search_searching">Waiting for someone to accept your request…</string>
+    <string name="buddy_search_accepted">%1$s accepted your walk!</string>
+    <string name="buddy_search_open_chat">Open chat</string>
+    <string name="buddy_search_no_one_yet">No one has accepted yet.</string>
+    <string name="buddy_search_cancelled">This request was cancelled.</string>
+    <string name="buddy_search_expired">This request expired before anyone accepted it.</string>
+    <string name="buddy_search_completed">This walk is done.</string>
+    <string name="buddy_search_load_error">Could not load this request. Check your connection and try again.</string>
+    <string name="buddy_search_location_unavailable">Your location is unavailable, so the map cannot be shown.</string>
+    <string name="buddy_search_range">Your chosen range: %1$s km (approx.)</string>
+    <string name="buddy_search_gone">This request is no longer available.</string>
     <!-- R15 sweep: plurals — the minute count governs; "min" is
          invariant in EN, so both items read the same. -->
     <plurals name="buddy_duration_min">

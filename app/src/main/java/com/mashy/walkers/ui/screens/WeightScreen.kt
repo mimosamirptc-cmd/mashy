@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -57,6 +60,10 @@ import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.WeightEntryEntity
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatNum
@@ -204,7 +211,7 @@ fun WeightScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = MashyScreenSidePadding)
     ) {
         // Header with back — same pattern as HistoryScreen.
         Row(
@@ -220,6 +227,7 @@ fun WeightScreen(navController: NavController) {
             Text(
                 text = stringResource(R.string.wgt_title),
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -255,8 +263,9 @@ fun WeightScreen(navController: NavController) {
             }
             else -> {
                 // ---- current weight + BMI card -----------------------
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
+                // Defect 8: the shared MashyCard (24dp corners, soft
+                // elevation, 20dp padding) in place of the default card.
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
                         if (currentWeight == null) {
                             Text(
                                 text = stringResource(R.string.wgt_no_weight),
@@ -362,16 +371,12 @@ fun WeightScreen(navController: NavController) {
                                 }
                             }
                         }
-                    }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(MashySectionGap))
                 // ---- log form ----------------------------------------
-                Text(
+                // Defect 8: the shared SectionTitle scale.
+                SectionTitle(
                     text = stringResource(R.string.wgt_log_weight),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -405,7 +410,8 @@ fun WeightScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
                 Button(
                     enabled = !saving,
-                    onClick = { saveWeight() }
+                    onClick = { saveWeight() },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) {
                     if (saving) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp))
@@ -430,14 +436,10 @@ fun WeightScreen(navController: NavController) {
                     Spacer(Modifier.height(4.dp))
                     ErrorText(stringResource(R.string.dt2_prof_save_error))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(MashySectionGap))
                 // ---- history + chart ---------------------------------
-                Text(
+                SectionTitle(
                     text = stringResource(R.string.wgt_history),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -471,7 +473,7 @@ fun WeightScreen(navController: NavController) {
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(MashySectionGap))
     }
 
     deleteEntry?.let { entry ->
@@ -497,10 +499,18 @@ private fun WeightHistoryRow(
     onDelete: () -> Unit,
     onRetryDelete: () -> Unit = {}
 ) {
+    // Defect 8: deliberate list-row card — 20dp corners, soft
+    // 1dp elevation, 16dp padding, like Google Fit's list rows.
+    // This is a documented variant, NOT the shared MashyCard
+    // (24dp corners, 2dp elevation, 20dp padding): list rows use
+    // the tighter Google Fit row scale so a long history list stays
+    // compact, while content cards keep the shared system.
     Card(
-        modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f)
+        modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -609,10 +619,13 @@ private fun WeightChart(entries: List<WeightEntryEntity>, arabic: Boolean) {
             values.forEachIndexed { index, value ->
                 val h = plotH * fraction(value)
                 val x = index * (barWidth + gap) + gap / 2f
-                drawRect(
+                // Defect 8: pill-rounded bars, like Samsung Health's
+                // weekly chart — same values, same scale.
+                drawRoundRect(
                     color = barColor,
                     topLeft = androidx.compose.ui.geometry.Offset(x, size.height - h),
-                    size = androidx.compose.ui.geometry.Size(barWidth, h)
+                    size = androidx.compose.ui.geometry.Size(barWidth, h),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                 )
             }
             // Baseline axis.

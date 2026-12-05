@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,13 @@ import com.mashy.walkers.data.ChallengeEntity
 import com.mashy.walkers.data.ChallengeType
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.ui.ConfirmSheet
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyCardPadding
+import com.mashy.walkers.ui.MashyCardShape
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
@@ -244,19 +253,25 @@ fun ChallengesScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = MashyScreenSidePadding, vertical = 16.dp)
     ) {
+        // Defect 8: bold one-line screen title (D12), like the other
+        // detail screens.
         Text(
             text = stringResource(R.string.ch_title),
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(MashyCardGap))
 
         // ---- Week over week -------------------------------------------------
-        Text(
-            text = stringResource(R.string.ch_compare_title),
-            style = MaterialTheme.typography.titleMedium
-        )
+        // Defect 8: the comparison lives in a card, like Google Fit's
+        // "Your daily goals" card — not bare text between sections.
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle(text = stringResource(R.string.ch_compare_title))
         Spacer(Modifier.height(8.dp))
         if (thisWeekSteps == null || lastWeekSteps == null) {
             if (compareError) {
@@ -272,7 +287,12 @@ fun ChallengesScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.common_loading))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         } else {
@@ -283,7 +303,10 @@ fun ChallengesScreen(navController: NavController) {
                         R.plurals.common_steps_fmt,
                         thisWeekSteps!!,
                         formatNum(thisWeekSteps!!.toLong(), arabic)
-                    )
+                    ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = stringResource(R.string.ch_compare_last_week) + ": " +
@@ -291,7 +314,10 @@ fun ChallengesScreen(navController: NavController) {
                         R.plurals.common_steps_fmt,
                         lastWeekSteps!!,
                         formatNum(lastWeekSteps!!.toLong(), arabic)
-                    )
+                    ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = when {
@@ -307,7 +333,10 @@ fun ChallengesScreen(navController: NavController) {
                     )
                     else -> stringResource(R.string.ch_compare_same)
                 },
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (compareError) {
                 // Stale values from a previous successful load, with a
@@ -319,13 +348,14 @@ fun ChallengesScreen(navController: NavController) {
                 )
             }
         }
+        }
 
         // ---- Custom challenge ------------------------------------------------
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.ch_custom),
-            style = MaterialTheme.typography.titleMedium
-        )
+        Spacer(Modifier.height(MashySectionGap))
+        // Defect 8: the create form lives in a card, grouping its
+        // fields, chips and Create button like one Google Fit section.
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle(text = stringResource(R.string.ch_custom))
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = customTitle,
@@ -370,7 +400,10 @@ fun ChallengesScreen(navController: NavController) {
             label = {
                 Text(
                     if (customMonthly) stringResource(R.string.ch_target_days_label)
-                    else stringResource(R.string.ch_target_steps_label)
+                    else stringResource(R.string.ch_target_steps_label),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             // Hint matches the selected kind (M10): steps for weekly,
@@ -404,6 +437,7 @@ fun ChallengesScreen(navController: NavController) {
         Spacer(Modifier.height(12.dp))
         Button(
             enabled = !creating,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
             onClick = {
                 // Synchronous guard (L-18): enabled = !creating only takes
                 // effect after recomposition, so a second tap in the same
@@ -590,7 +624,12 @@ fun ChallengesScreen(navController: NavController) {
         }
         if (formStatus == "created") {
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.ch_create_success))
+            Text(
+                stringResource(R.string.ch_create_success),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (formStatus == "failed") {
             Spacer(Modifier.height(8.dp))
@@ -599,20 +638,17 @@ fun ChallengesScreen(navController: NavController) {
                 color = MaterialTheme.colorScheme.error
             )
         }
+        }
 
         // ---- Joined challenges ----------------------------------------------
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(MashySectionGap))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
+            SectionTitle(
                 text = stringResource(R.string.ch_my_challenges),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             OutlinedButton(
@@ -672,10 +708,20 @@ fun ChallengesScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                Text(stringResource(R.string.common_loading))
+                Text(
+                    stringResource(R.string.common_loading),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else if (joined.isEmpty()) {
-            Text(stringResource(R.string.ch_no_joined))
+            Text(
+                stringResource(R.string.ch_no_joined),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         } else {
             // Grouped by kind with Completed / Expired labels (M8).
             val groups = listOf(
@@ -687,7 +733,11 @@ fun ChallengesScreen(navController: NavController) {
                 if (groupChallenges.isEmpty()) continue
                 Text(
                     text = groupTitle,
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(8.dp))
                 val sorted = groupChallenges.sortedWith(
@@ -780,15 +830,24 @@ private fun ChallengeCard(
     val fraction = if (target > 0) (done.toFloat() / target).coerceIn(0f, 1f) else 0f
     val expired = ch.endDate < todayStr
     val completed = target > 0 && done >= target
-    Card(modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f)) {
-        Column(Modifier.padding(16.dp)) {
+    // Defect 8: 24dp corners + soft elevation, 20dp padding, like
+    // every other card in the app.
+    Card(
+        modifier = Modifier.fillMaxWidth().alpha(if (deleting) 0.5f else 1f),
+        shape = MashyCardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.padding(MashyCardPadding)) {
             if (deleting) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     Text(
                         text = stringResource(R.string.ch_deleting),
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = 8.dp)
+                        modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -818,7 +877,10 @@ private fun ChallengeCard(
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (completed) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -829,7 +891,10 @@ private fun ChallengeCard(
                     formatDisplayDate(ch.endDate, arabic)
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -855,7 +920,10 @@ private fun ChallengeCard(
                         formatNum(done.toLong(), arabic),
                         formatNum(target.toLong(), arabic)
                     )
-                }
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             // This card's own delete error (M-11): the global banner is
             // gone, so a failed delete is shown here, on the challenge

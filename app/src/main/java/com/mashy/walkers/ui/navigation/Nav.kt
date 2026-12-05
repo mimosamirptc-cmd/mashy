@@ -49,6 +49,7 @@ import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
 import com.mashy.walkers.ui.screens.HomeScreen
 import com.mashy.walkers.ui.screens.WalkDetailScreen
+import com.mashy.walkers.ui.screens.WalkNowSearchScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
@@ -69,6 +70,30 @@ object Routes {
     const val CHALLENGES = "challenges"
     const val COMMUNITY = "community"
     const val PROFILE = "profile"
+
+    /**
+     * Profile route pattern with the optional section query argument
+     * (Defect 3). The bare "profile" route still matches — a query
+     * argument with a null default is optional — so every existing
+     * navigate(Routes.PROFILE) call keeps working and lands on Profile
+     * with section == null (top of the screen). The bottom-bar
+     * selected/visibility checks match against this pattern, not the
+     * bare string: destination.route is the registered pattern (see
+     * BottomTab.matchRoute).
+     */
+    const val PROFILE_ROUTE = "profile?section={section}"
+
+    /** Section key for Profile's Health Connect section (Defect 3). */
+    const val SECTION_HEALTH_CONNECT = "health_connect"
+
+    /** Profile route, optionally deep-linked to a section. */
+    fun profile(section: String? = null): String =
+        if (section == null) PROFILE else "profile?section=$section"
+
+    /** Walk Now searching screen (Buddy agent's screen, Defect 7). */
+    const val WALK_NOW_SEARCH = "walk_now_search/{requestId}"
+
+    fun walkNowSearch(requestId: String): String = "walk_now_search/$requestId"
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
     const val WALK_DETAIL = "walk_detail/{walkId}"
@@ -136,10 +161,108 @@ fun NavController.navigateToChat(chatId: String, isGroup: Boolean, title: String
     currentBackStackEntry?.savedStateHandle?.set(Routes.CHAT_TITLE_KEY, title)
 }
 
+/**
+ * Navigate to a bottom tab. ALL tab taps go through here so the
+ * NavOptions can never drift apart between call sites again.
+ *
+ * Defect 4 — ROOT CAUSE (Home tab unresponsive, navigation-compose
+ * 2.7.7, NavController.navigate / popBackStackInternal):
+ *
+ * The old handler navigated to EVERY tab with popUpTo(HOME)
+ * { saveState = true } + launchSingleTop + restoreState = true.
+ * That combination resurrects the tab you just left, in the same
+ * navigate() call, when the target is HOME:
+ *
+ * 1. popBackStackInternal with saveState, for a NON-inclusive
+ *    popUpTo, maps the popped entries' saved state onto the popUpTo
+ *    target itself — and onto its parents when the target is a start
+ *    destination ("If this isn't an inclusive pop, we need to
+ *    explicitly map the saved state to the destination you've actually
+ *    passed to popUpTo as well as its parents (if it is the start
+ *    destination)"). HOME is the root graph's start destination
+ *    (startDestination = Routes.HOME), so tapping the Home tab from
+ *    Profile runs backStackMap[HOME.id] = <id of Profile's saved
+ *    stack> — even though HOME itself was never popped.
+ * 2. navigate()'s restore branch is a separate `if`, NOT guarded by
+ *    the launchSingleTop branch above it: `if (restoreState &&
+ *    backStackMap.containsKey(node.id))` restores that saved stack
+ *    even when launchSingleTop already matched the top entry.
+ * 3. So one Home-tab tap did, inside a single navigate("home"):
+ *    pop Profile (saving it, poisoning backStackMap[HOME.id]) →
+ *    single-top match on HOME → restoreState revived the just-popped
+ *    Profile on top of HOME. Net effect: nothing visibly happened,
+ *    and every later Home tap repeated the same pop-and-revive loop.
+ *    Only system Back (a plain popBackStack, no save/restore) escaped
+ *    it. The selected-tab state was NOT stale — the screen really was
+ *    Profile again, and the derivation from
+ *    currentBackStackEntryAsState() was correct.
+ *
+ * It broke "most of the time" because ANY plain push away from Home
+ * armed it: the Health Connect button → navigate(PROFILE), the Buddy
+ * card → navigate(BUDDY), any drill-down (Steps, Water, Weight,
+ * History…) — all push without the tab flags, so the next Home-tab
+ * tap popped-and-revived them. Contributing factor, per Ian Lake's
+ * rule: the same tab destinations were reached both WITH the
+ * save/restore flags (bottom bar) and WITHOUT them (in-screen
+ * buttons) — "you should never be mixing and matching navigating to
+ * a particular top level screen without those flags and with those
+ * flags".
+ *
+ * FIX: the HOME branch keeps popUpTo(HOME) { saveState = true } +
+ * launchSingleTop but drops restoreState. With no restore, the tap
+ * always lands on HOME no matter what stale entries backStackMap
+ * holds — nothing ever reads HOME.id with restoreState again.
+ * Buddy, Challenges and Community keep the full idiom: their restore
+ * is correct (restore consumes the map entry, so no double-restore)
+ * and preserves per-tab state. PROFILE drops restoreState too
+ * (round 2, B-L5): a saved Profile entry can carry a
+ * section=health_connect argument, and restoring it on a bottom-tab
+ * tap would land on the Health Connect section instead of the tab's
+ * top. A tab tap must land on the tab's top.
+ *
+ * Residual, bounded to Buddy only: plain pushes to a tab
+ * destination (onOpenBuddy below, WeightScreen → PROFILE) can still
+ * leave a stale saved stack for that tab. A later tap on the Buddy
+ * tab may restore the older saved entry instead of the plain-pushed
+ * one — visually the same screen, possibly with stale scroll state.
+ * The Home and Profile tabs are unconditionally fixed regardless
+ * (HOME drops restoreState per the note above; PROFILE drops it per
+ * B-L5, so a saved section=health_connect entry can never be
+ * restored by a tab tap). MainActivity's notification path now goes
+ * through this helper too (B-L4), so no call site still navigates
+ * to a tab with the old inline popUpTo+saveState+restoreState flags.
+ */
+internal fun NavController.navigateToTab(tabRoute: String) {
+    navigate(tabRoute) {
+        popUpTo(Routes.HOME) {
+            saveState = true
+        }
+        launchSingleTop = true
+        // No restoreState for HOME — see the Defect 4 note above: with
+        // restoreState the popUpTo-saveState mapping revives the tab
+        // just popped, in this same call. No restoreState for PROFILE
+        // either (round 2, B-L5): a saved Profile entry can carry a
+        // section=health_connect argument, and restoring it on a
+        // bottom-tab tap lands on the Health Connect section instead
+        // of the tab's top. A tab tap must land on the tab's top.
+        // Buddy / Challenges / Community keep restoreState: they
+        // carry no arguments, so a restored entry is their top.
+        if (tabRoute != Routes.HOME && tabRoute != Routes.PROFILE) restoreState = true
+    }
+}
+
 private data class BottomTab(
     val route: String,
     val labelRes: Int,
-    val icon: ImageVector
+    val icon: ImageVector,
+    /**
+     * The destination.route this tab matches for selected/visibility:
+     * the registered route pattern, which differs from [route] when
+     * the destination carries optional arguments (Profile:
+     * "profile?section={section}" vs the bare "profile" navigated
+     * to). Defaults to [route].
+     */
+    val matchRoute: String = route
 )
 
 private val BOTTOM_TABS = listOf(
@@ -147,10 +270,10 @@ private val BOTTOM_TABS = listOf(
     BottomTab(Routes.BUDDY, R.string.nav_buddy, Icons.Filled.People),
     BottomTab(Routes.CHALLENGES, R.string.nav_challenges, Icons.Filled.EmojiEvents),
     BottomTab(Routes.COMMUNITY, R.string.nav_community, Icons.Filled.Group),
-    BottomTab(Routes.PROFILE, R.string.nav_profile, Icons.Filled.Person)
+    BottomTab(Routes.PROFILE, R.string.nav_profile, Icons.Filled.Person, matchRoute = Routes.PROFILE_ROUTE)
 )
 
-private val BOTTOM_ROUTES = BOTTOM_TABS.map { it.route }.toSet()
+private val BOTTOM_ROUTES = BOTTOM_TABS.map { it.matchRoute }.toSet()
 
 /**
  * Screens owned by other agents (onboarding, challenges, community,
@@ -172,18 +295,14 @@ fun MashyNavHost(
             if (showBottomBar) {
                 NavigationBar {
                     BOTTOM_TABS.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                        val selected = currentDestination?.hierarchy?.any { it.route == tab.matchRoute } == true
                         NavigationBarItem(
                             selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(Routes.HOME) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            // Defect 4: all tab taps go through
+                            // navigateToTab — see its note for why the
+                            // old inline popUpTo+saveState+restoreState
+                            // made the Home tab a no-op.
+                            onClick = { navController.navigateToTab(tab.route) },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             // Single line, never split: long labels (Challenges,
                             // Community, Walking Buddy, الملف الشخصي) wrapped
@@ -217,9 +336,21 @@ fun MashyNavHost(
                 HomeScreen(
                     onStartWalk = { navController.navigate(Routes.LIVE_WALK) },
                     onOpenBuddy = { navController.navigate(Routes.BUDDY) },
-                    // D17: Home's Health Connect button opens Profile's
-                    // Health Connect section — linking lives there only.
-                    onOpenProfile = { navController.navigate(Routes.PROFILE) },
+                    // Defect 3: deep-link to Profile's Health Connect
+                    // section. Deliberately NO restoreState: a saved
+                    // Profile stack would be pushed with its OLD
+                    // arguments, swallowing the section arg. launchSingleTop
+                    // so a double-tap (or a re-tap while already on
+                    // Profile) replaces the args on the existing entry
+                    // instead of stacking a duplicate Profile; otherwise
+                    // a fresh entry is pushed and ProfileScreen reads the
+                    // section on first composition (its LaunchedEffect
+                    // (initialSection) scrolls to it).
+                    onOpenHealthConnectSection = {
+                        navController.navigate(
+                            Routes.profile(Routes.SECTION_HEALTH_CONNECT)
+                        ) { launchSingleTop = true }
+                    },
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
                     onOpenWater = { navController.navigate(Routes.WATER) }
                 )
@@ -313,7 +444,104 @@ fun MashyNavHost(
             }
             composable(Routes.CHALLENGES) { ChallengesScreen(navController) }
             composable(Routes.COMMUNITY) { CommunityScreen(navController) }
-            composable(Routes.PROFILE) { ProfileScreen(navController) }
+            // Defect 3: Profile takes an optional section argument
+            // (Routes.PROFILE_ROUTE). The bare "profile" route still
+            // matches — the query argument defaults to null — so the
+            // bottom tab and WeightScreen keep landing on Profile's
+            // top unchanged. The section is passed
+            // straight through to ProfileScreen's initialSection (the
+            // Profile agent owns the scrolling).
+            composable(
+                route = Routes.PROFILE_ROUTE,
+                arguments = listOf(
+                    navArgument("section") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { backStackEntry ->
+                ProfileScreen(
+                    navController,
+                    initialSection = backStackEntry.arguments?.getString("section")
+                )
+            }
+            // Walk Now searching screen (Defect 7, Buddy agent's
+            // screen): a live map/search view for one Walk Now request.
+            // Not a bottom tab — no bottom bar here; Back returns to
+            // Buddy. onOpenChat opens the EXISTING chat destination for
+            // the request: a cloud Walk Now chat is keyed by the
+            // Firestore request doc id with isGroup = false, exactly as
+            // Buddy's onMessage and LiveWalk's onOpenChat do (see
+            // navigateToChat).
+            composable(
+                route = Routes.WALK_NOW_SEARCH,
+                arguments = listOf(
+                    navArgument("requestId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val requestId = backStackEntry.arguments?.getString("requestId").orEmpty()
+                val walkerFallback = stringResource(R.string.chat_walker_fallback)
+                // A-L3 (round 2): the chat title is the other party's
+                // REAL name, not the generic fallback. The screen's
+                // onOpenChat only passes the request id, so Nav resolves
+                // the name itself from the same live request the screen
+                // observes (observeMyRequests): when I created the
+                // request the other party is the accepter, otherwise
+                // the creator — the same rule as the screen's
+                // otherDisplayName. Blank / not-yet-loaded falls back
+                // to the generic label, never a raw id and never an
+                // invented name. The cleaner shape is a
+                // (requestId, name) callback owned by the Buddy agent;
+                // this keeps the fix inside Nav.kt (this batch's file)
+                // and the Firestore SDK shares the identical query
+                // listener with the screen's own observation.
+                val chatNameUser by AppContainer.authRepository.currentUser.collectAsState()
+                val chatNameUid = chatNameUser?.uid
+                var acceptedName by remember(requestId, chatNameUid) { mutableStateOf("") }
+                LaunchedEffect(chatNameUid, requestId) {
+                    val uid = chatNameUid ?: return@LaunchedEffect
+                    try {
+                        AppContainer.firestoreRepository.observeMyRequests(uid).collect { result ->
+                            result.onSuccess { list ->
+                                val req = list.firstOrNull { it.id == requestId }
+                                if (req != null) {
+                                    acceptedName =
+                                        if (req.creatorUid == uid) req.accepterName else req.creatorName
+                                } else {
+                                    // L-4 (round 3): the request is gone
+                                    // from the list (cancelled, completed
+                                    // or deleted) — drop the last-known
+                                    // name so the chat falls back to the
+                                    // generic "Walking buddy" title, never
+                                    // a stale name for a request that no
+                                    // longer exists, a raw id, or an
+                                    // invented name.
+                                    acceptedName = ""
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Keep the generic fallback: a failed name
+                        // lookup must never block opening the chat.
+                    }
+                }
+                WalkNowSearchScreen(
+                    requestId = requestId,
+                    onBack = { navController.popBackStack() },
+                    onOpenChat = { reqId ->
+                        navController.navigateToChat(
+                            reqId, false, acceptedName.ifBlank { walkerFallback }
+                        )
+                    },
+                    // A-L4 (round 2): wire the search screen's sign-in
+                    // action so a signed-out user gets a working
+                    // Sign in button instead of a dead Retry.
+                    onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) }
+                )
+            }
             composable(
                 route = Routes.REPORT,
                 arguments = listOf(navArgument("period") { type = NavType.StringType })

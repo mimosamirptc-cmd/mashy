@@ -18,10 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
+import com.mashy.walkers.ui.MashyScreenSidePadding
 
 /**
  * Honest empty state for screens that need a real signed-in user
@@ -40,7 +42,7 @@ fun SignInGate(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(24.dp),
+            .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
@@ -52,7 +54,8 @@ fun SignInGate(
         Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.gate_title),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -69,7 +72,12 @@ fun SignInGate(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onSignIn) {
+        // Defect 8: a full-width 56dp primary action, like the other
+        // screens' primary buttons.
+        Button(
+            onClick = onSignIn,
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) {
             Text(
                 text = stringResource(R.string.login_sign_in),
                 maxLines = 1,

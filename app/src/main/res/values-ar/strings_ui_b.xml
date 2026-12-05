@@ -246,6 +246,10 @@
     <string name="prof_height_hint">الطول بالسنتيمتر، مثال: 175</string>
     <string name="prof_height_error">أدخل طولاً بين 100 و250 سم، أو اتركه فارغاً</string>
     <string name="prof_height_saved">تم حفظ الطول</string>
+    <string name="prof_hw_title">الطول والوزن</string>
+    <string name="prof_not_set">غير محدد</string>
+    <string name="prof_height_value_fmt">%1$s سم</string>
+    <string name="prof_edit_height">تعديل الطول</string>
     <string name="prof_title">الملف الشخصي</string>
     <string name="prof_level_fmt">المستوى %1$d · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s كم من %2$s كم حتى %3$s</string>
@@ -296,6 +300,9 @@
     <string name="prof_weight">الوزن (كجم)</string>
     <string name="prof_weight_hint">مثال: 70</string>
     <string name="prof_saved">تم الحفظ.</string>
+    <string name="prof_weight_value_fmt">%1$s كجم</string>
+    <string name="prof_edit_weight">تعديل الوزن</string>
+    <string name="prof_weight_saved">تم حفظ الوزن</string>
     <string name="prof_step_source">مصدر الخطوات</string>
     <string name="prof_source_builtin">حساس الخطوات المدمج</string>
     <string name="prof_source_builtin_note">الخطوات تُحسب بحساس هذا الهاتف.</string>
@@ -604,7 +611,7 @@
     <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول مرة أخرى.</string>
     <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول مرة أخرى.</string>
     <string name="dt2_prof_save_error">تعذّر الحفظ. حاول مرة أخرى.</string>
-    <string name="dt2_prof_weight_error">اكتب عدداً صحيحاً للوزن بين ٣٠ و٣٠٠ كجم، أو اتركه فارغاً.</string>
+    <string name="dt2_prof_weight_error">اكتب وزناً بين ٣٠ و٣٠٠ كجم (تُقرَّب الكسور العشرية)، أو اتركه فارغاً.</string>
     <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول مرة أخرى.</string>
     <string name="dt2_prof_delete_error">تعذّر الحذف. حاول مرة أخرى.</string>
     <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول مرة أخرى.</string>

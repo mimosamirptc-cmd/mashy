@@ -56,6 +56,13 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
+import com.mashy.walkers.ui.MashyCardGap
+import com.mashy.walkers.ui.MashyCardPadding
+import com.mashy.walkers.ui.MashyCardShape
+import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.MashySectionGap
+import com.mashy.walkers.ui.SectionTitle
 import com.mashy.walkers.ui.StepRing
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
@@ -77,9 +84,14 @@ import java.util.Locale
 fun HomeScreen(
     onStartWalk: () -> Unit,
     onOpenBuddy: () -> Unit,
-    onOpenProfile: () -> Unit,
     onOpenSteps: () -> Unit,
-    onOpenWater: () -> Unit
+    onOpenWater: () -> Unit,
+    // Defect 3 (Home side): the Quick setup card's "Connect Health
+    // Connect" button deep-links to Profile's Health Connect section
+    // through this callback, wired by the Navigation agent to
+    // Profile with section=health_connect. Default keeps the existing
+    // Nav.kt call site compiling.
+    onOpenHealthConnectSection: () -> Unit = {}
 ) {
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -175,6 +187,55 @@ fun HomeScreen(
     // N11: true once the user taps the expand chevron themselves —
     // the 3 s auto-collapse must not undo a manual expand.
     var setupManuallyExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // Defect 2: one-time Health Connect offer — shown once, right after
+    // onboarding finishes (this screen is where onboarding lands) or on
+    // the first Home visit after a sign-in with the profile already
+    // done. Never blocking, never a forced choice: "Later" (or Back)
+    // dismisses it, and the flag below means it is never shown again;
+    // Home's Quick setup card stays the secondary path. Never shown
+    // when already connected. SharedPreferences in the same "mashy_home"
+    // prefs as quick_setup_dismissed — no DB version bump. The
+    // visibility latch (hcOfferVisible) keeps the dialog up while its
+    // own connect flow runs, even once healthConnected flips true on a
+    // successful link, so the user sees the sync result + Done instead
+    // of the dialog vanishing mid-flow.
+    // B-L3 (round 2): the render gate below also checks
+    // healthConnected, so a process-death restore after a successful
+    // link never re-shows the offer. The latch alone cannot do that:
+    // hcOfferVisible is rememberSaveable and restores true. The
+    // in-flow case is kept by hcOfferLinkedThisSession — plain
+    // remember, deliberately NOT saveable, so process death resets it
+    // while a live link in this session keeps the dialog up for its
+    // Done state. (A rotation after a successful link loses the flag
+    // and the dialog closes; the link itself is safe — Home's Quick
+    // setup card shows Connected.)
+    var hcOfferDismissed by remember {
+        mutableStateOf(homePrefs.getBoolean("hc_offer_shown", false))
+    }
+    var hcOfferVisible by rememberSaveable { mutableStateOf(false) }
+    // B-L3: set by the dialog's onLinked the moment its link state
+    // turns true — plain remember, not saveable, by design (see above).
+    var hcOfferLinkedThisSession by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        profile?.onboardingDone,
+        profile?.healthConnected,
+        hcOfferDismissed
+    ) {
+        if (profile?.onboardingDone == true && profile?.healthConnected != true &&
+            !hcOfferDismissed
+        ) {
+            hcOfferVisible = true
+        }
+    }
+
+    // Dismissing the offer (Later, Back, or Done after a successful
+    // link) persists the shown flag: it is never nagged again.
+    fun dismissHcOffer() {
+        hcOfferVisible = false
+        hcOfferDismissed = true
+        homePrefs.edit().putBoolean("hc_offer_shown", true).apply()
+    }
 
     // R15 H-4: returns false when a refresh is already in flight —
     // the caller (a Retry button) must not set retryBusy then, or the
@@ -504,7 +565,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = MashyScreenSidePadding, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // M11: until the profile and today's row load, show a spinner —
@@ -549,29 +610,49 @@ fun HomeScreen(
                         // only once the Flows have actually emitted.
                         flowEpoch++
                     }
-                ) { Text(stringResource(R.string.retry)) }
+                ) {
+                    Text(
+                        stringResource(R.string.retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             } else {
                 Spacer(modifier = Modifier.height(48.dp))
                 CircularProgressIndicator()
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(stringResource(R.string.loading))
+                Text(
+                    stringResource(R.string.loading),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else {
         // Greeting + date + city
         // R51/D6: a blank profile name (fresh install / restored
         // blank-name backup) renders the bare greeting — never
         // "Good morning, " with a dangling comma and a blank hole.
+        // Defect 8: the greeting is the screen's hero line (Google Fit's
+        // big centred hero) — headlineMedium, one line (D12).
         Text(
             text = profile?.name?.takeIf { it.isNotBlank() }?.let { "${stringResource(greetingRes)}, $it" }
                 ?: stringResource(greetingRes),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
         Text(
             text = dateText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
         // R51/D6: a blank city renders no line at all — an empty Text
@@ -581,21 +662,22 @@ fun HomeScreen(
                 text = profile?.city ?: "",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(MashySectionGap))
 
         // A-AREA: Samsung Health-style hero card — the step ring stays
         // the hero, larger, with the last-7-days bar chart under it in
         // the same card. Same ring, same data, only the presentation
-        // changes.
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+        // changes. Defect 8: the shared MashyCard (24dp corners, soft
+        // elevation, 20dp padding) replaces the default M3 card.
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 StepRing(
                     progress = progress,
                     centreTop = formatNum(steps, arabic),
@@ -605,7 +687,7 @@ fun HomeScreen(
                     centreBottom = pluralStringResource(R.plurals.home_steps_of_goal, goal, formatNum(goal, arabic)),
                     size = 240.dp
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(MashySectionGap))
                 WeekBarChart(
                     days = weekDays,
                     goal = goal,
@@ -615,7 +697,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MashyCardGap))
 
         // A-AREA: metric cards row (Samsung Health's Active time /
         // kcal / km row, plus Steps). Steps, calories and distance come
@@ -652,7 +734,7 @@ fun HomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MashyCardGap))
 
         // Steps detail entry (user tap only): the Samsung Health-style
         // Steps screen. The ring above stays as-is; this button is the
@@ -666,7 +748,7 @@ fun HomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MashyCardGap))
 
         // A-AREA: exercise card (Samsung Health's Exercise card) — the
         // latest finished walk, or an honest empty state; Start opens
@@ -677,94 +759,106 @@ fun HomeScreen(
             onStartWalk = onStartWalk
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MashyCardGap))
 
         // Water intake card (Phase 1 health feature): today's total vs
         // the daily goal, from the live Flow — 0 ml shows as 0, never
         // a fake value. Tapping opens the Water screen.
-        Card(
+        MashyCard(
             onClick = onOpenWater,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(
-                        R.string.wtr_today_fmt,
-                        formatNum(waterTodayMl, arabic),
-                        formatNum(profile?.waterGoalMl ?: 2000, arabic)
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = {
-                        val goal = profile?.waterGoalMl ?: 2000
-                        if (goal > 0) (waterTodayMl.toFloat() / goal).coerceIn(0f, 1f) else 0f
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            Text(
+                text = stringResource(
+                    R.string.wtr_today_fmt,
+                    formatNum(waterTodayMl, arabic),
+                    formatNum(profile?.waterGoalMl ?: 2000, arabic)
+                ),
+                // Defect 8: the total is the card's hero number (Google
+                // Fit's big-value style), not a body title.
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = {
+                    val goal = profile?.waterGoalMl ?: 2000
+                    if (goal > 0) (waterTodayMl.toFloat() / goal).coerceIn(0f, 1f) else 0f
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MashyCardGap))
 
         // Streak chip + explanation line — hidden until the streak loads,
-        // so it never flashes a "0-day streak".
+        // so it never flashes a "0-day streak". Defect 8: it now lives
+        // in a card like Google Fit's "Your daily goals" card, instead
+        // of bare text floating between cards.
         streak?.let { current ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                    Text(
+                        // R15 H-1: plurals — the streak count selects the
+                        // day form; the formatted number is the display
+                        // arg, the raw streak is the quantity.
+                        text = pluralStringResource(
+                            R.plurals.home_day_streak,
+                            current.currentStreak,
+                            formatNum(current.currentStreak, arabic)
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    // R15 H-1: plurals — the streak count selects the
-                    // day form; the formatted number is the display
-                    // arg, the raw streak is the quantity.
-                    text = pluralStringResource(
-                        R.plurals.home_day_streak,
-                        current.currentStreak,
-                        formatNum(current.currentStreak, arabic)
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Text(
-                text = stringResource(R.string.home_streak_explained),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (current.freezesLeft > 0) {
-                Text(
-                    // R15 H-2: plurals — the freezes-left count
-                    // (0–3) selects the freeze form.
-                    text = pluralStringResource(
-                        R.plurals.home_freezes_left,
-                        current.freezesLeft,
-                        formatNum(current.freezesLeft, arabic)
-                    ),
+                    text = stringResource(R.string.home_streak_explained),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (current.freezesLeft > 0) {
+                    Text(
+                        // R15 H-2: plurals — the freezes-left count
+                        // (0–3) selects the freeze form.
+                        text = pluralStringResource(
+                            R.plurals.home_freezes_left,
+                            current.freezesLeft,
+                            formatNum(current.freezesLeft, arabic)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // L6: say what a freeze actually does, not just how many are left.
+                // Hidden with 0 freezes left — explaining a freeze the user
+                // does not have is noise.
+                if (current.freezesLeft > 0) {
+                    Text(
+                        text = stringResource(R.string.home_freezes_explained),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            // L6: say what a freeze actually does, not just how many are left.
-            // Hidden with 0 freezes left — explaining a freeze the user
-            // does not have is noise.
-            if (current.freezesLeft > 0) {
-                Text(
-                    text = stringResource(R.string.home_freezes_explained),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Spacer(modifier = Modifier.height(MashyCardGap))
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(MashySectionGap))
 
         // Resume banner (only when a live session exists). Elapsed time
         // excludes paused time (session.totalPausedMs, persisted by the
@@ -774,18 +868,25 @@ fun HomeScreen(
             // A-AREA: the elapsed time comes from liveElapsedSec above
             // (net of pauses, N3a) — the banner and the active-time
             // metric share it.
+            // Defect 8: same 24dp corners / 20dp padding as every other
+            // card — the banner keeps its primaryContainer colour.
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = MashyCardShape,
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(MashyCardPadding)) {
                     Text(
                         text = stringResource(
                             if (session.paused) R.string.home_walk_paused
                             else R.string.home_walk_active
                         ),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         // A1-5: plural — session.steps is the quantity
@@ -802,13 +903,19 @@ fun HomeScreen(
                             ),
                             formatNum(session.steps, arabic)
                         ),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (session.gpsKm > 0) stringResource(R.string.live_gps_distance)
                         else stringResource(R.string.live_estimated_distance),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (session.kind == com.mashy.walkers.data.WalkKind.BUDDY.name) {
@@ -821,11 +928,24 @@ fun HomeScreen(
                         } else {
                             stringResource(R.string.home_walk_solo)
                         },
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = onStartWalk, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.home_resume_walk))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    // Defect 8: Samsung Health's big Start entry point —
+                    // a full-height primary button, not a default one.
+                    Button(
+                        onClick = onStartWalk,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.home_resume_walk),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -837,30 +957,37 @@ fun HomeScreen(
         if (liveSession == null) {
             Button(
                 onClick = onStartWalk,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 Icon(Icons.Filled.DirectionsWalk, contentDescription = null)
-                Text(stringResource(R.string.home_start_walk))
+                Text(
+                    stringResource(R.string.home_start_walk),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         TextButton(onClick = onOpenBuddy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.home_find_buddy))
+            Text(
+                stringResource(R.string.home_find_buddy),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         // Quick setup strip — BELOW the ring, collapsible, with Later dismiss.
         if (!setupDismissed && profile != null) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        SectionTitle(
                             text = stringResource(R.string.home_quick_setup),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = {
@@ -889,11 +1016,13 @@ fun HomeScreen(
                             // D17: Home no longer links Health Connect
                             // itself (its old flow switched the step
                             // source via setStepSource, now deleted).
-                            // The Connect button below opens Profile's
-                            // Health Connect section instead — linking
+                            // Defect 3: the Connect button below
+                            // deep-links to Profile's Health Connect
+                            // section through onOpenHealthConnectSection
+                            // (wired by the Navigation agent) — linking
                             // lives in one place only, and no source is
                             // ever switched.
-                            onOpenProfile = onOpenProfile,
+                            onOpenHealthConnectSection = onOpenHealthConnectSection,
                             onLater = {
                                 setupDismissed = true
                                 homePrefs.edit()
@@ -902,9 +1031,8 @@ fun HomeScreen(
                             }
                         )
                     }
-                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashySectionGap))
         } else if (setupDismissed && profile != null) {
             // "Later" used to be permanent with no way back — this small
             // re-entry re-opens the quick setup strip.
@@ -917,21 +1045,21 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.home_quick_setup))
+                Text(
+                    stringResource(R.string.home_quick_setup),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashySectionGap))
         }
 
         // Weekly challenge progress
         weeklyChallenge?.let { ch ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = stringResource(R.string.home_weekly_challenge),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                SectionTitle(text = stringResource(R.string.home_weekly_challenge))
+                Spacer(modifier = Modifier.height(12.dp))
                     LinearProgressIndicator(
                         progress = { if (ch.targetSteps > 0) (weekTotalSteps.toFloat() / ch.targetSteps).coerceIn(0f, 1f) else 0f },
                         modifier = Modifier.fillMaxWidth()
@@ -948,7 +1076,10 @@ fun HomeScreen(
                             formatNum(weekTotalSteps, arabic),
                             formatNum(ch.targetSteps, arabic)
                         ),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     // L6: a completed challenge says so instead of
                     // sitting at 100% with no acknowledgement.
@@ -958,28 +1089,31 @@ fun HomeScreen(
                             text = stringResource(R.string.home_challenge_done),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(MashySectionGap))
         }
 
         // Walks this week
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(R.string.home_walks_this_week),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (walksThisWeek > 0) formatNum(walksThisWeek, arabic)
-                    else stringResource(R.string.home_no_walks_week),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+        MashyCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle(text = stringResource(R.string.home_walks_this_week))
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (walksThisWeek > 0) formatNum(walksThisWeek, arabic)
+                else stringResource(R.string.home_no_walks_week),
+                // Defect 8: the count is the card's hero number (Google
+                // Fit's big-value style).
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         if (loadError.isNotBlank()) {
@@ -1002,7 +1136,30 @@ fun HomeScreen(
                     if (!refresh()) return@TextButton
                     retryBusy = true
                 }
-            ) { Text(stringResource(R.string.retry)) }
+            ) {
+                Text(
+                    stringResource(R.string.retry),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Defect 2: the one-time Health Connect offer (see the gating
+        // effect above). A Dialog renders in its own window, so it can
+        // live at the end of this scrollable Column. B-L3: gated on
+        // healthConnected as well as the latch — after a process-death
+        // restore with a link already stored, the dialog must not
+        // re-appear; the hcOfferLinkedThisSession arm keeps it up only
+        // for a link completed in this live session, so the user still
+        // sees the result + Done.
+        if (hcOfferVisible && (profile?.healthConnected != true || hcOfferLinkedThisSession)) {
+            HealthConnectOfferDialog(
+                arabic = arabic,
+                onDismiss = { dismissHcOffer() },
+                onLinked = { hcOfferLinkedThisSession = true }
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1018,8 +1175,10 @@ private fun QuickSetupContent(
     healthLastSync: Long,
     onAddContact: suspend (String, String) -> Result<Long>,
     // D17: Home does not link Health Connect itself — tapping Connect
-    // opens Profile's Health Connect section (see the button below).
-    onOpenProfile: () -> Unit,
+    // deep-links to Profile's Health Connect section through this
+    // callback (defect 3; wired by the Navigation agent). Linking
+    // lives in one place only, and no source is ever switched.
+    onOpenHealthConnectSection: () -> Unit,
     onLater: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1033,8 +1192,11 @@ private fun QuickSetupContent(
     // Trusted-contact add form
     Text(
         text = stringResource(R.string.setup_trusted_contact),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
     )
     Text(
         text = stringResource(R.string.setup_trusted_contact_desc),
@@ -1047,21 +1209,38 @@ private fun QuickSetupContent(
                 R.string.setup_contacts_added_fmt,
                 formatNum(contactsCount, arabic)
             ),
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedTextField(
         value = contactName,
         onValueChange = { contactName = it },
-        label = { Text(stringResource(R.string.setup_contact_name)) },
+        label = {
+            Text(
+                stringResource(R.string.setup_contact_name),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
     OutlinedTextField(
         value = contactPhone,
         onValueChange = { contactPhone = it },
-        label = { Text(stringResource(R.string.setup_contact_phone)) },
+        label = {
+            Text(
+                stringResource(R.string.setup_contact_phone),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
@@ -1103,7 +1282,14 @@ private fun QuickSetupContent(
             }
         },
         modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.setup_add_contact)) }
+    ) {
+        Text(
+            stringResource(R.string.setup_add_contact),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
     if (contactError == "invalid") {
         ErrorText(stringResource(R.string.setup_contact_error))
     }
@@ -1116,8 +1302,11 @@ private fun QuickSetupContent(
     // Health Connect connect card
     Text(
         text = stringResource(R.string.setup_health),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
     )
     Text(
         text = stringResource(R.string.setup_health_desc),
@@ -1127,13 +1316,19 @@ private fun QuickSetupContent(
     Text(
         text = if (healthConnected) stringResource(R.string.setup_health_connected)
         else stringResource(R.string.setup_health_not_connected),
-        style = MaterialTheme.typography.bodyMedium
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
     )
     if (healthConnected && healthLastSync == 0L) {
         Text(
             text = stringResource(R.string.setup_health_never_synced),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     } else if (healthConnected && healthLastSync > 0L) {
         // L3: show when the last sync actually happened.
@@ -1144,25 +1339,38 @@ private fun QuickSetupContent(
                     formatDisplayTime(Dates.timeOfDay(healthLastSync), arabic)
             ),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
     Spacer(modifier = Modifier.height(8.dp))
     if (!healthConnected) {
-        // D17: linking lives in Profile only — this button opens
-        // Profile's Health Connect section; it never switches a source
-        // and never links from here.
+        // D17: linking lives in Profile only — this button deep-links
+        // to Profile's Health Connect section (defect 3); it never
+        // switches a source and never links from here.
         OutlinedButton(
-            onClick = onOpenProfile,
+            onClick = onOpenHealthConnectSection,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(stringResource(R.string.setup_health_connect))
+            Text(
+                stringResource(R.string.setup_health_connect),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 
     Spacer(modifier = Modifier.height(12.dp))
     TextButton(onClick = onLater, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.later))
+        Text(
+            stringResource(R.string.later),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1188,14 +1396,14 @@ private fun WeekBarChart(
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.home_week_chart),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1217,12 +1425,24 @@ private fun WeekBarChart(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((fraction * 64).dp.coerceAtLeast(4.dp))
+                            // Defect 8: taller bars with true pill ends,
+                            // like Samsung Health's weekly chart in the
+                            // user's screenshots. D-L1 (round 2): the old
+                            // fixed 8.dp radius was not a pill. A bar slot
+                            // is (screen − 40dp screen padding − 40dp card
+                            // padding − 24dp gaps) / 7 ≈ 37–44dp wide on
+                            // phones, so a fixed ~22dp radius would
+                            // overshoot half-width on narrow screens;
+                            // 50% corners are 50% of the shape's smaller
+                            // dimension, not of its width as such — so at
+                            // any size the radius is half the bar's
+                            // smaller side, a true pill (stadium).
+                            .height((fraction * 72).dp.coerceAtLeast(6.dp))
                             .background(
                                 color = if (metGoal) MaterialTheme.colorScheme.primary
                                 else if (day.steps > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                                 else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
+                                shape = RoundedCornerShape(50)
                             )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1248,6 +1468,16 @@ private fun WeekBarChart(
  * A-AREA: one card of the metric-cards row — a value over a label,
  * both shrunk to one line with an ellipsis as a last resort (standing
  * text rule: a label that does not fit must shrink, never wrap).
+ * Defect 8: Google Fit's metric-row scale — a larger bold value over
+ * the small grey label, the shared 24dp corners and 2dp elevation.
+ * D-L2 (round 2): this deliberately does NOT use MashyCard — four
+ * cards share one row, so each slot is only
+ * (screen − 40dp screen padding − 24dp gaps) / 4 ≈ 74–87dp wide, and
+ * MashyCard's 20dp padding would leave ~34–47dp for a grouped value
+ * like "12,345" at titleMedium bold, truncating the home step count.
+ * The compact 16dp / 8dp padding stays for that reason; the shape IS
+ * the shared MashyCardShape (24dp) and the elevation is the shared
+ * 2dp, so the card matches the system everywhere the row allows.
  */
 @Composable
 private fun MetricCard(
@@ -1255,14 +1485,18 @@ private fun MetricCard(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        shape = MashyCardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
@@ -1295,19 +1529,15 @@ private fun ExerciseCard(
     arabic: Boolean,
     onStartWalk: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    // Defect 8: the shared MashyCard + SectionTitle, like every other
+    // section on Home.
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                SectionTitle(
                     text = stringResource(R.string.home_exercise),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Button(onClick = onStartWalk) {
@@ -1319,7 +1549,7 @@ private fun ExerciseCard(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             if (latestWalk == null) {
                 Text(
                     text = stringResource(R.string.home_no_walks_yet),
@@ -1361,6 +1591,5 @@ private fun ExerciseCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
     }
 }
