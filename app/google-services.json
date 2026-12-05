@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "195485820015-6d7dgucpfgqp7req687ej3t2dru6if5p.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mashy.walkers",
+            "certificate_hash": "7ec9b8f09a413fc309c78cfaa02f59675acf835f"
+          }
+        },
+        {
           "client_id": "195485820015-2uilnkv0o9eg38e7l37nblgbl86m4bgq.apps.googleusercontent.com",
           "client_type": 3
         }
