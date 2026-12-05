@@ -98,6 +98,10 @@ fun StepsScreen(navController: NavController) {
     val arabic = profile?.language == "ar"
 
     var last7Steps by remember { mutableStateOf<List<Int>?>(null) }
+    // Active minutes per day (yyyy-MM-dd -> minutes), from FINISHED
+    // walks only — same definition as Home's active time. Null until
+    // loaded; a day with no finished walk is 0, never invented.
+    var activeMinutesByDate by remember { mutableStateOf<Map<String, Int>?>(null) }
     var streak by remember { mutableStateOf<Streak.Result?>(null) }
     var earnedStreakBadges by remember { mutableStateOf<Int?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -127,6 +131,14 @@ fun StepsScreen(navController: NavController) {
                 byDate[Dates.format(from.plusDays(offset.toLong()))] ?: 0
             }
             last7Steps = days
+            // Active minutes per day for the same 7 days: FINISHED
+            // walks only (walksFinishedInRange), minutes per walk
+            // truncating (durationSec / 60), summed per day.
+            val finished = repository.walksFinishedInRange(
+                Dates.format(from), Dates.format(todayDate)
+            )
+            activeMinutesByDate = finished.groupBy { it.date }
+                .mapValues { (_, dayWalks) -> dayWalks.sumOf { it.durationSec / 60 } }
             // One lifetime read feeds both the streak and the badge
             // count: computeStreak(rows) reuses the loaded rows instead
             // of re-reading the table, and the same rows give lifetime
@@ -160,6 +172,16 @@ fun StepsScreen(navController: NavController) {
     // Average over the 7 calendar days shown, days with no data
     // counting as 0 — the same 7 days the bars show.
     val weekAvg = if (week != null) weekTotal / 7 else 0
+    // Active minutes: today from the grouped map (0 when no finished
+    // walk today), and the 7-day total over the same days the chart shows.
+    val weekFrom = todayDate.minusDays(6)
+    val activeByDate = activeMinutesByDate
+    val todayActiveMin = activeByDate?.get(Dates.format(todayDate)) ?: 0
+    val weekActiveTotal = if (activeByDate != null) {
+        (0..6).sumOf { offset ->
+            activeByDate[Dates.format(weekFrom.plusDays(offset.toLong()))] ?: 0
+        }
+    } else 0
 
     Column(
         modifier = Modifier
@@ -190,7 +212,8 @@ fun StepsScreen(navController: NavController) {
             )
         }
 
-        val loaded = profile != null && today != null && week != null && streak != null
+        val loaded = profile != null && today != null && week != null && streak != null &&
+            activeMinutesByDate != null
         if (!loaded && loadError) {
             Text(
                 text = stringResource(R.string.common_error),
@@ -318,6 +341,23 @@ fun StepsScreen(navController: NavController) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        // Active minutes today, from FINISHED walks
+                        // only — 0 when no walk today, never invented.
+                        text = stringResource(
+                            R.string.steps_active_today_fmt,
+                            pluralStringResource(
+                                R.plurals.act_min_fmt,
+                                todayActiveMin,
+                                formatNum(todayActiveMin, arabic)
+                            )
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -554,6 +594,46 @@ fun StepsScreen(navController: NavController) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    // Active minutes this week, per day: same 7 days
+                    // as the chart, oldest first, each row one line
+                    // (D12). A day with no finished walk reads 0 min.
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.steps_active_week_fmt,
+                            pluralStringResource(
+                                R.plurals.act_min_fmt,
+                                weekActiveTotal,
+                                formatNum(weekActiveTotal, arabic)
+                            )
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    (0..6).forEach { offset ->
+                        val date: LocalDate = weekFrom.plusDays(offset.toLong())
+                        val dayMin = activeByDate?.get(Dates.format(date)) ?: 0
+                        Text(
+                            text = stringResource(
+                                R.string.steps_active_day_fmt,
+                                formatPlainInt(date.dayOfMonth, arabic),
+                                pluralStringResource(
+                                    R.plurals.act_min_fmt,
+                                    dayMin,
+                                    formatNum(dayMin, arabic)
+                                )
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -590,7 +670,10 @@ fun StepsScreen(navController: NavController) {
                             stringResource(R.string.steps_badge_none)
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     // Dots 1-10, like Samsung's badge track: the first

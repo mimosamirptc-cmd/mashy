@@ -53,7 +53,18 @@ data class ProfileEntity(
     val avatarUri: String? = null,
     /** Illustrated avatar 0..5, -1 = none (a photo in avatarUri wins). */
     val avatarIndex: Int = -1,
-    val onboardingDone: Boolean = false
+    val onboardingDone: Boolean = false,
+    /**
+     * Height in cm (Phase 1 health). Null = unset — NEVER invent a
+     * default height; BMI is only computed when this is set.
+     * Added in v12.
+     */
+    val heightCm: Int? = null,
+    /**
+     * Daily water goal in ml (Phase 1 health). Sensible default
+     * 2000 ml, editable in Profile. Added in v12.
+     */
+    val waterGoalMl: Int = 2000
 )
 
 /** One row per calendar day. THE single source of truth for steps/km/kcal. */
@@ -78,7 +89,7 @@ data class WalkEntity(
     val steps: Int = 0,
     /** GPS distance in km, null when no GPS */
     val gpsKm: Double? = null,
-    /** JSON array of [lat, lng] points */
+    /** JSON array of [lat, lng] or [lat, lng, alt] points */
     val routeJson: String? = null,
     val kind: String = WalkKind.SOLO.name,
     val buddyId: String? = null,
@@ -278,7 +289,7 @@ data class LiveWalkSessionEntity(
     val kind: String = WalkKind.SOLO.name,
     val buddyId: String? = null,
     val requestId: Long? = null,
-    /** JSON array of [lat, lng] points */
+    /** JSON array of [lat, lng] or [lat, lng, alt] points */
     val routeJson: String = "[]",
     val gpsKm: Double = 0.0,
     val paused: Boolean = false,
@@ -303,4 +314,34 @@ data class LiveWalkSessionEntity(
      * adds steps. Kept as a separate column so readers that key off
      * `lastStepAtMs` do not depend on the older field's history. */
     val lastStepAtMs: Long = 0L
+)
+
+/**
+ * One weight log entry (Phase 1 health, v12). A history of weigh-ins;
+ * the latest entry also updates [ProfileEntity.weightKg] (the single
+ * source the rest of the app reads), so the two never drift apart.
+ */
+@Entity(tableName = "weight_entries")
+data class WeightEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** yyyy-MM-dd (Africa/Cairo) */
+    val date: String,
+    val weightKg: Double,
+    /** epoch ms of the log, 0 = unset */
+    val time: Long = 0L
+)
+
+/**
+ * One water log entry (Phase 1 health, v12). Each row is one drink
+ * (e.g. a glass); the day's total is SUM(ml) over the date.
+ */
+@Entity(tableName = "water_entries")
+data class WaterEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** yyyy-MM-dd (Africa/Cairo) */
+    val date: String,
+    /** millilitres in this drink, 1..2000 (enforced in Repository) */
+    val ml: Int,
+    /** epoch ms of the log, 0 = unset */
+    val time: Long = 0L
 )

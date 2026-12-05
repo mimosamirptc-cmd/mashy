@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- عام -->
+    <!-- أداة الشاشة الرئيسية (المرحلة 1): التسمية الظاهرة في منتقي الأدوات. -->
+    <string name="wdg_label">خطوات Mashy</string>
     <string name="common_back">رجوع</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_confirm">تأكيد</string>
@@ -219,6 +221,31 @@
     <string name="com_kudos_error">تعذّر حفظ التشجيع. حاول مرة أخرى.</string>
 
     <!-- الملف الشخصي -->
+    <!-- الوزن ومؤشر كتلة الجسم -->
+    <string name="wgt_title">الوزن ومؤشر كتلة الجسم</string>
+    <string name="wgt_current_weight">الوزن الحالي</string>
+    <string name="wgt_no_weight">لم يتم تسجيل أي وزن بعد</string>
+    <string name="wgt_log_weight">سجّل الوزن</string>
+    <string name="wgt_weight_hint">الوزن بالكيلوغرام، مثال: 75.5</string>
+    <string name="wgt_weight_error">أدخل وزناً بين 30 و300 كجم</string>
+    <string name="wgt_saved">تم حفظ الوزن</string>
+    <string name="wgt_history">سجل الوزن</string>
+    <string name="wgt_no_history">لا توجد قياسات وزن بعد</string>
+    <string name="wgt_load_error">تعذّر تحميل بيانات الوزن. حاول مرة أخرى.</string>
+    <string name="wgt_bmi">مؤشر كتلة الجسم</string>
+    <string name="wgt_bmi_underweight">نقص في الوزن</string>
+    <string name="wgt_bmi_normal">طبيعي</string>
+    <string name="wgt_bmi_overweight">زيادة في الوزن</string>
+    <string name="wgt_bmi_obese">سمنة</string>
+    <string name="wgt_bmi_need_height">أضف طولك في الملف الشخصي لعرض مؤشر كتلة الجسم</string>
+    <string name="wgt_bmi_ranges">نقص &lt; 18.5 · طبيعي 18.5–25 · زيادة 25–30 · سمنة ≥ 30</string>
+    <string name="wgt_delete_title">حذف هذا القياس؟</string>
+    <string name="wgt_delete_msg">سيتم حذف هذا القياس.</string>
+    <string name="wgt_open">الوزن ومؤشر كتلة الجسم</string>
+    <string name="prof_height">الطول (سم)</string>
+    <string name="prof_height_hint">الطول بالسنتيمتر، مثال: 175</string>
+    <string name="prof_height_error">أدخل طولاً بين 100 و250 سم، أو اتركه فارغاً</string>
+    <string name="prof_height_saved">تم حفظ الطول</string>
     <string name="prof_title">الملف الشخصي</string>
     <string name="prof_level_fmt">المستوى %1$d · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s كم من %2$s كم حتى %3$s</string>
@@ -400,6 +427,14 @@
         <item quantity="many">%1$s يوم هدف من أصل %2$s</item>
         <item quantity="other">%1$s يوم هدف من أصل %2$s</item>
     </plurals>
+    <plurals name="rep_active_min_fmt">
+        <item quantity="one">الدقائق النشطة: دقيقة واحدة</item>
+        <item quantity="other">الدقائق النشطة: %1$s دقيقة</item>
+    </plurals>
+    <plurals name="rep_walks_fmt">
+        <item quantity="one">المشيات: مشية واحدة</item>
+        <item quantity="other">المشيات: %1$s مشية</item>
+    </plurals>
     <!-- R16: صيغ الجمع — سلسلة الفترة المعروضة، مقسّمة بحيث يحدد كل عدد
          صيغة اسمه. -->
     <plurals name="rep_streak_now_fmt">
@@ -452,6 +487,29 @@
     </plurals>
 
     <!-- السجل -->
+
+    <!-- شرب المياه -->
+    <string name="wtr_title">شرب المياه</string>
+    <string name="wtr_today_fmt">المياه اليوم: %1$s / %2$s مل</string>
+    <string name="wtr_remaining_fmt">متبقٍّ %1$s مل</string>
+    <string name="wtr_goal_reached">تم تحقيق هدف اليوم</string>
+    <string name="wtr_nothing_yet">لم يتم تسجيل شيء بعد اليوم</string>
+    <string name="wtr_add_glass">+250 مل (كوب)</string>
+    <string name="wtr_add_bottle">+500 مل (زجاجة)</string>
+    <string name="wtr_add_small">+100 مل</string>
+    <string name="wtr_custom_hint">كمية مخصصة بالمل</string>
+    <string name="wtr_add">أضف</string>
+    <string name="wtr_amount_error">أدخل كمية بين 50 و1000 مل</string>
+    <string name="wtr_saved">تم حفظ المياه</string>
+    <string name="wtr_goal">الهدف اليومي (مل)</string>
+    <string name="wtr_goal_hint">الهدف اليومي بالمل، مثال: 2000</string>
+    <string name="wtr_goal_error">أدخل هدفاً بين 500 و5000 مل</string>
+    <string name="wtr_goal_saved">تم حفظ الهدف</string>
+    <string name="wtr_today_entries">قياسات اليوم</string>
+    <string name="wtr_no_entries">لا توجد قياسات بعد</string>
+    <string name="wtr_last_7_days">آخر 7 أيام</string>
+    <string name="wtr_delete_title">حذف هذا القياس؟</string>
+    <string name="wtr_delete_msg">سيتم حذف هذا القياس.</string>
     <string name="his_title">سجل المشي</string>
     <string name="his_no_walks">لا توجد مشيات بعد.</string>
     <string name="his_no_gps">لا يوجد مسار GPS لهذه المشية</string>
@@ -630,6 +688,21 @@
     </plurals>
     <!-- Product name stays in Latin in Arabic, as in prof_hc_merged_label. -->
     <string name="notif_health_app_fallback">Health Connect</string>
+    <!-- الدقائق النشطة + الوتيرة والارتفاع (المرحلة 1). act_min_fmt:
+         عدد الدقائق يحدد الصيغة، على نمط his_duration_min_fmt. -->
+    <plurals name="act_min_fmt">
+        <item quantity="one">دقيقة واحدة</item>
+        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="few">%1$s دقائق</item>
+        <item quantity="many">%1$s دقيقة</item>
+        <item quantity="other">%1$s دقيقة</item>
+    </plurals>
+    <string name="his_pace_fmt">الوتيرة: %1$s /كم</string>
+    <string name="his_elev_gain_fmt">الارتفاع المكتسب: %1$s م</string>
+    <string name="his_elev_not_recorded">الارتفاع غير مسجّل لهذه المشية</string>
+    <string name="steps_active_today_fmt">الدقائق النشطة اليوم: %1$s</string>
+    <string name="steps_active_week_fmt">الدقائق النشطة هذا الأسبوع: %1$s</string>
+    <string name="steps_active_day_fmt">%1$s: %2$s</string>
     <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
     <string name="steps_title">الخطوات</string>
     <string name="steps_steps">خطوات</string>

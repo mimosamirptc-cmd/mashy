@@ -93,6 +93,19 @@ fun formatKm(km: Double, arabic: Boolean): String {
 fun formatKcal(kcal: Double, arabic: Boolean): String =
     formatNum(kcal.roundToInt(), arabic)
 
+/**
+ * Format a pace in minutes per km as "M:SS" (e.g. 6:30 for 6.5 min/km).
+ * Seconds are rounded to the nearest whole second. Arabic-Indic digits
+ * when [arabic] is true (profile language "ar").
+ */
+fun formatPace(minPerKm: Double, arabic: Boolean): String {
+    val totalSec = (minPerKm * 60).roundToInt()
+    val m = totalSec / 60
+    val s = totalSec % 60
+    val text = "%d:%02d".format(Locale.US, m, s)
+    return if (arabic) toArabicDigits(text) else text
+}
+
 /** Format a duration in seconds as HH:MM:SS (or MM:SS under one hour). */
 fun formatDuration(totalSec: Long, arabic: Boolean): String {
     val h = totalSec / 3600

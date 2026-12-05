@@ -1434,8 +1434,8 @@ class MashyFeatures(
 
     // --------------------------------------------------------------------- reports
     data class DayPoint(val date: String, val steps: Int, val goal: Int, val km: Double, val kcal: Double)
-    data class WeekReport(val weekStart: String, val days: List<DayPoint>, val totalSteps: Int, val totalKm: Double, val totalKcal: Double, val goalDays: Int)
-    data class MonthReport(val year: Int, val month: Int, val days: List<DayPoint>, val totalSteps: Int, val totalKm: Double, val totalKcal: Double, val goalDays: Int)
+    data class WeekReport(val weekStart: String, val days: List<DayPoint>, val totalSteps: Int, val totalKm: Double, val totalKcal: Double, val goalDays: Int, val totalActiveMin: Int = 0, val totalWalks: Int = 0)
+    data class MonthReport(val year: Int, val month: Int, val days: List<DayPoint>, val totalSteps: Int, val totalKm: Double, val totalKcal: Double, val goalDays: Int, val totalActiveMin: Int = 0, val totalWalks: Int = 0)
     data class YearReport(val year: Int, val months: List<MonthReport>)
 
     // Round 31 item 3c: a pre-round-24 hand-edited backup can hold a
@@ -1466,7 +1466,11 @@ class MashyFeatures(
             val key = Dates.format(d)
             rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, goal, 0.0, 0.0)
         }
-        return WeekReport(Dates.format(weekStart), points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal })
+        return WeekReport(Dates.format(weekStart), points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal },
+            // Phase 1 health: active minutes + finished-walk count for
+            // the same week range (finished walks only, via the DAO).
+            repo.activeMinutesInRange(Dates.format(days.first()), Dates.format(days.last())),
+            walkDao.countFinishedInRange(Dates.format(days.first()), Dates.format(days.last())))
     }
 
     suspend fun monthReport(year: Int, month: Int): MonthReport {
@@ -1479,7 +1483,10 @@ class MashyFeatures(
         val points = dates.map { key ->
             rows[key]?.let { point(it, profile.weightKg) } ?: DayPoint(key, 0, goal, 0.0, 0.0)
         }
-        return MonthReport(year, month, points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal })
+        return MonthReport(year, month, points, points.sumOf { it.steps }, points.sumOf { it.km }, points.sumOf { it.kcal }, points.count { it.goal > 0 && it.steps >= it.goal },
+            // Phase 1 health: same as weekReport, for the month range.
+            repo.activeMinutesInRange(dates.first(), dates.last()),
+            walkDao.countFinishedInRange(dates.first(), dates.last()))
     }
 
     suspend fun yearReport(year: Int): YearReport {

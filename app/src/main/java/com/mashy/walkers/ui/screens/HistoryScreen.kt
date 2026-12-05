@@ -50,6 +50,7 @@ import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.ui.navigation.Routes
@@ -60,6 +61,7 @@ import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.formatPace
 import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -338,6 +340,9 @@ fun HistoryScreen(navController: NavController) {
                 Text(
                     text = stringResource(R.string.his_title),
                     style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
@@ -350,7 +355,12 @@ fun HistoryScreen(navController: NavController) {
             item {
                 Spacer(Modifier.height(8.dp))
                 Button(enabled = !loading, onClick = { load(reset = true) }) {
-                    Text(stringResource(R.string.common_retry))
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         } else if (!loaded) {
@@ -360,11 +370,23 @@ fun HistoryScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.common_loading))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         } else if (walks.isEmpty()) {
-            item { Text(stringResource(R.string.his_no_walks)) }
+            item {
+                Text(
+                    stringResource(R.string.his_no_walks),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         if (loaded && loadError) {
             // A "load more" failure: keep the loaded walks, show the
@@ -373,7 +395,12 @@ fun HistoryScreen(navController: NavController) {
             item {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(enabled = !loading, onClick = { load(reset = false) }) {
-                    Text(stringResource(R.string.common_retry))
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -405,7 +432,12 @@ fun HistoryScreen(navController: NavController) {
                     onClick = { load(reset = false) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(stringResource(R.string.common_load_more))
+                    Text(
+                        stringResource(R.string.common_load_more),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -417,7 +449,10 @@ fun HistoryScreen(navController: NavController) {
                 Text(
                     stringResource(R.string.common_end_of_list),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(16.dp))
             }
@@ -504,7 +539,13 @@ private fun WalkHistoryCard(
         onClick = onOpen
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(dateText, style = MaterialTheme.typography.titleMedium)
+            Text(
+                dateText,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 // R15 sweep: plurals — the step count, the minute
@@ -528,7 +569,10 @@ private fun WalkHistoryCard(
                     kcal.roundToInt(),
                     formatKcal(kcal, arabic)
                 ),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -536,14 +580,20 @@ private fun WalkHistoryCard(
                     if (isGps) R.string.live_gps_distance else R.string.live_estimated_distance
                 ) + " · " + stringResource(R.string.his_kcal_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
             if (points.size < 2) {
                 Text(
                     stringResource(R.string.his_no_gps),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else if (coincident) {
                 // One dot would sit exactly over the other (M12): say so
@@ -551,7 +601,10 @@ private fun WalkHistoryCard(
                 Text(
                     stringResource(R.string.his_no_gps_single),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 RouteMiniMap(points = points)
@@ -559,12 +612,12 @@ private fun WalkHistoryCard(
                 // Legend for the green start / red end dots.
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall)
+                        Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall)
+                        Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -641,7 +694,12 @@ private fun WalkHistoryCard(
                     onClick = onRetryDelete,
                     enabled = !isDeleting
                 ) {
-                    Text(stringResource(R.string.common_retry))
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -787,7 +845,12 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
                 ErrorText(stringResource(R.string.dt2_his_load_error))
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { loadError = false; loaded = false; reloadToken++ }) {
-                    Text(stringResource(R.string.common_retry))
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             walk == null && !loaded -> {
@@ -796,11 +859,21 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.common_loading))
+                    Text(
+                        stringResource(R.string.common_loading),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             walk == null -> {
-                Text(stringResource(R.string.his_detail_not_found))
+                Text(
+                    stringResource(R.string.his_detail_not_found),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             else -> {
                 WalkDetailBody(walk!!, points, arabic, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG, buddyName)
@@ -874,7 +947,10 @@ private fun WalkDetailBody(
                     kcal.roundToInt(),
                     formatKcal(kcal, arabic)
                 ),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -882,8 +958,52 @@ private fun WalkDetailBody(
                     if (isGps) R.string.live_gps_distance else R.string.live_estimated_distance
                 ) + " · " + stringResource(R.string.his_kcal_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
+            // Pace + elevation (Phase 1): only when GPS distance exists.
+            // Without GPS there is no pace and no altitude, and the
+            // "No GPS track" line below already covers it. Elevation
+            // is honest: old walks recorded no altitude, so a null gain
+            // says "not recorded" instead of inventing 0 m.
+            if (isGps) {
+                val pace = if (walk.durationSec > 0) {
+                    HealthMath.paceMinPerKm(walk.gpsKm, walk.durationSec)
+                } else null
+                if (pace != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.his_pace_fmt,
+                            formatPace(pace, arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val gain = HealthMath.elevationGainM(walk.routeJson)
+                Text(
+                    text = if (gain != null) {
+                        stringResource(
+                            R.string.his_elev_gain_fmt,
+                            formatNum(gain.roundToInt(), arabic)
+                        )
+                    } else {
+                        stringResource(R.string.his_elev_not_recorded)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (gain != null) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -899,13 +1019,19 @@ private fun WalkDetailBody(
         Text(
             stringResource(R.string.his_no_gps),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     } else if (coincident) {
         Text(
             stringResource(R.string.his_no_gps_single),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     } else {
         RouteMap(
@@ -915,12 +1041,12 @@ private fun WalkDetailBody(
         Spacer(modifier = Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall)
+                Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall)
+                Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

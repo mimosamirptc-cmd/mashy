@@ -387,6 +387,11 @@ fun ProfileScreen(navController: NavController) {
     var nameCityStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var weightStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var weightError by rememberSaveable { mutableStateOf(false) }
+    // Height mirrors the weight field exactly: its own text, status and
+    // error, reported only about height (see the height Save below).
+    var heightText by rememberSaveable { mutableStateOf("") }
+    var heightStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    var heightError by rememberSaveable { mutableStateOf(false) }
     // Seed the settings fields from a profile object. Used both when the
     // profile flow first emits AND after an import/undo: re-seeding from
     // the restored profile directly avoids the race where re-seeding runs
@@ -404,6 +409,8 @@ fun ProfileScreen(navController: NavController) {
         goalSlider = clampedGoal.toFloat()
         // D6 (round 51): 0 = no weight set — show a blank field, never "0".
         weightText = if (p.weightKg == Constants.DEFAULT_WEIGHT_KG) "" else p.weightKg.toString()
+        // Height: null = unset — show a blank field, never a default.
+        heightText = p.heightCm?.toString() ?: ""
     }
     // Clear ALL save banners at once: the name/city, weight and shared
     // (avatar / goal / language) statuses used to go stale independently,
@@ -414,6 +421,7 @@ fun ProfileScreen(navController: NavController) {
         settingsStatus = null
         nameCityStatus = null
         weightStatus = null
+        heightStatus = null
     }
     // Seeding runs in an effect keyed on the profile flow, not during
     // composition: mutating five state vars mid-composition only worked
@@ -435,6 +443,8 @@ fun ProfileScreen(navController: NavController) {
             if (cityText.isEmpty()) cityText = p.city
             // D6 (round 51): 0 = no weight set — seed blank, never "0".
             if (weightText.isEmpty()) weightText = if (p.weightKg == Constants.DEFAULT_WEIGHT_KG) "" else p.weightKg.toString()
+            // Height: null = unset — seed blank, never a default.
+            if (heightText.isEmpty()) heightText = p.heightCm?.toString() ?: ""
             // Round 27: same clamp as seedSettings above (round-24
             // import clamp) — see the comment there.
             val clampedGoal = p.goal.coerceIn(3000, 20000)
@@ -1706,6 +1716,123 @@ fun ProfileScreen(navController: NavController) {
             Text(
                 stringResource(R.string.dt2_prof_save_error),
                 color = MaterialTheme.colorScheme.error
+            )
+        }
+        // Height field, mirroring the weight field's pattern exactly:
+        // rememberSaveable text, blank = unset, integer cm, its own
+        // Save with status/error lines. Null = no height set — no
+        // default height is ever invented or displayed.
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = heightText,
+            onValueChange = {
+                heightText = it.filter { c -> isNormalisableDigit(c) }
+                heightError = false
+                heightStatus = null
+            },
+            label = { Text(stringResource(R.string.prof_height)) },
+            placeholder = { Text(stringResource(R.string.prof_height_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                // This Save reports only about height (heightStatus).
+                // The banners are cleared INSIDE the coroutine, just
+                // before this save's own banner is set — see the weight
+                // Save above for why a synchronous clear shows two
+                // "Saved" banners at once.
+                // A blank field means "unset" (null): the height is
+                // cleared. Only a non-blank value is validated — a
+                // non-numeric or out-of-range entry still errors and
+                // saves nothing. A non-blank value that fails to parse
+                // (e.g. 10+ digits overflowing Int) is an error too,
+                // never a silent "unset" — mirroring the weight Save
+                // next to it, which treats non-blank + unparseable as
+                // invalid instead of blank.
+                val normalised = normaliseDigits(heightText)
+                val height = if (normalised.isBlank()) null else normalised.toIntOrNull()
+                if (normalised.isNotBlank() && height == null) {
+                    heightError = true
+                } else if (height == null || height in 100..250) {
+                    // Snapshot the field text at tap time — the save
+                    // below suspends on the DB write, and the resumed
+                    // coroutine must only re-display the saved height
+                    // if the user has not typed since the tap.
+                    val textAtTap = heightText
+                    scope.launch {
+                        try {
+                            repository.updateHeight(height)
+                            clearSaveStatuses()
+                            heightStatus = "saved"
+                            heightError = false
+                            // Re-display the saved height — a blank save
+                            // clears it, so the field must show blank
+                            // (never a stale value). A typed value is
+                            // unchanged by this (same string back).
+                            // Only if the field is unchanged since the
+                            // tap — text typed during the save must
+                            // survive, never be overwritten.
+                            if (heightText == textAtTap) heightText = height?.toString() ?: ""
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            clearSaveStatuses()
+                            heightStatus = "error"
+                        }
+                    }
+                } else {
+                    // Was a silent dead tap: invalid height did nothing.
+                    heightError = true
+                }
+            }
+        ) {
+            Text(stringResource(R.string.common_save))
+        }
+        if (heightError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.prof_height_error),
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (heightStatus == "saved") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.prof_height_saved),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (heightStatus == "error") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.dt2_prof_save_error),
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        // Weight & BMI screen entry, in the same settings section as
+        // the weight / height fields.
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { navController.navigate(Routes.WEIGHT) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            // D12: one line, no wrap, Ellipsis.
+            Text(
+                stringResource(R.string.wgt_open),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
         // Shared status for the avatar / goal / language saves only —
@@ -3042,7 +3169,10 @@ private fun HistoryRow(walk: WalkEntity, arabic: Boolean, weightKg: Int, deleteE
                     Constants.kcalForSteps(walk.steps, weightKg).roundToInt(),
                     formatKcal(Constants.kcalForSteps(walk.steps, weightKg), arabic)
                 ),
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

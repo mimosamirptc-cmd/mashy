@@ -35,7 +35,10 @@ object Backup {
         val groups: List<GroupJson> = emptyList(),
         val routes: List<RouteJson> = emptyList(),
         val healthDaySteps: List<HealthDayStepJson> = emptyList(),
-        val blocks: List<String> = emptyList()
+        val blocks: List<String> = emptyList(),
+        /** Phase 1 health (v12): defaults keep old backups importable. */
+        val weightEntries: List<WeightEntryJson> = emptyList(),
+        val waterEntries: List<WaterEntryJson> = emptyList()
     )
 
     @Serializable data class ProfileJson(
@@ -46,7 +49,9 @@ object Backup {
         val muteFriendNotifications: Boolean, val muteRequestNotifications: Boolean,
         val authMethod: String, val authId: String, val avatarUri: String?,
         /** Illustrated avatar 0..5, -1 = none. Default keeps old backups readable. */
-        val avatarIndex: Int = -1
+        val avatarIndex: Int = -1,
+        /** Phase 1 health (v12): null = height unset. Defaults keep old backups readable. */
+        val heightCm: Int? = null, val waterGoalMl: Int = 2000
     )
     @Serializable data class DailyStepJson(val date: String, val steps: Int, val goal: Int, val liveWalkSteps: Int, val healthSteps: Int, val manualSteps: Int, val backgroundSteps: Int = 0)
     @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null, val id: Long = 0)
@@ -67,6 +72,9 @@ object Backup {
     @Serializable data class GroupJson(val id: String, val name: String, val area: String, val memberCount: Int, val joined: Boolean, val memberIds: String = "")
     @Serializable data class RouteJson(val name: String, val area: String, val distanceKm: Double, val pointsJson: String?)
     @Serializable data class HealthDayStepJson(val date: String, val app: String, val reportedSteps: Int, val countedSteps: Int)
+    /** Phase 1 health (v12): weigh-in / water rows. No id — nothing references them. */
+    @Serializable data class WeightEntryJson(val date: String, val weightKg: Double, val time: Long = 0L)
+    @Serializable data class WaterEntryJson(val date: String, val ml: Int, val time: Long = 0L)
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 

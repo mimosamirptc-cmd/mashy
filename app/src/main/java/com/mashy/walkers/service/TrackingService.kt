@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.ui.widget.MashyWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -413,6 +414,11 @@ class TrackingService : Service(), SensorEventListener {
 
     private fun resumeSession() {
         paused = false
+        // L-12: the tracker kept updating lastLocation during the
+        // pause, so the first fix after resume would have to clear
+        // MIN_DISTANCE_M from a mid-pause fix or be dropped. Forget
+        // it, so the first post-resume fix is always kept.
+        synchronized(gpsLock) { gpsTracker?.resetLastLocation() }
         lastStepAt = System.currentTimeMillis()
         _lastAutoPauseAt.value = 0L
         scope.launch {
@@ -516,6 +522,10 @@ class TrackingService : Service(), SensorEventListener {
                         } else {
                             paused = false
                             _lastAutoPauseAt.value = 0L
+                            // L-12: same gap as resumeSession — the
+                            // tracker kept updating lastLocation during
+                            // the auto-pause.
+                            synchronized(gpsLock) { gpsTracker?.resetLastLocation() }
                         }
                     }
                     if (session != null && session.paused && (!session.pausedByAuto || autoResumeFailed)) {
@@ -562,6 +572,10 @@ class TrackingService : Service(), SensorEventListener {
                     // one — the failed delta is never lost.
                     lastSensorValue = value
                     prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                    // Home-screen widget (Phase 1): refresh after a
+                    // successful step commit. Throttled to once per 60 s
+                    // inside the provider, so step events cannot storm it.
+                    MashyWidgetProvider.requestUpdate(this@TrackingService)
                     // R8-7: a transient DB failure at service start left
                     // GPS dead for the whole walk (startTracking skipped
                     // startGps when getLiveSession threw). A live session
@@ -647,7 +661,7 @@ class TrackingService : Service(), SensorEventListener {
             val tracker = GpsTracker(this, onProviderDisabled = { onGpsProviderDisabled() })
             gpsTracker = tracker
             val ok = try {
-                tracker.start { lat, lng ->
+                tracker.start { lat, lng, alt ->
                     scope.launch {
                         try {
                             val session = AppContainer.repository.getLiveSession()
@@ -658,12 +672,18 @@ class TrackingService : Service(), SensorEventListener {
                             // here could record a point during a pause
                             // or drop one during a walk.
                             if (session != null && !session.paused) {
-                                AppContainer.repository.addGpsPoint(lat, lng)
+                                AppContainer.repository.addGpsPoint(lat, lng, alt)
                             }
                         } catch (e: CancellationException) {
                             // R8-4: never swallow cancellation.
                             throw e
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            // L-13: log the dropped point so a swallowed
+                            // getLiveSession()/addGpsPoint failure leaves
+                            // a trace instead of vanishing silently. The
+                            // swallow itself stays: one bad point must
+                            // never kill the GPS stream.
+                            Log.w("TrackingService", "GPS point dropped", e)
                         }
                     }
                 }

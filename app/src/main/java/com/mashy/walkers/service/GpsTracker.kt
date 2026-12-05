@@ -51,7 +51,7 @@ class GpsTracker(
      * the GPS provider is disabled — the caller must surface that to the
      * user (retry / enable-location) instead of failing silently.
      */
-    fun start(onPoint: (lat: Double, lng: Double) -> Unit): Boolean {
+    fun start(onPoint: (lat: Double, lng: Double, alt: Double?) -> Unit): Boolean {
         if (ContextCompat.checkSelfPermission(
                 context, Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED
@@ -101,7 +101,11 @@ class GpsTracker(
                 lastLocation = location
                 hasFix = true
                 if (prev == null || location.distanceTo(prev) >= MIN_DISTANCE_M) {
-                    onPoint(location.latitude, location.longitude)
+                    onPoint(
+                        location.latitude,
+                        location.longitude,
+                        if (location.hasAltitude()) location.altitude else null
+                    )
                 }
             }
 
@@ -133,7 +137,11 @@ class GpsTracker(
             freshFix?.let { fix ->
                 lastLocation = fix
                 hasFix = true
-                onPoint(fix.latitude, fix.longitude)
+                onPoint(
+                    fix.latitude,
+                    fix.longitude,
+                    if (fix.hasAltitude()) fix.altitude else null
+                )
             }
             true
         } catch (_: SecurityException) {
@@ -183,6 +191,19 @@ class GpsTracker(
         } catch (_: Exception) {
         }
         resetState()
+    }
+
+    /**
+     * Forget the last fix, so the next fix is emitted regardless of
+     * distance. Called when a paused walk resumes: fixes arriving
+     * during the pause kept advancing [lastLocation] (the service
+     * drops them, but the tracker still records them), so without
+     * this the first post-resume fix would have to be >= [MIN_DISTANCE_M]
+     * from a fix seen mid-pause and could be dropped, leaving a gap
+     * at the start of the resumed leg.
+     */
+    fun resetLastLocation() {
+        lastLocation = null
     }
 
     /**

@@ -56,6 +56,8 @@ import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ReportScreen
 import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
+import com.mashy.walkers.ui.screens.WaterScreen
+import com.mashy.walkers.ui.screens.WeightScreen
 
 /** All routes in the app. */
 object Routes {
@@ -71,6 +73,8 @@ object Routes {
     const val HISTORY = "history"
     const val WALK_DETAIL = "walk_detail/{walkId}"
     const val STEPS = "steps"
+    const val WEIGHT = "weight"
+    const val WATER = "water"
     const val LOGIN = "login"
 
     /** Full route pattern for the login destination. The mode is an
@@ -216,7 +220,8 @@ fun MashyNavHost(
                     // D17: Home's Health Connect button opens Profile's
                     // Health Connect section — linking lives there only.
                     onOpenProfile = { navController.navigate(Routes.PROFILE) },
-                    onOpenSteps = { navController.navigate(Routes.STEPS) }
+                    onOpenSteps = { navController.navigate(Routes.STEPS) },
+                    onOpenWater = { navController.navigate(Routes.WATER) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -334,6 +339,13 @@ fun MashyNavHost(
             // Steps detail screen (not a bottom tab: no bottom bar here,
             // same as History/Report — Back returns to Home).
             composable(Routes.STEPS) { StepsScreen(navController) }
+            // Water intake screen (Phase 1 health feature, not a bottom
+            // tab: no bottom bar here, same as Steps/History — Back
+            // returns to Home).
+            composable(Routes.WATER) { WaterScreen(navController) }
+            // Weight & BMI screen (not a bottom tab: no bottom bar here,
+            // same as Steps/History — Back returns to Profile).
+            composable(Routes.WEIGHT) { WeightScreen(navController) }
             // Login screen (not a bottom tab: no bottom bar here, same
             // as Steps/History). It is both the first-run gate and the
             // Profile / sign-in-gate entry point: on a successful

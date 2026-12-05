@@ -78,7 +78,8 @@ fun HomeScreen(
     onStartWalk: () -> Unit,
     onOpenBuddy: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenSteps: () -> Unit
+    onOpenSteps: () -> Unit,
+    onOpenWater: () -> Unit
 ) {
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -101,6 +102,12 @@ fun HomeScreen(
     val today by remember(todayDate, flowEpoch) { repository.todayFlow() }.collectAsState(initial = null)
     val contacts by features.contactsFlow().collectAsState(initial = emptyList())
     val challenges by features.challengesFlow().collectAsState(initial = emptyList())
+    // Water intake (Phase 1 health feature): the Flow keeps the card's
+    // total live after adds/deletes on the Water screen — refresh()
+    // is NOT involved, so no new state is added to it.
+    val waterTodayMl by remember(todayDate) {
+        repository.waterTodayFlow(todayDate)
+    }.collectAsState(initial = 0)
 
     val arabic = profile?.language == "ar"
     val locale = if (arabic) Locale("ar", "EG") else Locale.US
@@ -669,6 +676,39 @@ fun HomeScreen(
             arabic = arabic,
             onStartWalk = onStartWalk
         )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Water intake card (Phase 1 health feature): today's total vs
+        // the daily goal, from the live Flow — 0 ml shows as 0, never
+        // a fake value. Tapping opens the Water screen.
+        Card(
+            onClick = onOpenWater,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.wtr_today_fmt,
+                        formatNum(waterTodayMl, arabic),
+                        formatNum(profile?.waterGoalMl ?: 2000, arabic)
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = {
+                        val goal = profile?.waterGoalMl ?: 2000
+                        if (goal > 0) (waterTodayMl.toFloat() / goal).coerceIn(0f, 1f) else 0f
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 

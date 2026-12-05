@@ -310,7 +310,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             when (selectedPeriod) {
                 "week" -> {
                     val report = weekReport
-                    if (report == null || report.totalSteps == 0) {
+                    if (report == null || (report.totalSteps == 0 && report.totalWalks == 0)) {
                         Text(stringResource(R.string.rep_no_data))
                     } else {
                         Text(
@@ -340,6 +340,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                             // Elapsed days only (H7): a week that has only
                             // run 3 days so far is "x of 3", not "x of 7".
                             daysCount = report.days.count { it.date <= todayStr },
+                            totalActiveMin = report.totalActiveMin,
+                            totalWalks = report.totalWalks,
                             arabic = arabic
                         )
                     }
@@ -393,7 +395,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     }
                     Spacer(Modifier.height(12.dp))
                     val report = monthReport
-                    if (report == null || report.totalSteps == 0) {
+                    if (report == null || (report.totalSteps == 0 && report.totalWalks == 0)) {
                         Text(stringResource(R.string.rep_no_data))
                     } else {
                         BarChart(
@@ -413,6 +415,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                             // Elapsed days only (H7): mid-month is "x of
                             // days so far", not "x of 31".
                             daysCount = report.days.count { it.date <= todayStr },
+                            totalActiveMin = report.totalActiveMin,
+                            totalWalks = report.totalWalks,
                             arabic = arabic
                         )
                     }
@@ -470,7 +474,7 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                     }
                     Spacer(Modifier.height(12.dp))
                     val report = yearReport
-                    if (report == null || report.months.sumOf { it.totalSteps } == 0) {
+                    if (report == null || (report.months.sumOf { it.totalSteps } == 0 && report.months.sumOf { it.totalWalks } == 0)) {
                         Text(stringResource(R.string.rep_no_data))
                     } else {
                         BarChart(
@@ -494,6 +498,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                             daysCount = report.months.sumOf { month ->
                                 month.days.count { it.date <= todayStr }
                             },
+                            totalActiveMin = report.months.sumOf { it.totalActiveMin },
+                            totalWalks = report.months.sumOf { it.totalWalks },
                             arabic = arabic
                         )
                     }
@@ -582,22 +588,33 @@ private fun TotalsBlock(
     totalKcal: Double,
     goalDays: Int,
     daysCount: Int,
+    totalActiveMin: Int,
+    totalWalks: Int,
     arabic: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(R.string.rep_total_steps) + ": " +
-                formatNum(totalSteps.toLong(), arabic)
+                formatNum(totalSteps.toLong(), arabic),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = stringResource(R.string.rep_total_km) + ": " +
                 formatKm(totalKm, arabic) + " " +
-                stringResource(R.string.common_km)
+                stringResource(R.string.common_km),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = stringResource(R.string.rep_total_kcal) + ": " +
                 formatKcal(totalKcal, arabic) + " " +
-                stringResource(R.string.common_kcal)
+                stringResource(R.string.common_kcal),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         // H1: rep_goal_days_fmt is %1$s/%2$s — the formatted (possibly
         // Arabic-Indic) strings must NOT be passed to %1$d, which crashed.
@@ -609,7 +626,31 @@ private fun TotalsBlock(
                 goalDays,
                 formatNum(goalDays.toLong(), arabic),
                 formatNum(daysCount.toLong(), arabic)
-            )
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        // D12: one line, shrink/ellipsis instead of wrapping.
+        Text(
+            text = pluralStringResource(
+                R.plurals.rep_active_min_fmt,
+                totalActiveMin,
+                formatNum(totalActiveMin.toLong(), arabic)
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = pluralStringResource(
+                R.plurals.rep_walks_fmt,
+                totalWalks,
+                formatNum(totalWalks.toLong(), arabic)
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

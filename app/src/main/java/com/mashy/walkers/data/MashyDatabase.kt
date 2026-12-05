@@ -41,6 +41,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * and the feed's kudos button. All three columns only ADD; existing
  * posts keep text/steps/time untouched, pre-v11 posts have no walk
  * (null) and no kudos (0 / false). See MIGRATION_10_11.
+ * v11 -> v12 (Phase 1 health): new tables [WeightEntryEntity] and
+ * [WaterEntryEntity], plus [ProfileEntity.heightCm] (nullable, unset)
+ * and [ProfileEntity.waterGoalMl] (2000 ml default). The new tables
+ * are created with CREATE TABLE IF NOT EXISTS and the profile columns
+ * only ADD; existing profiles keep everything, with height unset
+ * (null) and the 2000 ml water goal. See MIGRATION_11_12.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -216,6 +222,35 @@ val MIGRATION_10_11: Migration = object : Migration(10, 11) {
     }
 }
 
+val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Phase 1 health: two new tables + two profile columns.
+        // Defensive like the rest: CREATE TABLE IF NOT EXISTS is a
+        // no-op when the table already exists (re-run / partial
+        // upgrade path), and the profile columns only ADD when
+        // missing. The new tables' DDL mirrors Room's generated DDL
+        // for the v12 entities exactly (same backticked names,
+        // column order, types, NOT NULL, defaults and PK) so Room's
+        // schema validation passes. A pre-v12 profile keeps
+        // everything: height is NULL (unset, never invented) and
+        // the water goal defaults to 2000 ml.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `weight_entries` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`date` TEXT NOT NULL, `weightKg` REAL NOT NULL, " +
+                "`time` INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `water_entries` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`date` TEXT NOT NULL, `ml` INTEGER NOT NULL, " +
+                "`time` INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.addColumnIfMissing("profile", "heightCm", "INTEGER")
+        db.addColumnIfMissing("profile", "waterGoalMl", "INTEGER NOT NULL DEFAULT 2000")
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -239,9 +274,11 @@ val MIGRATION_10_11: Migration = object : Migration(10, 11) {
         RouteEntity::class,
         HealthDayStepEntity::class,
         BlockEntity::class,
-        LiveWalkSessionEntity::class
+        LiveWalkSessionEntity::class,
+        WeightEntryEntity::class,
+        WaterEntryEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class MashyDatabase : RoomDatabase() {
@@ -262,4 +299,6 @@ abstract class MashyDatabase : RoomDatabase() {
     abstract fun healthDayStepDao(): HealthDayStepDao
     abstract fun blockDao(): BlockDao
     abstract fun liveWalkSessionDao(): LiveWalkSessionDao
+    abstract fun weightEntryDao(): WeightEntryDao
+    abstract fun waterEntryDao(): WaterEntryDao
 }

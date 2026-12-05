@@ -73,6 +73,23 @@ interface WalkDao {
     @Query("SELECT * FROM walks WHERE status = 'RUNNING' LIMIT 1")
     suspend fun runningWalk(): WalkEntity?
 
+    /** Finished-walk active seconds for one day (Phase 1 health):
+     * the SUM of durationSec over FINISHED walks on that date. */
+    @Query("SELECT COALESCE(SUM(durationSec), 0) FROM walks WHERE date = :date AND status = 'FINISHED'")
+    suspend fun activeSecondsForDate(date: String): Long
+
+    /** Same as [activeSecondsForDate] over an inclusive date range. */
+    @Query("SELECT COALESCE(SUM(durationSec), 0) FROM walks WHERE date BETWEEN :from AND :to AND status = 'FINISHED'")
+    suspend fun activeSecondsInRange(from: String, to: String): Long
+
+    /** Finished walks in an inclusive date range. */
+    @Query("SELECT COUNT(*) FROM walks WHERE date BETWEEN :from AND :to AND status = 'FINISHED'")
+    suspend fun countFinishedInRange(from: String, to: String): Int
+
+    /** Finished walks in an inclusive date range, newest first. */
+    @Query("SELECT * FROM walks WHERE date BETWEEN :from AND :to AND status = 'FINISHED' ORDER BY startedAt DESC")
+    suspend fun finishedInRange(from: String, to: String): List<WalkEntity>
+
     @Delete
     suspend fun delete(walk: WalkEntity)
 
@@ -356,4 +373,60 @@ interface LiveWalkSessionDao {
 
     @Query("DELETE FROM live_walk_session WHERE id = 1")
     suspend fun clear()
+}
+
+@Dao
+interface WeightEntryDao {
+    @Insert
+    suspend fun insert(entry: WeightEntryEntity): Long
+
+    /** Newest entry overall (latest date, then latest log time). */
+    @Query("SELECT * FROM weight_entries ORDER BY date DESC, time DESC LIMIT 1")
+    suspend fun latest(): WeightEntryEntity?
+
+    /** Weigh-in history, newest first. */
+    @Query("SELECT * FROM weight_entries ORDER BY date DESC, time DESC LIMIT :limit")
+    suspend fun history(limit: Int): List<WeightEntryEntity>
+
+    /** All entries, oldest first (backup export order). */
+    @Query("SELECT * FROM weight_entries ORDER BY id ASC")
+    suspend fun all(): List<WeightEntryEntity>
+
+    @Query("DELETE FROM weight_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM weight_entries")
+    suspend fun clearAll()
+}
+
+@Dao
+interface WaterEntryDao {
+    @Insert
+    suspend fun insert(entry: WaterEntryEntity): Long
+
+    /** Total ml drunk on one day, 0 when nothing was logged. */
+    @Query("SELECT COALESCE(SUM(ml), 0) FROM water_entries WHERE date = :date")
+    suspend fun totalForDate(date: String): Int
+
+    /** Live total for one day — the water UI collects this. */
+    @Query("SELECT COALESCE(SUM(ml), 0) FROM water_entries WHERE date = :date")
+    fun observeTotalForDate(date: String): Flow<Int>
+
+    /** One day's drinks, newest first. */
+    @Query("SELECT * FROM water_entries WHERE date = :date ORDER BY time DESC, id DESC")
+    suspend fun entriesForDate(date: String): List<WaterEntryEntity>
+
+    /** Drinks in an inclusive date range, newest first. */
+    @Query("SELECT * FROM water_entries WHERE date BETWEEN :from AND :to ORDER BY date DESC, time DESC, id DESC")
+    suspend fun entriesInRange(from: String, to: String): List<WaterEntryEntity>
+
+    /** All entries, oldest first (backup export order). */
+    @Query("SELECT * FROM water_entries ORDER BY id ASC")
+    suspend fun all(): List<WaterEntryEntity>
+
+    @Query("DELETE FROM water_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM water_entries")
+    suspend fun clearAll()
 }

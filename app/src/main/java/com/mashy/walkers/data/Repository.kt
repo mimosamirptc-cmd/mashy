@@ -23,6 +23,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 /**
  * Single access point for all app data and business logic.
@@ -49,6 +50,8 @@ class MashyRepository(
     private val healthDao = db.healthDayStepDao()
     private val blockDao = db.blockDao()
     private val sessionDao = db.liveWalkSessionDao()
+    private val weightDao = db.weightEntryDao()
+    private val waterDao = db.waterEntryDao()
 
     // Serialises EVERY read-modify-write on the single-row live-walk
     // session table (id = 1, upsert REPLACE), the single-row profile
@@ -277,6 +280,103 @@ class MashyRepository(
         }
     }
 
+    // ------------------------------------------------------------------ Phase 1 health
+    /**
+     * Log a weigh-in and keep the profile's weight in step: the entry
+     * is the history, [ProfileEntity.weightKg] (rounded to whole kg,
+     * the profile's unit) is the single source the rest of the app
+     * reads. [weightKg] must be 30..300 — anything else is a caller
+     * bug, not a weigh-in, so it throws instead of storing a nonsense
+     * row (mirroring [logWater]'s 1..2000 rule). Only a real weigh-in
+     * moves the profile weight.
+     */
+    suspend fun logWeight(weightKg: Double, date: String = Dates.today()): WeightEntryEntity {
+        require(weightKg in 30.0..300.0) { "weightKg must be 30..300" }
+        val entry = WeightEntryEntity(date = date, weightKg = weightKg, time = System.currentTimeMillis())
+        val id = weightDao.insert(entry)
+        updateProfileAtomically { it.copy(weightKg = weightKg.roundToInt()) }
+        return entry.copy(id = id)
+    }
+
+    suspend fun latestWeight(): WeightEntryEntity? = weightDao.latest()
+
+    suspend fun weightHistory(limit: Int = 60): List<WeightEntryEntity> = weightDao.history(limit)
+
+    /**
+     * Delete a weigh-in and resync the profile weight to the newest
+     * remaining entry (or DEFAULT_WEIGHT_KG = unset when none is
+     * left), in the same serialised step as the delete — otherwise
+     * deleting the latest entry would leave the profile pointing at
+     * a weigh-in that no longer exists.
+     */
+    suspend fun deleteWeightEntry(id: Long) {
+        pauseMutex.withLock {
+            weightDao.deleteById(id)
+            val latest = weightDao.latest()
+            val current = getProfile()
+            profileDao.update(
+                current.copy(
+                    weightKg = latest?.weightKg?.roundToInt() ?: Constants.DEFAULT_WEIGHT_KG
+                )
+            )
+        }
+    }
+
+    /**
+     * Set the profile height in cm; null = unset (never invent one).
+     * A set height is clamped to 50..250 (the range the import path
+     * already enforces) so a caller bug cannot store a nonsense value.
+     */
+    suspend fun updateHeight(heightCm: Int?) {
+        updateProfileAtomically { it.copy(heightCm = heightCm?.coerceIn(50, 250)) }
+    }
+
+    /**
+     * Log one drink. [ml] must be 1..2000 — anything else is a caller
+     * bug, not a drink, so it throws instead of storing a nonsense row.
+     */
+    suspend fun logWater(ml: Int, date: String = Dates.today()): WaterEntryEntity {
+        require(ml in 1..2000) { "ml must be 1..2000" }
+        val entry = WaterEntryEntity(date = date, ml = ml, time = System.currentTimeMillis())
+        val id = waterDao.insert(entry)
+        return entry.copy(id = id)
+    }
+
+    suspend fun waterToday(date: String = Dates.today()): Int = waterDao.totalForDate(date)
+
+    /** Live water total for a day — the water UI collects this. */
+    fun waterTodayFlow(date: String): Flow<Int> = waterDao.observeTotalForDate(date)
+
+    suspend fun waterEntriesToday(date: String = Dates.today()): List<WaterEntryEntity> =
+        waterDao.entriesForDate(date)
+
+    suspend fun waterEntriesInRange(from: String, to: String): List<WaterEntryEntity> =
+        waterDao.entriesInRange(from, to)
+
+    suspend fun deleteWaterEntry(id: Long) = waterDao.deleteById(id)
+
+    /** Daily water goal in ml, clamped to the live-path range 500..5000. */
+    suspend fun setWaterGoalMl(ml: Int) {
+        val goal = ml.coerceIn(500, 5000)
+        updateProfileAtomically { it.copy(waterGoalMl = goal) }
+    }
+
+    /**
+     * Active minutes for one day: finished walks' duration, TRUNCATING
+     * seconds / 60 — the same formula HomeScreen already uses, so the
+     * report and the home ring never disagree by a rounding rule.
+     */
+    suspend fun activeMinutesForDate(date: String): Int =
+        (walkDao.activeSecondsForDate(date) / 60).toInt()
+
+    /** Same as [activeMinutesForDate] over an inclusive date range. */
+    suspend fun activeMinutesInRange(from: String, to: String): Int =
+        (walkDao.activeSecondsInRange(from, to) / 60).toInt()
+
+    /** Finished walks in an inclusive date range, newest first. */
+    suspend fun walksFinishedInRange(from: String, to: String): List<WalkEntity> =
+        walkDao.finishedInRange(from, to)
+
     // ------------------------------------------------------------------ daily steps
     /** Profile goal clamped to the live-path range (3000..20000), mirroring
      * the import clamp. A pre-round-24 out-of-range profile.goal must not
@@ -474,17 +574,20 @@ class MashyRepository(
         }
     }
 
-    suspend fun addGpsPoint(lat: Double, lng: Double) {
+    suspend fun addGpsPoint(lat: Double, lng: Double, alt: Double? = null) {
         // Same race as addLiveSteps (two GPS points, one read, one lost
         // point / lost distance): serialise under pauseMutex.
         pauseMutex.withLock {
             val s = sessionDao.get() ?: return@withLock
-            val points = decodePoints(s.routeJson).toMutableList()
+            // decodePoints drops altitude — decode with it preserved
+            // here, so a point stored with altitude keeps it when the
+            // route is re-encoded below.
+            val points = decodePointsWithAlt(s.routeJson).toMutableList()
             val prev = points.lastOrNull()
             var km = s.gpsKm
             if (prev != null) km += haversineKm(prev.first, prev.second, lat, lng)
-            points += lat to lng
-            sessionDao.upsert(s.copy(routeJson = Json.encodeToString(points.map { listOf(it.first, it.second) }), gpsKm = km))
+            points += Triple(lat, lng, alt)
+            sessionDao.upsert(s.copy(routeJson = Json.encodeToString(points.map { if (it.third != null) listOf(it.first, it.second, it.third) else listOf(it.first, it.second) }), gpsKm = km))
         }
     }
 
@@ -966,7 +1069,8 @@ class MashyRepository(
                 muteFriendNotifications = profile.muteFriendNotifications,
                 muteRequestNotifications = profile.muteRequestNotifications,
                 authMethod = AuthMethod.NONE.name, authId = "", avatarUri = profile.avatarUri,
-                avatarIndex = profile.avatarIndex
+                avatarIndex = profile.avatarIndex,
+                heightCm = profile.heightCm, waterGoalMl = profile.waterGoalMl
             ),
             dailySteps = dayDao.range("2000-01-01", "2100-01-01").map {
                 Backup.DailyStepJson(it.date, it.steps, it.goal, it.liveWalkSteps, it.healthSteps, it.manualSteps, it.backgroundSteps)
@@ -1002,7 +1106,14 @@ class MashyRepository(
             // ALL health rows (no LIMIT): a backup must not silently
             // drop history older than a month.
             healthDaySteps = allHealthDaySteps(),
-            blocks = blockDao.allBlocked()
+            blocks = blockDao.allBlocked(),
+            // Phase 1 health (v12): all weigh-ins and water logs.
+            weightEntries = weightDao.all().map {
+                Backup.WeightEntryJson(it.date, it.weightKg, it.time)
+            },
+            waterEntries = waterDao.all().map {
+                Backup.WaterEntryJson(it.date, it.ml, it.time)
+            }
         )
         // Messages and comments need their own queries (no chat filter here).
         val allMessages = db.openHelper.readableDatabase
@@ -1163,6 +1274,8 @@ class MashyRepository(
         groupDao.clearAll()
         routeDao.clearAll()
         healthDao.clearAll()
+        weightDao.clearAll()
+        waterDao.clearAll()
         blockDao.clearAll()
         sessionDao.clear()
 
@@ -1205,6 +1318,14 @@ class MashyRepository(
             muteRequestNotifications = profile.muteRequestNotifications,
             authMethod = AuthMethod.NONE.name, authId = "", avatarUri = profile.avatarUri,
             avatarIndex = profile.avatarIndex,
+            // Phase 1 health (v12): height restores verbatim when set
+            // (null = unset, never invented); a hand-edited out-of-range
+            // height clamps to the plausible 50..250 cm, and the water
+            // goal clamps to the live-path range 500..5000 ml, like
+            // setWaterGoalMl. Old backups (no fields) restore null /
+            // 2000 via the BackupData defaults.
+            heightCm = profile.heightCm?.coerceIn(50, 250),
+            waterGoalMl = profile.waterGoalMl.coerceIn(500, 5000),
             onboardingDone = true
         )
         profileDao.upsert(restoredProfile)
@@ -1449,6 +1570,23 @@ class MashyRepository(
             if (!isValidBackupDate(h.date)) continue
             healthDao.upsert(HealthDayStepEntity(date = h.date, app = h.app, reportedSteps = h.reportedSteps.coerceAtLeast(0), countedSteps = h.countedSteps.coerceAtLeast(0)))
         }
+        // Phase 1 health (v12): weigh-ins and water logs restore like
+        // the other dated tables — bad dates are skipped, and rows
+        // with no live meaning are skipped too (a weight outside the
+        // live 30..300 kg range logWeight enforces, or a drink outside
+        // the live 1..2000 ml range logWater enforces).
+        // The profile weight above already restores the latest weight;
+        // these rows restore the history behind it.
+        for (w in parsed.weightEntries) {
+            if (!isValidBackupDate(w.date)) continue
+            if (w.weightKg !in 30.0..300.0) continue
+            weightDao.insert(WeightEntryEntity(date = w.date, weightKg = w.weightKg, time = w.time))
+        }
+        for (w in parsed.waterEntries) {
+            if (!isValidBackupDate(w.date)) continue
+            if (w.ml !in 1..2000) continue
+            waterDao.insert(WaterEntryEntity(date = w.date, ml = w.ml, time = w.time))
+        }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
         return Result.success(restoredProfile)
     }
@@ -1470,6 +1608,22 @@ class MashyRepository(
         return try {
             Json.decodeFromString<List<List<Double>>>(json).mapNotNull {
                 if (it.size >= 2) it[0] to it[1] else null
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Like [decodePoints] but keeps the altitude: each point is
+     * (lat, lng, alt), with alt null when the stored point has only
+     * [lat, lng]. Never throws — bad JSON yields an empty list.
+     */
+    fun decodePointsWithAlt(json: String?): List<Triple<Double, Double, Double?>> {
+        if (json.isNullOrBlank() || json == "[]") return emptyList()
+        return try {
+            Json.decodeFromString<List<List<Double>>>(json).mapNotNull {
+                if (it.size >= 2) Triple(it[0], it[1], it.getOrNull(2)) else null
             }
         } catch (_: Exception) {
             emptyList()

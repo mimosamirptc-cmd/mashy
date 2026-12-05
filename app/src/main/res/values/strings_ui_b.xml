@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Common -->
+    <!-- Home-screen widget (Phase 1): label shown in the widget picker. -->
+    <string name="wdg_label">Mashy steps</string>
     <string name="common_back">Back</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_confirm">Confirm</string>
@@ -186,6 +188,31 @@
     <string name="com_kudos_error">Could not save your kudos. Try again.</string>
 
     <!-- Profile -->
+    <!-- Weight & BMI -->
+    <string name="wgt_title">Weight &amp; BMI</string>
+    <string name="wgt_current_weight">Current weight</string>
+    <string name="wgt_no_weight">No weight logged yet</string>
+    <string name="wgt_log_weight">Log weight</string>
+    <string name="wgt_weight_hint">Weight in kg, e.g. 75.5</string>
+    <string name="wgt_weight_error">Enter a weight between 30 and 300 kg</string>
+    <string name="wgt_saved">Weight saved</string>
+    <string name="wgt_history">Weight history</string>
+    <string name="wgt_no_history">No weight entries yet</string>
+    <string name="wgt_load_error">Could not load your weight data. Try again.</string>
+    <string name="wgt_bmi">BMI</string>
+    <string name="wgt_bmi_underweight">Underweight</string>
+    <string name="wgt_bmi_normal">Normal</string>
+    <string name="wgt_bmi_overweight">Overweight</string>
+    <string name="wgt_bmi_obese">Obese</string>
+    <string name="wgt_bmi_need_height">Add your height in Profile to see your BMI</string>
+    <string name="wgt_bmi_ranges">Underweight &lt; 18.5 · Normal 18.5–25 · Overweight 25–30 · Obese ≥ 30</string>
+    <string name="wgt_delete_title">Delete this entry?</string>
+    <string name="wgt_delete_msg">This weight entry will be removed.</string>
+    <string name="wgt_open">Weight &amp; BMI</string>
+    <string name="prof_height">Height (cm)</string>
+    <string name="prof_height_hint">Height in cm, e.g. 175</string>
+    <string name="prof_height_error">Enter a height between 100 and 250 cm, or leave it blank</string>
+    <string name="prof_height_saved">Height saved</string>
     <string name="prof_title">Profile</string>
     <string name="prof_level_fmt">Level %1$d · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s km of %2$s km to %3$s</string>
@@ -344,6 +371,14 @@
         <item quantity="one">%1$s of %2$s goal days</item>
         <item quantity="other">%1$s of %2$s goal days</item>
     </plurals>
+    <plurals name="rep_active_min_fmt">
+        <item quantity="one">Active minutes: 1 min</item>
+        <item quantity="other">Active minutes: %1$s min</item>
+    </plurals>
+    <plurals name="rep_walks_fmt">
+        <item quantity="one">Walks: 1 walk</item>
+        <item quantity="other">Walks: %1$s walks</item>
+    </plurals>
     <!-- R16: plurals — the viewed period's streak, split so each quantity
          governs its own noun (one count cannot select three forms). -->
     <plurals name="rep_streak_now_fmt">
@@ -387,6 +422,29 @@
     </plurals>
 
     <!-- History -->
+
+    <!-- Water intake -->
+    <string name="wtr_title">Water intake</string>
+    <string name="wtr_today_fmt">Water today: %1$s / %2$s ml</string>
+    <string name="wtr_remaining_fmt">%1$s ml to go</string>
+    <string name="wtr_goal_reached">Daily goal reached</string>
+    <string name="wtr_nothing_yet">Nothing logged yet today</string>
+    <string name="wtr_add_glass">+250 ml (glass)</string>
+    <string name="wtr_add_bottle">+500 ml (bottle)</string>
+    <string name="wtr_add_small">+100 ml</string>
+    <string name="wtr_custom_hint">Custom amount in ml</string>
+    <string name="wtr_add">Add</string>
+    <string name="wtr_amount_error">Enter an amount between 50 and 1000 ml</string>
+    <string name="wtr_saved">Water saved</string>
+    <string name="wtr_goal">Daily goal (ml)</string>
+    <string name="wtr_goal_hint">Daily goal in ml, e.g. 2000</string>
+    <string name="wtr_goal_error">Enter a goal between 500 and 5000 ml</string>
+    <string name="wtr_goal_saved">Goal saved</string>
+    <string name="wtr_today_entries">Today\'s entries</string>
+    <string name="wtr_no_entries">No entries yet</string>
+    <string name="wtr_last_7_days">Last 7 days</string>
+    <string name="wtr_delete_title">Delete this entry?</string>
+    <string name="wtr_delete_msg">This water entry will be removed.</string>
     <string name="his_title">Walk history</string>
     <string name="his_no_walks">No walks yet.</string>
     <string name="his_no_gps">No GPS track for this walk</string>
@@ -541,6 +599,18 @@
         <item quantity="other">Sync added %1$s steps from %2$s.</item>
     </plurals>
     <string name="notif_health_app_fallback">Health Connect</string>
+    <!-- Active minutes + pace & elevation (Phase 1). act_min_fmt: the
+         minutes count governs. -->
+    <plurals name="act_min_fmt">
+        <item quantity="one">1 min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <string name="his_pace_fmt">Pace: %1$s /km</string>
+    <string name="his_elev_gain_fmt">Elevation gain: %1$s m</string>
+    <string name="his_elev_not_recorded">Elevation not recorded for this walk</string>
+    <string name="steps_active_today_fmt">Active minutes today: %1$s</string>
+    <string name="steps_active_week_fmt">Active minutes this week: %1$s</string>
+    <string name="steps_active_day_fmt">%1$s: %2$s</string>
     <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
     <string name="steps_title">Steps</string>
     <string name="steps_steps">steps</string>
