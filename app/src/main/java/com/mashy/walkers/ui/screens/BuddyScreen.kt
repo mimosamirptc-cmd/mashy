@@ -1074,7 +1074,7 @@ private fun QuickTab(
     // call this — one path, no duplication. All guards live here, so a
     // dialog re-run is exactly a Send tap (duplicate guards, gate,
     // fallback validation).
-    val startSend: () -> Unit = {
+    val startSend: () -> Unit = startSend@ {
         // Synchronous guards, before launching: the
         // check-and-set used to happen inside the
         // coroutine, so two taps in the same frame
