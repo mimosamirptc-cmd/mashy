@@ -83,8 +83,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.BmiCategory
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.InvalidBackupException
 import com.mashy.walkers.data.Levels
 import com.mashy.walkers.data.NoAutoBackupException
@@ -107,6 +109,7 @@ import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.parseStrictIsoDate
 import com.mashy.walkers.ui.navigation.Routes
+import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1190,8 +1193,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             // Defect 5: a saved height / weight shows as a value with
             // a pencil; tapping it opens the inline editor (field +
             // Save/Cancel). An unset value shows "Not set" with an Add
-            // button instead of a display row. The BMI card stays in
-            // the Weight screen (there is no BMI card on Profile).
+            // button instead of a display row. The BMI value + category
+            // also show directly under the rows in this card (build-30
+            // finding, Mahmoud 2026-12-07); the full BMI card, log
+            // form, history and chart stay in the Weight screen.
             val heightCm = profile?.heightCm
             val weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
             Spacer(Modifier.height(24.dp))
@@ -1696,6 +1701,59 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                    // BMI under the height / weight rows (build-30
+                    // finding, Mahmoud 2026-12-07): the BMI must be
+                    // visible here with no button press. Same
+                    // HealthMath computation, value and category as
+                    // the Weight screen's BMI card; shown only when
+                    // weight AND height both exist, otherwise nothing
+                    // (the rows above already show "Not set").
+                    // Hidden while either editor is open: the BMI
+                    // below must not show the stored weight's value
+                    // while the row above it is a draft field.
+                    if (weightKg != Constants.DEFAULT_WEIGHT_KG && heightCm != null && !editingHeight && !editingWeight) {
+                        val bmi = HealthMath.bmi(weightKg.toDouble(), heightCm)
+                        if (bmi != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wgt_bmi),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = formatOneDecimal(bmi, arabic),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            // bmiCategory is null for a non-finite BMI:
+                            // no category line is shown rather than an
+                            // invented one (same guard as WeightScreen).
+                            val category = HealthMath.bmiCategory(bmi)
+                            if (category != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(bmiCategoryRes(category)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
             }
@@ -3790,6 +3848,22 @@ private fun normaliseDigits(text: String): String {
         }
     }
     return sb.toString()
+}
+
+/** BMI category → its localised label. Never the raw enum name. Mirrors
+ * WeightScreen.kt's bmiCategoryRes exactly (same strings). */
+private fun bmiCategoryRes(category: BmiCategory): Int = when (category) {
+    BmiCategory.UNDERWEIGHT -> R.string.wgt_bmi_underweight
+    BmiCategory.NORMAL -> R.string.wgt_bmi_normal
+    BmiCategory.OVERWEIGHT -> R.string.wgt_bmi_overweight
+    BmiCategory.OBESE -> R.string.wgt_bmi_obese
+}
+
+/** One decimal, locale digits (Arabic-Indic + ٫ separator in AR). Mirrors
+ * WeightScreen.kt's formatOneDecimal exactly (same rounding). */
+private fun formatOneDecimal(value: Double, arabic: Boolean): String {
+    val text = "%.1f".format(Locale.US, value)
+    return if (arabic) toArabicDigits(text.replace('.', '٫')) else text
 }
 
 /** Epoch ms -> "30 Nov 2026, 14:05" in the profile locale, digits run through

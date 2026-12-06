@@ -142,7 +142,7 @@
     <!-- D7: Walk Now location gate dialog + acquiring state. -->
     <string name="buddy_location_title">Location is needed</string>
     <string name="buddy_location_off_message">Walk Now needs your current location to send the request. Turn on location, then try again.</string>
-    <string name="buddy_location_no_fix_message">We could not get your current location yet. Make sure location is on, then try again.</string>
+    <string name="buddy_location_no_fix_message">We could not get your current location yet. Try again — this can happen indoors; moving near a window or outdoors can help.</string>
     <string name="buddy_location_permission_message">Mashy needs location permission to send a Walk Now request. Allow location access, then try again.</string>
     <string name="buddy_location_open_settings">Open location settings</string>
     <string name="buddy_location_allow">Allow location</string>

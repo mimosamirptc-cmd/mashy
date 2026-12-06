@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -2866,7 +2869,7 @@ private fun ScheduledTab(
 
 /** Outcome of the synchronous Walk Now location check. */
 internal enum class LocationGateResult {
-    /** A fresh GPS fix exists — the send may proceed. */
+    /** A fresh fix exists (GPS or network) — the send may proceed. */
     Ready,
     /** ACCESS_FINE_LOCATION is not granted. */
     NoPermission,
@@ -2879,10 +2882,13 @@ internal enum class LocationGateResult {
 
 /**
  * Synchronous Walk Now location gate: permission, then GPS provider,
- * then a fresh (< 5 min, same rule as SOS) last-known GPS fix. A fix
- * older than that — or none at all — is not a position: it proves
- * nothing about where the user is now, so it must not green-light a
- * request.
+ * then a fresh (< 5 min, same rule as SOS) last-known fix — GPS first,
+ * network (Wi-Fi / cell) as the indoor fallback. A fix older than
+ * that — or none at all — is not a position: it proves nothing about
+ * where the user is now, so it must not green-light a request. A
+ * network fix is a real position, not an invented one: it only counts
+ * when fresh, and the request itself carries no lat/lng in phase 1 —
+ * the gate proves the user is really located.
  */
 internal fun checkWalkNowLocationGate(context: Context): LocationGateResult {
     if (ContextCompat.checkSelfPermission(
@@ -2891,40 +2897,130 @@ internal fun checkWalkNowLocationGate(context: Context): LocationGateResult {
     ) return LocationGateResult.NoPermission
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return LocationGateResult.GpsOff
-    return if (GpsTracker(context).lastKnownFix() != null) LocationGateResult.Ready
-    else LocationGateResult.NeedsFix
+    return if (GpsTracker(context).lastKnownFix() != null || lastKnownNetworkFix(context) != null) {
+        LocationGateResult.Ready
+    } else LocationGateResult.NeedsFix
 }
 
-/** How long [acquireFreshFix] waits for a live GPS fix. */
+/** True when [fix] was recorded in the last [GpsTracker.MAX_FIX_AGE_MS]. */
+private fun isFreshFix(fix: Location): Boolean {
+    if (fix.time <= 0L) return false
+    val ageMs = System.currentTimeMillis() - fix.time
+    return ageMs in 0..GpsTracker.MAX_FIX_AGE_MS
+}
+
+/**
+ * Last known NETWORK_PROVIDER (Wi-Fi / cell) fix without starting
+ * tracking — the indoor fallback for the Walk Now gate. Returns null
+ * when permission is missing, the provider has no fix, or the fix is
+ * stale (older than [GpsTracker.MAX_FIX_AGE_MS], same rule as SOS).
+ * GPS-only [GpsTracker.lastKnownFix] stays untouched: SOS still sends
+ * a GPS position only. A network fix is a real position, not an
+ * invented one — it only counts when fresh.
+ */
+internal fun lastKnownNetworkFix(context: Context): Location? {
+    if (ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) != PackageManager.PERMISSION_GRANTED
+    ) return null
+    return try {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val fix = manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        if (fix != null && isFreshFix(fix)) fix else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** How long [acquireFreshFix] waits for a live fix (GPS or network). */
 internal const val ACQUIRE_FIX_TIMEOUT_MS = 15_000L
 
 /**
- * Acquire a fresh GPS fix: the last-known fix first (fast path), else a
- * live [GpsTracker] wait of up to [ACQUIRE_FIX_TIMEOUT_MS]. Returns null
- * when no fix arrives in time — the caller shows the location dialog,
- * never a request. The tracker is always stopped before returning.
- * Shared with WalkNowSearchScreen (same package), which centres its map
- * on the same fix.
+ * Acquire a fresh fix: the last-known fix first (GPS, then network —
+ * the fast path), else a live wait of up to [ACQUIRE_FIX_TIMEOUT_MS]
+ * listening on BOTH the GPS and the network provider; the first fresh
+ * fix from either wins. Returns null when no fix arrives in time —
+ * the caller shows the location dialog, never a request. Both
+ * listeners are always stopped before returning. The network leg is
+ * what makes this work indoors: a GPS satellite fix often never
+ * arrives inside a building even with location on, while the network
+ * provider (Wi-Fi / cell) usually has a fresh fix. Shared with
+ * WalkNowSearchScreen (same package), which centres its map on the
+ * same fix.
  */
 internal suspend fun acquireFreshFix(context: Context): Location? {
     val tracker = GpsTracker(context)
     tracker.lastKnownFix()?.let { return it }
+    lastKnownNetworkFix(context)?.let { return it }
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    var networkListener: LocationListener? = null
+    fun removeNetworkListener() {
+        networkListener?.let {
+            try {
+                manager.removeUpdates(it)
+            } catch (_: Exception) {
+            }
+        }
+        networkListener = null
+    }
     return try {
         withTimeoutOrNull(ACQUIRE_FIX_TIMEOUT_MS) {
             suspendCancellableCoroutine<Location?> { cont ->
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        // Only a fresh fix counts — a listener can be
+                        // handed a stale cached fix on some devices;
+                        // that proves nothing about where the user is
+                        // now, so keep waiting for a fresh one.
+                        if (isFreshFix(location) && cont.isActive) cont.resume(location)
+                    }
+
+                    override fun onProviderDisabled(provider: String) = Unit
+                    override fun onProviderEnabled(provider: String) = Unit
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                }
+                networkListener = listener
+                var networkRegistered = false
+                try {
+                    if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                        manager.requestLocationUpdates(
+                            LocationManager.NETWORK_PROVIDER, 0L, 0f, listener, Looper.getMainLooper()
+                        )
+                        networkRegistered = true
+                    }
+                } catch (_: Exception) {
+                    // Network provider unavailable — the GPS leg below
+                    // still runs; the timeout bounds the wait.
+                }
                 val started = tracker.start { _, _, _ ->
                     val fix = tracker.lastLocation
-                    if (fix != null && cont.isActive) cont.resume(fix)
+                    // Same freshness rule as the network leg above:
+                    // Android can hand a stale cached fix on first
+                    // delivery after registration, and a stale fix
+                    // proves nothing about where the user is now.
+                    if (fix != null && isFreshFix(fix) && cont.isActive) cont.resume(fix)
                 }
-                if (!started && cont.isActive) cont.resume(null)
-                cont.invokeOnCancellation { tracker.stop() }
+                if (!started && !networkRegistered && cont.isActive) cont.resume(null)
+                cont.invokeOnCancellation {
+                    tracker.stop()
+                    removeNetworkListener()
+                }
             }
-        }?.also { tracker.stop() } ?: run { tracker.stop(); null }
+        }?.also {
+            tracker.stop()
+            removeNetworkListener()
+        } ?: run {
+            tracker.stop()
+            removeNetworkListener()
+            null
+        }
     } catch (e: CancellationException) {
         tracker.stop()
+        removeNetworkListener()
         throw e
     } catch (_: Exception) {
         tracker.stop()
+        removeNetworkListener()
         null
     }
 }

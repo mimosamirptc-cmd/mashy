@@ -151,7 +151,7 @@
     <!-- D7: Walk Now location gate dialog + acquiring state. -->
     <string name="buddy_location_title">الموقع مطلوب</string>
     <string name="buddy_location_off_message">«امشِ الآن» محتاج موقعك الحالي عشان يبعت الطلب. شغّل الموقع وبعدين حاول تاني.</string>
-    <string name="buddy_location_no_fix_message">لسه مش قادرين نحدد موقعك الحالي. اتأكد إن الموقع شغال وبعدين حاول تاني.</string>
+    <string name="buddy_location_no_fix_message">لسه مش قادرين نحدد موقعك الحالي. حاول تاني — ده ممكن يحصل وانت جوه البيت؛ القرب من شباك أو الخروج برّه ممكن يساعد.</string>
     <string name="buddy_location_permission_message">ماشي محتاج إذن الموقع عشان يبعت طلب «امشِ الآن». اسمح بالوصول للموقع وبعدين حاول تاني.</string>
     <string name="buddy_location_open_settings">فتح إعدادات الموقع</string>
     <string name="buddy_location_allow">السماح بالموقع</string>
