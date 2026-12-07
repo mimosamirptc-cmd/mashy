@@ -1,6 +1,7 @@
 package com.mashy.walkers.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,9 +35,12 @@ class RouteMapTest {
     }
 
     @Test
-    fun `dark tile url follows the CARTO dark_all pattern`() {
+    fun `dark tile url follows the Esri World Dark Gray pattern`() {
+        // Esri takes {z}/{y}/{x} — the x and y are SWAPPED versus
+        // OSM's {z}/{x}/{y}. tileUrl(15, x=123, y=456) must land on
+        // .../tile/15/456/123, not .../tile/15/123/456.
         assertEquals(
-            "https://basemaps.cartocdn.com/dark_all/15/123/456.png",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/15/456/123",
             tileUrl(15, 123, 456, dark = true)
         )
         assertEquals(
@@ -49,14 +53,37 @@ class RouteMapTest {
     fun `tile cache keys and filenames differ by style`() {
         // A cached light tile must never be served as a dark tile or
         // vice versa: the style is part of the key and the filename.
+        assertEquals("esri-dark/15/123/456", tileCacheKey(15, 123, 456, dark = true))
+        assertEquals("light/15/123/456", tileCacheKey(15, 123, 456, dark = false))
         assertTrue(tileCacheKey(15, 123, 456, dark = true) != tileCacheKey(15, 123, 456, dark = false))
         assertEquals(
             tileCacheKey(15, 123, 456, dark = true),
             tileCacheKey(15, 123, 456, dark = true)
         )
+        assertEquals("esri-dark-15-123-456.png", tileCacheFileName(15, 123, 456, dark = true))
+        assertEquals("light-15-123-456.png", tileCacheFileName(15, 123, 456, dark = false))
         assertTrue(tileCacheFileName(15, 123, 456, dark = true) != tileCacheFileName(15, 123, 456, dark = false))
-        assertTrue(tileCacheFileName(15, 123, 456, dark = true).startsWith("dark-"))
+        assertTrue(tileCacheFileName(15, 123, 456, dark = true).startsWith("esri-dark-"))
         assertTrue(tileCacheFileName(15, 123, 456, dark = false).startsWith("light-"))
+        // Build 32 cached CARTO watermark tiles under the old "dark"
+        // style: the new key/filename must never resolve to them.
+        assertTrue(tileCacheKey(15, 123, 456, dark = true) != "dark/15/123/456")
+        assertTrue(tileCacheFileName(15, 123, 456, dark = true) != "dark-15-123-456.png")
+    }
+
+    @Test
+    fun `stale cache cleanup patterns never touch a live file`() {
+        // Pre-style files ("15-123-456.png") match the legacy pattern
+        // only; build-32 CARTO watermark files ("dark-15-123-456.png")
+        // match the CARTO pattern only; live files match neither.
+        assertTrue(LEGACY_TILE_FILE_PATTERN.matches("15-123-456.png"))
+        assertFalse(LEGACY_TILE_FILE_PATTERN.matches("dark-15-123-456.png"))
+        assertFalse(LEGACY_TILE_FILE_PATTERN.matches("esri-dark-15-123-456.png"))
+        assertFalse(LEGACY_TILE_FILE_PATTERN.matches("light-15-123-456.png"))
+        assertTrue(CARTO_WATERMARK_TILE_FILE_PATTERN.matches("dark-15-123-456.png"))
+        assertFalse(CARTO_WATERMARK_TILE_FILE_PATTERN.matches("esri-dark-15-123-456.png"))
+        assertFalse(CARTO_WATERMARK_TILE_FILE_PATTERN.matches("light-15-123-456.png"))
+        assertFalse(CARTO_WATERMARK_TILE_FILE_PATTERN.matches("15-123-456.png"))
     }
 
     @Test

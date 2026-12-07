@@ -481,7 +481,7 @@
     <string name="his_map_route">Route</string>
     <string name="his_map_unavailable">Map unavailable. Check your connection and try again.</string>
     <string name="his_map_attribution">© OpenStreetMap contributors</string>
-    <string name="his_map_attribution_dark">© OpenStreetMap contributors © CARTO</string>
+    <string name="his_map_attribution_dark">Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community</string>
     <!-- R15 sweep: plurals — the minute count governs; "min" is
          invariant in EN, so both items read the same. -->
     <plurals name="his_duration_min_fmt">

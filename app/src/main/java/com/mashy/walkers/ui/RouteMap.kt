@@ -70,15 +70,24 @@ import kotlinx.coroutines.withContext
  * HttpURLConnection + BitmapFactory only), NO new permission
  * (INTERNET + ACCESS_NETWORK_STATE are already declared), NO API
  * key, NO billing. The tile style follows the app theme, like the
- * rest of the UI: in dark mode the tiles come from CARTO dark_all
- * (https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png — free
- * with attribution), in light mode from standard OpenStreetMap
- * (https://tile.openstreetmap.org/{z}/{x}/{y}.png). A light map in
- * the middle of a dark app looks wrong (that is what Mahmoud
- * reported on the Walk Now search screen), so the style is never
- * fixed to light. The disk + memory caches are style-aware: a
+ * rest of the UI: in dark mode the tiles come from Esri World Dark
+ * Gray Canvas
+ * (https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}
+ * — no API key, no billing, attribution only), in light mode from
+ * standard OpenStreetMap (https://tile.openstreetmap.org/{z}/{x}/{y}.png).
+ * NOTE the axis order: Esri takes {z}/{y}/{x}, OSM takes {z}/{x}/{y}.
+ * A light map in the middle of a dark app looks wrong (that is what
+ * Mahmoud reported on the Walk Now search screen), so the style is
+ * never fixed to light. The disk + memory caches are style-aware: a
  * cached light tile can never be served as a dark tile or vice
  * versa (the style is part of the cache key and filename).
+ *
+ * History: build 32 used CARTO dark_all, which stopped serving
+ * tiles without an API key on 25 Sep 2026 and returned watermark
+ * placeholders instead — Mahmoud saw "API KEY REQUIRED" on his
+ * phone. Do NOT go back to any CARTO endpoint. The Esri URLs above
+ * were verified live (HTTP 200, real 256x256 tiles at zooms 14, 15
+ * and 17 over Cairo) before this code was written.
  *
  * Why static tiles instead of the alternatives:
  * - Google Maps SDK: needs an API key, billing account and a Play
@@ -104,8 +113,11 @@ import kotlinx.coroutines.withContext
  * missing tiles, which would show a route floating over blank
  * squares. The attribution is ALWAYS visible (licence
  * requirement) in the loading, error and loaded states:
- * "© OpenStreetMap contributors" on light tiles, and
- * "© OpenStreetMap contributors © CARTO" on the dark CARTO tiles.
+ * "© OpenStreetMap contributors" on light tiles, and the Esri
+ * copyright text ("Esri, HERE, Garmin, (c) OpenStreetMap
+ * contributors, and the GIS user community") on the dark tiles —
+ * that is the exact copyright text the Esri service states for
+ * World_Dark_Gray_Base.
  *
  * Tile budget: at most 3x3 = 9 tiles per route. The zoom is picked
  * from the route bounding box (17 for a short street-level route,
@@ -139,19 +151,22 @@ internal fun tileUrl(zoom: Int, x: Int, y: Int): String =
     tileUrl(zoom, x, y, dark = false)
 
 /**
- * Tile URL for [zoom]/[x]/[y] in the active style: CARTO dark_all in
- * dark mode, standard OSM tiles in light mode. CARTO dark_all is free
- * with attribution ("© OpenStreetMap contributors © CARTO"), no API
- * key, no billing, no new dependency — same plain-HTTPS fetch as the
- * light tiles. Dark mode is the case that matters on Mahmoud's phone
+ * Tile URL for [zoom]/[x]/[y] in the active style: Esri World Dark
+ * Gray Canvas in dark mode, standard OSM tiles in light mode. The
+ * Esri tiles need no API key and no billing, attribution only —
+ * same plain-HTTPS fetch as the light tiles — and the URLs were
+ * verified live (HTTP 200, real 256x256 tiles at zooms 14/15/17
+ * over Cairo) before this code was written. Esri takes {z}/{y}/{x}:
+ * the x and y below are SWAPPED for the dark URL, and the test pins
+ * that order. Dark mode is the case that matters on Mahmoud's phone
  * (the whole app is dark there); a white map in a dark app is the
  * defect this exists to fix.
  */
 internal fun tileUrl(zoom: Int, x: Int, y: Int, dark: Boolean): String =
-    if (dark) "https://basemaps.cartocdn.com/dark_all/$zoom/$x/$y.png"
+    if (dark) "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/$zoom/$y/$x"
     else "https://tile.openstreetmap.org/$zoom/$x/$y.png"
 
-/** Tile-server policy: a User-Agent identifying the app (OSM and CARTO both want one). */
+/** Tile-server policy: a User-Agent identifying the app (OSM and Esri both want one). */
 internal const val OSM_USER_AGENT =
     "Mashy-Android/1.0 (https://github.com/mimosamirptc-cmd/mashy)"
 
@@ -288,29 +303,44 @@ private val memoryTileCache = LruCache<String, Bitmap>(32)
  * Cache key for one tile IN ONE STYLE: a cached light tile must never
  * be served as a dark tile or vice versa, so the style is part of the
  * key (and of the disk filename below). Internal so the unit tests
- * can prove the two styles never collide.
+ * can prove the two styles never collide. The dark style string is
+ * "esri-dark" (not "dark"): build 32 cached CARTO watermark tiles
+ * under "dark/…", and the new key makes those unreachable — a
+ * lookup can never resolve to a watermark tile again.
  */
 internal fun tileCacheKey(zoom: Int, x: Int, y: Int, dark: Boolean): String =
-    "${if (dark) "dark" else "light"}/$zoom/$x/$y"
+    "${if (dark) "esri-dark" else "light"}/$zoom/$x/$y"
 
 /** Disk filename for one tile in one style (see [tileCacheKey]). */
 internal fun tileCacheFileName(zoom: Int, x: Int, y: Int, dark: Boolean): String =
-    "${if (dark) "dark" else "light"}-$zoom-$x-$y.png"
+    "${if (dark) "esri-dark" else "light"}-$zoom-$x-$y.png"
 
 private fun tileCacheFile(context: Context, zoom: Int, x: Int, y: Int, dark: Boolean): File =
     File(File(context.cacheDir, "osm_tiles"), tileCacheFileName(zoom, x, y, dark))
 
 /** Pre-style cache filenames look like "15-123-456.png" (no style prefix). */
-private val LEGACY_TILE_FILE_PATTERN = Regex("^\\d+-\\d+-\\d+\\.png$")
+internal val LEGACY_TILE_FILE_PATTERN = Regex("^\\d+-\\d+-\\d+\\.png$")
 
-/** Legacy cache files match no current key; delete them once per process so they cannot clog the 200-file disk cap below. Best-effort — never throws. */
+/**
+ * Build-32 CARTO cache filenames look like "dark-15-123-456.png".
+ * Those files hold the CARTO "API KEY REQUIRED" watermark tiles,
+ * not maps — they must be deleted, never served. The pattern is
+ * anchored at "dark-", so it can never match the current
+ * "esri-dark-…" files (or "light-…" ones). Internal so the unit
+ * tests can prove the two patterns never touch a live file.
+ */
+internal val CARTO_WATERMARK_TILE_FILE_PATTERN = Regex("^dark-\\d+-\\d+-\\d+\\.png$")
+
+/** Stale cache files match no current key; delete them once per process so they cannot clog the 200-file disk cap below — and so a cached CARTO watermark can never be served as a map. Best-effort — never throws. */
 private val legacyTileCleanupDone = AtomicBoolean(false)
 
 private fun cleanLegacyTileCacheFiles(dir: File) {
     if (!legacyTileCleanupDone.compareAndSet(false, true)) return
     runCatching {
         dir.listFiles()?.forEach { file ->
-            if (LEGACY_TILE_FILE_PATTERN.matches(file.name)) file.delete()
+            if (LEGACY_TILE_FILE_PATTERN.matches(file.name) ||
+                CARTO_WATERMARK_TILE_FILE_PATTERN.matches(file.name)
+            ) file.delete()
         }
     }
 }
@@ -390,7 +420,8 @@ private sealed interface RouteMapState {
 /**
  * The attribution pill (licence requirement), always visible over the
  * map's corner — shared by [RouteMap] and [SearchAreaMap]. Dark tiles
- * are CARTO dark_all, so they credit CARTO as well as OpenStreetMap;
+ * are Esri World Dark Gray Canvas, so they carry the exact copyright
+ * text the Esri service states (see his_map_attribution_dark);
  * light tiles credit OpenStreetMap only. The text is a proper-noun
  * credit, identical in both locales.
  */
@@ -573,10 +604,10 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
  * tile loading (same style-aware cache, same User-Agent, same no-key /
  * no-billing constraint), the same all-or-nothing error state and the
  * same always-visible attribution as [RouteMap]. In dark mode the
- * tiles are CARTO dark_all, so the map reads like Uber/inDrive dark
- * instead of a white rectangle in a dark app; the white-ring user
- * marker and the primary radius circle already read clearly on dark
- * tiles, so they are unchanged.
+ * tiles are Esri World Dark Gray Canvas, so the map reads like
+ * Uber/inDrive dark instead of a white rectangle in a dark app; the
+ * white-ring user marker and the primary radius circle already read
+ * clearly on dark tiles, so they are unchanged.
  *
  * Contract: [centerLat]/[centerLng] is the user's real position (a
  * fresh GPS fix — the Walk Now gate guarantees one at send time, and
