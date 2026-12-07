@@ -550,6 +550,7 @@
     <string name="his_map_route">المسار</string>
     <string name="his_map_unavailable">الخريطة غير متاحة. تحقّق من الاتصال وحاول مرة أخرى.</string>
     <string name="his_map_attribution">© OpenStreetMap contributors</string>
+    <string name="his_map_attribution_dark">© OpenStreetMap contributors © CARTO</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="his_duration_min_fmt">
         <item quantity="one">%1$s دقيقة</item>

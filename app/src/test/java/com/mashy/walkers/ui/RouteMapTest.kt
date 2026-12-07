@@ -34,6 +34,32 @@ class RouteMapTest {
     }
 
     @Test
+    fun `dark tile url follows the CARTO dark_all pattern`() {
+        assertEquals(
+            "https://basemaps.cartocdn.com/dark_all/15/123/456.png",
+            tileUrl(15, 123, 456, dark = true)
+        )
+        assertEquals(
+            "https://tile.openstreetmap.org/15/123/456.png",
+            tileUrl(15, 123, 456, dark = false)
+        )
+    }
+
+    @Test
+    fun `tile cache keys and filenames differ by style`() {
+        // A cached light tile must never be served as a dark tile or
+        // vice versa: the style is part of the key and the filename.
+        assertTrue(tileCacheKey(15, 123, 456, dark = true) != tileCacheKey(15, 123, 456, dark = false))
+        assertEquals(
+            tileCacheKey(15, 123, 456, dark = true),
+            tileCacheKey(15, 123, 456, dark = true)
+        )
+        assertTrue(tileCacheFileName(15, 123, 456, dark = true) != tileCacheFileName(15, 123, 456, dark = false))
+        assertTrue(tileCacheFileName(15, 123, 456, dark = true).startsWith("dark-"))
+        assertTrue(tileCacheFileName(15, 123, 456, dark = false).startsWith("light-"))
+    }
+
+    @Test
     fun `short street-level route stays at zoom 17`() {
         // ~100 m apart in Cairo: fits in one or two tiles at 17.
         val points = listOf(30.0444 to 31.2357, 30.0453 to 31.2357)

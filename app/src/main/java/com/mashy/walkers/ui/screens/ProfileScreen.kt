@@ -1754,6 +1754,20 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                            // BMI ranges line (Mahmoud 2026-12-07 ~02:35):
+                            // same line as the Weight screen, under the
+                            // BMI here too. Same style as WeightScreen
+                            // (bodySmall + onSurfaceVariant, one line).
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.wgt_bmi_ranges),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
             }

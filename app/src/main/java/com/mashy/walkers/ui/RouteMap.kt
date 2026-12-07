@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import com.mashy.walkers.R
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
@@ -62,12 +64,21 @@ import kotlinx.coroutines.withContext
  * Area C — the walk-route map (Strava half of the MIX direction):
  * the path the user walked, drawn on a real map.
  *
- * Implementation: static OpenStreetMap raster tiles
- * (https://tile.openstreetmap.org/{z}/{x}/{y}.png) fetched over
- * plain HTTPS with an explicit User-Agent, drawn under a polyline
- * on a Compose Canvas. NO new dependency (no Maps SDK, no Coil,
- * no OkHttp — HttpURLConnection + BitmapFactory only), NO new
- * permission (INTERNET + ACCESS_NETWORK_STATE are already declared).
+ * Implementation: static raster tiles fetched over plain HTTPS with
+ * an explicit User-Agent, drawn under a polyline on a Compose
+ * Canvas. NO new dependency (no Maps SDK, no Coil, no OkHttp —
+ * HttpURLConnection + BitmapFactory only), NO new permission
+ * (INTERNET + ACCESS_NETWORK_STATE are already declared), NO API
+ * key, NO billing. The tile style follows the app theme, like the
+ * rest of the UI: in dark mode the tiles come from CARTO dark_all
+ * (https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png — free
+ * with attribution), in light mode from standard OpenStreetMap
+ * (https://tile.openstreetmap.org/{z}/{x}/{y}.png). A light map in
+ * the middle of a dark app looks wrong (that is what Mahmoud
+ * reported on the Walk Now search screen), so the style is never
+ * fixed to light. The disk + memory caches are style-aware: a
+ * cached light tile can never be served as a dark tile or vice
+ * versa (the style is part of the cache key and filename).
  *
  * Why static tiles instead of the alternatives:
  * - Google Maps SDK: needs an API key, billing account and a Play
@@ -91,9 +102,10 @@ import kotlinx.coroutines.withContext
  * (offline, tile server down, bad response) shows an honest
  * "map unavailable" state with Retry — never a partial map with
  * missing tiles, which would show a route floating over blank
- * squares. The "© OpenStreetMap contributors" attribution is
- * ALWAYS visible (OSM licence requirement) in the loading, error
- * and loaded states.
+ * squares. The attribution is ALWAYS visible (licence
+ * requirement) in the loading, error and loaded states:
+ * "© OpenStreetMap contributors" on light tiles, and
+ * "© OpenStreetMap contributors © CARTO" on the dark CARTO tiles.
  *
  * Tile budget: at most 3x3 = 9 tiles per route. The zoom is picked
  * from the route bounding box (17 for a short street-level route,
@@ -122,10 +134,24 @@ internal const val OSM_MAX_TILES_PER_AXIS = 3
 /** Web-Mercator latitude limit: beyond it the projection diverges. */
 internal const val OSM_MAX_LAT = 85.05112878
 
+/** Tile URL for [zoom]/[x]/[y] in light mode (standard OSM tiles). Kept so the existing unit test keeps passing unchanged. */
 internal fun tileUrl(zoom: Int, x: Int, y: Int): String =
-    "https://tile.openstreetmap.org/$zoom/$x/$y.png"
+    tileUrl(zoom, x, y, dark = false)
 
-/** OSM tile-usage policy: a User-Agent identifying the app. */
+/**
+ * Tile URL for [zoom]/[x]/[y] in the active style: CARTO dark_all in
+ * dark mode, standard OSM tiles in light mode. CARTO dark_all is free
+ * with attribution ("© OpenStreetMap contributors © CARTO"), no API
+ * key, no billing, no new dependency — same plain-HTTPS fetch as the
+ * light tiles. Dark mode is the case that matters on Mahmoud's phone
+ * (the whole app is dark there); a white map in a dark app is the
+ * defect this exists to fix.
+ */
+internal fun tileUrl(zoom: Int, x: Int, y: Int, dark: Boolean): String =
+    if (dark) "https://basemaps.cartocdn.com/dark_all/$zoom/$x/$y.png"
+    else "https://tile.openstreetmap.org/$zoom/$x/$y.png"
+
+/** Tile-server policy: a User-Agent identifying the app (OSM and CARTO both want one). */
 internal const val OSM_USER_AGENT =
     "Mashy-Android/1.0 (https://github.com/mimosamirptc-cmd/mashy)"
 
@@ -258,10 +284,36 @@ internal fun projectPoint(
 /** In-memory tile cache (32 tiles ≈ one screenful of routes). */
 private val memoryTileCache = LruCache<String, Bitmap>(32)
 
-private fun tileCacheFile(context: Context, zoom: Int, x: Int, y: Int): File =
-    File(File(context.cacheDir, "osm_tiles"), "$zoom-$x-$y.png")
+/**
+ * Cache key for one tile IN ONE STYLE: a cached light tile must never
+ * be served as a dark tile or vice versa, so the style is part of the
+ * key (and of the disk filename below). Internal so the unit tests
+ * can prove the two styles never collide.
+ */
+internal fun tileCacheKey(zoom: Int, x: Int, y: Int, dark: Boolean): String =
+    "${if (dark) "dark" else "light"}/$zoom/$x/$y"
 
-private fun tileCacheKey(zoom: Int, x: Int, y: Int): String = "$zoom/$x/$y"
+/** Disk filename for one tile in one style (see [tileCacheKey]). */
+internal fun tileCacheFileName(zoom: Int, x: Int, y: Int, dark: Boolean): String =
+    "${if (dark) "dark" else "light"}-$zoom-$x-$y.png"
+
+private fun tileCacheFile(context: Context, zoom: Int, x: Int, y: Int, dark: Boolean): File =
+    File(File(context.cacheDir, "osm_tiles"), tileCacheFileName(zoom, x, y, dark))
+
+/** Pre-style cache filenames look like "15-123-456.png" (no style prefix). */
+private val LEGACY_TILE_FILE_PATTERN = Regex("^\\d+-\\d+-\\d+\\.png$")
+
+/** Legacy cache files match no current key; delete them once per process so they cannot clog the 200-file disk cap below. Best-effort — never throws. */
+private val legacyTileCleanupDone = AtomicBoolean(false)
+
+private fun cleanLegacyTileCacheFiles(dir: File) {
+    if (!legacyTileCleanupDone.compareAndSet(false, true)) return
+    runCatching {
+        dir.listFiles()?.forEach { file ->
+            if (LEGACY_TILE_FILE_PATTERN.matches(file.name)) file.delete()
+        }
+    }
+}
 
 /**
  * One tile bitmap, or null when it cannot be loaded. Memory cache
@@ -274,11 +326,12 @@ private suspend fun getTileBitmap(
     context: Context,
     zoom: Int,
     x: Int,
-    y: Int
+    y: Int,
+    dark: Boolean
 ): Bitmap? = withContext(Dispatchers.IO) {
-    val key = tileCacheKey(zoom, x, y)
+    val key = tileCacheKey(zoom, x, y, dark)
     memoryTileCache.get(key)?.let { return@withContext it }
-    val file = tileCacheFile(context, zoom, x, y)
+    val file = tileCacheFile(context, zoom, x, y, dark)
     if (file.exists() && file.length() > 0) {
         runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let {
             memoryTileCache.put(key, it)
@@ -288,7 +341,7 @@ private suspend fun getTileBitmap(
         runCatching { file.delete() }
     }
     try {
-        val connection = URL(tileUrl(zoom, x, y)).openConnection() as HttpURLConnection
+        val connection = URL(tileUrl(zoom, x, y, dark)).openConnection() as HttpURLConnection
         try {
             connection.setRequestProperty("User-Agent", OSM_USER_AGENT)
             connection.connectTimeout = 8000
@@ -302,12 +355,17 @@ private suspend fun getTileBitmap(
             // Best-effort disk write: a failure here must not fail the
             // tile (it is already in memory). The cache dir is capped
             // loosely — beyond 200 files new tiles stay memory-only
-            // so the disk cache cannot grow without bound.
+            // so the disk cache cannot grow without bound. Legacy
+            // (pre-style) files are cleared first so dead files
+            // cannot eat the cap.
             runCatching {
                 val dir = file.parentFile
-                if (dir != null && (!dir.exists() || (dir.list()?.size ?: 0) < 200)) {
-                    dir.mkdirs()
-                    file.writeBytes(bytes)
+                if (dir != null) {
+                    cleanLegacyTileCacheFiles(dir)
+                    if (!dir.exists() || (dir.list()?.size ?: 0) < 200) {
+                        dir.mkdirs()
+                        file.writeBytes(bytes)
+                    }
                 }
             }
             bitmap
@@ -330,14 +388,18 @@ private sealed interface RouteMapState {
 }
 
 /**
- * The "© OpenStreetMap contributors" pill (OSM licence requirement),
- * always visible over the map's corner — shared by [RouteMap] and
- * [SearchAreaMap].
+ * The attribution pill (licence requirement), always visible over the
+ * map's corner — shared by [RouteMap] and [SearchAreaMap]. Dark tiles
+ * are CARTO dark_all, so they credit CARTO as well as OpenStreetMap;
+ * light tiles credit OpenStreetMap only. The text is a proper-noun
+ * credit, identical in both locales.
  */
 @Composable
-private fun BoxScope.OsmAttribution() {
+private fun BoxScope.OsmAttribution(dark: Boolean) {
     Text(
-        text = stringResource(R.string.his_map_attribution),
+        text = stringResource(
+            if (dark) R.string.his_map_attribution_dark else R.string.his_map_attribution
+        ),
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
         softWrap = false,
@@ -400,16 +462,22 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
         return
     }
     val context = LocalContext.current
+    // The tile style follows the app theme (MashyTheme uses
+    // isSystemInDarkTheme): dark tiles in dark mode, light OSM tiles
+    // in light mode. `dark` is part of the state/effect keys so a
+    // system theme flip refetches the map in the new style instead
+    // of keeping the old style's tiles.
+    val dark = isSystemInDarkTheme()
     val grid = remember(points) { tileGridFor(points) }
-    var state by remember(grid) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
+    var state by remember(grid, dark) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
     var retryToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(grid, retryToken) {
+    LaunchedEffect(grid, retryToken, dark) {
         state = RouteMapState.Loading
         state = try {
             val loaded = coroutineScope {
                 grid.tiles().map { (x, y) ->
-                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y) }
+                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y, dark) }
                 }.awaitAll()
             }
             // All-or-nothing: one missing tile means the error state,
@@ -494,17 +562,21 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
         // error and loaded alike — as a small pill over the corner.
         // (The <2-points empty box above returns before this, by
         // contract: it renders nothing at all.)
-        OsmAttribution()
+        OsmAttribution(dark)
     }
 }
 
 /**
  * D7 — the Walk Now searching map: the user's position on real
- * OpenStreetMap tiles with the search-range radius drawn around it
+ * tiles with the search-range radius drawn around it
  * (Uber/inDrive-like), instead of a route polyline. Reuses this file's
- * tile loading (same cache, same User-Agent, same no-key / no-billing
- * constraint), the same all-or-nothing error state and the same
- * always-visible OSM attribution as [RouteMap].
+ * tile loading (same style-aware cache, same User-Agent, same no-key /
+ * no-billing constraint), the same all-or-nothing error state and the
+ * same always-visible attribution as [RouteMap]. In dark mode the
+ * tiles are CARTO dark_all, so the map reads like Uber/inDrive dark
+ * instead of a white rectangle in a dark app; the white-ring user
+ * marker and the primary radius circle already read clearly on dark
+ * tiles, so they are unchanged.
  *
  * Contract: [centerLat]/[centerLng] is the user's real position (a
  * fresh GPS fix — the Walk Now gate guarantees one at send time, and
@@ -522,6 +594,10 @@ fun SearchAreaMap(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    // Same theme rule as RouteMap: dark tiles in dark mode, light OSM
+    // tiles in light mode; `dark` is part of the state/effect keys so
+    // a system theme flip refetches in the new style.
+    val dark = isSystemInDarkTheme()
     // Bounding box of the search circle: the tile grid must cover the
     // whole radius, not just the centre point.
     val points = remember(centerLat, centerLng, radiusKm) {
@@ -539,15 +615,15 @@ fun SearchAreaMap(
         )
     }
     val grid = remember(points) { tileGridFor(points) }
-    var state by remember(grid) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
+    var state by remember(grid, dark) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
     var retryToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(grid, retryToken) {
+    LaunchedEffect(grid, retryToken, dark) {
         state = RouteMapState.Loading
         state = try {
             val loaded = coroutineScope {
                 grid.tiles().map { (x, y) ->
-                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y) }
+                    async { (x to y) to getTileBitmap(context, grid.zoom, x, y, dark) }
                 }.awaitAll()
             }
             // All-or-nothing, like RouteMap: one missing tile means the
@@ -641,6 +717,6 @@ fun SearchAreaMap(
         }
         // OSM licence: attribution is ALWAYS visible — loading,
         // error and loaded alike — as a small pill over the corner.
-        OsmAttribution()
+        OsmAttribution(dark)
     }
 }
