@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mashy.walkers.R
 import java.io.File
 import java.net.HttpURLConnection
@@ -424,19 +425,47 @@ private sealed interface RouteMapState {
  * text the Esri service states (see his_map_attribution_dark);
  * light tiles credit OpenStreetMap only. The text is a proper-noun
  * credit, identical in both locales.
+ *
+ * A legal credit must never be cut off mid-word: the pill SHRINKS its
+ * text to fit one line (D12) instead of truncating it. The font size
+ * steps down from labelSmall (11sp) while the text overflows, down to
+ * a 7sp floor; only if it still overflows at the floor does the
+ * ellipsis fall back in (same as before, on very narrow maps). The
+ * 7sp floor (not 8sp) is deliberate: the 76-char dark credit needs it
+ * to fit with headroom on a 360dp-wide screen. The
+ * size resets whenever the credit changes (theme flip). [alignment]
+ * is BottomStart everywhere except the Walk Now search map, whose
+ * floating bottom card would cover a bottom pill — there it sits at
+ * the top (see SearchAreaMap).
  */
 @Composable
-private fun BoxScope.OsmAttribution(dark: Boolean) {
+private fun BoxScope.OsmAttribution(
+    dark: Boolean,
+    alignment: Alignment = Alignment.BottomStart
+) {
+    val text = stringResource(
+        if (dark) R.string.his_map_attribution_dark else R.string.his_map_attribution
+    )
+    // Shrink-to-fit state, keyed on the credit text so a theme flip
+    // (different credit) starts again from full size. Compose 1.7 has
+    // no platform auto-size, so this is the manual loop: each layout
+    // that still overflows steps the size down 10% until it fits or
+    // hits the 7sp floor.
+    var fontSize by remember(text) { mutableStateOf(11.sp) }
     Text(
-        text = stringResource(
-            if (dark) R.string.his_map_attribution_dark else R.string.his_map_attribution
-        ),
+        text = text,
         style = MaterialTheme.typography.labelSmall,
+        fontSize = fontSize,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow) {
+                fontSize = (fontSize.value * 0.9f).sp.coerceAtLeast(7.sp)
+            }
+        },
         modifier = Modifier
-            .align(Alignment.BottomStart)
+            .align(alignment)
             .padding(4.dp)
             .background(
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
@@ -615,7 +644,9 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
  * chose for the request. The zoom is picked from the circle's bounding
  * box, so the whole radius fits in at most 3x3 tiles. Never shows
  * walkers, routes or any other marker — only the user and the radius:
- * anything else would be invented.
+ * anything else would be invented. The attribution sits at the TOP of
+ * this map (not the bottom, as in [RouteMap]) because the search
+ * screen's floating bottom card would cover a bottom pill.
  */
 @Composable
 fun SearchAreaMap(
@@ -746,8 +777,11 @@ fun SearchAreaMap(
                 }
             }
         }
-        // OSM licence: attribution is ALWAYS visible — loading,
-        // error and loaded alike — as a small pill over the corner.
-        OsmAttribution(dark)
+        // Attribution is ALWAYS visible — loading, error and loaded
+        // alike — as a small pill over the corner. On THIS map it sits
+        // at the TOP: the search screen's floating bottom card would
+        // cover a bottom pill (build 33 polish). The pill shrinks its
+        // text to fit one line instead of truncating the credit.
+        OsmAttribution(dark, Alignment.TopStart)
     }
 }

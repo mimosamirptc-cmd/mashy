@@ -5,13 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +44,7 @@ import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.MashyCard
 import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.SearchAreaMap
 import com.mashy.walkers.ui.formatNum
@@ -304,20 +304,26 @@ fun WalkNowSearchScreen(
             }
             else -> {
                 val req = request!!
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = MashyScreenSidePadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                // Full-bleed map + floating bottom card (Uber's
+                // searching-screen shape). DELIBERATE EXCEPTION to the
+                // "16dp map frames everywhere" rule (D-L5): the map
+                // fills the whole area under the top bar edge-to-edge,
+                // and the status lives in a card floating over its
+                // bottom — the 320dp framed map left half the screen
+                // empty black (Mahmoud, build 33). The top bar stays
+                // as it is above the map; the attribution sits at the
+                // map's TOP (see SearchAreaMap) so the card can never
+                // cover it. Visual finish only: every state below is
+                // the same content as before, just re-laid-out.
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
-                    // Map: user position + chosen radius. The map has
-                    // its own loading / error states (see SearchAreaMap).
+                    // Map layer: user position + chosen radius,
+                    // full-bleed. The map has its own loading / error
+                    // states (see SearchAreaMap).
                     val mapCentre = centre
-                    // D-L5: map frames are 16dp everywhere.
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(320.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         when {
                             locating -> {
@@ -384,213 +390,236 @@ fun WalkNowSearchScreen(
                             }
                         }
                     }
-                    Text(
-                        text = stringResource(
-                            R.string.buddy_search_range,
-                            formatNum(req.rangeKm, arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    when (req.status) {
-                        RequestStatus.OPEN.name -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Bottom card overlay: range + live status +
+                    // actions, floating over the map's bottom. The
+                    // card scrolls internally only if its content ever
+                    // outgrows the map area (very large fonts). Its
+                    // height is capped at 75% of the map area so the
+                    // attribution pill at the map's top (4–23dp band)
+                    // can never be covered, even when the card's
+                    // content is at its tallest.
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.75f)
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MashyCard {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
                                 Text(
-                                    text = stringResource(R.string.buddy_search_searching),
-                                    // Defect 8: status lines use the shared
-                                    // titleLarge scale.
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (searchTimedOut) {
-                                Text(
-                                    text = stringResource(R.string.buddy_search_no_one_yet),
+                                    text = stringResource(
+                                        R.string.buddy_search_range,
+                                        formatNum(req.rangeKm, arabic)
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                // R50: stacked full-width buttons, not a
-                                // Row — the labels crush at a large font.
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            searchTimedOut = false
-                                            timeoutNonce++
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
+                                when (req.status) {
+                                    RequestStatus.OPEN.name -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                            Text(
+                                                text = stringResource(R.string.buddy_search_searching),
+                                                // Defect 8: status lines use the shared
+                                                // titleLarge scale.
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (searchTimedOut) {
+                                            Text(
+                                                text = stringResource(R.string.buddy_search_no_one_yet),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            // R50: stacked full-width buttons, not a
+                                            // Row — the labels crush at a large font.
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        searchTimedOut = false
+                                                        timeoutNonce++
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        stringResource(R.string.retry),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { showCancelConfirm = true },
+                                                    enabled = !cancelling,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        stringResource(R.string.buddy_cancel_request),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { showCancelConfirm = true },
+                                                enabled = !cancelling,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    stringResource(R.string.buddy_cancel_request),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    RequestStatus.ACCEPTED.name -> {
+                                        // The accepter's real name, straight from the
+                                        // cloud row — never a placeholder.
                                         Text(
-                                            stringResource(R.string.retry),
+                                            text = stringResource(
+                                                R.string.buddy_search_accepted,
+                                                req.otherDisplayName(myUid ?: "", walkerFallback)
+                                            ),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        // Defect 8: the primary action is a full-width
+                                        // 56dp button, like Home's.
+                                        Button(
+                                            onClick = { onOpenChat(requestId) },
+                                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.buddy_search_open_chat),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                    OutlinedButton(
-                                        onClick = { showCancelConfirm = true },
-                                        enabled = !cancelling,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
+                                    RequestStatus.CANCELLED.name -> {
                                         Text(
-                                            stringResource(R.string.buddy_cancel_request),
+                                            text = stringResource(R.string.buddy_search_cancelled),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    RequestStatus.EXPIRED.name -> {
+                                        Text(
+                                            text = stringResource(R.string.buddy_search_expired),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    RequestStatus.COMPLETED.name -> {
+                                        Text(
+                                            text = stringResource(R.string.buddy_search_completed),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        // An unknown status is not a searching state.
+                                        Text(
+                                            stringResource(R.string.buddy_search_gone),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { showCancelConfirm = true },
-                                    enabled = !cancelling,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        stringResource(R.string.buddy_cancel_request),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                if (cancelError) {
+                                    ErrorText(stringResource(R.string.dt2_buddy_cancel_error))
                                 }
                             }
                         }
-                        RequestStatus.ACCEPTED.name -> {
-                            // The accepter's real name, straight from the
-                            // cloud row — never a placeholder.
-                            Text(
-                                text = stringResource(
-                                    R.string.buddy_search_accepted,
-                                    req.otherDisplayName(myUid ?: "", walkerFallback)
-                                ),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            // Defect 8: the primary action is a full-width
-                            // 56dp button, like Home's.
-                            Button(
-                                onClick = { onOpenChat(requestId) },
-                                modifier = Modifier.fillMaxWidth().height(56.dp)
-                            ) {
-                                Text(
-                                    stringResource(R.string.buddy_search_open_chat),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    stringResource(R.string.back),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        RequestStatus.CANCELLED.name -> {
-                            Text(
-                                text = stringResource(R.string.buddy_search_cancelled),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    stringResource(R.string.back),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        RequestStatus.EXPIRED.name -> {
-                            Text(
-                                text = stringResource(R.string.buddy_search_expired),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    stringResource(R.string.back),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        RequestStatus.COMPLETED.name -> {
-                            Text(
-                                text = stringResource(R.string.buddy_search_completed),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    stringResource(R.string.back),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        else -> {
-                            // An unknown status is not a searching state.
-                            Text(
-                                stringResource(R.string.buddy_search_gone),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    stringResource(R.string.back),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    if (cancelError) {
-                        ErrorText(stringResource(R.string.dt2_buddy_cancel_error))
                     }
                 }
             }
