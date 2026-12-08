@@ -338,13 +338,28 @@ fun WeightScreen(navController: NavController) {
                                     )
                                 }
                                 Spacer(Modifier.height(4.dp))
+                                // D12: shrink to fit one line instead of
+                                // truncating (same loop as the Profile BMI
+                                // ranges line — the same string truncated
+                                // here too). Measured: 381 dp at 12sp,
+                                // 318 dp at 10sp, 254 dp at 8sp vs ~331 dp
+                                // card inner on the M51 — settles ~9.7sp
+                                // there, ~8.7sp at 360 dp. Floor 8sp.
+                                val bmiRangesText = stringResource(R.string.wgt_bmi_ranges)
+                                var bmiRangesFontSize by remember(bmiRangesText) { mutableStateOf(12.sp) }
                                 Text(
-                                    text = stringResource(R.string.wgt_bmi_ranges),
+                                    text = bmiRangesText,
                                     style = MaterialTheme.typography.bodySmall,
+                                    fontSize = bmiRangesFontSize,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { result ->
+                                        if (result.hasVisualOverflow) {
+                                            bmiRangesFontSize = maxOf(bmiRangesFontSize.value * 0.9f, 8f).sp
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else {

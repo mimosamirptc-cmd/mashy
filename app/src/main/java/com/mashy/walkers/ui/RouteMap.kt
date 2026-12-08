@@ -461,7 +461,10 @@ private fun BoxScope.OsmAttribution(
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { result ->
             if (result.hasVisualOverflow) {
-                fontSize = (fontSize.value * 0.9f).sp.coerceAtLeast(7.sp)
+                // TextUnit is not Comparable, so coerceAtLeast does not
+                // exist on it (CI: compileDebugKotlin failed on this
+                // line) — floor the raw Float value instead.
+                fontSize = maxOf(fontSize.value * 0.9f, 7f).sp
             }
         },
         modifier = Modifier

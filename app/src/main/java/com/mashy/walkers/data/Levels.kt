@@ -3,6 +3,7 @@ package com.mashy.walkers.data
 import com.mashy.walkers.R
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.floor
 
 /**
  * Levels and badges, generated endlessly (web Build 24 parity).
@@ -159,6 +160,164 @@ object Levels {
         val cur = levelFor(totalKm, arabic)
         val next = cur.index + 1
         return Level(next, levelName(next, arabic), thresholdKm(next))
+    }
+
+    /**
+     * XP (experience points) — the single source of truth for the
+     * gamified level system. XP is computed live from real stored
+     * totals; nothing is stored and XP can never drop:
+     *
+     *  - Distance: 100 XP per km walked (fractional km counts —
+     *    8.2 km is 820 XP).
+     *  - Finished walks: +50 XP per walk.
+     *  - Streak: +25 XP per day of the BEST (longest-ever) streak —
+     *    never the current streak, so breaking a streak loses no XP.
+     *
+     * Level XP thresholds are 100 x the km thresholds (0, 500, 2500,
+     * 5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000,
+     * then endless x1.5 past 10,000 km, same as [thresholdKm]).
+     *
+     * Mahmoud's example: 8.2 km, 0 walks, 0 streak days -> 820 XP;
+     * next level "Getting going" = 2,500 XP, so 1,680 XP to go.
+     */
+    fun xpFor(lifetimeKm: Double, totalWalks: Int, bestStreakDays: Int): Long =
+        // Float guard: 100.0 * 8.2 is 819.9999999999999 in binary floating
+        // point, so a bare floor() would give 819 XP for 8.2 km. The +1e-9
+        // only corrects representation error within 1e-9 XP of an integer;
+        // a genuinely fractional result (e.g. 8.215 km -> 821) is untouched.
+        floor(100.0 * lifetimeKm + 1e-9).toLong() + 50L * totalWalks + 25L * bestStreakDays
+
+    /** XP threshold for level [index] (0-based). Endless past the named table. */
+    fun thresholdXp(index: Int): Long = (100.0 * thresholdKm(index)).toLong()
+
+    /** A level expressed in XP, mirroring [Level]. */
+    data class XpLevel(val index: Int, val name: String, val thresholdXp: Long)
+
+    fun levelForXp(xp: Long): XpLevel = levelForXp(xp, arabic = false)
+
+    fun levelForXp(xp: Long, arabic: Boolean): XpLevel {
+        var idx = 0
+        while (thresholdXp(idx + 1) <= xp) idx++
+        return XpLevel(idx, levelName(idx, arabic), thresholdXp(idx))
+    }
+
+    fun nextLevelForXp(xp: Long): XpLevel = nextLevelForXp(xp, arabic = false)
+
+    fun nextLevelForXp(xp: Long, arabic: Boolean): XpLevel {
+        val cur = levelForXp(xp, arabic)
+        val next = cur.index + 1
+        return XpLevel(next, levelName(next, arabic), thresholdXp(next))
+    }
+
+    /**
+     * Level groups (ranks) — groups of 10 by DISPLAYED level number
+     * (displayed = index + 1, so displayed level 1 is the first level):
+     *
+     *  - Group 0 = displayed 1–10: Amateur / هاوي
+     *  - Group 1 = displayed 11–20: Practitioner / ممارس
+     *  - Group 2 = displayed 21–30: Pro / محترف
+     *  - Group 3 = displayed 31–40: Expert / خبير
+     *  - Group 4+ = displayed 41 and up: Legend / أسطورة (open-ended —
+     *    covers all endless levels past 10,000 km). [groupIndex] clamps
+     *    at 4, so every displayed level 41+ is group 4 (Legend) — the
+     *    raw (displayedLevel - 1) / 10 would keep growing past 4, which
+     *    would split Legend into many sections.
+     *
+     * Example: Mahmoud is displayed Level 2 -> group 0 -> Amateur.
+     * [groupIndex] is for sectioning the Levels list; [groupNameResId]
+     * is the Compose path (resolve with stringResource); [groupName] is
+     * the plain-Kotlin fallback, following the [levelName] pattern.
+     */
+    fun groupIndex(displayedLevel: Int): Int = ((displayedLevel - 1) / 10).coerceAtMost(4)
+
+    /** String-resource id for the group of displayed level [displayedLevel]. */
+    fun groupNameResId(displayedLevel: Int): Int {
+        return when (groupIndex(displayedLevel).coerceIn(0, 4)) {
+            0 -> R.string.lvl_group_amateur
+            1 -> R.string.lvl_group_practitioner
+            2 -> R.string.lvl_group_pro
+            3 -> R.string.lvl_group_expert
+            else -> R.string.lvl_group_legend
+        }
+    }
+
+    /** Legacy English group name for displayed level [displayedLevel]. */
+    fun groupName(displayedLevel: Int): String = groupName(displayedLevel, arabic = false)
+
+    /** Localised group name for displayed level [displayedLevel]. */
+    fun groupName(displayedLevel: Int, arabic: Boolean): String {
+        return when (groupIndex(displayedLevel).coerceIn(0, 4)) {
+            0 -> if (arabic) "هاوي" else "Amateur"
+            1 -> if (arabic) "ممارس" else "Practitioner"
+            2 -> if (arabic) "محترف" else "Pro"
+            3 -> if (arabic) "خبير" else "Expert"
+            else -> if (arabic) "أسطورة" else "Legend"
+        }
+    }
+
+    /**
+     * Streak metal ranks (build 35) — metal names belong to STREAKS, not
+     * to levels. The rank is derived from the number of days the CURRENT
+     * streak has hit the daily walking goal:
+     *
+     *  - 3–6 days   -> Bronze / برونزي    (index 0)
+     *  - 7–13 days  -> Silver / فضي       (index 1)
+     *  - 14–29 days -> Gold / ذهبي        (index 2)
+     *  - 30–59 days -> Platinum / بلاتيني (index 3)
+     *  - 60+ days   -> Diamond / ماسي     (index 4, top rank, open-ended)
+     *  - Under 3 days -> NO rank yet — never invent one.
+     *
+     * The LIVE rank follows the CURRENT streak: it can drop if the
+     * streak breaks (honest and game-like). Earned streak badges are a
+     * different thing — they are keyed to the BEST (longest-ever) streak
+     * in [badgesFor] and stay earned forever; this rank never touches
+     * badge triggers, ids, or earned logic. Badge tiers and metal ranks
+     * line up at the same thresholds: 3 -> Bronze, 7 -> Silver,
+     * 14 -> Gold, 30 -> Platinum, and 60/90/180/365/730/1000 -> Diamond.
+     *
+     * Example: Mahmoud's current streak is 0 -> no rank yet
+     * (index -1, resId 0, name "").
+     *
+     * [streakMetalRankIndex] is for logic; [streakMetalRankResId] is the
+     * Compose path (resolve with stringResource; 0 means "no rank" —
+     * the same nameResId == 0 fallback pattern as [Badge]); the
+     * [streakMetalRankName] overloads are the plain-Kotlin fallback,
+     * following the [groupName] pattern.
+     */
+    fun streakMetalRankIndex(days: Int): Int = when {
+        days < 3 -> -1
+        days < 7 -> 0
+        days < 14 -> 1
+        days < 30 -> 2
+        days < 60 -> 3
+        else -> 4
+    }
+
+    /** String-resource id for the metal rank of [days] current-streak days; 0 when there is no rank yet. */
+    fun streakMetalRankResId(days: Int): Int {
+        return when (streakMetalRankIndex(days)) {
+            0 -> R.string.lvl_metal_bronze
+            1 -> R.string.lvl_metal_silver
+            2 -> R.string.lvl_metal_gold
+            3 -> R.string.lvl_metal_platinum
+            4 -> R.string.lvl_metal_diamond
+            else -> 0
+        }
+    }
+
+    /** Legacy English metal-rank name for [days] current-streak days; "" when there is no rank yet. */
+    fun streakMetalRankName(days: Int): String = streakMetalRankName(days, arabic = false)
+
+    /** Localised metal-rank name for [days] current-streak days (English unless [arabic] is true); "" when there is no rank yet. */
+    fun streakMetalRankName(days: Int, arabic: Boolean): String {
+        return when (streakMetalRankIndex(days)) {
+            0 -> if (arabic) "برونزي" else "Bronze"
+            1 -> if (arabic) "فضي" else "Silver"
+            2 -> if (arabic) "ذهبي" else "Gold"
+            3 -> if (arabic) "بلاتيني" else "Platinum"
+            4 -> if (arabic) "ماسي" else "Diamond"
+            else -> ""
+        }
     }
 
     /**

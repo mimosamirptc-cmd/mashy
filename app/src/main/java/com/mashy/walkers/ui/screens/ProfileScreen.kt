@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
@@ -1020,11 +1021,17 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
         }
     }
 
-    val level = Levels.levelFor(lifetimeKm)
-    val nextLevel = Levels.nextLevelFor(lifetimeKm)
-    val levelFraction = if (nextLevel.thresholdKm > level.thresholdKm) {
-        ((lifetimeKm - level.thresholdKm) /
-            (nextLevel.thresholdKm - level.thresholdKm)).toFloat().coerceIn(0f, 1f)
+    // Build 35: XP drives the level header (Levels.xpFor). XP is
+    // computed live from the real stored totals — 100 XP per km +
+    // 50 per finished walk + 25 per day of the BEST (longest-ever)
+    // streak, never the current streak, so breaking a streak loses
+    // no XP. Nothing is stored and XP can never drop.
+    val xp = Levels.xpFor(lifetimeKm, totalWalks, streakLongest)
+    val level = Levels.levelForXp(xp)
+    val nextLevel = Levels.nextLevelForXp(xp)
+    val levelFraction = if (nextLevel.thresholdXp > level.thresholdXp) {
+        ((xp - level.thresholdXp).toDouble() /
+            (nextLevel.thresholdXp - level.thresholdXp).toDouble()).toFloat().coerceIn(0f, 1f)
     } else 0f
     val earnedBadges = if (statsLoaded) {
         Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
@@ -1137,33 +1144,104 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(
+                // Build 35: XP-driven level header. The whole header
+                // is tappable and opens the Levels screen (the user's
+                // choice — no auto-navigation anywhere).
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { navController.navigate(Routes.LEVELS) }
+                ) {
+                    // Level line + group chip on one row. The level
+                    // text shrinks to fit (D12) so the chip is never
+                    // pushed off-screen.
+                    val levelLine = stringResource(
                         R.string.prof_level_fmt,
                         level.index + 1,
                         levelName(level.index, arabic)
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { levelFraction },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
+                    ) + " · " + stringResource(
+                        R.string.lvl_xp_fmt,
+                        formatNum(xp, arabic)
+                    )
+                    var levelFontSize by remember(levelLine) { mutableStateOf(16.sp) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = levelLine,
+                            fontSize = levelFontSize,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (result.hasVisualOverflow) {
+                                    levelFontSize = maxOf(levelFontSize.value * 0.9f, 10f).sp
+                                }
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        // Group chip: group of 10 by displayed level
+                        // number (Levels.groupNameResId) — human
+                        // titles, e.g. displayed Level 2 is Amateur.
+                        PillChip(text = stringResource(Levels.groupNameResId(level.index + 1)))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { levelFraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(
+                            R.string.lvl_xp_progress_fmt,
+                            formatNum(xp, arabic),
+                            formatNum(nextLevel.thresholdXp, arabic)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    // Prominent "how much is left" line.
+                    Text(
+                        stringResource(
+                            R.string.lvl_xp_to_next_fmt,
+                            formatNum(nextLevel.thresholdXp - xp, arabic),
+                            levelName(nextLevel.index, arabic)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // Explainer caption: how XP is calculated + how many
+                // levels (11 named, then endless). Informational text
+                // only — it sits OUTSIDE the tappable header above,
+                // so tapping it does nothing. Two lines, not one: the
+                // delivered string measures 490 dp at 12sp (M51 header
+                // width is 371 dp), so one line would need ~9sp on the
+                // M51 and ~7.8sp at 360 dp, or truncate at a 10sp
+                // floor — a truncated explainer explains nothing.
+                // Two short lines at full bodySmall stay compact and
+                // legible in both locales; the shrink loop below is
+                // only a backstop.
+                val xpCaption = stringResource(R.string.lvl_xp_caption)
+                var captionFontSize by remember(xpCaption) { mutableStateOf(12.sp) }
                 Text(
-                    stringResource(
-                        R.string.prof_level_progress_fmt,
-                        formatKm(lifetimeKm, arabic),
-                        formatKm(nextLevel.thresholdKm, arabic),
-                        levelName(nextLevel.index, arabic)
-                    ),
+                    text = xpCaption,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = captionFontSize,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (result.hasVisualOverflow) {
+                            captionFontSize = maxOf(captionFontSize.value * 0.9f, 10f).sp
+                        }
+                    }
                 )
                 Text(
                     text = stringResource(
@@ -1181,6 +1259,25 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Build 35: live streak metal rank (metal = streaks
+                // only). Driven by the CURRENT streak (streakNow) —
+                // the rank can drop if the streak breaks. Under 3
+                // days there is no rank yet: say so honestly, never
+                // invent one.
+                val streakRankResId = Levels.streakMetalRankResId(streakNow)
+                Spacer(Modifier.height(4.dp))
+                if (streakRankResId != 0) {
+                    PillChip(text = stringResource(streakRankResId))
+                } else {
+                    Text(
+                        text = stringResource(R.string.lvl_metal_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -1759,13 +1856,36 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             // BMI here too. Same style as WeightScreen
                             // (bodySmall + onSurfaceVariant, one line).
                             Spacer(Modifier.height(4.dp))
+                            // BMI ranges line (D12 shrink-to-fit, same
+                            // loop as RouteMap's attribution): the full
+                            // line must fit on one line, never wrap or
+                            // truncate. Measured (Liberation metrics,
+                            // conservative vs Roboto): 381 dp at 12sp,
+                            // 318 dp at 10sp, 254 dp at 8sp, against
+                            // 331 dp (M51 card inner) / 280 dp (360 dp
+                            // card inner) — so the loop settles ~9.7sp
+                            // on the M51 and ~8.7sp at 360 dp. Floor
+                            // 8sp: a 10sp floor would still truncate
+                            // on 360 dp-wide phones (318 dp needed vs
+                            // 280 dp available), and cutting ~12% of
+                            // the label text to fit 10sp there would
+                            // harm the medical labels' clarity, so the
+                            // strings stay untouched (both locales).
+                            val bmiRangesText = stringResource(R.string.wgt_bmi_ranges)
+                            var bmiRangesFontSize by remember(bmiRangesText) { mutableStateOf(12.sp) }
                             Text(
-                                text = stringResource(R.string.wgt_bmi_ranges),
+                                text = bmiRangesText,
                                 style = MaterialTheme.typography.bodySmall,
+                                fontSize = bmiRangesFontSize,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (result.hasVisualOverflow) {
+                                        bmiRangesFontSize = maxOf(bmiRangesFontSize.value * 0.9f, 8f).sp
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1812,13 +1932,27 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             Spacer(Modifier.height(8.dp))
             // Defect 8: 24dp soft card.
             MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    // D12 shrink-to-fit (same loop as RouteMap's
+                    // attribution): "Samsung Health (Health Connect)"
+                    // is 354 dp at titleLarge 22sp bold against
+                    // 331 dp (M51 card inner) / 280 dp (360 dp card
+                    // inner) — the loop settles ~19.8sp on the M51
+                    // and ~16.0sp at 360 dp. Title text unchanged.
+                    val hcLabelText = stringResource(R.string.prof_hc_merged_label)
+                    var hcLabelFontSize by remember(hcLabelText) { mutableStateOf(22.sp) }
                     Text(
-                        stringResource(R.string.prof_hc_merged_label),
+                        text = hcLabelText,
                         style = MaterialTheme.typography.titleLarge,
+                        fontSize = hcLabelFontSize,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (result.hasVisualOverflow) {
+                                hcLabelFontSize = maxOf(hcLabelFontSize.value * 0.9f, 10f).sp
+                            }
+                        }
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -3589,6 +3723,27 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                                     overflow = TextOverflow.Ellipsis,
                                     color = Color.Gray
                                 )
+                                // Build 35: streak badges carry their
+                                // metal rank as a subtitle (metal =
+                                // streaks only; human titles are level
+                                // groups). qty is the tier days;
+                                // streakMetalRankResId is 0 below 3
+                                // days — no streak tier is that low,
+                                // but guard anyway. Km/walks badges
+                                // get no subtitle.
+                                if (badge.id.startsWith("streak-")) {
+                                    val rankResId = Levels.streakMetalRankResId(badge.qty)
+                                    if (rankResId != 0) {
+                                        Text(
+                                            text = stringResource(rankResId),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = Color.Gray
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -4023,6 +4178,30 @@ private fun AvatarPicker(
                 )
             }
         }
+    }
+}
+
+/**
+ * Small pill chip for a group/rank name (level group in the header,
+ * live streak metal rank under the totals line). Group/rank name
+ * only, one line (D12).
+ */
+@Composable
+private fun PillChip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

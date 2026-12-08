@@ -48,6 +48,7 @@ import com.mashy.walkers.ui.screens.ChatScreen
 import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
 import com.mashy.walkers.ui.screens.HomeScreen
+import com.mashy.walkers.ui.screens.LevelsScreen
 import com.mashy.walkers.ui.screens.WalkDetailScreen
 import com.mashy.walkers.ui.screens.WalkNowSearchScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
@@ -96,6 +97,7 @@ object Routes {
     fun walkNowSearch(requestId: String): String = "walk_now_search/$requestId"
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
+    const val LEVELS = "levels"
     const val WALK_DETAIL = "walk_detail/{walkId}"
     const val STEPS = "steps"
     const val WEIGHT = "weight"
@@ -574,6 +576,10 @@ fun MashyNavHost(
             // Weight & BMI screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             composable(Routes.WEIGHT) { WeightScreen(navController) }
+            // Levels screen (not a bottom tab: no bottom bar here,
+            // same as Steps/History — Back returns to Profile).
+            // Reached ONLY from the Profile level header tap.
+            composable(Routes.LEVELS) { LevelsScreen(navController) }
             // Login screen (not a bottom tab: no bottom bar here, same
             // as Steps/History). It is both the first-run gate and the
             // Profile / sign-in-gate entry point: on a successful
