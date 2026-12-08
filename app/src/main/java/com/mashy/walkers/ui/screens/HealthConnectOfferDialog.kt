@@ -412,7 +412,10 @@ fun HealthConnectOfferDialog(
     // claims only "no new steps", never a link.
     val linked = profile?.healthConnected == true
     val connected = syncStatus?.startsWith("added:") == true || linked
-    val isError = syncStatus == "failed" || syncStatus == "denied" ||
+    // D11 silent fix: "denied" is NOT an error display — it renders
+    // no status text and no error colour (see the syncText when
+    // below); the Connect / Retry button is the only affordance.
+    val isError = syncStatus == "failed" ||
         syncStatus == "hc_not_installed" || syncStatus == "hc_unavailable" ||
         syncStatus == "hc_update_required" || syncStatus == "hc_unsupported" ||
         syncStatus == "hc_unreachable"
@@ -493,7 +496,11 @@ fun HealthConnectOfferDialog(
                         }
                         status == "none" -> stringResource(R.string.prof_sync_no_new)
                         status == "failed" -> stringResource(R.string.prof_sync_failed)
-                        status == "denied" -> stringResource(R.string.prof_hc_denied)
+                        // D11 silent fix: "denied" has no branch here —
+                        // it falls through to else -> null, so no status
+                        // text (and no Spacer / Text) is emitted at all.
+                        // The internal "denied" token is unchanged, and
+                        // the Retry button branch below still matches it.
                         // D4 (round 51): same legacy alias as Profile —
                         // "hc_unavailable" is only ever a pre-round-51
                         // saved value now; it renders as not-installed

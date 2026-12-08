@@ -47,6 +47,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * are created with CREATE TABLE IF NOT EXISTS and the profile columns
  * only ADD; existing profiles keep everything, with height unset
  * (null) and the 2000 ml water goal. See MIGRATION_11_12.
+ * v12 -> v13 (Phase 2 health): new tables [SleepEntryEntity] and
+ * [DetectedWorkoutEntity], plus [ProfileEntity.sleepGoalMin] (480 min
+ * default, 8 h) and the [WalkEntity.isDetected] marker (false for
+ * every pre-v13 walk: only walks saved from a detected-workout
+ * suggestion are marked). The new tables are created with CREATE TABLE IF NOT
+ * EXISTS and the profile column only ADDs; existing profiles keep
+ * everything, with the 8 h sleep goal. No table is dropped and no
+ * existing row is touched. See MIGRATION_12_13.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -251,6 +259,37 @@ val MIGRATION_11_12: Migration = object : Migration(11, 12) {
     }
 }
 
+val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Phase 2 health: two new tables + one profile column.
+        // Defensive like the rest: CREATE TABLE IF NOT EXISTS is a
+        // no-op when the table already exists (re-run / partial
+        // upgrade path), and the profile column only ADDs when
+        // missing. The new tables' DDL mirrors Room's generated DDL
+        // for the v13 entities exactly (same backticked names,
+        // column order, types, NOT NULL, defaults and PK) so Room's
+        // schema validation passes. A pre-v13 profile keeps
+        // everything, with the 8 h sleep goal (480 min). No table is
+        // dropped and no existing row is touched: walks, steps,
+        // weights and water survive the upgrade untouched.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sleep_entries` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`nightDate` TEXT NOT NULL, `bedtimeMs` INTEGER NOT NULL, " +
+                "`wakeMs` INTEGER NOT NULL, `source` TEXT NOT NULL DEFAULT 'manual', " +
+                "`time` INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `detected_workouts` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`startedAtMs` INTEGER NOT NULL, `endedAtMs` INTEGER NOT NULL, " +
+                "`steps` INTEGER NOT NULL, `kind` TEXT NOT NULL)"
+        )
+        db.addColumnIfMissing("profile", "sleepGoalMin", "INTEGER NOT NULL DEFAULT 480")
+        db.addColumnIfMissing("walks", "isDetected", "INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -276,9 +315,11 @@ val MIGRATION_11_12: Migration = object : Migration(11, 12) {
         BlockEntity::class,
         LiveWalkSessionEntity::class,
         WeightEntryEntity::class,
-        WaterEntryEntity::class
+        WaterEntryEntity::class,
+        SleepEntryEntity::class,
+        DetectedWorkoutEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class MashyDatabase : RoomDatabase() {
@@ -301,4 +342,6 @@ abstract class MashyDatabase : RoomDatabase() {
     abstract fun liveWalkSessionDao(): LiveWalkSessionDao
     abstract fun weightEntryDao(): WeightEntryDao
     abstract fun waterEntryDao(): WaterEntryDao
+    abstract fun sleepEntryDao(): SleepEntryDao
+    abstract fun detectedWorkoutDao(): DetectedWorkoutDao
 }

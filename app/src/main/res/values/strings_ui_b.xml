@@ -673,4 +673,15 @@
         <item quantity="other">Streak badges earned: %1$s</item>
     </plurals>
     <string name="buddy_meeting_point">%1$s (%2$s km)</string>
+    <!-- Automatic workout detection (Phase 2, build 36). -->
+    <string name="wdt_title">Detected workout</string>
+    <string name="wdt_detected_note">Mashy noticed this walk. Save it to your history, or discard it — nothing is saved automatically.</string>
+    <string name="wdt_walk">Walk</string>
+    <string name="wdt_run">Run</string>
+    <string name="wdt_discard">Discard</string>
+    <string name="wdt_saved">Saved to your history.</string>
+    <string name="wdt_save_error">Could not save this walk. Try again.</string>
+    <string name="wdt_discard_title">Discard this suggestion?</string>
+    <string name="wdt_discard_msg">This suggestion will be removed. Your saved walks are not affected.</string>
+    <string name="wdt_discard_error">Could not discard this suggestion. Try again.</string>
 </resources>

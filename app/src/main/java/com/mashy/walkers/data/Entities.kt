@@ -64,7 +64,12 @@ data class ProfileEntity(
      * Daily water goal in ml (Phase 1 health). Sensible default
      * 2000 ml, editable in Profile. Added in v12.
      */
-    val waterGoalMl: Int = 2000
+    val waterGoalMl: Int = 2000,
+    /**
+     * Daily sleep goal in minutes (Phase 2 health). Sensible default
+     * 480 min (8 h), editable in Profile. Added in v13.
+     */
+    val sleepGoalMin: Int = 480
 )
 
 /** One row per calendar day. THE single source of truth for steps/km/kcal. */
@@ -100,7 +105,15 @@ data class WalkEntity(
     val requestId: Long? = null,
     /** yyyy-MM-dd of the walk start (Africa/Cairo) */
     val date: String,
-    val status: String = WalkStatus.RUNNING.name
+    val status: String = WalkStatus.RUNNING.name,
+    /**
+     * True only for walks saved from a detected-workout
+     * suggestion, whose steps were already counted by the sensor
+     * (background bucket) before the walk row existed — so
+     * deleting one must NOT subtract its steps from the day
+     * totals. Added in v13; pre-v13 walks read false.
+     */
+    val isDetected: Boolean = false
 )
 
 @Entity(tableName = "walk_requests")
@@ -344,4 +357,47 @@ data class WaterEntryEntity(
     val ml: Int,
     /** epoch ms of the log, 0 = unset */
     val time: Long = 0L
+)
+
+/**
+ * One manual sleep log entry (Phase 2 health, v13). One row per
+ * night: [nightDate] is the Cairo date of bedtime, derived from
+ * [bedtimeMs] inside [MashyRepository.logSleepEntry] — never passed
+ * in by callers, so the two can never disagree. Health Connect sleep
+ * sessions are read live and NEVER stored here: [source] is always
+ * "manual".
+ */
+@Entity(tableName = "sleep_entries")
+data class SleepEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** yyyy-MM-dd (Africa/Cairo) of bedtime */
+    val nightDate: String,
+    /** epoch ms of bedtime */
+    val bedtimeMs: Long,
+    /** epoch ms of waking */
+    val wakeMs: Long,
+    /** always "manual" — Health Connect sessions are never stored */
+    val source: String = "manual",
+    /** epoch ms of the log, 0 = unset */
+    val time: Long = 0L
+)
+
+/**
+ * One pending auto-detected workout suggestion (Phase 2 health,
+ * v13). This table holds PENDING suggestions only: Save creates a
+ * finished solo walk from the row and deletes it, Discard deletes
+ * it — so there is no status column and no row ever survives being
+ * acted on. [kind] is "WALK" or "RUN".
+ */
+@Entity(tableName = "detected_workouts")
+data class DetectedWorkoutEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** epoch ms the detected workout started */
+    val startedAtMs: Long,
+    /** epoch ms the detected workout ended */
+    val endedAtMs: Long,
+    /** steps counted during the detected workout */
+    val steps: Int,
+    /** "WALK" or "RUN" */
+    val kind: String
 )

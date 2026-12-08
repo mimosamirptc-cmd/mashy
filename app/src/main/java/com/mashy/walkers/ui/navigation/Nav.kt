@@ -58,6 +58,7 @@ import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ReportScreen
 import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
+import com.mashy.walkers.ui.screens.SleepScreen
 import com.mashy.walkers.ui.screens.WaterScreen
 import com.mashy.walkers.ui.screens.WeightScreen
 
@@ -102,6 +103,7 @@ object Routes {
     const val STEPS = "steps"
     const val WEIGHT = "weight"
     const val WATER = "water"
+    const val SLEEP = "sleep"
     const val LOGIN = "login"
 
     /** Full route pattern for the login destination. The mode is an
@@ -354,7 +356,8 @@ fun MashyNavHost(
                         ) { launchSingleTop = true }
                     },
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
-                    onOpenWater = { navController.navigate(Routes.WATER) }
+                    onOpenWater = { navController.navigate(Routes.WATER) },
+                    onOpenSleep = { navController.navigate(Routes.SLEEP) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -573,6 +576,10 @@ fun MashyNavHost(
             // tab: no bottom bar here, same as Steps/History — Back
             // returns to Home).
             composable(Routes.WATER) { WaterScreen(navController) }
+            // Sleep tracking screen (Phase 2 health feature, not a
+            // bottom tab: no bottom bar here, same as Steps/History —
+            // Back returns to Home).
+            composable(Routes.SLEEP) { SleepScreen(navController) }
             // Weight & BMI screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             composable(Routes.WEIGHT) { WeightScreen(navController) }

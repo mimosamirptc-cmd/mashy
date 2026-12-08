@@ -52,6 +52,8 @@ class MashyRepository(
     private val sessionDao = db.liveWalkSessionDao()
     private val weightDao = db.weightEntryDao()
     private val waterDao = db.waterEntryDao()
+    private val sleepDao = db.sleepEntryDao()
+    private val detectedDao = db.detectedWorkoutDao()
 
     // Serialises EVERY read-modify-write on the single-row live-walk
     // session table (id = 1, upsert REPLACE), the single-row profile
@@ -376,6 +378,135 @@ class MashyRepository(
     /** Finished walks in an inclusive date range, newest first. */
     suspend fun walksFinishedInRange(from: String, to: String): List<WalkEntity> =
         walkDao.finishedInRange(from, to)
+
+    // ------------------------------------------------------------------ Phase 2 health
+    /**
+     * Log one night's sleep manually. [nightDate] is computed here
+     * from [bedtimeMs] in Africa/Cairo — the single place that
+     * derives it, so the stored night can never disagree with the
+     * bedtime (mirroring how [Dates.dateOf] derives a walk's date
+     * from its start). The duration must be 30 min..20 h — anything
+     * else is a caller bug, not a night's sleep, so it throws
+     * instead of storing a nonsense row (mirroring [logWeight] /
+     * [logWater]). Health Connect sessions are read live and never
+     * reach this function: the stored [source] is always "manual".
+     * Logging a night twice REPLACES the first entry: one row per
+     * night, so the screen merge's associateBy { nightDate } can
+     * never pick an undefined one of two rows.
+     */
+    suspend fun logSleepEntry(bedtimeMs: Long, wakeMs: Long): SleepEntryEntity {
+        require(wakeMs > bedtimeMs) { "wakeMs must be after bedtimeMs" }
+        val durationMs = wakeMs - bedtimeMs
+        require(durationMs in 30L * 60 * 1000..20L * 60 * 60 * 1000) { "sleep duration must be 30 min..20 h" }
+        val nightDate = Dates.dateOf(bedtimeMs)
+        return pauseMutex.withLock {
+            db.withTransaction {
+                // One row per night: delete any entry already logged
+                // for this night before inserting the new one. The
+                // delete + insert run under [pauseMutex] inside one
+                // Room transaction, so two concurrent logs for the
+                // same night cannot both read "absent" and both
+                // insert. (No UNIQUE index: this replace is the
+                // enforcement, and it needs no migration.)
+                sleepDao.sleepEntryForNight(nightDate)?.let { sleepDao.deleteById(it.id) }
+                val entry = SleepEntryEntity(
+                    nightDate = nightDate,
+                    bedtimeMs = bedtimeMs,
+                    wakeMs = wakeMs,
+                    source = "manual",
+                    time = System.currentTimeMillis()
+                )
+                val id = sleepDao.insert(entry)
+                entry.copy(id = id)
+            }
+        }
+    }
+
+    /** The logged night for one yyyy-MM-dd date, if any. */
+    suspend fun sleepEntryForNight(nightDate: String): SleepEntryEntity? =
+        sleepDao.sleepEntryForNight(nightDate)
+
+    /** Logged nights in an inclusive date range, newest first. */
+    suspend fun sleepEntriesInRange(from: String, to: String): List<SleepEntryEntity> =
+        sleepDao.entriesInRange(from, to)
+
+    suspend fun deleteSleepEntry(id: Long) = sleepDao.deleteById(id)
+
+    /** Daily sleep goal in minutes, clamped to the live-path range 240..720 (4 h..12 h). */
+    suspend fun setSleepGoalMin(min: Int) {
+        val goal = min.coerceIn(240, 720)
+        updateProfileAtomically { it.copy(sleepGoalMin = goal) }
+    }
+
+    /**
+     * Record one auto-detected workout as a pending suggestion.
+     * Returns null (and stores nothing) when a suggestion with the
+     * same [startedAtMs] already exists — the detector can fire
+     * twice for one bout, and the second firing must not stack a
+     * duplicate card. The check and the insert run under
+     * [pauseMutex] so two concurrent detections cannot both read
+     * "absent" and both insert. [kind] must be "WALK" or "RUN",
+     * [steps] > 0 and [endedAtMs] after [startedAtMs] — anything
+     * else is a caller bug, so it throws (mirroring [logWeight] /
+     * [logWater]).
+     */
+    suspend fun createDetectedWorkout(startedAtMs: Long, endedAtMs: Long, steps: Int, kind: String): DetectedWorkoutEntity? {
+        require(kind == "WALK" || kind == "RUN") { "kind must be WALK or RUN" }
+        require(steps > 0) { "steps must be > 0" }
+        require(endedAtMs > startedAtMs) { "endedAtMs must be after startedAtMs" }
+        return pauseMutex.withLock {
+            if (detectedDao.byStartedAt(startedAtMs) != null) return@withLock null
+            val id = detectedDao.insert(
+                DetectedWorkoutEntity(startedAtMs = startedAtMs, endedAtMs = endedAtMs, steps = steps, kind = kind)
+            )
+            DetectedWorkoutEntity(id = id, startedAtMs = startedAtMs, endedAtMs = endedAtMs, steps = steps, kind = kind)
+        }
+    }
+
+    /** Pending detected-workout suggestions, newest first. */
+    suspend fun pendingDetectedWorkouts(): List<DetectedWorkoutEntity> =
+        detectedDao.pending()
+
+    /**
+     * Save a pending suggestion as a finished solo walk and delete
+     * the suggestion. Returns the new walk id, or null when the
+     * suggestion id does not exist (already saved or discarded).
+     * The read, the walk insert and the suggestion delete run under
+     * [pauseMutex] inside one Room transaction, so two concurrent
+     * saves of the same suggestion cannot both insert a walk: the
+     * second finds the row already gone and returns null. The
+     * walk's steps are NOT banked into daily_steps here — they were
+     * already counted live by the sensor while the user walked
+     * (background steps); banking them again would double-count.
+     * gpsKm is null: detection has no GPS.
+     */
+    suspend fun saveDetectedWorkout(id: Long): Long? {
+        return pauseMutex.withLock {
+            db.withTransaction {
+                val suggestion = detectedDao.get(id) ?: return@withTransaction null
+                val durationSec = ((suggestion.endedAtMs - suggestion.startedAtMs) / 1000)
+                    .toInt().coerceIn(0, 86_400)
+                val walk = WalkEntity(
+                    startedAt = suggestion.startedAtMs,
+                    endedAt = suggestion.endedAtMs,
+                    durationSec = durationSec,
+                    steps = suggestion.steps,
+                    gpsKm = null,
+                    kind = WalkKind.SOLO.name,
+                    date = Dates.dateOf(suggestion.startedAtMs),
+                    status = WalkStatus.FINISHED.name,
+                    isDetected = true
+                )
+                val walkId = walkDao.insert(walk)
+                detectedDao.deleteById(id)
+                walkId
+            }
+        }
+    }
+
+    /** Discard a pending suggestion. Deletes the suggestion row
+     * only — walk history is never touched. */
+    suspend fun discardDetectedWorkout(id: Long) = detectedDao.deleteById(id)
 
     // ------------------------------------------------------------------ daily steps
     /** Profile goal clamped to the live-path range (3000..20000), mirroring
@@ -789,7 +920,9 @@ class MashyRepository(
         pauseMutex.withLock { sessionDao.clear() }
     }
 
-    /** Delete a finished walk (with its steps removed from the day totals).
+    /** Delete a finished walk (with its steps removed from the day totals —
+     * except a walk saved from a detected-workout suggestion, whose steps
+     * were never banked by the save and so are never subtracted here).
      * A midnight-crossing walk was SPLIT across two days by finishLiveWalk,
      * so the deletion subtracts the same per-day shares — not the full
      * steps from the start date only. The subtraction AND the row delete
@@ -824,15 +957,22 @@ class MashyRepository(
         // finish / health-sync, used to both read steps = N and have
         // the last upsert win, silently losing one subtraction and
         // leaving the day total overstated.
-        for ((date, share) in splitWalkStepsByDay(walk)) {
-            if (share <= 0) continue
-            val row = dayDao.get(date) ?: continue
-            dayDao.upsert(
-                row.copy(
-                    steps = (row.steps - share).coerceAtLeast(0),
-                    liveWalkSteps = (row.liveWalkSteps - share).coerceAtLeast(0)
+        // A walk saved from a detected-workout suggestion never banked
+        // its steps (they were already in the day total via the
+        // background bucket), so deleting one subtracts NOTHING here:
+        // subtracting would understate the day total and the lifetime
+        // totals / XP. The row itself is still deleted below.
+        if (!walk.isDetected) {
+            for ((date, share) in splitWalkStepsByDay(walk)) {
+                if (share <= 0) continue
+                val row = dayDao.get(date) ?: continue
+                dayDao.upsert(
+                    row.copy(
+                        steps = (row.steps - share).coerceAtLeast(0),
+                        liveWalkSteps = (row.liveWalkSteps - share).coerceAtLeast(0)
+                    )
                 )
-            )
+            }
         }
         walkDao.delete(walk)
     }
@@ -1070,7 +1210,8 @@ class MashyRepository(
                 muteRequestNotifications = profile.muteRequestNotifications,
                 authMethod = AuthMethod.NONE.name, authId = "", avatarUri = profile.avatarUri,
                 avatarIndex = profile.avatarIndex,
-                heightCm = profile.heightCm, waterGoalMl = profile.waterGoalMl
+                heightCm = profile.heightCm, waterGoalMl = profile.waterGoalMl,
+                sleepGoalMin = profile.sleepGoalMin
             ),
             dailySteps = dayDao.range("2000-01-01", "2100-01-01").map {
                 Backup.DailyStepJson(it.date, it.steps, it.goal, it.liveWalkSteps, it.healthSteps, it.manualSteps, it.backgroundSteps)
@@ -1113,6 +1254,10 @@ class MashyRepository(
             },
             waterEntries = waterDao.all().map {
                 Backup.WaterEntryJson(it.date, it.ml, it.time)
+            },
+            // Phase 2 health (v13): all manual sleep logs.
+            sleepEntries = sleepDao.all().map {
+                Backup.SleepEntryJson(it.nightDate, it.bedtimeMs, it.wakeMs, it.source, it.time)
             }
         )
         // Messages and comments need their own queries (no chat filter here).
@@ -1276,6 +1421,13 @@ class MashyRepository(
         healthDao.clearAll()
         weightDao.clearAll()
         waterDao.clearAll()
+        sleepDao.clearAll()
+        // Phase 2 health (v13): pending detected-workout suggestions
+        // are transient, like the live-walk session below — a restore
+        // replaces the DB state, so stale suggestions from before the
+        // restore are cleared with it instead of surviving alongside
+        // replaced walks. They are NOT exported (see Backup.kt).
+        detectedDao.clearAll()
         blockDao.clearAll()
         sessionDao.clear()
 
@@ -1326,6 +1478,11 @@ class MashyRepository(
             // 2000 via the BackupData defaults.
             heightCm = profile.heightCm?.coerceIn(50, 250),
             waterGoalMl = profile.waterGoalMl.coerceIn(500, 5000),
+            // Phase 2 health (v13): the sleep goal clamps to the
+            // live-path range 240..720 min (4 h..12 h), like
+            // setSleepGoalMin. Old backups (no field) restore 480
+            // via the BackupData default.
+            sleepGoalMin = profile.sleepGoalMin.coerceIn(240, 720),
             onboardingDone = true
         )
         profileDao.upsert(restoredProfile)
@@ -1586,6 +1743,40 @@ class MashyRepository(
             if (!isValidBackupDate(w.date)) continue
             if (w.ml !in 1..2000) continue
             waterDao.insert(WaterEntryEntity(date = w.date, ml = w.ml, time = w.time))
+        }
+        // Phase 2 health (v13): manual sleep logs restore like the
+        // other dated tables — bad dates are skipped, and rows with
+        // no live meaning are skipped too (an end at or before the
+        // start, a duration outside the live 30 min..20 h range
+        // logSleepEntry enforces, or a nightDate that is not the
+        // Cairo date of the bedtime — nightDate is derived from
+        // bedtimeMs on the live path, so a mismatch can only come
+        // from a hand-edited backup). Only "manual" is ever stored:
+        // Health Connect sessions are read live, never stored. The
+        // dateOf check is guarded so one absurd bedtimeMs cannot
+        // throw and fail the whole restore.
+        // The table was cleared above, so a well-formed backup
+        // cannot duplicate a night — but a hand-edited one can list
+        // the same night twice, and the live path keeps one row per
+        // night, so the restore keeps the first row for a night and
+        // skips later duplicates of it (same replace semantics as
+        // logSleepEntry, without a second table scan per row).
+        val seenSleepNights = mutableSetOf<String>()
+        for (s in parsed.sleepEntries) {
+            if (!isValidBackupDate(s.nightDate)) continue
+            val nightOk = try {
+                s.nightDate == Dates.dateOf(s.bedtimeMs)
+            } catch (_: Exception) {
+                false
+            }
+            if (!nightOk) continue
+            if (s.wakeMs <= s.bedtimeMs) continue
+            if (s.wakeMs - s.bedtimeMs !in 30L * 60 * 1000..20L * 60 * 60 * 1000) continue
+            // Mark the night only for a row that actually restores:
+            // an invalid first row for a night must not block a
+            // valid second row for the same night.
+            if (!seenSleepNights.add(s.nightDate)) continue
+            sleepDao.insert(SleepEntryEntity(nightDate = s.nightDate, bedtimeMs = s.bedtimeMs, wakeMs = s.wakeMs, source = "manual", time = s.time))
         }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
         return Result.success(restoredProfile)

@@ -7,7 +7,9 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.mashy.walkers.AppContainer
@@ -374,5 +376,98 @@ object HealthConnectManager {
             )
         )
         return result[StepsRecord.COUNT_TOTAL] ?: 0L
+    }
+
+    // ---- Sleep (Phase 2 health feature) ----------------------------
+
+    /**
+     * Permissions the Sleep screen needs, for the UI to request them
+     * itself. Deliberately NOT part of [requiredPermissions]: the steps
+     * linking flow must keep asking for steps only — the Sleep screen
+     * requests the sleep permission separately, via the existing
+     * [permissionContract].
+     */
+    fun sleepPermissions(): Set<String> =
+        setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+
+    /** True when the Sleep read permission is in a granted-permission set (e.g. a permission-request result). */
+    fun hasSleepPermission(granted: Set<String>): Boolean =
+        HealthPermission.getReadPermission(SleepSessionRecord::class) in granted
+
+    /** Probe the Sleep permission state; see [PermissionProbe]. Never throws except on cancellation. */
+    suspend fun sleepPermissionProbe(context: Context): PermissionProbe {
+        return try {
+            val client = HealthConnectClient.getOrCreate(context)
+            val granted = client.permissionController.getGrantedPermissions()
+            if (hasSleepPermission(granted)) PermissionProbe.Granted
+            else PermissionProbe.NotGranted
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PermissionProbe.ProviderBroken
+        }
+    }
+
+    /** One Health Connect sleep session, reduced to what the Sleep screen needs. */
+    data class SleepSession(val bedtimeMs: Long, val wakeMs: Long, val durationMin: Int)
+
+    /**
+     * Stage types that count as sleep. connect-client 1.1.0-alpha11 has
+     * no SLEEPING_IN_BED stage type (the record's stage constants are
+     * UNKNOWN / AWAKE / SLEEPING / OUT_OF_BED / LIGHT / DEEP / REM /
+     * AWAKE_IN_BED) — if a future client adds one, the allowlist below
+     * must gain it. An unknown stage type is never counted.
+     */
+    private val SLEEP_STAGE_TYPES = setOf(
+        SleepSessionRecord.STAGE_TYPE_SLEEPING,
+        SleepSessionRecord.STAGE_TYPE_LIGHT,
+        SleepSessionRecord.STAGE_TYPE_DEEP,
+        SleepSessionRecord.STAGE_TYPE_REM
+    )
+
+    /**
+     * Read sleep sessions in [from]..[to], sorted by bedtime ascending.
+     *
+     * Duration rule: when the record carries stages, the duration is
+     * the sum of the non-awake stages (SLEEPING / LIGHT / DEEP / REM)
+     * — AWAKE, AWAKE_IN_BED, OUT_OF_BED and UNKNOWN are excluded, so
+     * time spent awake in bed is not counted as sleep. When the record
+     * carries no stages, the duration is endTime − startTime. The
+     * stage sum is capped at the session length, so overlapping or
+     * malformed stage intervals can never report more sleep than the
+     * session itself lasted. Never throws except on cancellation —
+     * any other error returns an empty list, so the UI shows an honest
+     * empty state instead of invented data. Sessions are never
+     * invented: only records Health Connect actually returns are
+     * listed.
+     */
+    suspend fun readSleepSessions(context: Context, from: Instant, to: Instant): List<SleepSession> {
+        return try {
+            val client = HealthConnectClient.getOrCreate(context)
+            val response = client.readRecords(
+                ReadRecordsRequest(
+                    SleepSessionRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(from, to)
+                )
+            )
+            response.records.map { record ->
+                val bedtimeMs = record.startTime.toEpochMilli()
+                val wakeMs = record.endTime.toEpochMilli()
+                val sessionMin = ((wakeMs - bedtimeMs) / 60_000L).toInt().coerceAtLeast(0)
+                val durationMin = if (record.stages.isEmpty()) {
+                    sessionMin
+                } else {
+                    val sleepMs = record.stages
+                        .filter { it.stage in SLEEP_STAGE_TYPES }
+                        .sumOf { (it.endTime.toEpochMilli() - it.startTime.toEpochMilli()).coerceAtLeast(0L) }
+                    ((sleepMs / 60_000L).toInt()).coerceIn(0, sessionMin)
+                }
+                SleepSession(bedtimeMs, wakeMs, durationMin)
+            }.sortedBy { it.bedtimeMs }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }

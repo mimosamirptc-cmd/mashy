@@ -38,7 +38,12 @@ object Backup {
         val blocks: List<String> = emptyList(),
         /** Phase 1 health (v12): defaults keep old backups importable. */
         val weightEntries: List<WeightEntryJson> = emptyList(),
-        val waterEntries: List<WaterEntryJson> = emptyList()
+        val waterEntries: List<WaterEntryJson> = emptyList(),
+        /** Phase 2 health (v13): manual sleep logs. Detected-workout
+         * suggestions are NOT backed up — they are pending prompts,
+         * like the live-walk session, not history. Defaults keep old
+         * backups importable. */
+        val sleepEntries: List<SleepEntryJson> = emptyList()
     )
 
     @Serializable data class ProfileJson(
@@ -51,7 +56,9 @@ object Backup {
         /** Illustrated avatar 0..5, -1 = none. Default keeps old backups readable. */
         val avatarIndex: Int = -1,
         /** Phase 1 health (v12): null = height unset. Defaults keep old backups readable. */
-        val heightCm: Int? = null, val waterGoalMl: Int = 2000
+        val heightCm: Int? = null, val waterGoalMl: Int = 2000,
+        /** Phase 2 health (v13): daily sleep goal in minutes, 480 = 8 h. Default keeps old backups readable. */
+        val sleepGoalMin: Int = 480
     )
     @Serializable data class DailyStepJson(val date: String, val steps: Int, val goal: Int, val liveWalkSteps: Int, val healthSteps: Int, val manualSteps: Int, val backgroundSteps: Int = 0)
     @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null, val id: Long = 0)
@@ -75,6 +82,8 @@ object Backup {
     /** Phase 1 health (v12): weigh-in / water rows. No id — nothing references them. */
     @Serializable data class WeightEntryJson(val date: String, val weightKg: Double, val time: Long = 0L)
     @Serializable data class WaterEntryJson(val date: String, val ml: Int, val time: Long = 0L)
+    /** Phase 2 health (v13): manual sleep logs. No id — nothing references them. */
+    @Serializable data class SleepEntryJson(val nightDate: String, val bedtimeMs: Long, val wakeMs: Long, val source: String = "manual", val time: Long = 0L)
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 

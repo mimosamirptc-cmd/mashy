@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sleep tracking (Phase 2 health feature) -->
+    <string name="slp_title">النوم</string>
+    <string name="slp_last_night">الليلة اللي فاتت</string>
+    <string name="slp_no_sleep">لسه مفيش نوم متسجل</string>
+    <string name="slp_no_sleep_hint">سجّل نومك من تحت، أو اربط Health Connect عشان يقراه لوحده.</string>
+    <string name="slp_bedtime">وقت النوم</string>
+    <string name="slp_wake">وقت الصحيان</string>
+    <string name="slp_of_goal_fmt">%1$s من هدف %2$s</string>
+    <string name="slp_goal_reached">وصلت للهدف</string>
+    <string name="slp_remaining_fmt">فاضل %1$s</string>
+    <string name="slp_chart_title">آخر ٧ ليالي</string>
+    <string name="slp_goal_fmt">الهدف: %1$s</string>
+    <string name="slp_goal">هدف النوم (بالساعات)</string>
+    <string name="slp_goal_hint">عدد الساعات في الليلة، مثلاً ٨</string>
+    <string name="slp_goal_error">دخّل هدف بين ٤ و١٢ ساعة</string>
+    <string name="slp_goal_saved">الهدف اتحفظ</string>
+    <string name="slp_log_sleep">سجّل نومك</string>
+    <string name="slp_bedtime_date">تاريخ النوم</string>
+    <string name="slp_bedtime_time">وقت النوم</string>
+    <string name="slp_wake_time">وقت الصحيان</string>
+    <string name="slp_wake_next_day">وقت الصحيان تاني يوم الصبح</string>
+    <string name="slp_sleep_error">وقت الصحيان لازم يكون بعد وقت النوم، والنوم من نص ساعة لـ ٢٠ ساعة</string>
+    <string name="slp_saved">النوم اتحفظ</string>
+    <string name="slp_history">سجل النوم</string>
+    <string name="slp_no_history">لسه مفيش سجلات نوم</string>
+    <string name="slp_delete_title">تمسح السجل ده؟</string>
+    <string name="slp_delete_msg">سجل النوم ده هيتمسح.</string>
+    <string name="slp_hc_connect">اقرا النوم من Health Connect</string>
+    <string name="slp_hc_unavailable">Health Connect مش متاح على الموبايل ده.</string>
+    <string name="slp_load_error">مقدرناش نحمل بيانات نومك. حاول تاني.</string>
+    <string name="slp_source_manual">يدوي</string>
+    <string name="slp_source_hc">Health Connect</string>
+    <string name="slp_card_title">النوم</string>
+    <string name="slp_no_sleep_short">مفيش نوم متسجل</string>
+</resources>

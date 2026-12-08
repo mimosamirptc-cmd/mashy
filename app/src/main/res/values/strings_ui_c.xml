@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sleep tracking (Phase 2 health feature) -->
+    <string name="slp_title">Sleep</string>
+    <string name="slp_last_night">Last night</string>
+    <string name="slp_no_sleep">No sleep recorded yet</string>
+    <string name="slp_no_sleep_hint">Log your sleep below, or connect Health Connect to read it automatically.</string>
+    <string name="slp_bedtime">Bedtime</string>
+    <string name="slp_wake">Wake time</string>
+    <string name="slp_of_goal_fmt">%1$s of %2$s goal</string>
+    <string name="slp_goal_reached">Goal reached</string>
+    <string name="slp_remaining_fmt">%1$s to go</string>
+    <string name="slp_chart_title">Last 7 nights</string>
+    <string name="slp_goal_fmt">Goal: %1$s</string>
+    <string name="slp_goal">Sleep goal (hours)</string>
+    <string name="slp_goal_hint">Hours per night, e.g. 8</string>
+    <string name="slp_goal_error">Enter a goal between 4 and 12 hours</string>
+    <string name="slp_goal_saved">Goal saved</string>
+    <string name="slp_log_sleep">Log sleep</string>
+    <string name="slp_bedtime_date">Bedtime date</string>
+    <string name="slp_bedtime_time">Bedtime time</string>
+    <string name="slp_wake_time">Wake time</string>
+    <string name="slp_wake_next_day">Wake time is the next morning</string>
+    <string name="slp_sleep_error">Wake time must be after bedtime, and sleep must be between 30 minutes and 20 hours</string>
+    <string name="slp_saved">Sleep saved</string>
+    <string name="slp_history">Sleep history</string>
+    <string name="slp_no_history">No sleep entries yet</string>
+    <string name="slp_delete_title">Delete this entry?</string>
+    <string name="slp_delete_msg">This sleep entry will be removed.</string>
+    <string name="slp_hc_connect">Read sleep from Health Connect</string>
+    <string name="slp_hc_unavailable">Health Connect is not available on this phone.</string>
+    <string name="slp_load_error">Could not load your sleep data. Try again.</string>
+    <string name="slp_source_manual">Manual</string>
+    <string name="slp_source_hc">Health Connect</string>
+    <string name="slp_card_title">Sleep</string>
+    <string name="slp_no_sleep_short">No sleep recorded</string>
+</resources>

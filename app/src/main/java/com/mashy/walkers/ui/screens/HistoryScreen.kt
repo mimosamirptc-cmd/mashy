@@ -54,6 +54,8 @@ import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.Dates
+import com.mashy.walkers.data.DetectedWorkoutEntity
 import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
@@ -67,6 +69,7 @@ import com.mashy.walkers.ui.MashyCardShape
 import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.RouteMap
 import com.mashy.walkers.ui.SectionTitle
+import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
@@ -114,6 +117,21 @@ fun HistoryScreen(navController: NavController) {
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf(false) }
     var deleteWalk by remember { mutableStateOf<WalkEntity?>(null) }
+    // Phase 2, workout detection: pending suggestions (DetectedWorkout
+    // rows), loaded separately from the walk list below — a failed
+    // suggestions load shows nothing, it never blocks history.
+    var pending by remember { mutableStateOf<List<DetectedWorkoutEntity>>(emptyList()) }
+    // The suggestion whose Discard is awaiting confirm (ConfirmSheet
+    // below, the screen's existing confirm pattern).
+    var discardSuggestion by remember { mutableStateOf<DetectedWorkoutEntity?>(null) }
+    // Per-suggestion save/discard state, same SET shapes as the
+    // delete sets above (one owner per id, never a shared boolean):
+    // saving / saved / save-error, and discarding / discard-error.
+    val savingSuggestionIds = remember { mutableStateOf(setOf<Long>()) }
+    val savedSuggestionIds = remember { mutableStateOf(setOf<Long>()) }
+    val saveErrorSuggestionIds = remember { mutableStateOf(setOf<Long>()) }
+    val discardingSuggestionIds = remember { mutableStateOf(setOf<Long>()) }
+    val discardErrorSuggestionIds = remember { mutableStateOf(setOf<Long>()) }
     // A3-D3: walks whose delete failed: a SET of walk ids, not a
     // single boolean + owner id (same shape as deletingWalkIds and
     // CommunityScreen's postDeleteErrorIds) — with one owner, a second
@@ -327,7 +345,84 @@ fun HistoryScreen(navController: NavController) {
         }
     }
 
-    LaunchedEffect(Unit) { load(reset = true) }
+    // Phase 2, workout detection: re-read the pending suggestions.
+    // No busy guard and no error banner: the suggestions stay in the
+    // DB on a failed load and appear on the next visit, and history's
+    // own load error already covers the screen. Every mutation below
+    // is followed by its own loadPending, so the last write always
+    // reflects the DB after its own mutation (same reasoning as the
+    // delete waits above, without the polling: a suggestions query is
+    // a single read, never a paged offset).
+    fun loadPending() {
+        scope.launch {
+            try {
+                pending = repository.pendingDetectedWorkouts()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // Phase 2: save one suggestion as a finished solo walk. Saving
+    // shows a spinner (buttons disabled), then the saved state
+    // (green "Saved to your history.") for ~1.5 s, then the card is
+    // removed and the walk list reloads — the saved walk appearing
+    // in history is the proof it saved. A null walk id means the
+    // suggestion is already gone (discarded elsewhere): no error,
+    // just re-read so the card disappears. Any other failure shows
+    // the card's own error, and Save itself is the retry.
+    fun saveSuggestionNow(suggestion: DetectedWorkoutEntity) {
+        if (suggestion.id in savingSuggestionIds.value) return
+        savingSuggestionIds.value += suggestion.id
+        scope.launch {
+            try {
+                saveErrorSuggestionIds.value -= suggestion.id
+                val walkId = repository.saveDetectedWorkout(suggestion.id)
+                if (walkId != null) {
+                    savedSuggestionIds.value += suggestion.id
+                    delay(1500)
+                    loadPending()
+                    load(reset = true)
+                    savedSuggestionIds.value -= suggestion.id
+                } else {
+                    // Suggestion already gone — re-read, no error.
+                    loadPending()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                saveErrorSuggestionIds.value += suggestion.id
+            } finally {
+                savingSuggestionIds.value -= suggestion.id
+            }
+        }
+    }
+
+    // Phase 2: discard one suggestion — deletes the suggestion row
+    // ONLY, never history (repository.discardDetectedWorkout). The
+    // confirm sheet (below) runs first; a failed discard shows the
+    // card's own error, and the inline Retry re-attempts it directly
+    // (A3-D4 shape: the user already confirmed once).
+    fun discardSuggestionNow(suggestion: DetectedWorkoutEntity) {
+        if (suggestion.id in discardingSuggestionIds.value) return
+        discardingSuggestionIds.value += suggestion.id
+        scope.launch {
+            try {
+                discardErrorSuggestionIds.value -= suggestion.id
+                repository.discardDetectedWorkout(suggestion.id)
+                loadPending()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                discardErrorSuggestionIds.value += suggestion.id
+            } finally {
+                discardingSuggestionIds.value -= suggestion.id
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { load(reset = true); loadPending() }
 
     LazyColumn(
         modifier = Modifier
@@ -357,6 +452,29 @@ fun HistoryScreen(navController: NavController) {
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
+        }
+        // Phase 2, workout detection: pending suggestions sit at the
+        // TOP of the list content, above history. The item only exists
+        // when there are pending suggestions — with none, this block
+        // renders nothing at all.
+        items(pending, key = { "wdt-${it.id}" }) { suggestion ->
+            DetectedWorkoutCard(
+                suggestion = suggestion,
+                arabic = arabic,
+                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+                isSaving = suggestion.id in savingSuggestionIds.value,
+                saveError = suggestion.id in saveErrorSuggestionIds.value,
+                isSaved = suggestion.id in savedSuggestionIds.value,
+                isDiscarding = suggestion.id in discardingSuggestionIds.value,
+                discardError = suggestion.id in discardErrorSuggestionIds.value,
+                onSave = { saveSuggestionNow(suggestion) },
+                onDiscard = { discardSuggestion = suggestion },
+                // A3-D4: the user already confirmed this discard once
+                // (confirm sheet), so the inline Retry re-attempts it
+                // directly, without Delete + confirm again.
+                onRetryDiscard = { discardSuggestionNow(suggestion) }
+            )
+            Spacer(Modifier.height(MashyCardGap))
         }
         // Separate states (M11): loading, error+retry, and empty are
         // distinct — a load failure never shows "Loading" and the error
@@ -494,6 +612,229 @@ fun HistoryScreen(navController: NavController) {
             },
             onDismiss = { deleteWalk = null }
         )
+    }
+
+    // Phase 2: Discard goes behind the screen's existing confirm
+    // pattern, like Delete above. The message says plainly that only
+    // the suggestion goes — saved walks are never touched.
+    discardSuggestion?.let { suggestion ->
+        ConfirmSheet(
+            title = stringResource(R.string.wdt_discard_title),
+            message = stringResource(R.string.wdt_discard_msg),
+            confirmLabel = stringResource(R.string.wdt_discard),
+            onConfirm = {
+                discardSuggestionNow(suggestion)
+                discardSuggestion = null
+            },
+            onDismiss = { discardSuggestion = null }
+        )
+    }
+}
+
+/**
+ * Phase 2, workout detection: one pending suggestion (a bout of
+ * >= 10 continuous minutes the detector emitted). Shows the type
+ * (Walk/Run), date + time, steps, duration, distance (estimate from
+ * steps — a detected bout has no GPS track, and the note under the
+ * stats says so by reusing the estimated-distance label) and
+ * calories, with Save and Discard.
+ *
+ * Save creates a finished solo walk and, after a short saved state,
+ * removes the card and reloads history. Discard deletes the
+ * suggestion row only, behind the confirm sheet — never history.
+ * Saving / saved / error and discarding / error are per-card states
+ * (same SET shapes as the walk delete states on this screen).
+ * The card never appears when there are no pending suggestions —
+ * the caller only emits it for rows in the pending list.
+ */
+@Composable
+private fun DetectedWorkoutCard(
+    suggestion: DetectedWorkoutEntity,
+    arabic: Boolean,
+    weightKg: Int,
+    isSaving: Boolean = false,
+    saveError: Boolean = false,
+    isSaved: Boolean = false,
+    isDiscarding: Boolean = false,
+    discardError: Boolean = false,
+    onSave: () -> Unit = {},
+    onDiscard: () -> Unit = {},
+    onRetryDiscard: () -> Unit = {}
+) {
+    // Detected kind is the plain "WALK" / "RUN" string the detector
+    // and repository store — not WalkKind (SOLO / BUDDY). Anything
+    // that is not "RUN" reads as a walk.
+    val isRun = suggestion.kind == "RUN"
+    // Duration, rounded to the nearest minute (L2, same formula as
+    // WalkHistoryCard): a detected bout is always >= 10 min, so mins
+    // is always >= 10 — the coerceAtLeast(1) is belt-and-braces.
+    val durationSec = ((suggestion.endedAtMs - suggestion.startedAtMs) / 1000)
+        .toInt().coerceAtLeast(0)
+    val mins = if (durationSec > 0) ((durationSec + 30) / 60).coerceAtLeast(1) else 0
+    // Distance is the step estimate (no GPS track for a detected
+    // bout) and kcal is the flat 0.044/step — same math as history.
+    val km = Constants.kmForSteps(suggestion.steps)
+    val kcal = Constants.kcalForSteps(suggestion.steps, weightKg)
+    // Locale date + time, Cairo-pinned like WalkHistoryCard.
+    val timePart = remember(suggestion.startedAtMs, arabic) {
+        val raw = Dates.timeOfDay(suggestion.startedAtMs)
+        if (arabic) toArabicDigits(raw) else raw
+    }
+    val dateText = formatDisplayDate(Dates.dateOf(suggestion.startedAtMs), arabic) + ", " + timePart
+    val busy = isSaving || isDiscarding
+
+    Card(
+        modifier = Modifier.fillMaxWidth().alpha(if (busy) 0.6f else 1f),
+        shape = MashyCardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.padding(MashyCardPadding)) {
+            Text(
+                stringResource(R.string.wdt_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    if (isRun) R.string.wdt_run else R.string.wdt_walk
+                ) + " · " + dateText,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                // R15 sweep shape, same as WalkHistoryCard: each
+                // count governs its own noun; kcal quantity is the
+                // rounded value formatKcal displays.
+                text = pluralStringResource(
+                    R.plurals.his_steps_fmt,
+                    suggestion.steps,
+                    formatNum(suggestion.steps.toLong(), arabic)
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_duration_min_fmt,
+                    mins,
+                    formatNum(mins.toLong(), arabic)
+                ) + " · " + stringResource(
+                    R.string.his_distance_fmt,
+                    formatKm(km, arabic)
+                ) + " · " + pluralStringResource(
+                    R.plurals.his_kcal_fmt,
+                    kcal.roundToInt(),
+                    formatKcal(kcal, arabic)
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                // Honest label: the distance is an estimate (no GPS
+                // track for a detected bout).
+                text = stringResource(R.string.live_estimated_distance),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            // Message, not a label: it wraps instead of truncating —
+            // the "nothing is saved automatically" honesty must stay
+            // fully visible (same exemption as ErrorText/SuccessText
+            // in UiHelpers: truncating a message could hide what the
+            // user needs to know).
+            Text(
+                text = stringResource(R.string.wdt_detected_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            // D12: both labels stay one line (maxLines=1 + Ellipsis).
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !busy && !isSaved,
+                    onClick = onSave
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        stringResource(R.string.common_save),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    // Weighted (unfilled) so the row never sizes past
+                    // the card and clips Discard at the card edge at
+                    // an enlarged font scale; Save stays unweighted.
+                    modifier = Modifier.weight(1f, fill = false),
+                    enabled = !busy && !isSaved,
+                    onClick = onDiscard
+                ) {
+                    if (isDiscarding) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        stringResource(R.string.wdt_discard),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            // Saved state: the green line shows ~1.5 s (the caller
+            // removes the card after the delay), then history reloads
+            // with the saved walk in it.
+            if (isSaved) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SuccessText(stringResource(R.string.wdt_saved))
+            }
+            // Each error is attached to this card, with its own
+            // Retry: Save itself retries a failed save, and the
+            // Retry below re-attempts a failed discard directly (the
+            // user already confirmed it once in the sheet).
+            if (saveError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.wdt_save_error))
+                TextButton(
+                    onClick = onSave,
+                    enabled = !busy && !isSaved
+                ) {
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (discardError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ErrorText(stringResource(R.string.wdt_discard_error))
+                TextButton(
+                    onClick = onRetryDiscard,
+                    enabled = !busy && !isSaved
+                ) {
+                    Text(
+                        stringResource(R.string.common_retry),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 

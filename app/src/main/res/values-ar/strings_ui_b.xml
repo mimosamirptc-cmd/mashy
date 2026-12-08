@@ -774,4 +774,15 @@
         <item quantity="other">شارة سلسلة مكتسبة: %1$s</item>
     </plurals>
     <string name="buddy_meeting_point">%1$s (%2$s كم)</string>
+    <!-- Automatic workout detection (Phase 2, build 36). -->
+    <string name="wdt_title">تمرين مكتشف</string>
+    <string name="wdt_detected_note">لاحظ ماشي هذا المشي. احفظه في سجلّك أو تجاهله — لا يُحفظ أي شيء تلقائيًا.</string>
+    <string name="wdt_walk">مشي</string>
+    <string name="wdt_run">جري</string>
+    <string name="wdt_discard">تجاهل</string>
+    <string name="wdt_saved">تم الحفظ في سجلّك.</string>
+    <string name="wdt_save_error">تعذّر حفظ هذا المشي. حاول مرة أخرى.</string>
+    <string name="wdt_discard_title">تجاهل هذا الاقتراح؟</string>
+    <string name="wdt_discard_msg">سيتم حذف هذا الاقتراح. مشياتك المحفوظة لن تتأثر.</string>
+    <string name="wdt_discard_error">تعذّر تجاهل هذا الاقتراح. حاول مرة أخرى.</string>
 </resources>

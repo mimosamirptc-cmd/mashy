@@ -86,6 +86,7 @@ fun HomeScreen(
     onOpenBuddy: () -> Unit,
     onOpenSteps: () -> Unit,
     onOpenWater: () -> Unit,
+    onOpenSleep: () -> Unit,
     // Defect 3 (Home side): the Quick setup card's "Connect Health
     // Connect" button deep-links to Profile's Health Connect section
     // through this callback, wired by the Navigation agent to
@@ -136,6 +137,9 @@ fun HomeScreen(
     var walksThisWeek by remember { mutableStateOf(0) }
     var liveSession by remember { mutableStateOf<com.mashy.walkers.data.LiveWalkSessionEntity?>(null) }
     var buddyName by remember { mutableStateOf<String?>(null) }
+    // Sleep (Phase 2 health feature): the last manual sleep entry in
+    // the last 7 nights, for the Sleep card below.
+    var lastSleep by remember { mutableStateOf<com.mashy.walkers.data.SleepEntryEntity?>(null) }
     var loadError by remember { mutableStateOf("") }
     // L-2: first-load stall flag — set when the profile / today row
     // still has not arrived after 10 s (see the timeout effect below).
@@ -323,6 +327,13 @@ fun HomeScreen(
                 } else {
                     null
                 }
+                // Sleep (Phase 2 health feature): manual entries only,
+                // so Home never probes or requests the Health Connect
+                // sleep permission — the Sleep screen owns the Health
+                // Connect merge, and the card opens it.
+                val sleepFrom = Dates.format(Dates.todayLocalDate().minusDays(6))
+                lastSleep = repository.sleepEntriesInRange(sleepFrom, Dates.today())
+                    .maxByOrNull { it.bedtimeMs }
                 loadError = ""
                 // R15 H-5: only clear the first-load timeout once the
                 // profile / today Flows have actually emitted — a
@@ -355,6 +366,7 @@ fun HomeScreen(
                 walksThisWeek = 0
                 liveSession = null
                 buddyName = null
+                lastSleep = null
                 loadError = "failed"
             }
             // D5: re-enable Retry once this attempt settles — success,
@@ -790,6 +802,60 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        Spacer(modifier = Modifier.height(MashyCardGap))
+
+        // Sleep card (Phase 2 health feature): last night's sleep from
+        // manual entries — no entry shows an honest "no sleep
+        // recorded", never a fake value. Tapping opens the Sleep
+        // screen, where Health Connect sessions are merged in.
+        MashyCard(
+            onClick = onOpenSleep,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.slp_card_title),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            val sleep = lastSleep
+            if (sleep == null) {
+                Text(
+                    text = stringResource(R.string.slp_no_sleep_short),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                val sleepMin = ((sleep.wakeMs - sleep.bedtimeMs) / 60_000L)
+                    .toInt().coerceAtLeast(0)
+                Text(
+                    text = formatHomeSleepDuration(sleepMin, arabic),
+                    // Defect 8: the duration is the card's hero number
+                    // (Google Fit's big-value style), not a body title.
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = formatDisplayDate(sleep.nightDate, arabic),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(MashyCardGap))
@@ -1591,5 +1657,20 @@ private fun ExerciseCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+    }
+}
+
+/** Sleep duration as "7h 20m" ("7h" when the minutes are 0), locale
+ * digits in AR. Same shape as the Sleep screen's formatter, kept
+ * separate because that one is private to SleepScreen. */
+private fun formatHomeSleepDuration(totalMin: Int, arabic: Boolean): String {
+    val h = totalMin / 60
+    val m = totalMin % 60
+    val hText = formatNum(h, arabic)
+    return if (m == 0) {
+        if (arabic) "$hText س" else "$hText h"
+    } else {
+        val mText = formatNum(m, arabic)
+        if (arabic) "$hText س $mText د" else "$hText h $mText m"
     }
 }

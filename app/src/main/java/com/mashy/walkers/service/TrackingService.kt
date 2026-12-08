@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.WorkoutDetector
 import com.mashy.walkers.ui.widget.MashyWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +87,18 @@ class TrackingService : Service(), SensorEventListener {
     @Volatile private var lastSeenSessionStartedAt: Long = 0L
     @Volatile private var lastSensorValue: Long = 0L
 
+    /**
+     * Phase 2, automatic workout detection: the stateful bout tracker.
+     * Fed every banked step delta (live-walk AND background) in
+     * [onSensorChanged], and ticked for idleness by the auto-pause
+     * checker. Guarded by [detectorMutex]: the sensor coroutine and
+     * the checker coroutine touch it from different threads, and a
+     * bout must never be reset mid-feed. It never touches step
+     * counting, GPS, auto-pause or the notification itself.
+     */
+    private val workoutDetector = WorkoutDetector()
+    private val detectorMutex = Mutex()
+
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
 
@@ -128,6 +141,7 @@ class TrackingService : Service(), SensorEventListener {
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         lastSensorValue = prefs.getLong(KEY_LAST_VALUE, 0L)
         lastStepAt = System.currentTimeMillis()
+        restoreWorkoutDetectorState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -444,11 +458,15 @@ class TrackingService : Service(), SensorEventListener {
         if (event.sensor.type != Sensor.TYPE_STEP_COUNTER) return
         if (event.values.isEmpty()) return
         val value = event.values[0].toLong()
+        // Arrival time of this step event, captured once: the detector
+        // is fed this timestamp (not a later coroutine time), so a
+        // slow DB write cannot stretch a bout's gap past 60 s.
+        val eventAtMs = System.currentTimeMillis()
         // The idle clock is "steps were seen", not "steps were written":
         // a slow DB write must not let the auto-pause checker fire while
         // the user is walking. (A peek only — the counting delta is
         // computed inside the serialised coroutine below.)
-        if (value > lastSensorValue) lastStepAt = System.currentTimeMillis()
+        if (value > lastSensorValue) lastStepAt = eventAtMs
         scope.launch {
             try {
                 // R8-6: one event at a time, in arrival order, so the
@@ -528,6 +546,15 @@ class TrackingService : Service(), SensorEventListener {
                             synchronized(gpsLock) { gpsTracker?.resetLastLocation() }
                         }
                     }
+                    // Phase 2, workout detection: whether this delta
+                    // was banked to the BACKGROUND bucket. Only
+                    // background deltas ever feed the detector (set in
+                    // the branches below); a live walk's own deltas
+                    // never do — the walk itself is the record, and
+                    // feeding it would emit a suggestion for the live
+                    // walk's first 10 minutes whose Save would insert
+                    // a second overlapping walk.
+                    var bankedToBackground = false
                     if (session != null && session.paused && (!session.pausedByAuto || autoResumeFailed)) {
                         // R10-2: a MANUAL pause banks arriving steps to
                         // the background bucket — the old code added them
@@ -538,8 +565,12 @@ class TrackingService : Service(), SensorEventListener {
                         // (resumed == true), so its steps belong to the walk —
                         // unless that resume write failed (autoResumeFailed),
                         // in which case the steps bank here too (L-4).
+                        // Steps banked here during a MANUAL pause still
+                        // feed the detector: they are not in the paused
+                        // walk, so they are background walking.
                         walking = false
                         AppContainer.repository.recordBackgroundSteps(delta)
+                        bankedToBackground = true
                     } else if (session != null) {
                         walking = true
                         AppContainer.repository.addLiveSteps(delta)
@@ -560,11 +591,22 @@ class TrackingService : Service(), SensorEventListener {
                         // R9-1: if the fallback routing failed (DB still
                         // down) do NOT advance lastSensorValue — return
                         // now so the next event recomputes this delta
-                        // instead of losing it from both buckets.
-                        if (sessionGone && !routeDeltaIfLost(session, delta)) return@withLock
+                        // instead of losing it from both buckets. When
+                        // the fallback banked the delta to the
+                        // background bucket, it feeds the detector
+                        // (background walking); when it landed in the
+                        // finished walk, it does not.
+                        if (sessionGone) {
+                            when (routeDeltaIfLost(session, delta)) {
+                                LostDeltaRoute.FAILED -> return@withLock
+                                LostDeltaRoute.BACKGROUND -> bankedToBackground = true
+                                LostDeltaRoute.SAVED_WALK -> { /* in the finished walk */ }
+                            }
+                        }
                     } else {
                         walking = false
                         AppContainer.repository.recordBackgroundSteps(delta)
+                        bankedToBackground = true
                     }
                     // R8-6: advance ONLY after the write succeeded. On
                     // any throw above, lastSensorValue is untouched, so
@@ -572,6 +614,16 @@ class TrackingService : Service(), SensorEventListener {
                     // one — the failed delta is never lost.
                     lastSensorValue = value
                     prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                    // Phase 2, workout detection: feed ONLY a delta
+                    // banked to the background bucket. Every delta that
+                    // reaches here was committed to exactly one bucket
+                    // (live walk or background), and a delta whose
+                    // write failed above never reaches here:
+                    // lastSensorValue is untouched, the next event
+                    // recomputes it, and it is fed once, then. A live
+                    // walk's deltas are never fed — detection is for
+                    // walking done WITHOUT starting a live walk.
+                    if (bankedToBackground) feedWorkoutDetector(delta, eventAtMs)
                     // Home-screen widget (Phase 1): refresh after a
                     // successful step commit. Throttled to once per 60 s
                     // inside the provider, so step events cannot storm it.
@@ -599,19 +651,31 @@ class TrackingService : Service(), SensorEventListener {
     }
 
     /**
+     * Where a delta went when its live session vanished mid-write.
+     * SAVED_WALK: finishLiveWalk banked it into the walk row.
+     * BACKGROUND: the fallback banked it to the background bucket.
+     * FAILED: the fallback write itself failed. The caller needs
+     * all three apart: only a BACKGROUND delta feeds the workout
+     * detector — a delta already inside a finished live walk must
+     * never feed it, or detection would suggest a walk for walking
+     * that already has one.
+     */
+    private enum class LostDeltaRoute { SAVED_WALK, BACKGROUND, FAILED }
+
+    /**
      * R8-6: after addLiveSteps, the session is gone (finished/discarded
      * mid-write). The delta is saved only if finishLiveWalk banked it
      * into the walk row; otherwise route it to the background bucket.
      * [before] is the session as read before the write, [delta] the
-     * steps just added. Returns true when the delta is accounted for
-     * (in the saved walk or the background bucket); false when the
-     * fallback write itself failed — the caller must then NOT advance
-     * lastSensorValue, so the next event recomputes the delta (R9-1).
+     * steps just added. Returns where the delta landed; FAILED when
+     * the fallback write itself failed — the caller must then NOT
+     * advance lastSensorValue, so the next event recomputes the
+     * delta (R9-1).
      */
     private suspend fun routeDeltaIfLost(
         before: com.mashy.walkers.data.LiveWalkSessionEntity,
         delta: Int
-    ): Boolean {
+    ): LostDeltaRoute {
         try {
             // R10-7: match by startedAt, not "most recent row" — a newer
             // walk started and finished between addLiveSteps landing and
@@ -624,7 +688,7 @@ class TrackingService : Service(), SensorEventListener {
             if (saved != null &&
                 saved.steps >= before.steps + delta
             ) {
-                return true // The delta landed in the saved walk.
+                return LostDeltaRoute.SAVED_WALK // The delta landed in the saved walk.
             }
         } catch (_: Exception) {
             // Lookup failed: fall through and keep the steps in the
@@ -632,12 +696,125 @@ class TrackingService : Service(), SensorEventListener {
         }
         return try {
             AppContainer.repository.recordBackgroundSteps(delta)
-            true
+            LostDeltaRoute.BACKGROUND
         } catch (_: Exception) {
             // R9-1: report the failure instead of swallowing it — the
             // caller leaves lastSensorValue untouched so this delta is
             // recomputed by the next sensor event, not lost.
-            false
+            LostDeltaRoute.FAILED
+        }
+    }
+
+    // ------------------------------------------------------------------ workout detection
+
+    /**
+     * Phase 2, automatic workout detection (build 36). Feeds one
+     * banked step delta to [workoutDetector] and persists the bout
+     * state, so a service restart does not lose an in-progress bout.
+     * When the detector emits a bout (10 continuous minutes), the
+     * suggestion is written once via
+     * [com.mashy.walkers.data.Repository.createDetectedWorkout] —
+     * the detector's emitted-once flag is the first guard against a
+     * duplicate, the repository's dedupe on startedAtMs the second.
+     * The write is best-effort like the other fire-and-forget posts
+     * in this service: a failed write is logged, never retried, and
+     * never blocks step counting. Detection never auto-logs a walk —
+     * the suggestion only ever becomes a walk when the user taps
+     * Save on the History screen.
+     */
+    private suspend fun feedWorkoutDetector(delta: Int, eventAtMs: Long) {
+        val bout = detectorMutex.withLock {
+            val emitted = workoutDetector.onSteps(eventAtMs, delta)
+            persistWorkoutDetectorStateLocked()
+            emitted
+        }
+        if (bout != null) {
+            scope.launch {
+                try {
+                    AppContainer.repository.createDetectedWorkout(
+                        bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
+                    )
+                } catch (e: CancellationException) {
+                    // R8-4: never swallow cancellation.
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("TrackingService", "Detected workout not saved", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * Phase 2: end a bout that has been step-free for longer than the
+     * gap (the detector's rule 6). Called by the auto-pause checker
+     * every 10 s, even with no live walk — detection runs on
+     * background steps too, and the checker is the only ticker that
+     * runs without step events. Never emits a suggestion; only ends
+     * a stale bout. The persisted state is rewritten only when a
+     * bout was actually ended.
+     */
+    private suspend fun checkWorkoutDetectorIdle(nowMs: Long) {
+        detectorMutex.withLock {
+            if (workoutDetector.onIdle(nowMs)) {
+                persistWorkoutDetectorStateLocked()
+            }
+        }
+    }
+
+    /**
+     * Phase 2: restore an in-progress bout persisted in
+     * "mashy_tracking" (bout start ms, steps, last-step ms,
+     * suggested flag). Runs in onCreate, before any coroutine can
+     * touch the detector, so no lock is needed here. A bout that has
+     * been idle since before the restart is already over — end it
+     * now instead of leaving a stale bout persisted. Corrupt or
+     * absent state restores to no bout (the detector's rule 7):
+     * a fresh start, never an invented one.
+     */
+    private fun restoreWorkoutDetectorState() {
+        try {
+            workoutDetector.restore(
+                WorkoutDetector.BoutState(
+                    startedAtMs = prefs.getLong(KEY_WDT_BOUT_START, 0L),
+                    steps = prefs.getInt(KEY_WDT_BOUT_STEPS, 0),
+                    lastStepMs = prefs.getLong(KEY_WDT_BOUT_LAST_STEP, 0L),
+                    suggested = prefs.getBoolean(KEY_WDT_SUGGESTED, false)
+                )
+            )
+            if (workoutDetector.onIdle(System.currentTimeMillis())) {
+                persistWorkoutDetectorStateLocked()
+            }
+        } catch (_: Exception) {
+            workoutDetector.restore(null)
+        }
+    }
+
+    /**
+     * Phase 2: write the detector's current bout to "mashy_tracking"
+     * (or clear the keys when no bout is open). Caller must hold
+     * [detectorMutex], except for [restoreWorkoutDetectorState],
+     * which runs in onCreate before any other thread can reach the
+     * detector. A prefs failure is swallowed: detection is inert
+     * without persisted state — the in-memory bout still works until
+     * a restart, and counting is never affected.
+     */
+    private fun persistWorkoutDetectorStateLocked() {
+        try {
+            val state = workoutDetector.snapshot()
+            val edit = prefs.edit()
+            if (state == null) {
+                edit.remove(KEY_WDT_BOUT_START)
+                    .remove(KEY_WDT_BOUT_STEPS)
+                    .remove(KEY_WDT_BOUT_LAST_STEP)
+                    .remove(KEY_WDT_SUGGESTED)
+            } else {
+                edit.putLong(KEY_WDT_BOUT_START, state.startedAtMs)
+                    .putInt(KEY_WDT_BOUT_STEPS, state.steps)
+                    .putLong(KEY_WDT_BOUT_LAST_STEP, state.lastStepMs)
+                    .putBoolean(KEY_WDT_SUGGESTED, state.suggested)
+            }
+            edit.apply()
+        } catch (_: Exception) {
         }
     }
 
@@ -747,6 +924,13 @@ class TrackingService : Service(), SensorEventListener {
             while (isActive) {
                 delay(10_000L)
                 try {
+                    // Phase 2, workout detection: end a bout that has
+                    // been step-free for > 60 s, even with no live walk
+                    // running — detection runs on background steps too,
+                    // and this checker is the only ticker that runs
+                    // without step events. Never emits; only ends a
+                    // stale bout.
+                    checkWorkoutDetectorIdle(System.currentTimeMillis())
                     val session = AppContainer.repository.getLiveSession()
                     if (session == null) {
                         walking = false
@@ -1013,6 +1197,14 @@ class TrackingService : Service(), SensorEventListener {
         private const val KEY_CACHED_KM = "cached_km"
         private const val KEY_CACHED_PAUSED = "cached_paused"
         private const val KEY_CACHED_WALKING = "cached_walking"
+        // Phase 2, workout detection: persisted in-progress bout
+        // (start ms, steps, last-step ms, suggested flag) — see
+        // WorkoutDetector rule 7. A restart restores the bout instead
+        // of losing it; corrupt/absent state restores to no bout.
+        private const val KEY_WDT_BOUT_START = "wdt_bout_start_ms"
+        private const val KEY_WDT_BOUT_STEPS = "wdt_bout_steps"
+        private const val KEY_WDT_BOUT_LAST_STEP = "wdt_bout_last_step_ms"
+        private const val KEY_WDT_SUGGESTED = "wdt_bout_suggested"
 
         /** Start (or re-assert) the foreground tracking service. */
         fun start(context: Context) {

@@ -430,3 +430,50 @@ interface WaterEntryDao {
     @Query("DELETE FROM water_entries")
     suspend fun clearAll()
 }
+
+@Dao
+interface SleepEntryDao {
+    @Insert
+    suspend fun insert(entry: SleepEntryEntity): Long
+
+    /** The logged night for one date, if any. */
+    @Query("SELECT * FROM sleep_entries WHERE nightDate = :nightDate LIMIT 1")
+    suspend fun sleepEntryForNight(nightDate: String): SleepEntryEntity?
+
+    /** Nights in an inclusive date range, newest first. */
+    @Query("SELECT * FROM sleep_entries WHERE nightDate BETWEEN :from AND :to ORDER BY nightDate DESC")
+    suspend fun entriesInRange(from: String, to: String): List<SleepEntryEntity>
+
+    /** All entries, oldest first (backup export order). */
+    @Query("SELECT * FROM sleep_entries ORDER BY id ASC")
+    suspend fun all(): List<SleepEntryEntity>
+
+    @Query("DELETE FROM sleep_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM sleep_entries")
+    suspend fun clearAll()
+}
+
+@Dao
+interface DetectedWorkoutDao {
+    @Insert
+    suspend fun insert(workout: DetectedWorkoutEntity): Long
+
+    @Query("SELECT * FROM detected_workouts WHERE id = :id")
+    suspend fun get(id: Long): DetectedWorkoutEntity?
+
+    /** Pending suggestions, newest first. */
+    @Query("SELECT * FROM detected_workouts ORDER BY startedAtMs DESC")
+    suspend fun pending(): List<DetectedWorkoutEntity>
+
+    /** The suggestion for one start instant, if any (dedupe lookup). */
+    @Query("SELECT * FROM detected_workouts WHERE startedAtMs = :startedAtMs LIMIT 1")
+    suspend fun byStartedAt(startedAtMs: Long): DetectedWorkoutEntity?
+
+    @Query("DELETE FROM detected_workouts WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM detected_workouts")
+    suspend fun clearAll()
+}
