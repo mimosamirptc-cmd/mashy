@@ -1054,6 +1054,8 @@ fun ChatScreen(
                 cloudRequest == null && cloudRequestLoaded &&
                 !cloudRequestError,
             matchLine = matchLine,
+            viewerIsCreator = !myUid.isNullOrBlank() &&
+                cloudRequest?.creatorUid == myUid,
             blockedChat = blockedChat,
             startEnabled = !startingTogether,
             startError = startError,
@@ -1505,6 +1507,9 @@ internal data class ChatContentState(
     // BZ2: private match line on the pinned card; null =
     // missing doc, name only.
     val matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    // BZ2.1: viewer created the pinned request — its district
+    // is not repeated on the pinned card.
+    val viewerIsCreator: Boolean = false,
     // BZ2: other party is in my block list — locked chat,
     // no composer (deep-link entry included).
     val blockedChat: Boolean = false,
@@ -1681,6 +1686,7 @@ internal fun ChatContent(
                 startEnabled = state.startEnabled &&
                     !state.blockedChat,
                 matchLine = state.matchLine,
+                viewerIsCreator = state.viewerIsCreator,
                 actionsEnabled = !state.blockedChat,
                 onStartTogether = callbacks.onStartTogether,
                 onEndCancel = callbacks.onEndCancelRequest
@@ -2062,6 +2068,7 @@ internal fun ChatWalkCard(
     arabic: Boolean,
     startEnabled: Boolean = true,
     matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    viewerIsCreator: Boolean = false,
     actionsEnabled: Boolean = true,
     onStartTogether: () -> Unit = {},
     onEndCancel: () -> Unit = {}
@@ -2075,8 +2082,18 @@ internal fun ChatWalkCard(
             else -> R.string.chat_status_open
         }
     )
-    val district = BuddyViewModel.requestRow(request, 0L).district
-        ?: stringResource(R.string.buddy_district_unknown)
+    // BZ2.1: the requester's district is not repeated when
+    // the viewer is the requester, nor when the match line
+    // below already shows it (accepter viewing); otherwise
+    // it shows once, unknown labelled honestly.
+    val district = if (viewerIsCreator ||
+        matchLine?.district != null
+    ) {
+        null
+    } else {
+        BuddyViewModel.requestRow(request, 0L).district
+            ?: stringResource(R.string.buddy_district_unknown)
+    }
     DesignCard(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = MashyScreenSidePadding, vertical = 4.dp)
@@ -2084,24 +2101,35 @@ internal fun ChatWalkCard(
         // D12: date · district · status is a sentence, not a
         // label — it wraps at bodySmall instead of shrinking
         // to fit one line.
+        val whenLabel =
+            // R3b.1: NOW pinned card shows no date/time.
+            if (request.kind == RequestKind.PLANNED.name) {
+                formatDisplayDate(request.date, arabic) + " " +
+                    formatDisplayTime(request.time, arabic)
+            } else {
+                nowMetaLine(request.createdAt, "", arabic)
+            }
         Text(
-            text = stringResource(
-                R.string.chat_walk_details_fmt,
-                // R3b.1: NOW pinned card shows no date/time.
-                if (request.kind == RequestKind.PLANNED.name) {
-                    formatDisplayDate(request.date, arabic) + " " +
-                        formatDisplayTime(request.time, arabic)
-                } else {
-                    nowMetaLine(request.createdAt, "", arabic)
-                },
-                district,
-                statusLabel
-            ),
+            text = if (district != null) {
+                stringResource(
+                    R.string.chat_walk_details_fmt,
+                    whenLabel, district, statusLabel
+                )
+            } else {
+                stringResource(
+                    R.string.chat_walk_details_no_district_fmt,
+                    whenLabel, statusLabel
+                )
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface
         )
-        // BZ2: "المعادي · حوالي ١٫٥ كم" from private/match.
-        AcceptedMatchLineText(line = matchLine, arabic = arabic)
+        // BZ2.1: "المعادي · حوالي ١٫٥ كم منك" from
+        // private/match; the name is the chat title already.
+        AcceptedMatchLineText(
+            line = matchLine, arabic = arabic,
+            includeName = false
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
@@ -2212,14 +2240,18 @@ internal fun ChatSampleContent(
                     showMenu = true,
                     pinnedRequest = CloudWalkRequest(
                         id = "sample",
-                        creatorName = name,
+                        creatorUid = "sample-me",
+                        accepterUid = "sample",
+                        accepterName = name,
                         date = "2026-12-12",
                         time = "18:00",
                         district = if (arabic) "المعادي" else "Maadi",
                         status = RequestStatus.ACCEPTED.name,
                         createdAt = now - 5 * 60_000L
                     ),
-                    // BZ2 sample match line (مثال/Example).
+                    // BZ2.1 sample match line (مثال/Example):
+                    // viewer is the requester, so the pinned
+                    // card shows المعادي once — on this line.
                     matchLine = BuddyViewModel.Companion
                         .AcceptedMatchLine(
                             district = if (arabic) {
@@ -2227,8 +2259,11 @@ internal fun ChatSampleContent(
                             } else {
                                 "Maadi"
                             },
-                            approxDistanceKm = 1.5
+                            approxDistanceKm = 1.5,
+                            name = name,
+                            viewerIsCreator = true
                         ),
+                    viewerIsCreator = true,
                     blockedChat = blockedChat,
                     bodyState = ChatBodyState.LIST,
                     rows = buildRows(

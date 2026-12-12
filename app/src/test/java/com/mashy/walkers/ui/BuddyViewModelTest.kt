@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui
 
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.mashy.walkers.data.AcceptErrorMapping
 import com.mashy.walkers.data.FirestoreRepository.AcceptRequestResult
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.FirestoreRepository.MatchInfo
@@ -226,7 +228,10 @@ class BuddyViewModelTest {
         )
         assertEquals(
             BuddyAcceptOutcome.ACCEPTED,
-            BuddyViewModel(ok).accept(request(), "me", "محمود", now)
+            BuddyViewModel(ok).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
         )
         assertEquals(1, ok.acceptCalls)
 
@@ -235,7 +240,10 @@ class BuddyViewModelTest {
         )
         assertEquals(
             BuddyAcceptOutcome.TAKEN,
-            BuddyViewModel(taken).accept(request(), "me", "محمود", now)
+            BuddyViewModel(taken).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
         )
 
         // M2: a transaction failure is FAILED, never TAKEN.
@@ -244,7 +252,10 @@ class BuddyViewModelTest {
         )
         assertEquals(
             BuddyAcceptOutcome.FAILED,
-            BuddyViewModel(failed).accept(request(), "me", "محمود", now)
+            BuddyViewModel(failed).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
         )
 
         val expired = FakeRepository(
@@ -252,13 +263,19 @@ class BuddyViewModelTest {
         )
         assertEquals(
             BuddyAcceptOutcome.EXPIRED,
-            BuddyViewModel(expired).accept(request(), "me", "محمود", now)
+            BuddyViewModel(expired).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
         )
 
         val failing = FakeRepository(acceptThrows = true)
         assertEquals(
             BuddyAcceptOutcome.FAILED,
-            BuddyViewModel(failing).accept(request(), "me", "محمود", now)
+            BuddyViewModel(failing).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
         )
     }
 
@@ -449,10 +466,14 @@ class BuddyViewModelTest {
             district = "الدقي", area = "الدقي"
         )
         val line = BuddyViewModel.acceptedMatchLine(
-            mine, "me", match
+            mine.copy(accepterName = "سارة"), "me", match
         )
         assertEquals("المعادي", line?.district)
         assertEquals(1.5, line!!.approxDistanceKm, 0.0)
+        // BZ2.1 accepter line parts: name + district +
+        // distance-from-you, viewer is the requester.
+        assertEquals("سارة", line.name)
+        assertTrue(line.viewerIsCreator)
         // Accepter viewing: creator district from the request.
         val theirs = request(
             creatorUid = "other",
@@ -462,11 +483,13 @@ class BuddyViewModelTest {
         )
         // Distinct from the match doc's المعادي: proves the
         // accepter sees the CREATOR district from the request.
-        assertEquals(
-            "الدقي",
-            BuddyViewModel.acceptedMatchLine(theirs, "me", match)
-                ?.district
+        val accepterLine = BuddyViewModel.acceptedMatchLine(
+            theirs, "me", match
         )
+        assertEquals("الدقي", accepterLine?.district)
+        // Accepter viewing: creator's name, not the requester.
+        assertEquals("سارة", accepterLine?.name)
+        assertFalse(accepterLine!!.viewerIsCreator)
         // Malformed distance / non-participant: name only.
         assertNull(
             BuddyViewModel.acceptedMatchLine(
@@ -491,6 +514,218 @@ class BuddyViewModelTest {
         )
         assertNull(blank?.district)
         assertEquals(0.5, blank!!.approxDistanceKm, 0.0)
+    }
+
+    @Test
+    fun acceptUnavailableAndNeedsLocationOutcomes() = runBlocking {
+        // BZ2.1: UNAVAILABLE is its own outcome, never TAKEN.
+        val unavailable = FakeRepository(
+            acceptResult = AcceptRequestResult.UNAVAILABLE
+        )
+        assertEquals(
+            BuddyAcceptOutcome.UNAVAILABLE,
+            BuddyViewModel(unavailable).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
+        )
+        val needsLocation = FakeRepository(
+            acceptResult = AcceptRequestResult.NEEDS_LOCATION
+        )
+        assertEquals(
+            BuddyAcceptOutcome.NEEDS_LOCATION,
+            BuddyViewModel(needsLocation).accept(
+                request(), "me", "محمود", now,
+                myGeohash6 = myCell
+            )
+        )
+    }
+
+    @Test
+    fun acceptBlankOrInvalidGeohashNeedsLocation() = runBlocking {
+        // BZ2.1: no valid own cell = NEEDS_LOCATION (UI shows
+        // "محتاجين موقعك التقريبي عشان تقبل" + "افتح إعدادات
+        // الموقع"), no accept attempt, no generic FAILED.
+        for (cell in listOf("", "   ", "abc", "!!!!!!", "u4pruyd")) {
+            val fake = FakeRepository()
+            assertEquals(
+                BuddyAcceptOutcome.NEEDS_LOCATION,
+                BuddyViewModel(fake).accept(
+                    request(), "me", "محمود", now,
+                    myGeohash6 = cell
+                )
+            )
+            assertEquals(0, fake.acceptCalls)
+        }
+    }
+
+    @Test
+    fun permissionDeniedMapsToUnavailableNeverTaken() {
+        // BZ2.1/M2: PERMISSION_DENIED may mean accepted,
+        // cancelled, blocked, or stale rules — UNAVAILABLE
+        // ("الطلب ده مبقاش متاح"), never a proven lost race.
+        assertEquals(
+            AcceptRequestResult.UNAVAILABLE,
+            AcceptErrorMapping.resultFor(
+                FirebaseFirestoreException(
+                    "denied",
+                    FirebaseFirestoreException.Code
+                        .PERMISSION_DENIED
+                )
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.FAILED,
+            AcceptErrorMapping.resultFor(
+                FirebaseFirestoreException(
+                    "offline",
+                    FirebaseFirestoreException.Code.UNAVAILABLE
+                )
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.FAILED,
+            AcceptErrorMapping.resultFor(
+                IllegalStateException("boom")
+            )
+        )
+    }
+
+    @Test
+    fun takenOnlyWhenTransactionReadNonOpenStatus() {
+        // BZ2.1/M2: TAKEN only for a read status other than
+        // OPEN; a missing doc read no status = UNAVAILABLE;
+        // OPEN proceeds (null); EXPIRED stays EXPIRED.
+        assertNull(
+            AcceptErrorMapping.resultForRead(
+                true, RequestStatus.OPEN.name
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.TAKEN,
+            AcceptErrorMapping.resultForRead(
+                true, RequestStatus.ACCEPTED.name
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.TAKEN,
+            AcceptErrorMapping.resultForRead(
+                true, RequestStatus.CANCELLED.name
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.TAKEN,
+            AcceptErrorMapping.resultForRead(
+                true, RequestStatus.COMPLETED.name
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.EXPIRED,
+            AcceptErrorMapping.resultForRead(
+                true, RequestStatus.EXPIRED.name
+            )
+        )
+        assertEquals(
+            AcceptRequestResult.UNAVAILABLE,
+            AcceptErrorMapping.resultForRead(false, null)
+        )
+        // A present doc with no/unknown status proves no
+        // lost race either — never TAKEN.
+        assertEquals(
+            AcceptRequestResult.UNAVAILABLE,
+            AcceptErrorMapping.resultForRead(true, null)
+        )
+        assertEquals(
+            AcceptRequestResult.UNAVAILABLE,
+            AcceptErrorMapping.resultForRead(true, "UNKNOWN")
+        )
+    }
+
+    @Test
+    fun relativeAgoHoursBoundaries() {
+        // BZ2.1: <60 minutes, then whole hours —
+        // 59m, 60m=1h "من ساعة", 119m=1h, 120m=2h
+        // "من ساعتين", 180m=3h "من ٣ ساعات".
+        fun ago(minutes: Long) =
+            BuddyViewModel.relativeAgo(minutes)
+        assertEquals(
+            BuddyViewModel.Companion.RelativeAgo(
+                59L,
+                BuddyViewModel.Companion.RelativeAgoUnit.MINUTES
+            ),
+            ago(59L)
+        )
+        assertEquals(
+            BuddyViewModel.Companion.RelativeAgo(
+                1L,
+                BuddyViewModel.Companion.RelativeAgoUnit.HOURS
+            ),
+            ago(60L)
+        )
+        assertEquals(1L, ago(119L).value)
+        assertEquals(
+            BuddyViewModel.Companion.RelativeAgoUnit.HOURS,
+            ago(119L).unit
+        )
+        assertEquals(2L, ago(120L).value)
+        assertEquals(3L, ago(180L).value)
+        assertEquals(0L, ago(0L).value)
+        assertEquals(
+            BuddyViewModel.Companion.RelativeAgoUnit.MINUTES,
+            ago(0L).unit
+        )
+    }
+
+    @Test
+    fun acceptedMetaDistrictNeverRepeatsRequesterDistrict() {
+        // BZ2.1: viewer is the requester -> meta district
+        // omitted (the accepter line carries المعادي once);
+        // accepter viewing -> omitted only when the match
+        // line already shows it.
+        val match = MatchInfo(
+            acceptorDistrict = "المعادي", approxDistanceKm = 1.5
+        )
+        val mine = request(
+            creatorUid = "me",
+            status = RequestStatus.ACCEPTED.name,
+            accepterUid = "other", accepterName = "سارة",
+            district = "المعادي", area = "المعادي"
+        )
+        val myLine = BuddyViewModel.acceptedMatchLine(
+            mine, "me", match
+        )
+        assertEquals(
+            "",
+            BuddyViewModel.acceptedMetaDistrict(
+                mine, "me", myLine
+            )
+        )
+        // Even with no match doc, my own district is omitted.
+        assertEquals(
+            "",
+            BuddyViewModel.acceptedMetaDistrict(mine, "me", null)
+        )
+        val theirs = request(
+            creatorUid = "other",
+            status = RequestStatus.ACCEPTED.name,
+            accepterUid = "me",
+            district = "الدقي", area = "الدقي"
+        )
+        val theirLine = BuddyViewModel.acceptedMatchLine(
+            theirs, "me", match
+        )
+        assertEquals(
+            "",
+            BuddyViewModel.acceptedMetaDistrict(
+                theirs, "me", theirLine
+            )
+        )
+        assertEquals(
+            "الدقي",
+            BuddyViewModel.acceptedMetaDistrict(
+                theirs, "me", null
+            )
+        )
     }
 
     @Test

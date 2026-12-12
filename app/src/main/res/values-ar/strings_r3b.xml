@@ -28,7 +28,16 @@
         <item quantity="many">من %1$s دقيقة</item>
         <item quantity="other">من %1$s دقيقة</item>
     </plurals>
+    <plurals name="buddy_hours_ago">
+        <item quantity="zero">من %1$s ساعة</item>
+        <item quantity="one">من ساعة</item>
+        <item quantity="two">من ساعتين</item>
+        <item quantity="few">من %1$s ساعات</item>
+        <item quantity="many">من %1$s ساعة</item>
+        <item quantity="other">من %1$s ساعة</item>
+    </plurals>
     <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
+    <string name="chat_walk_details_no_district_fmt">%1$s · %2$s</string>
     <string name="chat_start_together">ابدأ المشي سوا</string>
     <string name="chat_end_cancel">إنهاء/إلغاء</string>
     <string name="chat_cancel_walk">إلغاء المشية</string>

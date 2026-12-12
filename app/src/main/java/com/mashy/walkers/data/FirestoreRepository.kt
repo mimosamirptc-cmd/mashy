@@ -679,12 +679,22 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
-     * Accept outcome (R3b re-test M2): a lost race, an expired
-     * request and a network/rules failure are three different
-     * facts and the UI must not report one as another — offline
-     * must never read as "someone else beat you to it".
+     * Accept outcome (R3b re-test M2, BZ2.1): a lost race, an
+     * unavailable request, an expired request, a missing
+     * approximate location and a network/rules failure are
+     * different facts and the UI must not report one as
+     * another — offline or a rules refusal must never read as
+     * "someone else beat you to it". [AcceptRequestResult.TAKEN]
+     * is only for a transaction that actually read a status
+     * other than OPEN; PERMISSION_DENIED (the request may have
+     * been accepted/cancelled, the creator may have blocked
+     * this caller, or the rules may be stale) is
+     * [AcceptRequestResult.UNAVAILABLE] — "الطلب ده مبقاش متاح".
      */
-    enum class AcceptRequestResult { ACCEPTED, TAKEN, EXPIRED, FAILED }
+    enum class AcceptRequestResult {
+        ACCEPTED, TAKEN, UNAVAILABLE, EXPIRED,
+        NEEDS_LOCATION, FAILED
+    }
 
     /**
      * BZ2 private match info (`walkRequests/{id}/private/match`),
@@ -751,18 +761,25 @@ class FirestoreRepository(context: Context) {
      * centre to the request cell centre — the accepter cell
      * itself is never written) lands in the SAME transaction, so
      * an accepted request can never exist without its match doc
-     * or vice versa. [AcceptRequestResult.TAKEN] = the doc is
-     * gone or no longer OPEN (accepted/cancelled/completed by
-     * someone else); [AcceptRequestResult.EXPIRED] = past expiry
-     * (or pre-BZ, no expiry); [AcceptRequestResult.FAILED] = the
-     * transaction itself failed (network, blank ids, no valid
-     * accepter cell) and nothing is known about the state.
+     * or vice versa. [AcceptRequestResult.TAKEN] = the
+     * transaction read a status other than OPEN
+     * (accepted/cancelled/completed by someone else) — the only
+     * lost-race proof (M2); [AcceptRequestResult.UNAVAILABLE] =
+     * the doc is gone, or the read was PERMISSION_DENIED, so
+     * nothing specific is known (accepted/cancelled, a creator
+     * block, or stale rules all look the same and a block is
+     * never revealed); [AcceptRequestResult.EXPIRED] = past
+     * expiry (or pre-BZ, no expiry);
+     * [AcceptRequestResult.NEEDS_LOCATION] = no valid accepter
+     * cell, so no honest distance exists;
+     * [AcceptRequestResult.FAILED] = the transaction itself
+     * failed (network, blank ids) and nothing is known about
+     * the state.
      *
      * BZ2 read narrowing: once someone else accepts, this caller
      * may no longer read the request at all, so the transaction
-     * read is PERMISSION_DENIED — that maps to TAKEN (see
-     * [AcceptErrorMapping]), which also keeps a creator's block
-     * of this caller indistinguishable from a lost race.
+     * read is PERMISSION_DENIED — BZ2.1 maps that to
+     * UNAVAILABLE, never TAKEN (see [AcceptErrorMapping]).
      */
     suspend fun acceptRequest(
         requestId: String,
@@ -773,10 +790,15 @@ class FirestoreRepository(context: Context) {
     ): AcceptRequestResult {
         val cell = accepterGeohash6.trim().lowercase()
         if (requestId.isBlank() || accepterUid.isBlank() ||
-            accepterName.isBlank() ||
-            cell.length != 6 || !GeoHash.isValid(cell)
+            accepterName.isBlank()
         ) {
             return AcceptRequestResult.FAILED
+        }
+        // BZ2.1: a blank/invalid own cell is its own outcome —
+        // the UI asks for the approximate location and offers
+        // the location settings, never a generic failure.
+        if (cell.length != 6 || !GeoHash.isValid(cell)) {
+            return AcceptRequestResult.NEEDS_LOCATION
         }
         val district = accepterDistrict.trim().let {
             if (it.codePointCount(0, it.length) <= 60) it
@@ -787,12 +809,14 @@ class FirestoreRepository(context: Context) {
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
                 val status = snapshot.getString("status")
+                // BZ2.1/M2: TAKEN only when this read proved a
+                // status other than OPEN; a missing doc is
+                // UNAVAILABLE, not a lost race.
+                val readResult = AcceptErrorMapping.resultForRead(
+                    snapshot.exists(), status
+                )
                 when {
-                    !snapshot.exists() -> AcceptRequestResult.TAKEN
-                    status == RequestStatus.EXPIRED.name ->
-                        AcceptRequestResult.EXPIRED
-                    status != RequestStatus.OPEN.name ->
-                        AcceptRequestResult.TAKEN
+                    readResult != null -> readResult
                     // BZ / QA #10: an expired request is never
                     // acceptable, even if it is still OPEN in the
                     // list the user saw. Pre-BZ docs have no
@@ -1132,23 +1156,53 @@ internal suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { 
 }
 
 /**
- * BZ2: accept-transaction failure mapping. With read narrowing
- * (OPEN or participant only), a request someone else accepted
- * — or the creator cancelled — is no longer readable by this
- * caller, so the transaction fails PERMISSION_DENIED instead
- * of returning a non-OPEN status: that is a lost race, TAKEN.
- * A creator who blocked this caller produces the same code
- * and stays indistinguishable, which is deliberate (a block
- * is never revealed). Every other failure (offline, aborted,
- * unknown) is FAILED: nothing is known about the request.
+ * BZ2.1/M2: accept outcome mapping. TAKEN is only ever the
+ * result of a transaction that read a status other than OPEN
+ * ([resultForRead]). With read narrowing (OPEN or participant
+ * only), a request someone else accepted — or the creator
+ * cancelled — is no longer readable by this caller, so the
+ * transaction fails PERMISSION_DENIED instead of returning a
+ * non-OPEN status; a creator who blocked this caller and
+ * stale rules produce the same code. None of those is a
+ * proven lost race, so PERMISSION_DENIED is UNAVAILABLE
+ * ("الطلب ده مبقاش متاح") and a block stays indistinguishable,
+ * which is deliberate (a block is never revealed). Every
+ * other failure (offline, aborted, unknown) is FAILED:
+ * nothing is known about the request.
  */
 internal object AcceptErrorMapping {
     fun resultFor(error: Throwable): FirestoreRepository.AcceptRequestResult =
         if (error is FirebaseFirestoreException &&
             error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
         ) {
-            FirestoreRepository.AcceptRequestResult.TAKEN
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
         } else {
             FirestoreRepository.AcceptRequestResult.FAILED
         }
+
+    /**
+     * Outcome for the status the accept transaction actually
+     * read, or null when the request is still OPEN and the
+     * accept may proceed. A missing doc, a missing status or
+     * an unknown status is UNAVAILABLE (no known status was
+     * read, so no lost race is proven); EXPIRED stays
+     * EXPIRED; only a known accepted/cancelled/completed
+     * status is TAKEN.
+     */
+    fun resultForRead(
+        exists: Boolean,
+        status: String?
+    ): FirestoreRepository.AcceptRequestResult? = when {
+        !exists ->
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
+        status == RequestStatus.EXPIRED.name ->
+            FirestoreRepository.AcceptRequestResult.EXPIRED
+        status == RequestStatus.ACCEPTED.name ||
+            status == RequestStatus.CANCELLED.name ||
+            status == RequestStatus.COMPLETED.name ->
+            FirestoreRepository.AcceptRequestResult.TAKEN
+        status == RequestStatus.OPEN.name -> null
+        else ->
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
+    }
 }

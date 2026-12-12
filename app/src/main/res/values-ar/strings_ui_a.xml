@@ -160,7 +160,7 @@
     <string name="buddy_location_off_message">«امشِ الآن» محتاج موقعك الحالي عشان يبعت الطلب. شغّل الموقع وبعدين حاول تاني.</string>
     <string name="buddy_location_no_fix_message">لسه مش قادرين نحدد موقعك الحالي. حاول تاني — ده ممكن يحصل وانت جوه البيت؛ القرب من شباك أو الخروج برّه ممكن يساعد.</string>
     <string name="buddy_location_permission_message">ماشي محتاج إذن الموقع عشان يبعت طلب «امشِ الآن». اسمح بالوصول للموقع وبعدين حاول تاني.</string>
-    <string name="buddy_location_open_settings">فتح إعدادات الموقع</string>
+    <string name="buddy_location_open_settings">افتح إعدادات الموقع</string>
     <string name="buddy_location_allow">السماح بالموقع</string>
     <!-- A-L5: no-fix dialog action — Settings cannot produce a fix, so
          this re-runs the location gate (the send) instead. -->
@@ -172,7 +172,6 @@
     <string name="buddy_block">حظر</string>
     <string name="buddy_block_title">حظر %1$s؟</string>
     <string name="buddy_blocked">تم حظر %1$s.</string>
-    <string name="buddy_accepted_by">قبل الطلب %1$s</string>
     <string name="buddy_waiting">مستني حد يقبل…</string>
     <string name="buddy_meeting_points">أماكن لقاء مقترحة</string>
     <string name="buddy_meeting_suggestions">اقتراحات طرق (خارج منطقتك)</string>
@@ -348,12 +347,11 @@
     <string name="buddy_duplicate">عندك مشي محجوز في نفس التاريخ والوقت.</string>
     <string name="buddy_load_error">مش قادرين نحمّل المشاوير</string>
     <string name="buddy_refresh">تحديث</string>
-    <string name="buddy_no_meeting_points">لا توجد أماكن لقاء في هذه المنطقة بعد.</string>
+    <string name="buddy_no_meeting_points">لسه مفيش أماكن مقترحة للقا هنا</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
     <string name="buddy_open_search">عرض البحث</string>
     <string name="buddy_search_title">جارٍ البحث عن مشاة</string>
     <string name="buddy_search_searching">في انتظار حد يقبل طلبك…</string>
-    <string name="buddy_search_accepted">%1$s قبل طلب المشي!</string>
     <string name="buddy_search_open_chat">افتح المحادثة</string>
     <string name="buddy_search_no_one_yet">محدش قبل لسه.</string>
     <string name="buddy_search_cancelled">تم إلغاء هذا الطلب.</string>

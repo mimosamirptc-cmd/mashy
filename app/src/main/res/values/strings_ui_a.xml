@@ -158,7 +158,6 @@
     <string name="buddy_block">Block</string>
     <string name="buddy_block_title">Block %1$s?</string>
     <string name="buddy_blocked">%1$s blocked.</string>
-    <string name="buddy_accepted_by">Accepted by %1$s</string>
     <string name="buddy_waiting">Waiting for someone to accept…</string>
     <string name="buddy_meeting_points">Suggested meeting points</string>
     <string name="buddy_meeting_suggestions">Route suggestions (outside your area)</string>
@@ -315,12 +314,11 @@
     <string name="buddy_duplicate">You already have a walk at that date and time.</string>
     <string name="buddy_load_error">Could not load walks</string>
     <string name="buddy_refresh">Refresh</string>
-    <string name="buddy_no_meeting_points">No meeting points in this area yet.</string>
+    <string name="buddy_no_meeting_points">No suggested meeting places here yet</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
     <string name="buddy_open_search">View search</string>
     <string name="buddy_search_title">Searching for walkers</string>
     <string name="buddy_search_searching">Waiting for someone to accept your request…</string>
-    <string name="buddy_search_accepted">%1$s accepted your walk!</string>
     <string name="buddy_search_open_chat">Open chat</string>
     <string name="buddy_search_no_one_yet">No one has accepted yet.</string>
     <string name="buddy_search_cancelled">This request was cancelled.</string>

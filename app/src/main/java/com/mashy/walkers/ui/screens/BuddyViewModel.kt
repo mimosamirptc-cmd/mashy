@@ -58,7 +58,17 @@ class FirestoreBuddyRepository(
         firestore.expireRequest(requestId)
 }
 
-enum class BuddyAcceptOutcome { ACCEPTED, TAKEN, EXPIRED, FAILED }
+/**
+ * BZ2.1 accept outcomes for the UI. TAKEN only when the
+ * transaction read a status other than OPEN (M2);
+ * UNAVAILABLE = PERMISSION_DENIED / gone ("الطلب ده مبقاش
+ * متاح"); NEEDS_LOCATION = no valid own geohash6 cell
+ * ("محتاجين موقعك التقريبي عشان تقبل" + location settings).
+ */
+enum class BuddyAcceptOutcome {
+    ACCEPTED, TAKEN, UNAVAILABLE, EXPIRED,
+    NEEDS_LOCATION, FAILED
+}
 
 /** One incoming-request row, fully mapped for display. */
 data class BuddyRequestRow(
@@ -83,7 +93,10 @@ class BuddyViewModel(
     /**
      * Accept one incoming request. Expired requests are refused
      * (and flipped to EXPIRED for everyone) without an accept
-     * attempt; a lost race is TAKEN, never a silent success.
+     * attempt; a blank/invalid own cell is NEEDS_LOCATION
+     * without an accept attempt; a lost race is TAKEN only
+     * when the transaction read a non-OPEN status, never a
+     * silent success and never a rules/network failure (M2).
      */
     suspend fun accept(
         request: CloudWalkRequest,
@@ -105,10 +118,18 @@ class BuddyViewModel(
             }
             return BuddyAcceptOutcome.EXPIRED
         }
+        // BZ2.1: without a valid own cell there is no honest
+        // distance for the match doc — ask for the approximate
+        // location instead of a generic failure.
+        val cell = myGeohash6.trim().lowercase()
+        if (cell.length != 6 || !GeoHash.isValid(cell)) {
+            return BuddyAcceptOutcome.NEEDS_LOCATION
+        }
         return try {
-            // M2: TAKEN only when the transaction proved the
-            // request is no longer OPEN; a network/rules failure
-            // is FAILED and must never read as a lost race.
+            // M2/BZ2.1: TAKEN only when the transaction read a
+            // status other than OPEN; PERMISSION_DENIED is
+            // UNAVAILABLE and a network failure is FAILED —
+            // neither must ever read as a lost race.
             when (
                 repository.acceptRequest(
                     request.id, myUid, myName, myDistrict, myGeohash6
@@ -117,8 +138,12 @@ class BuddyViewModel(
                 AcceptRequestResult.ACCEPTED ->
                     BuddyAcceptOutcome.ACCEPTED
                 AcceptRequestResult.TAKEN -> BuddyAcceptOutcome.TAKEN
+                AcceptRequestResult.UNAVAILABLE ->
+                    BuddyAcceptOutcome.UNAVAILABLE
                 AcceptRequestResult.EXPIRED ->
                     BuddyAcceptOutcome.EXPIRED
+                AcceptRequestResult.NEEDS_LOCATION ->
+                    BuddyAcceptOutcome.NEEDS_LOCATION
                 AcceptRequestResult.FAILED -> BuddyAcceptOutcome.FAILED
             }
         } catch (e: CancellationException) {
@@ -163,18 +188,23 @@ class BuddyViewModel(
         }
 
         /**
-         * BZ2 accepted-card match line parts: the OTHER
-         * party's district + the rounded distance, from the
-         * private match doc. Creator viewing: accepter's
-         * district from the doc. Accepter viewing: creator's
-         * district from the request itself. Missing doc (old
-         * request) returns null — name only, never invented,
-         * even though the creator district is known. A blank
-         * district keeps the distance part only.
+         * BZ2/BZ2.1 accepted-card match line parts: the OTHER
+         * party's name + district + the rounded distance from
+         * the viewer ("سارة · المعادي · حوالي ١٫٥ كم منك"),
+         * from the private match doc. Creator viewing:
+         * accepter's name + district from the doc. Accepter
+         * viewing: creator's name + district from the request
+         * itself. Missing doc (old request) returns null —
+         * name only, never invented, even though the creator
+         * district is known. A blank district keeps the name +
+         * distance parts only; a blank name stays null so the
+         * caller can substitute its localised fallback.
          */
         data class AcceptedMatchLine(
             val district: String?,
-            val approxDistanceKm: Double
+            val approxDistanceKm: Double,
+            val name: String? = null,
+            val viewerIsCreator: Boolean = false
         )
 
         fun acceptedMatchLine(
@@ -193,15 +223,42 @@ class BuddyViewModel(
             if (km.isNaN() || km < 0.0 || km > 10.0 ||
                 km * 2 != kotlin.math.floor(km * 2)
             ) return null
-            val district = if (request.creatorUid == myUid) {
+            val viewerIsCreator = request.creatorUid == myUid
+            val district = if (viewerIsCreator) {
                 match.acceptorDistrict
             } else {
                 request.district.ifBlank { request.area }
             }.takeIf { it.isNotBlank() }
+            val name = if (viewerIsCreator) {
+                request.accepterName
+            } else {
+                request.creatorName
+            }.takeIf { it.isNotBlank() }
             return AcceptedMatchLine(
                 district = district,
-                approxDistanceKm = match.approxDistanceKm
+                approxDistanceKm = match.approxDistanceKm,
+                name = name,
+                viewerIsCreator = viewerIsCreator
             )
+        }
+
+        /**
+         * BZ2.1: district for the accepted card's meta/date
+         * line, "" = omit it. The requester's district is
+         * never repeated when the viewer IS the requester
+         * (it is their own district, and the accepter line
+         * already carries the other party's); for the
+         * accepter it is omitted when the match line already
+         * shows it, and kept only when no match line does.
+         */
+        fun acceptedMetaDistrict(
+            request: CloudWalkRequest,
+            myUid: String,
+            matchLine: AcceptedMatchLine?
+        ): String = when {
+            request.creatorUid == myUid -> ""
+            matchLine?.district != null -> ""
+            else -> request.district.ifBlank { request.area }
         }
 
         /**
@@ -232,6 +289,29 @@ class BuddyViewModel(
 
         fun minutesAgo(createdAtMs: Long, nowMs: Long): Long =
             ((nowMs - createdAtMs).coerceAtLeast(0L)) / 60_000L
+
+        /** BZ2.1 relative-time unit: minutes under an hour. */
+        enum class RelativeAgoUnit { MINUTES, HOURS }
+
+        data class RelativeAgo(
+            val value: Long,
+            val unit: RelativeAgoUnit
+        )
+
+        /**
+         * BZ2.1: "من ٥ دقايق" under 60 minutes, then whole
+         * hours — "من ساعة" (60–119), "من ساعتين" (120–179),
+         * "من ٣ ساعات" (180+) — never "من ٦٠ دقيقة".
+         */
+        fun relativeAgo(minutesAgo: Long): RelativeAgo =
+            if (minutesAgo < 60L) {
+                RelativeAgo(
+                    minutesAgo.coerceAtLeast(0L),
+                    RelativeAgoUnit.MINUTES
+                )
+            } else {
+                RelativeAgo(minutesAgo / 60L, RelativeAgoUnit.HOURS)
+            }
 
         fun chatRows(
             requests: List<CloudWalkRequest>,

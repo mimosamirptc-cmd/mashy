@@ -28,7 +28,16 @@
         <item quantity="many">%1$s minutes ago</item>
         <item quantity="other">%1$s minutes ago</item>
     </plurals>
+    <plurals name="buddy_hours_ago">
+        <item quantity="zero">%1$s hours ago</item>
+        <item quantity="one">1 hour ago</item>
+        <item quantity="two">2 hours ago</item>
+        <item quantity="few">%1$s hours ago</item>
+        <item quantity="many">%1$s hours ago</item>
+        <item quantity="other">%1$s hours ago</item>
+    </plurals>
     <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
+    <string name="chat_walk_details_no_district_fmt">%1$s · %2$s</string>
     <string name="chat_start_together">Start walking together</string>
     <string name="chat_end_cancel">End / cancel</string>
     <string name="chat_cancel_walk">Cancel walk</string>

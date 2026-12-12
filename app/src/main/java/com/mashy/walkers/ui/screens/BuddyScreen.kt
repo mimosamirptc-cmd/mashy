@@ -155,7 +155,10 @@ internal const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_start
 //     always checked here, BP)
 //   firestoreRepository.acceptRequest(requestId, accepterUid,
 //     accepterName, accepterDistrict, accepterGeohash6):
-//     AcceptRequestResult (ACCEPTED/TAKEN/EXPIRED/FAILED — M2;
+//     AcceptRequestResult (ACCEPTED/TAKEN/UNAVAILABLE/EXPIRED/
+//     NEEDS_LOCATION/FAILED — M2/BZ2.1: TAKEN only when the
+//     transaction read a non-OPEN status, PERMISSION_DENIED is
+//     UNAVAILABLE, a blank/invalid own cell is NEEDS_LOCATION;
 //     BZ2 writes private/match in the same transaction, the
 //     accepter cell itself is never stored)
 //   firestoreRepository.cancelRequest(requestId, uid): Boolean
@@ -976,7 +979,15 @@ private fun BuddySignedIn(
     var acceptAlive by remember { mutableStateOf(false) }
     var acceptError by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(acceptError, bannerNonce) {
-        if (acceptError.isNotBlank()) { delay(8000); acceptError = "" }
+        // BZ2.1 re-test: needs_location carries the location
+        // settings action — it stays until the next accept
+        // attempt clears it, never auto-cleared under the
+        // user's finger (or before a screen reader reaches it).
+        if (acceptError.isNotBlank() &&
+            acceptError != "needs_location"
+        ) {
+            delay(8000); acceptError = ""
+        }
     }
     LaunchedEffect(acceptingId) {
         val id = acceptingId ?: return@LaunchedEffect
@@ -1022,8 +1033,15 @@ private fun BuddySignedIn(
                     BuddyAcceptOutcome.TAKEN -> {
                         acceptError = "taken"; touchBanners()
                     }
+                    BuddyAcceptOutcome.UNAVAILABLE -> {
+                        acceptError = "unavailable"; touchBanners()
+                    }
                     BuddyAcceptOutcome.EXPIRED -> {
                         acceptError = "expired"; touchBanners()
+                    }
+                    BuddyAcceptOutcome.NEEDS_LOCATION -> {
+                        acceptError = "needs_location"
+                        touchBanners()
                     }
                     BuddyAcceptOutcome.FAILED -> {
                         acceptError = "failed"; touchBanners()
@@ -1094,7 +1112,6 @@ private fun BuddySignedIn(
                 incomingLoaded = blockedLoaded && incomingNow != null,
                 incomingError = incomingNowError,
                 acceptingId = acceptingId,
-                acceptError = acceptError,
                 onAcceptIncoming = { acceptIncoming(it) },
                 onRetryCloud = { retryCloud() },
                 viewerLocationUnavailable = viewerLocationUnavailable,
@@ -1150,7 +1167,6 @@ private fun BuddySignedIn(
                 incomingLoaded = blockedLoaded && incomingPlanned != null,
                 incomingError = incomingPlannedError,
                 acceptingId = acceptingId,
-                acceptError = acceptError,
                 onAcceptIncoming = { acceptIncoming(it) },
                 onRetryCloud = { retryCloud() },
                 viewerLocationUnavailable = viewerLocationUnavailable,
@@ -1163,6 +1179,23 @@ private fun BuddySignedIn(
                 },
                 onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) }
             )
+        }
+        // BZ2.1 re-test: the accept banner lives OUTSIDE both
+        // tabs' LazyColumns, under the tab area — inside the
+        // list it sat below every incoming card, off-screen
+        // exactly when its settings action was needed, and a
+        // taken/expired card disappearing must not take the
+        // message with it. Shared by Quick + Scheduled (and
+        // visible if the user switches tabs meanwhile).
+        if (acceptError.isNotBlank()) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding,
+                    vertical = 4.dp
+                )
+            ) {
+                AcceptErrorBanner(acceptError)
+            }
         }
         // M-AJOR-1: the error is no longer a bare line with only the
         // header Refresh icon as a retry (indirect, undiscoverable from
@@ -1218,6 +1251,87 @@ private fun BuddySignedIn(
 
 
 /**
+ * BZ2.1 relative time: minutes under an hour ("من ٥ دقايق"),
+ * whole hours from 60 minutes ("من ساعة"، "من ساعتين"،
+ * "من ٣ ساعات") — never "من ٦٠ دقيقة". The unit decision is
+ * BuddyViewModel.relativeAgo (unit-tested at 59/60/119/120/
+ * 180); this only picks the plurals resource.
+ */
+@Composable
+internal fun relativeAgoLabel(
+    minutesAgo: Long,
+    arabic: Boolean
+): String {
+    val ago = BuddyViewModel.relativeAgo(minutesAgo)
+    val value = ago.value.toInt().coerceAtMost(10_000)
+    return pluralStringResource(
+        when (ago.unit) {
+            BuddyViewModel.Companion.RelativeAgoUnit.HOURS ->
+                R.plurals.buddy_hours_ago
+            BuddyViewModel.Companion.RelativeAgoUnit.MINUTES ->
+                R.plurals.buddy_minutes_ago
+        },
+        value,
+        formatNum(value, arabic)
+    )
+}
+
+/**
+ * BZ2.1 accept-error banner (shared, under the tab area so
+ * it is always visible — Quick + Scheduled): each
+ * outcome says its own fact — TAKEN "حد تاني سبقك",
+ * UNAVAILABLE "الطلب ده مبقاش متاح", NEEDS_LOCATION
+ * "محتاجين موقعك التقريبي عشان تقبل" with an
+ * "افتح إعدادات الموقع" action (never a generic failure).
+ * Message sentences wrap (ErrorText); the button label is
+ * FitText (D12).
+ */
+@Composable
+internal fun AcceptErrorBanner(acceptError: String) {
+    if (acceptError.isBlank()) return
+    val context = LocalContext.current
+    Column {
+        ErrorText(
+            when (acceptError) {
+                "taken" -> stringResource(
+                    R.string.buddy_accepted_by_other
+                )
+                "unavailable" -> stringResource(
+                    R.string.buddy_accept_unavailable
+                )
+                "expired" -> stringResource(
+                    R.string.buddy_accept_expired
+                )
+                "needs_location" -> stringResource(
+                    R.string.buddy_accept_needs_location
+                )
+                else -> stringResource(
+                    R.string.buddy_accept_error
+                )
+            }
+        )
+        if (acceptError == "needs_location") {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                        )
+                    )
+                }
+            ) {
+                FitText(
+                    text = stringResource(
+                        R.string.buddy_location_open_settings
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
  * R3b.1 NOW meta: "دلوقتي · من ٥ دقايق" (+ district when
  * known) — a Walk Now request never shows a date/time.
  */
@@ -1235,13 +1349,7 @@ internal fun nowMetaLine(
         // Legacy/sample docs with no createdAt: omit minutes
         // instead of rendering millions of minutes ago.
         if (createdAtMs > 0L) {
-            pluralStringResource(
-                R.plurals.buddy_minutes_ago,
-                minutes.toInt().coerceAtMost(10_000),
-                formatNum(
-                    minutes.toInt().coerceAtMost(10_000), arabic
-                )
-            )
+            relativeAgoLabel(minutes, arabic)
         } else {
             ""
         },
@@ -1302,11 +1410,13 @@ internal fun IncomingRequestCard(
                 formatNum(kotlin.math.round(distanceKm).toInt(), arabic)
             )
         }
-        val minutesLabel = pluralStringResource(
-            R.plurals.buddy_minutes_ago,
-            row.minutesAgo.toInt().coerceAtMost(10_000),
-            formatNum(row.minutesAgo.toInt().coerceAtMost(10_000), arabic)
-        )
+        // Malformed/legacy createdAt: omit the ago label
+        // instead of "من ١٠٠٠٠ ساعة" (nowMetaLine's rule).
+        val minutesLabel = if (req.createdAt > 0L) {
+            relativeAgoLabel(row.minutesAgo, arabic)
+        } else {
+            ""
+        }
         val metaParts = if (planned) {
             listOf(
                 placeLabel,
@@ -1382,20 +1492,18 @@ internal fun OpenPlannedRequestCard(
                     R.plurals.buddy_duration_min, request.durationMin,
                     formatNum(request.durationMin, arabic)
                 ),
-                pluralStringResource(
-                    R.plurals.buddy_minutes_ago,
-                    BuddyViewModel.minutesAgo(
-                        request.createdAt,
-                        System.currentTimeMillis()
-                    ).toInt().coerceAtMost(10_000),
-                    formatNum(
+                if (request.createdAt > 0L) {
+                    relativeAgoLabel(
                         BuddyViewModel.minutesAgo(
                             request.createdAt,
                             System.currentTimeMillis()
-                        ).toInt().coerceAtMost(10_000), arabic
-                        )
-                )
-            ).joinToString(" · "),
+                        ),
+                        arabic
+                    )
+                } else {
+                    ""
+                }
+            ).filter { it.isNotBlank() }.joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             minScale = 0.55f
@@ -1610,7 +1718,6 @@ private fun QuickTab(
     incomingLoaded: Boolean,
     incomingError: Boolean,
     acceptingId: String?,
-    acceptError: String,
     onAcceptIncoming: (CloudWalkRequest) -> Unit,
     onRetryCloud: () -> Unit,
     viewerLocationUnavailable: Boolean,
@@ -2341,6 +2448,28 @@ private fun QuickTab(
                             text = stringResource(R.string.retry)
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // BZ2.1 re-test: incoming rows are gated on
+                    // a valid own cell, so this card — not the
+                    // accept tap — is where most users meet the
+                    // missing-location state; it must offer the
+                    // location settings too, not Retry alone
+                    // (Retry cannot turn device location on).
+                    OutlinedButton(onClick = {
+                        context.startActivity(
+                            Intent(
+                                Settings
+                                    .ACTION_LOCATION_SOURCE_SETTINGS
+                            )
+                        )
+                    }) {
+                        FitText(
+                            text = stringResource(
+                                R.string
+                                    .buddy_location_open_settings
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -2417,27 +2546,6 @@ private fun QuickTab(
                 }
             }
         }
-        // Outside the incoming gate: when the single incoming
-        // request is taken/expired its card disappears, and the
-        // error must still show instead of vanishing with it.
-        if (acceptError.isNotBlank()) {
-            item {
-                ErrorText(
-                    when (acceptError) {
-                        "taken" -> stringResource(
-                            R.string.buddy_accepted_by_other
-                        )
-                        "expired" -> stringResource(
-                            R.string.buddy_accept_expired
-                        )
-                        else -> stringResource(
-                            R.string.buddy_accept_error
-                        )
-                    }
-                )
-            }
-        }
-
         // My Walk Now requests (accepted / waiting / done
         // below). M4: loading and error are said plainly —
         // a null or errored my-requests stream must not read
@@ -2495,20 +2603,18 @@ private fun QuickTab(
                     )
                     // R3b.1: NOW shows no date/time.
                     FitText(
-                        text = stringResource(R.string.buddy_walk_now) +
-                            " · " + pluralStringResource(
-                                R.plurals.buddy_minutes_ago,
+                        text = if (req.createdAt > 0L) {
+                        stringResource(R.string.buddy_walk_now) +
+                            " · " + relativeAgoLabel(
                                 BuddyViewModel.minutesAgo(
                                     req.createdAt,
                                     System.currentTimeMillis()
-                                ).toInt().coerceAtMost(10_000),
-                                formatNum(
-                                    BuddyViewModel.minutesAgo(
-                                        req.createdAt,
-                                        System.currentTimeMillis()
-                                    ).toInt().coerceAtMost(10_000), arabic
-                        )
-                            ),
+                                ),
+                                arabic
+                            )
+                    } else {
+                        stringResource(R.string.buddy_walk_now)
+                    },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme
                             .onSurfaceVariant,
@@ -2961,19 +3067,55 @@ internal fun CloudAcceptedRequestCard(
         )
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
+            // BZ2.1: "اتقبل طلبك" + the name line under it —
+            // no gendered verb ("قبل الطلب سارة" assumed the
+            // accepter's gender). When the viewer is the one
+            // who accepted, the title says so instead.
             FitText(
-                text = stringResource(R.string.buddy_accepted_by, name),
+                text = stringResource(
+                    if (request.creatorUid == myUid) {
+                        R.string.buddy_accepted_title
+                    } else {
+                        R.string.buddy_accepted_title_by_me
+                    }
+                ),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+            // BZ2.1 accepter line: "سارة · المعادي · حوالي
+            // ١٫٥ كم منك" from private/match; missing doc =
+            // the name only, never invented district/distance.
+            if (matchLine != null) {
+                AcceptedMatchLineText(
+                    line = matchLine.copy(
+                        name = matchLine.name ?: name
+                    ),
+                    arabic = arabic
+                )
+            } else {
+                FitText(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme
+                        .onSurfaceVariant,
+                    minScale = 0.55f
+                )
+            }
+            // BZ2.1: the requester's district is not repeated
+            // in the meta line when the viewer is the
+            // requester (acceptedMetaDistrict).
+            val metaDistrict = BuddyViewModel.acceptedMetaDistrict(
+                request, myUid, matchLine
             )
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
-                        request.date, request.time, request.area, arabic
+                        request.date, request.time,
+                        metaDistrict, arabic
                     )
                 } else {
                     nowMetaLine(
                         request.createdAt,
-                        request.district.ifBlank { request.area },
+                        metaDistrict,
                         arabic
                     )
                 },
@@ -2981,8 +3123,6 @@ internal fun CloudAcceptedRequestCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minScale = 0.55f
             )
-            // BZ2: "المعادي · حوالي ١٫٥ كم" from private/match.
-            AcceptedMatchLineText(line = matchLine, arabic = arabic)
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
                 // commitment — shown on the card, never hidden.
@@ -3247,7 +3387,6 @@ private fun ScheduledTab(
     incomingLoaded: Boolean = false,
     incomingError: Boolean = false,
     acceptingId: String? = null,
-    acceptError: String = "",
     onAcceptIncoming: (CloudWalkRequest) -> Unit = {},
     onRetryCloud: () -> Unit = {},
     viewerLocationUnavailable: Boolean = false,
@@ -3790,6 +3929,25 @@ private fun ScheduledTab(
                                 text = stringResource(R.string.retry)
                             )
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // BZ2.1 re-test: same settings action
+                        // as Quick (see there) — Retry alone
+                        // cannot turn device location on.
+                        OutlinedButton(onClick = {
+                            context.startActivity(
+                                Intent(
+                                    Settings
+                                        .ACTION_LOCATION_SOURCE_SETTINGS
+                                )
+                            )
+                        }) {
+                            FitText(
+                                text = stringResource(
+                                    R.string
+                                        .buddy_location_open_settings
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -3833,26 +3991,6 @@ private fun ScheduledTab(
                 }
             }
         }
-        // M3: outside the people-requests gate — a lost race
-        // removes the card, the message must remain.
-        if (acceptError.isNotBlank()) {
-            item {
-                ErrorText(
-                    when (acceptError) {
-                        "taken" -> stringResource(
-                            R.string.buddy_accepted_by_other
-                        )
-                        "expired" -> stringResource(
-                            R.string.buddy_accept_expired
-                        )
-                        else -> stringResource(
-                            R.string.buddy_accept_error
-                        )
-                    }
-                )
-            }
-        }
-
         // Past-requests archive (cancelled + expired, collapsed) — same
         // section as the Quick tab. Capped at the latest 50 with a note
         // when there are more.

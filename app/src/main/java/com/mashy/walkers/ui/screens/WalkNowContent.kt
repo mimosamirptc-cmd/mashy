@@ -69,6 +69,9 @@ data class WalkNowState(
     val cancelling: Boolean = false,
     val offline: Boolean = false,
     val cancelError: Boolean = false,
+    // BZ2.1 re-test: false when the viewer is the accepter
+    // (title "إنت قبلت الطلب ده", never "اتقبل طلبك").
+    val viewerIsCreator: Boolean = true,
     val isSample: Boolean = false
 )
 
@@ -332,17 +335,23 @@ private fun WalkNowCardBody(
                 )
             }
             WalkNowPhase.ACCEPTED -> {
+                // BZ2.1: "اتقبل طلبك" + the accepter line —
+                // no gendered verb.
                 FitText(
                     text = stringResource(
-                        R.string.buddy_search_accepted,
-                        state.accepterName
+                        if (state.viewerIsCreator) {
+                            R.string.buddy_accepted_title
+                        } else {
+                            R.string.buddy_accepted_title_by_me
+                        }
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.onSurface,
                     minScale = 0.6f
                 )
-                // BZ2: "المعادي · حوالي ١٫٥ كم" from the
-                // private match doc; missing doc = name only.
+                // BZ2.1: "سارة · المعادي · حوالي ١٫٥ كم منك"
+                // from the private match doc; missing doc =
+                // name only.
                 val approx = state.approxDistanceKm
                 if (approx != null) {
                     AcceptedMatchLineText(
@@ -350,9 +359,20 @@ private fun WalkNowCardBody(
                             .AcceptedMatchLine(
                                 district = state.district
                                     .takeIf { it.isNotBlank() },
-                                approxDistanceKm = approx
+                                approxDistanceKm = approx,
+                                name = state.accepterName
+                                    .takeIf { it.isNotBlank() },
+                                viewerIsCreator =
+                                    state.viewerIsCreator
                             ),
                         arabic = arabic
+                    )
+                } else if (state.accepterName.isNotBlank()) {
+                    FitText(
+                        text = state.accepterName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        minScale = 0.55f
                     )
                 }
                 PrimaryButton(
