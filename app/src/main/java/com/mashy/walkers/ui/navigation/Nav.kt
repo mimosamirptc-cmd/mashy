@@ -394,8 +394,7 @@ internal fun MashyBottomBar(
                             onLongClickLabel = walkNowLabel,
                             onLongClick = onWalkNow,
                             onClick = onWalk
-                        )
-
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {

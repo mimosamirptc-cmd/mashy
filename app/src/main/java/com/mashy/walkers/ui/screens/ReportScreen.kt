@@ -637,6 +637,7 @@ fun ReportContent(
         Spacer(Modifier.height(MashySpacing.l))
     }
 }
+}
 
 /** Screenshot sample state, clearly labelled مثال/Example. */
 internal fun reportSampleState(arabic: Boolean): ReportState {
