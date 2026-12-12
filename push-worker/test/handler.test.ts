@@ -47,7 +47,7 @@ async function makeHarness(
   const jwk = (await crypto.subtle.exportKey("jwk", idKeys.publicKey)) as JsonWebKey;
   const saKeys = await makeKeyPair();
   const pkcs8 = new Uint8Array(
-    await crypto.subtle.exportKey("pkcs8", saKeys.privateKey),
+    (await crypto.subtle.exportKey("pkcs8", saKeys.privateKey)) as ArrayBuffer,
   );
   let binary = "";
   for (const byte of pkcs8) binary += String.fromCharCode(byte);

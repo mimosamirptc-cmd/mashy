@@ -263,7 +263,7 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     // block the create with "اكتب اسمك الأول" instead of letting
     // the fallback label above reach Firestore. Profile still
     // loading (null) is unknown, not blank.
-    val profileNameBlank = profile != null && !PushPolicy.canCreateWithName(profile.name)
+    val profileNameBlank = profile.let { p -> p != null && !PushPolicy.canCreateWithName(p.name) }
     // BP: nearby-push opt-in, re-read on resume (the switch lives
     // in Profile; returning here must flip the Buddy note copy).
     var pushOptedIn by remember { mutableStateOf(PushTopics.isOptedIn(context)) }

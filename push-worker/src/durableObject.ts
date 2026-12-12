@@ -10,6 +10,7 @@
 // plain vitest without a Workers runtime.
 import { DurableObject } from "cloudflare:workers";
 import { CONFIG } from "./config";
+import type { Env } from "./handler";
 import {
   attemptRulesFor,
   counterRulesFor,
@@ -19,7 +20,7 @@ import {
 } from "./rateLimit";
 
 export class RateLimiter extends DurableObject {
-  constructor(ctx: DurableObjectState, env: unknown) {
+  constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // One statement per exec: multi-statement exec is not part of
     // the documented SQLite storage API surface.
