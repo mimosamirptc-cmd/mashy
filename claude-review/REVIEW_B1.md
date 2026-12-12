@@ -50,3 +50,21 @@
 
 ## ملاحظات Low (مش مانعة)
 - الـ export لو اتلغى، بيفتح شاشة المسح بعد ما المستخدم يأكد إنه حفظ الـ backup. ده مقبول لأن فيه تأكيد صريح منه. **الأحسن:** زرار المسح ما يتفعّلش غير لما الـ export ينجح فعلًا.
+
+---
+
+## إعادة مراجعة B1.1 @ `8626546` (2026-12-12)
+
+**الحكم: ✅ B1 مقبولة.**
+
+| الفحص | النتيجة |
+|---|---|
+| `testDebugUnitTest` | **91 test: ‏90 نجحوا + BUG_15 skip** (L1) |
+| الـ migration test (Robolectric) جوه الـ unit tests | ✅ نجح |
+| `assembleDebug` | نجح |
+| `13.json` / `14.json` | **متطابقين byte by byte** مع الملفات المولّدة |
+
+- **B1-1 ✅:** `resolvePendingNotNow` بيعمل sign out ويمسح الـ pending. وBuddy وChat وWalk Now والـ live walk وFCM token كلهم بقوا محكومين بـ `canUseCloud(profile.firebaseUid, currentUid)`. وBuddy بيظهر loading لحد ما الـ profile يتحمّل، بدل ما يفتح أي حاجة من غير ما يتأكد.
+- **B1-2 ✅، B1-3 ✅.**
+
+**ممكن تبدأ B2** بالبرومبت اللي اتبعت قبل كده.
