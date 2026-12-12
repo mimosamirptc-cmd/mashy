@@ -1246,9 +1246,6 @@ fun LiveWalkScreen(
                 text = stringResource(R.string.live_finish_done),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -1708,9 +1705,6 @@ fun LiveWalkScreen(
                             ),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(
@@ -1904,9 +1898,6 @@ fun LiveWalkScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -2474,9 +2465,6 @@ private fun SosCard(
                 // No trusted contacts: inline add-contact form inside the SOS card.
                 Text(
                     stringResource(R.string.live_sos_no_contact),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
@@ -2692,9 +2680,6 @@ private fun SosCard(
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.tertiary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (sosFailedNames.isNotBlank()) {

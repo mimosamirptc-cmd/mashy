@@ -345,6 +345,9 @@ interface GroupDao {
     @Query("SELECT * FROM groups WHERE id = :id")
     suspend fun get(id: String): GroupEntity?
 
+    @Delete
+    suspend fun delete(group: GroupEntity)
+
     @Query("DELETE FROM groups")
     suspend fun clearAll()
 }

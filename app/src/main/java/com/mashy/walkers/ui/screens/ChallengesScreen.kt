@@ -334,9 +334,6 @@ fun ChallengesScreen(navController: NavController) {
                     else -> stringResource(R.string.ch_compare_same)
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             if (compareError) {
                 // Stale values from a previous successful load, with a
@@ -626,9 +623,6 @@ fun ChallengesScreen(navController: NavController) {
             Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(R.string.ch_create_success),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         }
         if (formStatus == "failed") {
@@ -718,9 +712,6 @@ fun ChallengesScreen(navController: NavController) {
         } else if (joined.isEmpty()) {
             Text(
                 stringResource(R.string.ch_no_joined),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         } else {
             // Grouped by kind with Completed / Expired labels (M8).

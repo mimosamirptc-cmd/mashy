@@ -492,9 +492,6 @@ fun SleepScreen(navController: NavController) {
                         Text(
                             text = stringResource(R.string.slp_no_sleep),
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(4.dp))
@@ -502,9 +499,6 @@ fun SleepScreen(navController: NavController) {
                             text = stringResource(R.string.slp_no_sleep_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
@@ -666,9 +660,6 @@ fun SleepScreen(navController: NavController) {
                                 text = stringResource(R.string.slp_hc_unavailable),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -698,9 +689,6 @@ fun SleepScreen(navController: NavController) {
                         text = stringResource(R.string.slp_no_sleep),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
@@ -893,9 +881,6 @@ fun SleepScreen(navController: NavController) {
                     Text(
                         text = stringResource(R.string.slp_no_history),
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {

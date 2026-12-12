@@ -139,6 +139,8 @@
          in phase 1 (the request carries only the profile city). -->
     <string name="buddy_explainer_quick">Walking Buddy: send a request now to walk with someone.</string>
     <string name="buddy_explainer_scheduled">Schedule a walk: pick a day and time others can join.</string>
+    <!-- B2: honest Buddy copy until push (batch BP) ships. -->
+    <string name="buddy_open_app_note">Requests and messages appear while the app is open — keep Mashy open to see them as they arrive.</string>
     <!-- D7: Walk Now location gate dialog + acquiring state. -->
     <string name="buddy_location_title">Location is needed</string>
     <string name="buddy_location_off_message">Walk Now needs your current location to send the request. Turn on location, then try again.</string>

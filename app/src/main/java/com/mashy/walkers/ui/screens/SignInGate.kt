@@ -67,9 +67,6 @@ fun SignInGate(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(16.dp))
         // Defect 8: a full-width 56dp primary action, like the other

@@ -71,16 +71,6 @@ class MashyRepository(
     // its own mutex (lock order service→repository).
     private val pauseMutex = Mutex()
 
-    // Per-group seed rosters (v6): comma-separated walker ids from
-    // Seed.WALKERS. Each group gets a DISTINCT subset — never the same
-    // walkers for every group (g1: sara/tarek/omar/huda,
-    // g2: omar/yasmin/karim/nourhan, g3: sara/huda/karim).
-    private val GROUP_ROSTERS = mapOf(
-        "g1" to "sara,tarek,omar,huda",
-        "g2" to "omar,yasmin,karim,nourhan",
-        "g3" to "sara,huda,karim"
-    )
-
     // ------------------------------------------------------------------ setup
     suspend fun ensureSeeded() {
         if (profileDao.get() == null) {
@@ -94,65 +84,21 @@ class MashyRepository(
         // already seeded on existing installs are deliberately LEFT
         // untouched (deleting them would break History rows and old
         // chats that reference those walker ids); they are simply
-        // never presented as discoverable buddies again. The posts /
-        // groups / routes seeding below is unchanged.
-        if (postDao.page(1, 0).isEmpty()) {
-            val now = System.currentTimeMillis()
-            for ((_, author, text) in Seed.POSTS) {
-                postDao.insert(PostEntity(author = author, text = text, time = now))
-            }
+        // never presented as discoverable buddies again.
+        // B2 (QA #3): the fictional Community posts and groups are
+        // NO LONGER seeded on fresh installs — Community shows an
+        // honest empty state until real content exists. Existing
+        // installs already hold the seeded rows, so delete them
+        // here, once: SeedCleanup matches only the exact seed shape
+        // (seeded author + text, never the user's own post; groups
+        // g1-g3 with the seeded name/area/roster), so anything the
+        // user wrote is kept. Idempotent — after the first run no
+        // row matches and nothing is deleted again.
+        for (post in SeedCleanup.postsToDelete(postDao.observeAll().first())) {
+            postDao.delete(post)
         }
-        if (groupDao.observeAll().first().isEmpty()) {
-            for ((id, name, area) in Seed.GROUPS) {
-                // memberCount is the roster size at rest, + 1 for the
-                // group the user joined (round 10 wrote rosterSize
-                // even when joined, while groupMembers() lists the
-                // roster plus "me" — the list showed 5, the count 4).
-                // Join/leave still adjusts it by ±1 (Features).
-                val rosterSize = GROUP_ROSTERS[id]?.split(",")?.size ?: 0
-                groupDao.upsert(
-                    GroupEntity(
-                        id = id, name = name, area = area,
-                        memberCount = rosterSize + if (id == "g1") 1 else 0,
-                        joined = id == "g1", memberIds = GROUP_ROSTERS[id].orEmpty()
-                    )
-                )
-            }
-        }
-        // v6 backfill: groups seeded before memberIds existed have a
-        // blank roster — fill the seed groups' rosters once. Only
-        // groups whose roster is still blank are touched, and only the
-        // three seed ids have a roster, so a roster set by any other
-        // path is never overwritten.
-        for ((id, roster) in GROUP_ROSTERS) {
-            val existing = groupDao.get(id)
-            if (existing != null) {
-                val rosterSize = roster.split(",").size
-                if (existing.memberIds.isBlank()) {
-                    groupDao.upsert(
-                        existing.copy(
-                            memberIds = roster,
-                            memberCount = rosterSize + if (existing.joined) 1 else 0
-                        )
-                    )
-                } else if (existing.memberCount != rosterSize + if (existing.joined) 1 else 0) {
-                    // Repair the stale v6 seed (24, or 25 after a join
-                    // on top of 24) AND the v6 off-by-one: a joined
-                    // group was seeded with rosterSize while
-                    // groupMembers() lists rosterSize + 1 (the user,
-                    // "me"), and the old guard treated rosterSize as a
-                    // legitimate value for a joined group, so the
-                    // backfill never repaired it. The only legitimate
-                    // at-rest value is rosterSize (+ 1 when joined, via
-                    // joinGroup's ±1), so any other count is repaired
-                    // to it; a join is never undone here.
-                    groupDao.upsert(
-                        existing.copy(
-                            memberCount = rosterSize + if (existing.joined) 1 else 0
-                        )
-                    )
-                }
-            }
+        for (group in SeedCleanup.groupsToDelete(groupDao.observeAll().first())) {
+            groupDao.delete(group)
         }
         if (routeDao.observeAll().first().isEmpty()) {
             for ((name, area, km) in Seed.ROUTES) {
@@ -1808,7 +1754,14 @@ class MashyRepository(
         // Round 25: post steps is a display counter — clamp a negative
         // value to 0 instead of dropping the row (steps is nullable, so
         // a null stays null).
-        for (p in parsed.posts) postDao.insert(PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps?.coerceAtLeast(0), distanceKm = p.distanceKm?.coerceAtLeast(0.0), kcal = p.kcal?.coerceAtLeast(0.0), time = p.time, isMine = p.isMine,
+        // B2 (QA #3): a pre-B2 backup still carries the seeded fake
+        // posts — skip them on import (like seed walkers below) so
+        // a restore never resurrects fictional content in-session.
+        // insertedPostIds stays index-aligned with parsed.posts
+        // (null = skipped) for the comment id remap below.
+        val insertedPostIds = mutableListOf<Long?>()
+        for (p in parsed.posts) {
+            val entity = PostEntity(author = p.author, authorId = p.authorId, text = p.text, steps = p.steps?.coerceAtLeast(0), distanceKm = p.distanceKm?.coerceAtLeast(0.0), kcal = p.kcal?.coerceAtLeast(0.0), time = p.time, isMine = p.isMine,
             // Area C (v11): restore the walk link + kudos. The walk id
             // is the OLD walk id, so it is remapped through the same
             // oldWalkIdToNewId map the walks loop above built — a
@@ -1818,7 +1771,9 @@ class MashyRepository(
             // and likedByMe is dropped with it (count <= 0), so a
             // hand-edited backup cannot restore liked=true with
             // no kudos behind it.
-            walkId = p.walkId?.let { oldWalkIdToNewId[it] }, kudosCount = p.kudosCount.coerceAtLeast(0), likedByMe = p.likedByMe && p.kudosCount > 0))
+            walkId = p.walkId?.let { oldWalkIdToNewId[it] }, kudosCount = p.kudosCount.coerceAtLeast(0), likedByMe = p.likedByMe && p.kudosCount > 0)
+            insertedPostIds += if (SeedCleanup.isSeededPost(entity)) null else postDao.insert(entity)
+        }
         // Comments reference the ORIGINAL post ids. The old code treated
         // a 1-based, non-contiguous post id as a 0-based index into the
         // restored list, attaching comments to the wrong post (off by one,
@@ -1839,11 +1794,10 @@ class MashyRepository(
         // A positional key must also never shadow a real-id lookup, so the
         // two branches are exclusive. Orphan comments (postId not in the
         // map) are dropped by the `?: continue` below.
-        val restoredPosts = allPosts().sortedBy { it.id }
         val oldIdToNewId = mutableMapOf<Long, Long>()
         val pureOldFormat = parsed.posts.all { it.id == 0L }
         parsed.posts.forEachIndexed { index, postJson ->
-            val newId = restoredPosts.getOrNull(index)?.id ?: return@forEachIndexed
+            val newId = insertedPostIds.getOrNull(index) ?: return@forEachIndexed
             if (postJson.id != 0L) {
                 oldIdToNewId[postJson.id] = newId
             } else if (pureOldFormat) {
@@ -1928,7 +1882,11 @@ class MashyRepository(
         // Round 25: memberCount / distanceKm / reported / counted steps
         // are display counters — clamp negatives to 0 instead of
         // dropping the row (distanceKm is Double).
-        for (g in parsed.groups) groupDao.upsert(GroupEntity(id = g.id, name = g.name, area = g.area, memberCount = g.memberCount.coerceAtLeast(0), joined = g.joined, memberIds = g.memberIds))
+        // B2 (QA #3): same skip for the seeded fake groups g1-g3.
+        for (g in parsed.groups) {
+            val entity = GroupEntity(id = g.id, name = g.name, area = g.area, memberCount = g.memberCount.coerceAtLeast(0), joined = g.joined, memberIds = g.memberIds)
+            if (!SeedCleanup.isSeededGroup(entity)) groupDao.upsert(entity)
+        }
         for (r in parsed.routes) routeDao.upsert(RouteEntity(name = r.name, area = r.area, distanceKm = r.distanceKm.coerceAtLeast(0.0), pointsJson = r.pointsJson))
         for (h in parsed.healthDaySteps) {
             if (!isValidBackupDate(h.date)) continue

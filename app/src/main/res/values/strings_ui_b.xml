@@ -137,7 +137,7 @@
     <string name="com_posted">Your post was shared.</string>
     <string name="com_post_empty">Write something before posting.</string>
     <string name="com_posts">Posts</string>
-    <string name="com_no_posts">No posts yet.</string>
+    <string name="com_no_posts">No posts yet — write the first one above.</string>
     <string name="com_no_visible_posts">No visible posts — all posts are from walkers you blocked.</string>
     <plurals name="com_walk_stats_kcal_fmt">
         <item quantity="one">%1$s kcal</item>
@@ -168,7 +168,7 @@
     <string name="com_board_weekly">Weekly</string>
     <string name="com_board_monthly">Monthly</string>
     <string name="com_no_board">No leaderboard data yet.</string>
-    <string name="com_no_groups">No groups yet.</string>
+    <string name="com_no_groups">No groups yet. Groups will appear here when they are available.</string>
     <string name="com_no_routes">No walking routes yet.</string>
     <string name="com_posts_error">Could not load posts. Try again.</string>
     <string name="com_board_error">Could not load the leaderboard. Try again.</string>
@@ -304,7 +304,7 @@
     <string name="prof_contact_delete_title">Remove contact?</string>
     <string name="prof_contact_delete_msg">This trusted contact will be removed.</string>
     <string name="prof_notifications">Notifications</string>
-    <string name="prof_mute_requests">Mute walk-request notifications</string>
+    <string name="prof_mute_requests">Mute walk-request and reminder notifications</string>
     <string name="prof_show_step_notification">Show step-counting notification</string>
     <string name="prof_show_step_notification_note">Step counting keeps running even when this is hidden.</string>
     <string name="prof_block_list">Blocked walkers</string>
@@ -549,14 +549,14 @@
     <string name="perm_sms_body">Mashy needs the SMS permission to send your SOS alert to your trusted contacts. Without it, SOS cannot send a text. Turn it on in Settings → Apps → Mashy → Permissions.</string>
     <string name="perm_notifications_toast">Allow the Notifications permission so Mashy can alert you about walks, reminders and SOS</string>
     <string name="perm_notifications_title">Notifications are off</string>
-    <string name="perm_notifications_body">Mashy needs the Notifications permission to alert you about walk requests, reminders and SOS. Without it, you will only see these messages inside the app. Turn it on in Settings → Apps → Mashy → Permissions.</string>
+    <string name="perm_notifications_body">Mashy needs the Notifications permission for reminders, SOS and step counting. Walk requests and messages appear while the app is open. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
     <!-- B0 contextual permission explanations: shown one at a time,
          after onboarding, before the single system dialog. -->
     <string name="perm_activity_explain_title">Count your steps automatically</string>
     <string name="perm_activity_explain_body">Mashy needs the Physical activity permission to count your steps in the background. Without it, automatic step counting stays off.</string>
-    <string name="perm_notifications_explain_title">Get walk alerts</string>
-    <string name="perm_notifications_explain_body">Allow notifications so Mashy can alert you about walk requests, reminders and SOS. Without it, these messages only appear inside the app.</string>
+    <string name="perm_notifications_explain_title">Get reminders and alerts</string>
+    <string name="perm_notifications_explain_body">Allow notifications for reminders, SOS and step counting. Walk requests and messages appear while the app is open.</string>
     <string name="perm_allow_notifications">Allow notifications</string>
 
     <!-- Dead-tap fixes (Defect 2) -->

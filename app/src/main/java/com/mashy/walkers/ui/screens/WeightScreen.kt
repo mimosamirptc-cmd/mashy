@@ -270,9 +270,6 @@ fun WeightScreen(navController: NavController) {
                             Text(
                                 text = stringResource(R.string.wgt_no_weight),
                                 style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         } else {
                             Row(
@@ -368,9 +365,6 @@ fun WeightScreen(navController: NavController) {
                                 Text(
                                     text = stringResource(R.string.wgt_bmi_need_height),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -462,9 +456,6 @@ fun WeightScreen(navController: NavController) {
                     Text(
                         text = stringResource(R.string.wgt_no_history),
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {

@@ -580,9 +580,6 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
                             text = stringResource(R.string.his_map_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = { retryToken++ }) {
@@ -729,9 +726,6 @@ fun SearchAreaMap(
                             text = stringResource(R.string.his_map_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = { retryToken++ }) {

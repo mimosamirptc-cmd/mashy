@@ -24,6 +24,7 @@
     <!-- A1-5: صيغ الجمع العربية — one (1)، two (2)، few (3–10)،
          many (11–99)، other (100+). -->
     <plurals name="home_steps_of_goal">
+        <item quantity="zero">من %1$s خطوة</item>
         <item quantity="one">من %1$s خطوة</item>
         <item quantity="two">من %1$s خطوتين</item>
         <item quantity="few">من %1$s خطوات</item>
@@ -33,6 +34,7 @@
     <string name="home_find_buddy">ابحث عن رفيق مشي</string>
     <!-- R15 H-1: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
     <plurals name="home_day_streak">
+        <item quantity="zero">سلسلة %1$s يومًا</item>
         <item quantity="one">سلسلة %1$s يوم</item>
         <item quantity="two">سلسلة %1$s يومان</item>
         <item quantity="few">سلسلة %1$s أيام</item>
@@ -42,6 +44,7 @@
     <string name="home_streak_explained">السلسلة تحسب الأيام المتتالية التي تحقق فيها هدفك</string>
     <!-- R15 H-2: صيغ الجمع — عدد التجميدات المتبقية (0–3) يحدد الصيغة. -->
     <plurals name="home_freezes_left">
+        <item quantity="zero">متبقٍّ %1$s تجميدًا للسلسلة</item>
         <item quantity="one">متبقٍّ %1$s تجميد للسلسلة</item>
         <item quantity="two">متبقٍّ %1$s تجميدان للسلسلة</item>
         <item quantity="few">متبقٍّ %1$s تجميدات للسلسلة</item>
@@ -57,6 +60,7 @@
     <string name="home_steps">خطوات</string>
     <string name="home_active_time">الوقت النشط</string>
     <plurals name="home_active_min">
+        <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
         <item quantity="two">%1$s دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
@@ -72,6 +76,7 @@
          فأُعيدت صياغة الجملة إلى "%1$s خطوة من أصل %2$s" بدلاً من
          "%1$s من %2$s خطوة". -->
     <plurals name="home_weekly_progress">
+        <item quantity="zero">%1$s خطوة من أصل %2$s</item>
         <item quantity="one">%1$s خطوة من أصل %2$s</item>
         <item quantity="two">%1$s خطوتان من أصل %2$s</item>
         <item quantity="few">%1$s خطوات من أصل %2$s</item>
@@ -148,6 +153,8 @@
          in phase 1 (the request carries only the profile city). -->
     <string name="buddy_explainer_quick">رفيق المشي: ابعت طلب دلوقتي تتمشى مع حد.</string>
     <string name="buddy_explainer_scheduled">جدّول مشية: حدّد يوم ووقت يشاركك فيه حد.</string>
+    <!-- B2: honest Buddy copy until push (batch BP) ships. -->
+    <string name="buddy_open_app_note">الطلبات والرسائل بتظهر والتطبيق مفتوح — خلي «ماشي» مفتوح عشان تشوفها أول ما توصل.</string>
     <!-- D7: Walk Now location gate dialog + acquiring state. -->
     <string name="buddy_location_title">الموقع مطلوب</string>
     <string name="buddy_location_off_message">«امشِ الآن» محتاج موقعك الحالي عشان يبعت الطلب. شغّل الموقع وبعدين حاول تاني.</string>
@@ -214,11 +221,12 @@
     <string name="live_summary_share">مشاركة المشي</string>
     <!-- R15 H-7: صيغ الجمع — عدد الخطوات (%1$s) يحدد الصيغة. -->
     <plurals name="live_share_text_fmt">
-        <item quantity="one">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
-        <item quantity="two">مشيت %1$s خطوتين (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
-        <item quantity="few">مشيت %1$s خطوات (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
-        <item quantity="many">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
-        <item quantity="other">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع مشي.</item>
+        <item quantity="zero">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="one">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="two">مشيت %1$s خطوتين (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="few">مشيت %1$s خطوات (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="many">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="other">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
     </plurals>
     <string name="live_share_estimated">(المسافة تقديرية)</string>
     <string name="live_share_body">شارك إحصاءات مشيك المباشر مع أي شخص.</string>
@@ -236,8 +244,8 @@
     <string name="live_gps_no_permission_body">لا يمكن لمشي استخدام GPS دون إذن الموقع، لذا المسافة تقديرية من خطواتك.</string>
     <string name="live_gps_error">خطأ في GPS</string>
     <string name="live_gps_error_body">حدث خطأ في GPS، لذا المسافة تقديرية من خطواتك. حاول مرة أخرى.</string>
-    <string name="live_gps_paused_background">توقف GPS في الخلفية</string>
-    <string name="live_gps_paused_background_body">أُعيد تشغيل مشي في الخلفية، فأوقف أندرويد GPS مؤقتًا بينما استمر عدّ الخطوات. سيستأنف GPS الآن بعد فتح التطبيق.</string>
+    <string name="live_gps_paused_background">GPS وقف في الخلفية</string>
+    <string name="live_gps_paused_background_body">«ماشي» اتشغّل من جديد في الخلفية، فأندرويد وقّف GPS مؤقتًا وعدّ الخطوات كمّل عادي. GPS هيكمّل دلوقتي بعد ما فتحت التطبيق.</string>
     <string name="live_gps_retry">إعادة محاولة GPS</string>
     <string name="live_gps_enable">تشغيل الموقع</string>
     <string name="live_gps_allow">السماح بالموقع</string>
@@ -257,6 +265,7 @@
     <string name="live_sos_location_unavailable">الموقع غير متاح</string>
     <!-- R15 sweep: صيغ الجمع — عمر الإشارة بالدقائق (%1$s) يحدد الصيغة. -->
     <plurals name="live_sos_location_fresh_fmt">
+        <item quantity="zero">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
         <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
         <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (±%2$s م)</item>
         <item quantity="few">إشارة حديثة، منذ %1$s دقائق (±%2$s م)</item>
@@ -264,6 +273,7 @@
         <item quantity="other">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
     </plurals>
     <plurals name="live_sos_location_fresh_noacc_fmt">
+        <item quantity="zero">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
         <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
         <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (الدقة غير معروفة)</item>
         <item quantity="few">إشارة حديثة، منذ %1$s دقائق (الدقة غير معروفة)</item>
@@ -273,6 +283,7 @@
     <!-- A1-1: مقطع عمر الإشارة للرسالة النصية فقط — بدون بادئة
          «إشارة حديثة»، الرسالة نفسها تغلّف هذا السطر. -->
     <plurals name="sos_location_age_fmt">
+        <item quantity="zero">منذ %1$s دقيقة</item>
         <item quantity="one">منذ %1$s دقيقة</item>
         <item quantity="two">منذ %1$s دقيقتين</item>
         <item quantity="few">منذ %1$s دقائق</item>
@@ -297,6 +308,7 @@
     <string name="home_walk_active">المشي جارٍ</string>
     <!-- A1-5: صيغ الجمع العربية — عدد الخطوات (%3$s) يحدد الصيغة. -->
     <plurals name="home_walk_detail_fmt">
+        <item quantity="zero">%1$s · %2$s · %3$s خطوة</item>
         <item quantity="one">%1$s · %2$s · %3$s خطوة</item>
         <item quantity="two">%1$s · %2$s · %3$s خطوتان</item>
         <item quantity="few">%1$s · %2$s · %3$s خطوات</item>
@@ -334,6 +346,7 @@
     <string name="buddy_search_gone">هذا الطلب لم يعد متاحًا.</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="buddy_duration_min">
+        <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
         <item quantity="two">%1$s دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
@@ -347,6 +360,7 @@
     <!-- R15 sweep: صيغ الجمع — العدد ثابت (50) عند موضعي الاستدعاء،
          لكن الصيغة المفردة السابقة كانت خاطئة عنده (50 = many). -->
     <plurals name="buddy_archive_more">
+        <item quantity="zero">يتم عرض أحدث %1$s طلبًا ملغيًا أو منتهيًا.</item>
         <item quantity="one">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>
         <item quantity="two">يتم عرض أحدث %1$s طلبان ملغيان أو منتهيان.</item>
         <item quantity="few">يتم عرض أحدث %1$s طلبات ملغاة أو منتهية.</item>

@@ -29,6 +29,10 @@
 
     <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <!-- B2 (QA #19): SEND_SMS must not imply telephony hardware is
+         required — tablets/Wi-Fi devices can still install Mashy
+         (SOS simply has no SMS path there). -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- D8: Android 11+ package visibility — without these, Mashy cannot
          SEE either health app even when it is installed:

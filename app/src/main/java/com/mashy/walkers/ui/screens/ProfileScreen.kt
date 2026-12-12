@@ -1476,9 +1476,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.prof_height_error),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (heightStatus == "error") {
@@ -1486,9 +1483,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.dt2_prof_save_error),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else if (heightCm != null) {
@@ -1527,9 +1521,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.prof_height_saved),
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else {
@@ -1566,9 +1557,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.prof_height_saved),
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1745,9 +1733,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.dt2_prof_weight_error),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (weightStatus == "error") {
@@ -1755,9 +1740,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.dt2_prof_save_error),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else if (weightKg != Constants.DEFAULT_WEIGHT_KG) {
@@ -1793,9 +1775,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.prof_weight_saved),
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else {
@@ -1832,9 +1811,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             Text(
                                 stringResource(R.string.prof_weight_saved),
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2012,9 +1988,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                                 R.string.prof_connected_fmt,
                                 if (lastSync > 0) formatDateTimeLocal(lastSync, arabic) else "-"
                             ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2079,9 +2052,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     else stringResource(R.string.dt2_prof_save_error),
                     color = if (it == "done") MaterialTheme.colorScheme.onSurface
                     else MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             // No "Connected before / Last sync: <old date>" branch: disconnect
@@ -2135,9 +2105,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                         syncText,
                         color = if (isError) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (status == "hc_not_installed" || status == "hc_unavailable" ||
@@ -2238,18 +2205,12 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.dt2_his_load_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(8.dp))
             if (history.isEmpty() && !historyLoading) {
                 Text(
                     stringResource(R.string.prof_no_walks),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             for (walk in history) {
@@ -2376,21 +2337,16 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             }
             nameCityError?.let {
                 Spacer(Modifier.height(4.dp))
+                // B2 (QA #20): error text wraps, never truncates.
                 Text(
                     stringResource(it),
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.error
                 )
             }
             if (nameCityStatus == "saved") {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.prof_saved),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (nameCityStatus == "error") {
@@ -2398,9 +2354,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.dt2_prof_save_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -2719,9 +2672,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.prof_saved),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (settingsStatus == "error") {
@@ -2729,9 +2679,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.dt2_prof_save_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -2936,9 +2883,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     },
                     color = if (it == "error") MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3123,13 +3067,11 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             // it, the error was never seen.
             signOutErrorRes?.let {
                 Spacer(Modifier.height(8.dp))
+                // B2 (QA #20): error text wraps, never truncates.
                 Text(
                     text = stringResource(it),
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
@@ -3142,9 +3084,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             if (contacts.isEmpty()) {
                 Text(
                     stringResource(R.string.prof_no_contacts),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             for (contact in contacts) {
@@ -3187,9 +3126,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.dt2_prof_delete_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -3252,18 +3188,12 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.prof_contact_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (contactStatus == "added") {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.prof_contact_added),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3416,9 +3346,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 Text(
                     stringResource(R.string.dt2_prof_save_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3431,26 +3358,17 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             if (blockedIds.isEmpty()) {
                 Text(
                     stringResource(R.string.prof_no_blocks),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (blockError) {
                 Text(
                     stringResource(R.string.dt2_prof_unblock_error),
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (unblockNotice.isNotBlank()) {
                 Text(
                     stringResource(R.string.prof_unblocked_fmt, unblockNotice),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             for (walkerId in blockedIds) {
@@ -3653,9 +3571,6 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

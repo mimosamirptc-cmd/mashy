@@ -829,9 +829,6 @@ fun ChatScreen(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
                         stringResource(R.string.chat_no_messages),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -863,9 +860,6 @@ fun ChatScreen(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
                         stringResource(R.string.chat_no_messages),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1263,15 +1257,9 @@ fun ChatScreen(
                         // or auto-closed here.
                         !isGroup && isWalkerBlocked -> Text(
                             stringResource(R.string.chat_blocked_walker),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                         members.isEmpty() -> Text(
                             stringResource(R.string.chat_no_members),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     // A failed block/report is visible, never silent: the
@@ -1391,9 +1379,6 @@ fun ChatScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

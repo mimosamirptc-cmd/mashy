@@ -365,9 +365,6 @@ fun WalkNowSearchScreen(
                                             text = stringResource(R.string.buddy_search_location_unavailable),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         OutlinedButton(onClick = { locationRetryNonce++ }) {
@@ -442,18 +439,12 @@ fun WalkNowSearchScreen(
                                                 // titleLarge scale.
                                                 style = MaterialTheme.typography.titleLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         if (searchTimedOut) {
                                             Text(
                                                 text = stringResource(R.string.buddy_search_no_one_yet),
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
                                             )
                                             // R50: stacked full-width buttons, not a
                                             // Row — the labels crush at a large font.
@@ -544,9 +535,6 @@ fun WalkNowSearchScreen(
                                             text = stringResource(R.string.buddy_search_cancelled),
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
                                         )
                                         OutlinedButton(
                                             onClick = onBack,
@@ -565,9 +553,6 @@ fun WalkNowSearchScreen(
                                             text = stringResource(R.string.buddy_search_expired),
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
                                         )
                                         OutlinedButton(
                                             onClick = onBack,
@@ -586,9 +571,6 @@ fun WalkNowSearchScreen(
                                             text = stringResource(R.string.buddy_search_completed),
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
                                         )
                                         OutlinedButton(
                                             onClick = onBack,

@@ -4,9 +4,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * Seed directory: walkers, friends' posts, groups and routes.
- * These are the same directory entries as the web app. No fake steps,
- * chats, ratings or contacts are ever seeded — those come from real use.
+ * Seed directory: walkers and routes. No fake steps, chats, ratings
+ * or contacts are ever seeded — those come from real use.
+ *
+ * B2 (QA #3): [POSTS] and [GROUPS] are NO LONGER seeded. They stay
+ * only as the exact-match reference [SeedCleanup] uses to delete the
+ * fictional posts/groups older builds already seeded on existing
+ * installs. Never insert them again.
  */
 object Seed {
 

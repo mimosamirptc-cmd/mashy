@@ -1016,9 +1016,6 @@ fun CommunityScreen(navController: NavController) {
                         if (posts.isEmpty()) R.string.com_no_posts
                         else R.string.com_no_visible_posts
                     ),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1298,9 +1295,6 @@ fun CommunityScreen(navController: NavController) {
             } else if (groups.isEmpty()) {
                 Text(
                     stringResource(R.string.com_no_groups),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1437,9 +1431,6 @@ fun CommunityScreen(navController: NavController) {
             } else if (routes.isEmpty()) {
                 Text(
                     stringResource(R.string.com_no_routes),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1483,79 +1474,82 @@ fun CommunityScreen(navController: NavController) {
             }
         }
 
-        // ---- leaderboard -----------------------------------------------------------
-        item {
-            SectionTitle(text = stringResource(R.string.com_leaderboard))
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !boardMonthly,
-                    onClick = { boardMonthly = false },
-                    label = { Text(stringResource(R.string.com_board_weekly)) }
-                )
-                FilterChip(
-                    selected = boardMonthly,
-                    onClick = { boardMonthly = true },
-                    label = { Text(stringResource(R.string.com_board_monthly)) }
-                )
-            }
-        }
-        if (boardLoading) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-        } else if (boardError) {
+        // B2 (QA #3): hide the leaderboard while it would contain
+        // only the user — a one-person "leaderboard" is not a
+        // ranking. It appears once real rivals exist (boardError
+        // still shows, so a failed load is never silent).
+        if (boardError || board.any { !it.isMe } || (boardLoading && boardRetryToken > 0)) {
+            // ---- leaderboard -----------------------------------------------------------
             item {
-                Text(
-                    stringResource(R.string.com_board_error),
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            item {
-                OutlinedButton(onClick = { boardRetryToken++ }) {
-                    Text(stringResource(R.string.common_retry))
+                SectionTitle(text = stringResource(R.string.com_leaderboard))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !boardMonthly,
+                        onClick = { boardMonthly = false },
+                        label = { Text(stringResource(R.string.com_board_weekly)) }
+                    )
+                    FilterChip(
+                        selected = boardMonthly,
+                        onClick = { boardMonthly = true },
+                        label = { Text(stringResource(R.string.com_board_monthly)) }
+                    )
                 }
             }
-        } else if (board.isEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.com_no_board),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (boardLoading) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            } else if (boardError) {
+                item {
+                    Text(
+                        stringResource(R.string.com_board_error),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                item {
+                    OutlinedButton(onClick = { boardRetryToken++ }) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+            } else if (board.isEmpty()) {
+                item {
+                    Text(
+                        stringResource(R.string.com_no_board),
+                    )
+                }
             }
-        }
-        items(board.withIndex().toList(), key = { "board-${it.value.walkerId}" }) { (index, entry) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    // Rank in locale digits (L5); seeded names stay as
-                    // proper nouns and are not presented as translated.
-                    formatNum((index + 1).toLong(), arabic) + ". " +
-                        if (entry.isMe) stringResource(R.string.common_you)
-                        else entry.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    // R16: plurals — the leaderboard step total governs
-                    // (any value incl. 0/1/2); BoardEntry.steps is a Long.
-                    pluralStringResource(
-                        R.plurals.common_steps_fmt,
-                        entry.steps.toInt(),
-                        formatNum(entry.steps, arabic)
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+            items(board.withIndex().toList(), key = { "board-${it.value.walkerId}" }) { (index, entry) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        // Rank in locale digits (L5); seeded names stay as
+                        // proper nouns and are not presented as translated.
+                        formatNum((index + 1).toLong(), arabic) + ". " +
+                            if (entry.isMe) stringResource(R.string.common_you)
+                            else entry.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        // R16: plurals — the leaderboard step total governs
+                        // (any value incl. 0/1/2); BoardEntry.steps is a Long.
+                        pluralStringResource(
+                            R.plurals.common_steps_fmt,
+                            entry.steps.toInt(),
+                            formatNum(entry.steps, arabic)
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -2007,9 +2001,6 @@ private fun PostCard(
                             if (hasBlockedComments) R.string.com_no_visible_comments
                             else R.string.com_no_comments
                         ),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                     // Escape hatch (same D3 reasoning as the feed's
                     // Load-more, R19): when the window is incomplete,

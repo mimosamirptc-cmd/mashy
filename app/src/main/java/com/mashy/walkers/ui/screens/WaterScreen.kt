@@ -528,9 +528,6 @@ fun WaterScreen(navController: NavController) {
                     stringResource(R.string.wtr_no_entries),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             else -> {

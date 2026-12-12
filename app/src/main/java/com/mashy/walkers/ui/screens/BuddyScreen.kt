@@ -698,6 +698,15 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 )
             }
         }
+        // B2: honest Buddy copy until push (batch BP) ships —
+        // requests/messages only appear while the app is open.
+        // Wraps (status text, not a label).
+        Text(
+            text = stringResource(R.string.buddy_open_app_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = MashyScreenSidePadding, vertical = 8.dp)
+        )
         if (tab == 0) {
             QuickTab(
                 // M-AJOR-1: the tab area takes only the height left
@@ -1331,16 +1340,13 @@ private fun QuickTab(
         verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
         // D1: what Walking Buddy is, at the top of the tab — a new user
-        // otherwise has no way to know. One line by the D12 rule, so
-        // the wording is short enough to fit it (see the strings).
+        // otherwise has no way to know. Wraps (B2/QA #20: explanatory
+        // status text, not a label).
         item {
             Text(
                 text = stringResource(R.string.buddy_explainer_quick),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         }
         // Walk Now card
@@ -1487,9 +1493,6 @@ private fun QuickTab(
                             text = stringResource(R.string.buddy_already_accepted, acceptedName),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     when {
@@ -1624,9 +1627,6 @@ private fun QuickTab(
                         text = stringResource(R.string.buddy_waiting),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         requestDateLine(req.date, req.time, req.area, arabic),
@@ -1695,9 +1695,6 @@ private fun QuickTab(
             item {
                 Text(
                     stringResource(R.string.buddy_cloud_no_walkers),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1776,9 +1773,6 @@ private fun QuickTab(
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
                                 Text(
                                     pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -2132,9 +2126,6 @@ private fun CloudAcceptedRequestCard(
                     text = stringResource(R.string.buddy_no_meeting_points),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -2239,9 +2230,6 @@ private fun CloudCompletedRequestCard(
             )
             Text(
                 stringResource(R.string.buddy_walk_done_with, name),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             Text(
                 requestDateLine(request.date, request.time, request.area, arabic),
@@ -2494,15 +2482,12 @@ private fun ScheduledTab(
         verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
         // D1: what scheduling a walk is, at the top of the tab — same
-        // reason as the Quick tab's note. One line by the D12 rule.
+        // reason as the Quick tab's note. Wraps (B2/QA #20).
         item {
             Text(
                 text = stringResource(R.string.buddy_explainer_scheduled),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         }
         item {
@@ -2777,9 +2762,6 @@ private fun ScheduledTab(
                     )
                     Text(
                         stringResource(R.string.buddy_waiting),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(onClick = { cancelTargetId = req.id }) {
@@ -2849,9 +2831,6 @@ private fun ScheduledTab(
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
                                 Text(
                                     pluralStringResource(R.plurals.buddy_archive_more, ARCHIVE_PAGE_SIZE, formatNum(ARCHIVE_PAGE_SIZE, arabic)),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -2967,6 +2946,17 @@ internal const val ACQUIRE_FIX_TIMEOUT_MS = 15_000L
  * same fix.
  */
 internal suspend fun acquireFreshFix(context: Context): Location? {
+    // B2 (QA #19): explicit permission check — requestLocationUpdates
+    // below must never run without the location permission (lint
+    // MissingPermission). No permission = no fix; the caller shows
+    // the location dialog, never a request.
+    if (ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) != PackageManager.PERMISSION_GRANTED &&
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) != PackageManager.PERMISSION_GRANTED
+    ) return null
     val tracker = GpsTracker(context)
     tracker.lastKnownFix()?.let { return it }
     lastKnownNetworkFix(context)?.let { return it }

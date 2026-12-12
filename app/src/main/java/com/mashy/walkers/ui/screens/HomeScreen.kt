@@ -1190,9 +1190,6 @@ fun HomeScreen(
                 // Fit's big-value style).
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -1290,9 +1287,6 @@ private fun QuickSetupContent(
                 formatNum(contactsCount, arabic)
             ),
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
         )
     }
     Spacer(modifier = Modifier.height(8.dp))
@@ -1397,18 +1391,12 @@ private fun QuickSetupContent(
         text = if (healthConnected) stringResource(R.string.setup_health_connected)
         else stringResource(R.string.setup_health_not_connected),
         style = MaterialTheme.typography.bodyMedium,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis
     )
     if (healthConnected && healthLastSync == 0L) {
         Text(
             text = stringResource(R.string.setup_health_never_synced),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
         )
     } else if (healthConnected && healthLastSync > 0L) {
         // L3: show when the last sync actually happened.
@@ -1635,9 +1623,6 @@ private fun ExerciseCard(
                     text = stringResource(R.string.home_no_walks_yet),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 Text(

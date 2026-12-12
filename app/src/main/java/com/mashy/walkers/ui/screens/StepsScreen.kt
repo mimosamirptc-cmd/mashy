@@ -222,9 +222,6 @@ fun StepsScreen(navController: NavController) {
                 text = stringResource(R.string.common_error),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             Button(onClick = { navController.popBackStack() }) {
                 Text(
@@ -594,9 +591,6 @@ fun StepsScreen(navController: NavController) {
                             text = stringResource(R.string.steps_no_data),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     // Active minutes this week, per day: same 7 days
@@ -677,9 +671,6 @@ fun StepsScreen(navController: NavController) {
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     // Dots 1-10, like Samsung's badge track: the first

@@ -272,9 +272,6 @@ fun LevelsScreen(navController: NavController) {
                 Text(
                     text = stringResource(R.string.lvl_endless_note),
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 // The climb continues through these groups — the

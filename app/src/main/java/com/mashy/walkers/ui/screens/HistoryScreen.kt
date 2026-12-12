@@ -515,9 +515,6 @@ fun HistoryScreen(navController: NavController) {
             item {
                 Text(
                     stringResource(R.string.his_no_walks),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -950,9 +947,6 @@ private fun WalkHistoryCard(
                 ) + " · " + stringResource(R.string.his_kcal_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
             if (points.size < 2) {
@@ -960,9 +954,6 @@ private fun WalkHistoryCard(
                     stringResource(R.string.his_no_gps),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             } else if (coincident) {
                 // One dot would sit exactly over the other (M12): say so
@@ -971,9 +962,6 @@ private fun WalkHistoryCard(
                     stringResource(R.string.his_no_gps_single),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 RouteMiniMap(points = points)
@@ -1245,9 +1233,6 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             walk == null -> {
                 Text(
                     stringResource(R.string.his_detail_not_found),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
             else -> {
@@ -1335,9 +1320,6 @@ private fun WalkDetailBody(
                 ) + " · " + stringResource(R.string.his_kcal_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
             // Pace + elevation (Phase 1): only when GPS distance exists.
             // Without GPS there is no pace and no altitude, and the
@@ -1389,18 +1371,12 @@ private fun WalkDetailBody(
             stringResource(R.string.his_no_gps),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
         )
     } else if (coincident) {
         Text(
             stringResource(R.string.his_no_gps_single),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
         )
     } else {
         // Defect 8: the map sits in a 16dp-rounded frame, like every
