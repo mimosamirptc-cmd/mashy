@@ -107,6 +107,8 @@ import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.PushTopics
+import com.mashy.walkers.service.SosChannel
+import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.MashyCard
@@ -942,6 +944,33 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
     var contactBusy by remember { mutableStateOf(false) }
     var contactStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteContact by remember { mutableStateOf<TrustedContactEntity?>(null) }
+    // S1: SOS channel choice lives with trusted contacts. Unset by
+    // default; SEND_SMS is requested ONLY when SMS is picked here (or
+    // in the SOS card) — WhatsApp needs no permission.
+    var sosChannel by remember { mutableStateOf(SosHelper.channel(context)) }
+    var sosSmsPermissionBusy by remember { mutableStateOf(false) }
+    val sosSmsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { sosSmsPermissionBusy = false }
+    // Channel may have been changed in the SOS card meanwhile.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        sosChannel = SosHelper.channel(context)
+    }
+    fun pickSosChannel(channel: SosChannel) {
+        SosHelper.setChannel(context, channel)
+        sosChannel = channel
+        if (channel == SosChannel.SMS && !sosSmsPermissionBusy &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            sosSmsPermissionBusy = true
+            try {
+                sosSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            } catch (_: Exception) {
+                sosSmsPermissionBusy = false
+            }
+        }
+    }
     var contactDeleteError by rememberSaveable { mutableStateOf(false) }
 
     // ---- blocked walkers -----------------------------------------------------------
@@ -3091,6 +3120,33 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             Spacer(Modifier.height(24.dp))
             // Defect 8: the shared section header.
             SectionTitle(text = stringResource(R.string.prof_contacts))
+            // S1 channel choice (default unset).
+            Text(
+                stringResource(R.string.sos_channel_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (sosChannel == null) {
+                Text(stringResource(R.string.sos_channel_unset))
+            }
+            // Full-width stacked: the exact channel labels are long
+            // and must not squeeze/wrap inside half-width chips (D12).
+            FilterChip(
+                selected = sosChannel == SosChannel.SMS,
+                onClick = { pickSosChannel(SosChannel.SMS) },
+                label = { Text(stringResource(R.string.sos_channel_sms), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            FilterChip(
+                selected = sosChannel == SosChannel.WHATSAPP,
+                onClick = { pickSosChannel(SosChannel.WHATSAPP) },
+                label = { Text(stringResource(R.string.sos_channel_whatsapp), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
             if (contacts.isEmpty()) {
                 Text(
                     stringResource(R.string.prof_no_contacts),

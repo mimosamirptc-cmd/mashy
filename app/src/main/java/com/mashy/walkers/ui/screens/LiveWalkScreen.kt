@@ -74,6 +74,7 @@ import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.ForegroundServicePolicy
+import com.mashy.walkers.service.SosChannel
 import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
@@ -282,6 +283,9 @@ fun LiveWalkScreen(
     var sosLocationStatus by remember { mutableStateOf("") }
     var drillResult by remember { mutableStateOf("") }
     var drillNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    // S1: drill also reports the channel + exact message preview.
+    var drillChannel by remember { mutableStateOf<SosChannel?>(null) }
+    var drillPreview by remember { mutableStateOf("") }
     // R10-8: drill busy guard (see onDrill below) — a rapid double-tap
     // used to launch two concurrent drill() coroutines.
     // D2: see finishing — plain remember, not rememberSaveable.
@@ -1990,6 +1994,8 @@ fun LiveWalkScreen(
                     }
                     drillResult = ""
                     drillNames = emptyList()
+                    drillChannel = null
+                    drillPreview = ""
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -2015,6 +2021,8 @@ fun LiveWalkScreen(
                     onSmsPermissionAttemptedChange = { smsPermissionAttempted = it },
                     drillResult = drillResult,
                     drillNames = drillNames,
+                    drillChannel = drillChannel,
+                    drillPreview = drillPreview,
                     drillBusy = drillBusy,
                     onDrill = {
                         if (drillBusy) return@SosCard
@@ -2024,12 +2032,14 @@ fun LiveWalkScreen(
                         // M6: a real drill — lists who would be alerted.
                         scope.launch {
                             try {
-                                val names = SosHelper.drill(context)
-                                // Display exactly the names drill() returned,
+                                val drill = SosHelper.drill(context)
+                                // Display exactly what drill() returned,
                                 // not the contacts Flow (which may have changed
                                 // since the drill ran).
-                                drillNames = names
-                                drillResult = if (names.isEmpty()) "none" else "done"
+                                drillNames = drill.names
+                                drillChannel = drill.channel
+                                drillPreview = drill.messagePreview
+                                drillResult = if (drill.names.isEmpty()) "none" else "done"
                             } catch (e: CancellationException) {
                                 // R8-11: never swallow cancellation.
                                 throw e
@@ -2038,6 +2048,8 @@ fun LiveWalkScreen(
                                 // report it as a distinct failure so the UI
                                 // does not misreport it.
                                 drillNames = emptyList()
+                                drillChannel = null
+                                drillPreview = ""
                                 drillResult = "failed"
                             } finally {
                                 drillBusy = false
@@ -2391,6 +2403,9 @@ private fun SosCard(
     drillResult: String,
     // Names drill() itself returned (may differ from the contacts Flow).
     drillNames: List<String>,
+    // S1: drill channel + exact message preview (nothing sent/opened).
+    drillChannel: SosChannel?,
+    drillPreview: String,
     // R10-8: disables the drill button while a drill is in flight.
     drillBusy: Boolean,
     onDrill: () -> Unit,
@@ -2408,7 +2423,12 @@ private fun SosCard(
 
     // H12: SOS can request the SMS permission in-app now; when it is
     // permanently denied the user is sent to app Settings instead.
-    var smsGranted by remember { mutableStateOf(false) }
+    var smsGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
     // M-4: synchronous guard for the SMS permission launcher (see the
     // buttons below) — set before launch(), cleared in the launcher
     // callback (or if launch() throws).
@@ -2429,15 +2449,182 @@ private fun SosCard(
     }
     LaunchedEffect(Unit) { refreshSmsGranted() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshSmsGranted() }
+    // S1: picking the SMS channel requests SEND_SMS but must NOT then
+    // auto-send an SOS — only a request that came from the Send /
+    // Request-SMS buttons continues into onSendSos on grant.
+    var smsPermissionForSend by remember { mutableStateOf(false) }
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         // M-4: release the SMS permission guard (see the buttons below).
         smsPermissionBusy = false
         smsGranted = granted
+        val forSend = smsPermissionForSend
+        smsPermissionForSend = false
         if (granted) {
             onSmsPermissionAttemptedChange(false)
-            onSendSos()
+            if (forSend) onSendSos()
+        }
+    }
+    fun requestSmsPermission(forSend: Boolean) {
+        if (smsPermissionBusy) return
+        // The red no-permission error is only for a send attempt, not
+        // for merely picking the SMS channel at setup.
+        if (forSend) onSmsPermissionAttemptedChange(true)
+        smsPermissionForSend = forSend
+        smsPermissionBusy = true
+        try {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        } catch (_: Exception) {
+            smsPermissionBusy = false
+            smsPermissionForSend = false
+        }
+    }
+
+    // S1 two-channel SOS state. Channel unset = first setup asks.
+    var sosChannel by remember { mutableStateOf(SosHelper.channel(context)) }
+    fun pickChannel(channel: SosChannel) {
+        SosHelper.setChannel(context, channel)
+        sosChannel = channel
+        // SEND_SMS is requested ONLY when the user picks SMS.
+        if (channel == SosChannel.SMS && !smsGranted) requestSmsPermission(forSend = false)
+    }
+    // WhatsApp queue: targets opened one by one, in saved order. An
+    // opened chat is never a sent claim — the user taps Send there.
+    // Queue state persists in prefs so closing the card / process
+    // death after returning from WhatsApp does not lose progress.
+    val waPrefs = remember {
+        context.getSharedPreferences("mashy_home", Context.MODE_PRIVATE)
+    }
+    var waTargets by remember {
+        val names = waPrefs.getString("sos_wa_names", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
+        val urls = waPrefs.getString("sos_wa_urls", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
+        mutableStateOf(names.zip(urls).map { SosHelper.WhatsAppTarget(it.first, it.second) })
+    }
+    var waIndex by remember { mutableStateOf(waPrefs.getInt("sos_wa_index", -1)) }
+    var waOpenedNames by remember {
+        mutableStateOf(
+            waPrefs.getString("sos_wa_opened", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
+        )
+    }
+    var waSkippedNames by remember {
+        mutableStateOf(
+            waPrefs.getString("sos_wa_skipped", "")?.split("\u001F")
+                ?.filter { it.isNotEmpty() } ?: emptyList()
+        )
+    }
+    var waBusy by remember { mutableStateOf(false) }
+    var waOpening by remember { mutableStateOf(false) }
+    var waError by remember { mutableStateOf("") }
+    var waAwaitingReturn by remember { mutableStateOf(false) }
+    var waReturned by remember { mutableStateOf(waIndex >= 0) }
+    var waStopped by remember { mutableStateOf(waPrefs.getBoolean("sos_wa_stopped", false)) }
+    fun persistWaQueue() {
+        waPrefs.edit()
+            .putString("sos_wa_names", waTargets.joinToString("\u001F") { it.name })
+            .putString("sos_wa_urls", waTargets.joinToString("\u001F") { it.url })
+            .putInt("sos_wa_index", waIndex)
+            .putString("sos_wa_opened", waOpenedNames.joinToString("\u001F"))
+            .putBoolean("sos_wa_stopped", waStopped)
+            .putString("sos_wa_skipped", waSkippedNames.joinToString("\u001F"))
+            .putLong("sos_wa_saved_at", System.currentTimeMillis())
+            .apply()
+    }
+    // A persisted queue older than 30 min carries a stale time/location
+    // snapshot — never offer it as a current SOS.
+    LaunchedEffect(Unit) {
+        val savedAt = waPrefs.getLong("sos_wa_saved_at", 0L)
+        if (waTargets.isNotEmpty() &&
+            System.currentTimeMillis() - savedAt > 30 * 60 * 1000L
+        ) {
+            waTargets = emptyList()
+            waIndex = -1
+            waOpenedNames = emptyList()
+            waSkippedNames = emptyList()
+            waStopped = false
+            persistWaQueue()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        sosChannel = SosHelper.channel(context)
+        if (waAwaitingReturn) {
+            waAwaitingReturn = false
+            waReturned = true
+        }
+    }
+    fun openWhatsAppTarget(index: Int) {
+        // Synchronous guard: a double-tap must not fire two intents.
+        if (waOpening || waBusy) return
+        // Only the next unopened target may open — a rapid second tap
+        // on Next must not re-fire the same chat.
+        if (index != waIndex + 1) return
+        val target = waTargets.getOrNull(index) ?: return
+        waOpening = true
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
+            // Pin to WhatsApp so the link cannot land in a browser
+            // while the UI says "WhatsApp opened".
+            SosHelper.whatsAppPackage(context)?.let { intent.setPackage(it) }
+            context.startActivity(intent)
+            waIndex = index
+            waOpenedNames = waOpenedNames + target.name
+            waAwaitingReturn = true
+            waReturned = false
+            waStopped = false
+            waError = ""
+            persistWaQueue()
+        } catch (e: android.content.ActivityNotFoundException) {
+            waError = "not_installed"
+        } catch (_: Exception) {
+            waError = "failed"
+        } finally {
+            waOpening = false
+        }
+    }
+    fun startWhatsAppSos() {
+        if (waBusy) return
+        if (!SosHelper.isWhatsAppInstalled(context)) {
+            waError = "not_installed"
+            return
+        }
+        waBusy = true
+        waError = ""
+        // Clear any previous queue up front so stale Next/Stop/done
+        // controls cannot act on an old message during preparation.
+        waTargets = emptyList()
+        waIndex = -1
+        waOpenedNames = emptyList()
+        waSkippedNames = emptyList()
+        waStopped = false
+        waReturned = false
+        persistWaQueue()
+        scope.launch {
+            try {
+                val plan = SosHelper.prepareWhatsApp(context)
+                when {
+                    plan == null -> waError = "none"
+                    plan.targets.isEmpty() -> {
+                        waSkippedNames = plan.skipped
+                        persistWaQueue()
+                        waError = "no_targets"
+                    }
+                    else -> {
+                        waTargets = plan.targets
+                        waSkippedNames = plan.skipped
+                        persistWaQueue()
+                        // Clear busy BEFORE opening: openWhatsAppTarget
+                        // refuses while waBusy (its double-tap guard).
+                        waBusy = false
+                        openWhatsAppTarget(0)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                waError = "failed"
+            } finally {
+                waBusy = false
+            }
         }
     }
     fun openAppSettings() {
@@ -2570,6 +2757,43 @@ private fun SosCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+                // S1: channel choice. Unset = first setup asks; picking
+                // SMS is the only path that requests SEND_SMS.
+                if (sosChannel == null) {
+                    Text(stringResource(R.string.sos_channel_ask))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { pickChannel(SosChannel.SMS) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.sos_channel_sms), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { pickChannel(SosChannel.WHATSAPP) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.sos_channel_whatsapp), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                } else {
+                    Text(
+                        stringResource(
+                            R.string.sos_channel_current_fmt,
+                            stringResource(
+                                if (sosChannel == SosChannel.SMS) R.string.sos_channel_sms
+                                else R.string.sos_channel_whatsapp
+                            )
+                        )
+                    )
+                    OutlinedButton(
+                        onClick = { pickChannel(SosChannel.SMS) },
+                        enabled = sosChannel != SosChannel.SMS,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.sos_channel_sms), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { pickChannel(SosChannel.WHATSAPP) },
+                        enabled = sosChannel != SosChannel.WHATSAPP,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.sos_channel_whatsapp), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onDrill,
                     enabled = !drillBusy,
@@ -2584,13 +2808,32 @@ private fun SosCard(
                             joinNames(drillNames, arabic)
                         )
                     )
+                    Text(
+                        stringResource(
+                            R.string.sos_drill_channel_fmt,
+                            when (drillChannel) {
+                                SosChannel.SMS -> stringResource(R.string.sos_channel_sms)
+                                SosChannel.WHATSAPP -> stringResource(R.string.sos_channel_whatsapp)
+                                null -> stringResource(R.string.sos_channel_unset)
+                            }
+                        )
+                    )
+                    if (drillPreview.isNotBlank()) {
+                        Text(
+                            stringResource(R.string.sos_drill_preview_title),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        // Exact message preview; wraps, never truncated.
+                        Text(drillPreview)
+                    }
                 } else if (drillResult == "none") {
                     ErrorText(stringResource(R.string.live_sos_no_contact))
                 } else if (drillResult == "failed") {
                     ErrorText(stringResource(R.string.live_sos_drill_failed))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                if (!smsGranted) {
+                if (sosChannel == SosChannel.SMS && !smsGranted) {
                     // Red error only after the user has tried to send —
                     // never on first opening the card. The request /
                     // Settings actions stay available before that.
@@ -2599,23 +2842,7 @@ private fun SosCard(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                     OutlinedButton(
-                        onClick = {
-                            // M-4: synchronous guard — set before
-                            // launch(), cleared in the launcher callback
-                            // (or if launch() throws).
-                            if (smsPermissionBusy) return@OutlinedButton
-                            // N12: tapping this button is an attempt too —
-                            // without this, a denied permission showed no
-                            // error after using "Request SMS" (only the
-                            // Send button set smsPermissionAttempted).
-                            onSmsPermissionAttemptedChange(true)
-                            smsPermissionBusy = true
-                            try {
-                                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                            } catch (_: Exception) {
-                                smsPermissionBusy = false
-                            }
-                        },
+                        onClick = { requestSmsPermission(forSend = false) },
                         enabled = !smsPermissionBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.live_sos_request_sms)) }
@@ -2626,36 +2853,119 @@ private fun SosCard(
                     ) { Text(stringResource(R.string.live_open_settings)) }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-                Button(
-                    onClick = {
-                        // R10-1: synchronous guard — enabled = !sosSending
-                        // alone only takes effect after recomposition, so a
-                        // second tap in the same frame could still reach
-                        // onSendSos (which now guards too).
-                        // M-1: a latched SOS send never re-sends.
-                        if (sosSending || sosSent) return@Button
-                        if (!smsGranted) {
-                            // M-4: synchronous guard for the permission
-                            // launcher (see the Request SMS button above).
-                            if (smsPermissionBusy) return@Button
-                            onSmsPermissionAttemptedChange(true)
-                            smsPermissionBusy = true
-                            try {
-                                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                            } catch (_: Exception) {
-                                smsPermissionBusy = false
+                if (sosChannel == SosChannel.SMS) {
+                    Button(
+                        onClick = {
+                            // R10-1: synchronous guard — enabled = !sosSending
+                            // alone only takes effect after recomposition, so a
+                            // second tap in the same frame could still reach
+                            // onSendSos (which now guards too).
+                            // M-1: a latched SOS send never re-sends.
+                            if (sosSending || sosSent) return@Button
+                            if (!smsGranted) {
+                                requestSmsPermission(forSend = true)
+                            } else {
+                                onSendSos()
                             }
-                        } else {
-                            onSendSos()
+                        },
+                        enabled = !sosSending && !sosSent && !smsPermissionBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (sosSending) stringResource(R.string.dt2_live_sos_sending)
+                            else stringResource(R.string.live_sos_send)
+                        )
+                    }
+                } else if (sosChannel == SosChannel.WHATSAPP) {
+                    // S1 WhatsApp: open each contact's pre-filled chat in
+                    // order. Never a sent claim — the user taps Send in
+                    // WhatsApp. No SEND_SMS permission on this path.
+                    val waQueueActive = waTargets.isNotEmpty() && waIndex >= 0 &&
+                        !waStopped && !(waReturned && waIndex >= waTargets.lastIndex)
+                    if (sosSent) {
+                        // SMS SOS already confirmed this walk — a second
+                        // full alert on the other channel is not offered.
+                        SuccessText(stringResource(R.string.dt2_live_sos_already_sent))
+                    } else if (!waQueueActive) {
+                        Button(
+                            onClick = { startWhatsAppSos() },
+                            enabled = !waBusy && !waOpening,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (waBusy) stringResource(R.string.sos_preparing)
+                                else stringResource(R.string.sos_send_whatsapp)
+                            )
                         }
-                    },
-                    enabled = !sosSending && !sosSent && !smsPermissionBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (sosSending) stringResource(R.string.dt2_live_sos_sending)
-                        else stringResource(R.string.live_sos_send)
-                    )
+                    }
+                    if (!sosSent && waOpenedNames.isNotEmpty() && !waStopped &&
+                        !(waReturned && waIndex >= waTargets.lastIndex)
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.sos_whatsapp_opened_fmt,
+                                waOpenedNames.last()
+                            )
+                        )
+                    }
+                    if (!sosSent && waReturned && !waStopped && waIndex in 0 until waTargets.lastIndex) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { openWhatsAppTarget(waIndex + 1) },
+                            enabled = !waBusy && !waOpening,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.sos_whatsapp_next_fmt,
+                                    waTargets[waIndex + 1].name
+                                )
+                            )
+                        }
+                    }
+                    if (!sosSent && waTargets.isNotEmpty() && waIndex >= 0 && !waStopped &&
+                        !(waReturned && waIndex >= waTargets.lastIndex)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                waStopped = true
+                                persistWaQueue()
+                            },
+                            enabled = !waBusy && !waOpening,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.sos_whatsapp_stop)) }
+                    }
+                    if (!sosSent && (waStopped || (waReturned && waTargets.isNotEmpty() &&
+                            waIndex >= waTargets.lastIndex)) && waOpenedNames.isNotEmpty()
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.sos_whatsapp_done_fmt,
+                                joinNames(waOpenedNames, arabic)
+                            )
+                        )
+                    }
+                    if (waSkippedNames.isNotEmpty()) {
+                        ErrorText(
+                            stringResource(
+                                R.string.live_sos_skipped_fmt,
+                                joinNames(waSkippedNames, arabic)
+                            )
+                        )
+                    }
+                    when (waError) {
+                        "not_installed" -> {
+                            ErrorText(stringResource(R.string.sos_whatsapp_not_installed))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { pickChannel(SosChannel.SMS) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.sos_use_sms_instead)) }
+                        }
+                        "none" -> ErrorText(stringResource(R.string.live_sos_no_contact))
+                        "no_targets" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
+                        "failed" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
+                    }
                 }
                 if (sosSentNames.isNotBlank()) {
                     SuccessText(

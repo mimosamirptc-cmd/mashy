@@ -297,6 +297,25 @@
     <string name="live_sos_unknown_fmt">حالة الرسالة غير معروفة لـ %1$s — تم الإرسال لكن الهاتف لم يؤكد ذلك.</string>
     <string name="live_sos_unknown_retry">حالة الرسالة ما زالت غير معروفة. اضغط «إرسال SOS» مرة أخرى لإعادة المحاولة.</string>
     <string name="live_sos_failed_fmt">فشل إرسال الرسالة النصية إلى %1$s — حاول مرة أخرى لهم.</string>
+    <!-- S1 two-channel SOS -->
+    <string name="sos_channel_title">قناة SOS</string>
+    <string name="sos_channel_ask">تحب SOS يوصل لجهات الاتصال الموثوقة إزاي؟</string>
+    <string name="sos_channel_sms">SMS (يتبعت تلقائي)</string>
+    <string name="sos_channel_whatsapp">WhatsApp (رسالة جاهزة وانت تدوس إرسال)</string>
+    <string name="sos_channel_unset">لسه ما اخترتش — SOS هيسألك وقت الإعداد.</string>
+    <string name="sos_channel_current_fmt">القناة: %1$s</string>
+    <string name="sos_send_whatsapp">افتح SOS على WhatsApp</string>
+    <string name="sos_whatsapp_opened_fmt">اتفتح واتساب لـ %1$s، لازم تدوس إرسال بنفسك هناك. مفيش حاجة اتبعتت تلقائي.</string>
+    <string name="sos_whatsapp_next_fmt">التالي: %1$s</string>
+    <string name="sos_whatsapp_stop">قف هنا</string>
+    <string name="sos_whatsapp_done_fmt">اتفتح واتساب لـ %1$s. افتكر: انت اللي بتدوس إرسال بنفسك في كل محادثة.</string>
+    <string name="sos_whatsapp_not_installed">WhatsApp مش متثبت على الموبايل ده. تستخدم SMS بدل كده؟</string>
+    <string name="sos_use_sms_instead">استخدم SMS بدل كده</string>
+    <string name="sos_drill_channel_fmt">القناة: %1$s</string>
+    <string name="sos_drill_preview_title">معاينة الرسالة (تجربة — مفيش حاجة بتتبعت أو بتتفتح):</string>
+    <string name="sos_location_approx_fmt">موقع تقريبي (±%1$s م)</string>
+    <string name="sos_location_approx_noacc">موقع تقريبي</string>
+    <string name="sos_preparing">بنجهّز SOS…</string>
     <string name="live_pause_error">تعذّر إيقاف المشي مؤقتاً. حاول مرة أخرى.</string>
     <string name="live_resume_error">تعذّر استئناف المشي. حاول مرة أخرى.</string>
     <string name="live_autoresume_failed">فشل الاستئناف التلقائي. اضغط «استئناف» لإعادة المحاولة.</string>

@@ -8,7 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
@@ -24,6 +29,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Real SOS: sends an SMS alert to every trusted contact the user added
@@ -51,8 +58,17 @@ import kotlinx.coroutines.ensureActive
  * [Result.RegistrationFailed] instead of being swallowed — without the
  * receiver every send would silently report Unknown.
  *
- * A drill ([drill]) only lists who would be alerted and sends nothing.
+ * A drill ([drill]) only lists who would be alerted, on which channel,
+ * with a preview of the exact message — and sends/opens nothing.
+ *
+ * S1 two channels: SMS auto-send (this object) or WhatsApp pre-filled
+ * chat ([prepareWhatsApp] + the UI opening wa.me links; the user taps
+ * Send there, so WhatsApp is never reported as sent). The channel is
+ * unset until the user picks one; SEND_SMS is requested only when the
+ * user picks SMS. Location is a fresh snapshot: GPS up to 5 s, then
+ * network up to 3 s (labelled approximate), total wait <= 8 s.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object SosHelper {
 
     sealed interface Result {
@@ -79,11 +95,72 @@ object SosHelper {
         object RegistrationFailed : Result
     }
 
+    /** Drill outcome: who would be alerted, on which channel (null =
+     * not chosen yet), and the exact message preview. Nothing sent. */
+    data class DrillResult(
+        val names: List<String>,
+        val channel: SosChannel?,
+        val messagePreview: String
+    )
+
+    /** One contact ready for the WhatsApp hand-off, in saved order. */
+    data class WhatsAppTarget(val name: String, val url: String)
+
+    /** WhatsApp plan: targets in order, contacts with no wa.me form
+     * named in [skipped], and the exact message. Opening a target only
+     * pre-fills the chat — never a sent claim. */
+    data class WhatsAppPlan(
+        val targets: List<WhatsAppTarget>,
+        val skipped: List<String>,
+        val message: String
+    )
+
+    private const val PREFS_NAME = "mashy_prefs"
+    private const val KEY_SOS_CHANNEL = "sos_channel"
+
+    /** The user's chosen SOS channel, or null when never chosen. */
+    fun channel(context: Context): SosChannel? = try {
+        SosChannel.fromStored(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_SOS_CHANNEL, null)
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    fun setChannel(context: Context, channel: SosChannel) {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_SOS_CHANNEL, channel.storedValue).commit()
+        } catch (_: Exception) {
+            // Best-effort persistence; the in-memory UI state still
+            // reflects the choice for this session.
+        }
+    }
+
+    /** True when WhatsApp (or WhatsApp Business) is installed. Needs
+     * the <queries> entries in the manifest on Android 11+. */
+    fun isWhatsAppInstalled(context: Context): Boolean =
+        whatsAppPackage(context) != null
+
+    /** Installed WhatsApp package to pin the wa.me intent to, so the
+     * link cannot land in a browser/chooser while the UI says
+     * "WhatsApp opened". */
+    fun whatsAppPackage(context: Context): String? =
+        listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+            try {
+                context.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
     internal const val ACTION_SMS_SENT = "com.mashy.walkers.SMS_SENT"
     internal const val EXTRA_CODE = "request_code"
     private const val SENT_WAIT_MS = 2_500L
-    /** A GPS fix older than this is stale and must not be sent as a position. */
-    private const val MAX_FIX_AGE_MS = 5 * 60 * 1000L
+    /** A fix older than this is stale and must not be sent as a position. */
+    private const val MAX_FIX_AGE_MS = SosLocationPolicy.MAX_FIX_AGE_MS
 
     private val sentOutcomes = ConcurrentHashMap<Int, Int>()
     private val requestCodeSeq = AtomicInteger(10_000)
@@ -172,26 +249,181 @@ object SosHelper {
         sentOutcomes.clear()
     }
 
-    /** Names of the contacts a real SOS would alert right now (sends nothing). */
-    suspend fun drill(context: Context): List<String> {
+    /**
+     * Drill: who would be alerted, on which channel, and a preview of
+     * the exact message (including the location label). Sends and
+     * opens nothing — acquiring the location snapshot for the preview
+     * is the only side effect, bounded by the same <= 8 s budget.
+     */
+    suspend fun drill(context: Context): DrillResult {
         AppContainer.init(context)
-        return AppContainer.features.allContacts().map { it.name }
+        val contacts = AppContainer.features.allContacts()
+        val message = if (contacts.isEmpty()) "" else buildMessage(context)
+        return DrillResult(contacts.map { it.name }, channel(context), message)
+    }
+
+    /**
+     * Build the WhatsApp hand-off plan, or null when there are no
+     * trusted contacts. The message is built once (one location
+     * snapshot) and reused for every contact.
+     */
+    suspend fun prepareWhatsApp(context: Context): WhatsAppPlan? {
+        AppContainer.init(context)
+        val contacts = AppContainer.features.allContacts()
+        if (contacts.isEmpty()) return null
+        val message = buildMessage(context)
+        val targets = mutableListOf<WhatsAppTarget>()
+        val skipped = mutableListOf<String>()
+        for (contact in contacts) {
+            val url = WhatsAppSos.url(contact.phone, message)
+            if (url == null) skipped += contact.name
+            else targets += WhatsAppTarget(contact.name, url)
+        }
+        return WhatsAppPlan(targets, skipped, message)
+    }
+
+    /**
+     * The exact SOS message for either channel: sender name, Cairo
+     * time, and the location snapshot line (fresh GPS up to 5 s, then
+     * network up to 3 s labelled approximate; total wait <= 8 s).
+     * Building the message sends and opens nothing.
+     */
+    suspend fun buildMessage(context: Context): String {
+        AppContainer.init(context)
+        val profile = AppContainer.repository.getProfile()
+        val arabic = profile.language == "ar"
+        val time = LocalDateTime.now(ZoneId.of("Africa/Cairo"))
+            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+            .let { if (arabic) toArabicDigits(it) else it }
+        val fix = acquireLocation(context)
+        return SosMessage.build(profile.name, time, fix, arabic)
+    }
+
+    /**
+     * Fresh location snapshot for SOS: GPS for up to
+     * [SosLocationPolicy.GPS_WAIT_MS], then network for the remaining
+     * budget (elapsed on the monotonic clock, so a wall-clock change
+     * cannot break the 8 s cap). A GPS fix from the last 30 s is used
+     * at once; a last-known fix under 60 s old is the fallback when
+     * the live attempt times out — older is never dressed up as a
+     * send-time snapshot. No location permission = no location (SOS
+     * and the drill never request it).
+     */
+    suspend fun acquireLocation(context: Context): SosFix? {
+        val fine = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return null
+        val manager = try {
+            context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        } catch (_: Exception) {
+            return null
+        }
+        val startedAtElapsed = android.os.SystemClock.elapsedRealtime()
+        fun lastKnown(provider: String, kind: SosFixProvider, maxAgeMs: Long): SosFix? = try {
+            @Suppress("MissingPermission")
+            manager.getLastKnownLocation(provider)?.let { toSosFix(it, kind) }
+                ?.takeIf { fix ->
+                    val ageMs = System.currentTimeMillis() - fix.timeMs
+                    ageMs in 0..maxAgeMs &&
+                        SosLocationPolicy.isUsable(fix, System.currentTimeMillis())
+                }
+        } catch (_: Exception) {
+            null
+        }
+        lastKnown(LocationManager.GPS_PROVIDER, SosFixProvider.GPS, 30_000L)
+            ?.let { return it }
+        var gpsFix: SosFix? = null
+        if (fine && isProviderEnabled(manager, LocationManager.GPS_PROVIDER)) {
+            gpsFix = requestSingleFix(
+                manager, LocationManager.GPS_PROVIDER, SosFixProvider.GPS,
+                SosLocationPolicy.GPS_WAIT_MS
+            )
+        }
+        if (SosLocationPolicy.isUsable(gpsFix, System.currentTimeMillis())) return gpsFix
+        var networkFix: SosFix? = null
+        val networkWait = SosLocationPolicy.remainingNetworkWaitMs(
+            android.os.SystemClock.elapsedRealtime() - startedAtElapsed
+        )
+        if (networkWait > 0 && isProviderEnabled(manager, LocationManager.NETWORK_PROVIDER)) {
+            networkFix = requestSingleFix(
+                manager, LocationManager.NETWORK_PROVIDER, SosFixProvider.NETWORK,
+                networkWait
+            )
+        }
+        return SosLocationPolicy.choose(
+            gpsFix ?: lastKnown(LocationManager.GPS_PROVIDER, SosFixProvider.GPS, 60_000L),
+            networkFix ?: lastKnown(LocationManager.NETWORK_PROVIDER, SosFixProvider.NETWORK, 60_000L),
+            System.currentTimeMillis()
+        )
+    }
+
+    private fun isProviderEnabled(manager: LocationManager, provider: String): Boolean = try {
+        manager.isProviderEnabled(provider)
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun toSosFix(location: Location, kind: SosFixProvider): SosFix? {
+        val lat = location.latitude
+        val lng = location.longitude
+        if (!lat.isFinite() || !lng.isFinite()) return null
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+        if (lat == 0.0 && lng == 0.0) return null
+        return SosFix(
+            latitude = lat,
+            longitude = lng,
+            accuracyM = SosLocationPolicy.accuracyMetres(location.accuracy, location.hasAccuracy()),
+            provider = kind,
+            timeMs = location.time
+        )
+    }
+
+    /** One live fix from [provider], or null after [timeoutMs]. The
+     * listener is always removed (success, timeout, cancellation) and
+     * resume goes through tryResume so a fix racing the timeout can
+     * never double-resume. An invalid fix resumes null at once. */
+    private suspend fun requestSingleFix(
+        manager: LocationManager,
+        provider: String,
+        kind: SosFixProvider,
+        timeoutMs: Long
+    ): SosFix? = withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine { continuation ->
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    try { manager.removeUpdates(this) } catch (_: Exception) {}
+                    continuation.tryResume(toSosFix(location, kind))?.let {
+                        continuation.completeResume(it)
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {
+                    try { manager.removeUpdates(this) } catch (_: Exception) {}
+                    continuation.tryResume(null)?.let { continuation.completeResume(it) }
+                }
+            }
+            continuation.invokeOnCancellation {
+                try { manager.removeUpdates(listener) } catch (_: Exception) {}
+            }
+            try {
+                @Suppress("MissingPermission")
+                manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+            } catch (_: Exception) {
+                continuation.tryResume(null)?.let { continuation.completeResume(it) }
+            }
+        }
     }
 
     /**
      * Send a real SOS SMS to every trusted contact — except the ones in
      * [excludeNames], which an earlier call in this SOS already confirmed
-     * (D1). A retry after [Result.Failed] / [Result.Unknown] passes the
-     * confirmed names back, so already-alerted contacts are not texted
-     * again; only the still-unreached contacts are retried. The names in
-     * the returned [Result] are cumulative (already-confirmed + newly
-     * confirmed by this call), so the UI can display them directly; the
-     * in-app "SOS sent" notification below only names the contacts
-     * newly confirmed by this call. Matching is by contact name — the
-     * identity the [Result] types carry. Two contacts sharing a name
-     * would both be skipped on retry; contacts dedup by phone, not
-     * name, so this only bites when the user gave two numbers the
-     * same name.
+     * (D1 retry latch).
      */
     suspend fun sendSos(context: Context, excludeNames: Set<String> = emptySet()): Result {
         AppContainer.init(context)
@@ -200,45 +432,18 @@ object SosHelper {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) return Result.PermissionMissing
-
-        val profile = AppContainer.repository.getProfile()
-        val arabic = profile.language == "ar"
-        val separator = if (arabic) "، " else ", "
-        // A1-2: the HH:mm digits must match the SMS language — Latin
-        // digits in an Arabic message ("(14:32)") are a localisation
-        // leak. The Maps-link coordinates below stay Latin (untouched).
-        val time = LocalDateTime.now(ZoneId.of("Africa/Cairo"))
-            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
-            .let { if (arabic) toArabicDigits(it) else it }
-        val locationText = lastKnownLocationText(context, arabic)
-        // R51/D6: a blank profile name (fresh install / restored
-        // blank-name backup) omits "from <name>" — contacts must never
-        // receive "SOS alert from  — I need help now".
-        val sender = profile.name.takeIf { it.isNotBlank() }
-        val message = if (arabic) {
-            if (sender != null) "تنبيه SOS من $sender — أحتاج مساعدة الآن ($time). $locationText"
-            else "تنبيه SOS — أحتاج مساعدة الآن ($time). $locationText"
-        } else {
-            if (sender != null) "SOS alert from $sender — I need help now ($time). $locationText"
-            else "SOS alert — I need help now ($time). $locationText"
-        }
-
-        val appContext = context.applicationContext
-        // N8: a registration failure is a hard stop, surfaced to the UI —
-        // sending without the receiver would report Unknown for every
-        // contact with no explanation.
-        if (!ensureReceiverRegistered(appContext)) return Result.RegistrationFailed
-        // Stale outcomes from an earlier send must never confirm this one.
-        clearOutcomes()
-
-        // D1: per-contact latch — contacts an earlier call already
-        // confirmed are not texted again on retry. They stay in the
-        // cumulative sent list below so the result still names everyone
-        // alerted. When nothing is left to try, the SOS is already
-        // complete — report Sent, don't re-text anyone.
+        // All already confirmed: report Sent at once, without an 8 s
+        // location wait or receiver setup.
         val alreadySent = contacts.filter { it.name in excludeNames }.map { it.name }
         val pending = contacts.filter { it.name !in excludeNames }
         if (pending.isEmpty()) return Result.Sent(alreadySent)
+        val profile = AppContainer.repository.getProfile()
+        val arabic = profile.language == "ar"
+        val separator = if (arabic) "، " else ", "
+        val message = buildMessage(context)
+        val appContext = context.applicationContext
+        if (!ensureReceiverRegistered(appContext)) return Result.RegistrationFailed
+        clearOutcomes()
 
         val sent = alreadySent.toMutableList()
         val newlySent = mutableListOf<String>()
@@ -354,58 +559,6 @@ object SosHelper {
     }
 
     /**
-     * Fresh-location line for the SOS SMS. Only a fix under 5 minutes old
-     * is included, with its age and accuracy; anything older — or no fix
-     * at all — is stated plainly as unavailable (M5).
-     */
-    private fun lastKnownLocationText(context: Context, arabic: Boolean): String {
-        val unavailable = if (arabic) "الموقع غير متاح" else "Location unavailable"
-        return try {
-            val tracker = GpsTracker(context)
-            val fix = tracker.lastKnownFix() ?: return unavailable
-            val ageMs = System.currentTimeMillis() - fix.time
-            if (fix.time <= 0L || ageMs < 0L || ageMs > MAX_FIX_AGE_MS) return unavailable
-            val link = "https://maps.google.com/?q=${fix.latitude},${fix.longitude}"
-            // R6-3: sub-metre accuracy is unknown, not "±0 m" —
-            // toInt() truncated 0.4 m to 0. Round, and only show
-            // accuracy at >= 1 m.
-            // A1-1: accuracy digits must match the SMS language, like
-            // every other number in it (formatNum localises, L-1).
-            val accuracy = if (fix.hasAccuracy() && fix.accuracy >= 1f) {
-                if (arabic) " (±${formatNum(Math.round(fix.accuracy), arabic)} م)" else " (±${formatNum(Math.round(fix.accuracy), arabic)} m)"
-            } else {
-                ""
-            }
-            // Under a minute old: "just now", never a false "1 min ago".
-            val ageText = if (ageMs < 60_000L) {
-                context.getString(com.mashy.walkers.R.string.live_sos_location_just_now)
-            } else {
-                // A1-1: the age is a plural, not a hardcoded singular —
-                // with MAX_FIX_AGE_MS = 5 min and the under-60 s case
-                // above, ageMin can only be 1–4, so "منذ $ageMin دقيقة"
-                // was wrong for 3 of the 4 values (2 → دقيقتين، 3–4 →
-                // دقائق) and Latin-digit for all of them. Dedicated SMS
-                // plural (no "إشارة حديثة" prefix — the SMS wraps this
-                // line itself), quantity ageMin, display arg formatNum
-                // (L-1) so AR shows ٢ not a Latin 2.
-                val ageMin = ageMs / 60_000L
-                context.resources.getQuantityString(
-                    com.mashy.walkers.R.plurals.sos_location_age_fmt,
-                    ageMin.toInt(),
-                    formatNum(ageMin, arabic)
-                )
-            }
-            if (arabic) {
-                "الموقع (إشارة حديثة، $ageText$accuracy): $link"
-            } else {
-                "Location (fresh fix, $ageText$accuracy): $link"
-            }
-        } catch (_: Exception) {
-            unavailable
-        }
-    }
-
-    /**
      * Localised location line for the SOS card, so the user sees before
      * sending whether their position will be included (M5).
      */
@@ -423,8 +576,48 @@ object SosHelper {
         }
         return try {
             val tracker = GpsTracker(context)
-            val fix = tracker.lastKnownFix()
-            if (fix == null) {
+            val gpsFix = tracker.lastKnownFix()
+            if (gpsFix == null) {
+                // S1: no fresh GPS — a fresh network fix still counts,
+                // labelled approximate, matching what the SOS message
+                // would carry indoors.
+                val networkFix = try {
+                    val hasLocationPermission =
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.ACCESS_FINE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED ||
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.ACCESS_COARSE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                    if (!hasLocationPermission) {
+                        null
+                    } else {
+                        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                        @Suppress("MissingPermission")
+                        manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                            ?.let { toSosFix(it, SosFixProvider.NETWORK) }
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                if (SosLocationPolicy.isUsable(networkFix, System.currentTimeMillis())) {
+                    val accuracy = networkFix!!.accuracyM
+                    return if (accuracy != null) {
+                        context.getString(
+                            com.mashy.walkers.R.string.sos_location_approx_fmt,
+                            formatNum(accuracy, arabic)
+                        )
+                    } else {
+                        context.getString(com.mashy.walkers.R.string.sos_location_approx_noacc)
+                    }
+                }
+                return context.getString(com.mashy.walkers.R.string.live_sos_location_unavailable)
+            }
+            val fix = gpsFix
+            if (toSosFix(fix, SosFixProvider.GPS) == null) {
+                // Coordinate-invalid GPS: same network fallback as the
+                // no-GPS path above would be ideal; report unavailable
+                // rather than a false fresh fix.
                 return context.getString(com.mashy.walkers.R.string.live_sos_location_unavailable)
             }
             val ageMs = System.currentTimeMillis() - fix.time
@@ -432,7 +625,7 @@ object SosHelper {
                 return context.getString(com.mashy.walkers.R.string.live_sos_location_unavailable)
             }
             // R6-3: sub-metre accuracy is unknown, not "±0 m" (see
-            // lastKnownLocationText) — round, and only show it at >= 1 m.
+            // SosLocationPolicy) — round, and only show it at >= 1 m.
             val hasAccuracy = fix.hasAccuracy() && fix.accuracy >= 1f
             // Under a minute old: "just now", never a false "1 min ago".
             // Accuracy unknown: a separate no-accuracy format — passing 0

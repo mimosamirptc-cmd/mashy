@@ -268,6 +268,25 @@
     <string name="live_sos_unknown_fmt">SMS status unknown for %1$s — it was sent, but the phone did not confirm it.</string>
     <string name="live_sos_unknown_retry">The SMS status is still unknown. Tap Send SOS again to retry.</string>
     <string name="live_sos_failed_fmt">SMS failed for %1$s — try again for them.</string>
+    <!-- S1 two-channel SOS -->
+    <string name="sos_channel_title">SOS channel</string>
+    <string name="sos_channel_ask">How should SOS reach your trusted contacts?</string>
+    <string name="sos_channel_sms">SMS (sent automatically)</string>
+    <string name="sos_channel_whatsapp">WhatsApp (ready message, you tap Send)</string>
+    <string name="sos_channel_unset">Not chosen yet — SOS will ask when you set it up.</string>
+    <string name="sos_channel_current_fmt">Channel: %1$s</string>
+    <string name="sos_send_whatsapp">Open WhatsApp SOS</string>
+    <string name="sos_whatsapp_opened_fmt">WhatsApp opened for %1$s — you must tap Send yourself there. Nothing was sent automatically.</string>
+    <string name="sos_whatsapp_next_fmt">Next: %1$s</string>
+    <string name="sos_whatsapp_stop">Stop here</string>
+    <string name="sos_whatsapp_done_fmt">WhatsApp was opened for %1$s. Remember: you tap Send yourself in each chat.</string>
+    <string name="sos_whatsapp_not_installed">WhatsApp is not installed on this phone. Use SMS instead?</string>
+    <string name="sos_use_sms_instead">Use SMS instead</string>
+    <string name="sos_drill_channel_fmt">Channel: %1$s</string>
+    <string name="sos_drill_preview_title">Message preview (drill — nothing is sent or opened):</string>
+    <string name="sos_location_approx_fmt">Approximate location (±%1$s m)</string>
+    <string name="sos_location_approx_noacc">Approximate location</string>
+    <string name="sos_preparing">Preparing SOS…</string>
     <string name="live_pause_error">Could not pause the walk. Try again.</string>
     <string name="live_resume_error">Could not resume the walk. Try again.</string>
     <string name="live_autoresume_failed">Automatic resume failed. Tap Resume to try again.</string>
