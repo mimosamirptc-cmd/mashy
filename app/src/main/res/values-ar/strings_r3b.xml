@@ -31,6 +31,8 @@
     <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
     <string name="chat_start_together">ابدأ المشي سوا</string>
     <string name="chat_end_cancel">إنهاء/إلغاء</string>
+    <string name="chat_cancel_walk">إلغاء المشية</string>
+    <string name="chat_end_walk">إنهاء المشية</string>
     <string name="chat_end_confirm_title">تنهي المشية دي؟</string>
     <string name="chat_end_confirm_body">المشية هتتقفل ومش هتقدروا تكملوا اتفاق عليها من هنا.</string>
     <string name="chat_status_open">مفتوح</string>
@@ -49,4 +51,5 @@
     <string name="walknow_title_error">حصلت مشكلة</string>
     <string name="walknow_title_loading">بنحمّل…</string>
     <string name="chat_walk_unavailable">المشية دي ما بقتش متاحة هنا.</string>
+    <string name="buddy_cancel_message_named_now">إلغاء المشي مع %1$s دلوقتي؟ مش هيشوف الطلب نشط بعد كده.</string>
 </resources>

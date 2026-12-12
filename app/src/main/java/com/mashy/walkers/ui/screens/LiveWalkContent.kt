@@ -160,7 +160,8 @@ fun LiveWalkContent(
             .fillMaxSize()
             .background(colors.background)
     ) {
-        val mapHeight = (maxHeight * 0.45f).coerceAtLeast(200.dp)
+        // R3b.1: map <= 35% so pause + end fit 914dp.
+        val mapHeight = maxHeight * 0.33f
         Column(Modifier.fillMaxSize()) {
             // Map on top (~45%) with the SOS button pinned in
             // its corner. The map slot carries its own
@@ -192,32 +193,48 @@ fun LiveWalkContent(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(panelScroll)
-                    .padding(MashySpacing.screenMargin),
+                    .padding(
+                        horizontal = MashySpacing.screenMargin,
+                        vertical = MashySpacing.m
+                    ),
                 verticalArrangement = Arrangement.spacedBy(
-                    MashySpacing.cardGap
+                    MashySpacing.s
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Buddy line + chat (real name only, never an id).
                 val buddyName = state.buddyName
                 if (buddyName != null) {
+                    // R3b.1: one compact row, so a buddy walk
+                    // still fits 914dp without scrolling.
                     DesignCard {
-                        FitText(
-                            text = stringResource(
-                                R.string.live_buddy_with_fmt, buddyName
-                            ),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.onSurface
-                        )
-                        if (state.canOpenChat) {
-                            Spacer(Modifier.height(MashySpacing.s))
-                            SecondaryButton(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(MashySpacing.s)
+                        ) {
+                            FitText(
                                 text = stringResource(
-                                    R.string.live_buddy_message_fmt,
+                                    R.string.live_buddy_with_fmt,
                                     buddyName
                                 ),
-                                onClick = callbacks.onOpenChat
+                                style = MaterialTheme.typography
+                                    .titleMedium,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (state.canOpenChat) {
+                                Box(Modifier.weight(1f)) {
+                                    SecondaryButton(
+                                        text = stringResource(
+                                            R.string
+                                                .live_buddy_message_fmt,
+                                            buddyName
+                                        ),
+                                        onClick = callbacks.onOpenChat
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -408,7 +425,8 @@ fun LiveWalkContent(
                                     R.string.live_estimated_distance
                                 }
                             ),
-                            color = colors.metricDistance
+                            color = colors.metricDistance,
+                        compact = true
                         )
                     }
                     Box(Modifier.weight(1f)) {
@@ -416,7 +434,8 @@ fun LiveWalkContent(
                             icon = Icons.AutoMirrored.Filled.DirectionsWalk,
                             value = formatNum(state.steps, arabic),
                             label = stringResource(R.string.live_steps),
-                            color = colors.metricSteps
+                            color = colors.metricSteps,
+                        compact = true
                         )
                     }
                 }
@@ -439,7 +458,8 @@ fun LiveWalkContent(
                                 )
                             },
                             label = stringResource(R.string.live_pace),
-                            color = colors.metricActive
+                            color = colors.metricActive,
+                        compact = true
                         )
                     }
                     Box(Modifier.weight(1f)) {
@@ -448,7 +468,8 @@ fun LiveWalkContent(
                             value = formatKcal(state.kcal, arabic) +
                                 " " + stringResource(R.string.common_kcal),
                             label = stringResource(R.string.live_calories),
-                            color = colors.metricCalories
+                            color = colors.metricCalories,
+                        compact = true
                         )
                     }
                 }

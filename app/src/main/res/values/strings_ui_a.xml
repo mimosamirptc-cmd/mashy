@@ -125,7 +125,7 @@
     <string name="buddy_title">Walking Buddy</string>
     <string name="buddy_tab_quick">Now</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
-    <string name="buddy_walk_now">Walk Now</string>
+    <string name="buddy_walk_now">Now</string>
     <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
     <string name="buddy_fallback_date">Fallback date</string>
     <string name="buddy_fallback_time">Fallback time</string>
@@ -154,7 +154,7 @@
     <string name="buddy_getting_location">Getting your location…</string>
     <string name="buddy_near_you">Other walkers</string>
     <!-- R15 sweep: plurals — total walked steps (%1$s) govern. -->
-    <string name="buddy_message">Message</string>
+    <string name="buddy_message">Open chat</string>
     <string name="buddy_block">Block</string>
     <string name="buddy_block_title">Block %1$s?</string>
     <string name="buddy_blocked">%1$s blocked.</string>
@@ -234,7 +234,7 @@
     <string name="live_gps_waiting">Waiting for a GPS fix…</string>
     <string name="live_map_title">Route</string>
     <string name="live_buddy_with_fmt">Walking with %1$s</string>
-    <string name="live_buddy_message_fmt">Message %1$s</string>
+    <string name="live_buddy_message_fmt">Open chat with %1$s</string>
     <string name="live_buddy_chat_note">Chat with your buddy from the Buddy tab.</string>
     <string name="live_no_sensor_title">No step sensor on this phone</string>
     <string name="live_no_sensor_body">This phone has no step-counter sensor, so steps cannot be counted automatically while you walk.</string>
@@ -313,7 +313,7 @@
     <string name="buddy_range_km_approx">%1$s km (approx.)</string>
     <string name="buddy_past_date">Choose a date and time in the future.</string>
     <string name="buddy_duplicate">You already have a walk at that date and time.</string>
-    <string name="buddy_load_error">Could not load your walks. Try again.</string>
+    <string name="buddy_load_error">Could not load walks</string>
     <string name="buddy_refresh">Refresh</string>
     <string name="buddy_no_meeting_points">No meeting points in this area yet.</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->

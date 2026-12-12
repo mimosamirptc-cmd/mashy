@@ -64,6 +64,7 @@ import com.mashy.walkers.data.FirestoreRepository.CloudMessage
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.MessageEntity
+import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.TrackingService
@@ -125,7 +126,7 @@ private fun CloudMessage.toChatMsg(myUid: String?): ChatMsg = ChatMsg(
     )
 )
 
-private sealed interface ChatRow {
+internal sealed interface ChatRow {
     data class Day(val date: String) : ChatRow
     data class Msg(val msg: ChatMsg) : ChatRow
 }
@@ -341,7 +342,6 @@ fun ChatScreen(
     var failedText by rememberSaveable(chatId, isGroup) {
         mutableStateOf<String?>(null)
     }
-    var showChatMenu by remember(chatId, isGroup) { mutableStateOf(false) }
     var showBlockConfirm by rememberSaveable(chatId, isGroup) {
         mutableStateOf(false)
     }
@@ -943,109 +943,26 @@ fun ChatScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Header with back (+ members info for group chats, and
-        // block/report info for 1:1 chats — A2-10: the Info button
-        // is shown for both, and the dialog below loads the single
-        // walker for a 1:1 chat instead of a group roster.)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                // Defect 8: one line (D12) — a long chat title must
-                // shrink, never wrap under the Info button.
-                FitText(
-                    text = title.ifBlank { stringResource(R.string.chat_title) },
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                // Cloud phase 1: the "demo" note is gone — a real chat
-                // never labels itself demo, and a legacy chat says so
-                // above the input instead (chat_not_real_user).
-            }
-            IconButton(onClick = { showMembers = true }) {
-                Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_members_title))
-            }
-            if (isCloudChat && !otherUid.isNullOrBlank()) {
-                Box {
-                    IconButton(onClick = { showChatMenu = true }) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(
-                                R.string.chat_menu
-                            )
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showChatMenu,
-                        onDismissRequest = { showChatMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(stringResource(R.string.buddy_block))
-                            },
-                            onClick = {
-                                showChatMenu = false
-                                showBlockConfirm = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(stringResource(R.string.chat_report))
-                            },
-                            enabled = !cloudReported,
-                            onClick = {
-                                showChatMenu = false
-                                val target = otherUid
-                                // Never a raw uid in user-visible
-                                // copy: blank title falls back to
-                                // the generic walker label.
-                                val reportName = title.ifBlank {
-                                    context.getString(
-                                        R.string.chat_walker_fallback
-                                    )
-                                }
-                                if (target.isNullOrBlank()) {
-                                    // Never a silent no-op.
-                                    memberActionError = true
-                                } else {
-                                    scope.launch {
-                                        try {
-                                            features.notify(
-                                                "report",
-                                                context.getString(
-                                                    R.string.chat_report
-                                                ),
-                                                context.getString(
-                                                    R.string.chat_reported,
-                                                    reportName
-                                                )
-                                            )
-                                            cloudReported = true
-                                            memberNotice = "report:" +
-                                                reportName
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            memberActionError = true
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Visible report/block confirmation + action error,
-        // outside the members dialog (cloud report is here).
-        if (memberNotice.isNotBlank() && !showMembers) {
-            Text(
-                text = when {
+    // R3b.1: stateless ChatContent; this wrapper owns the
+    // streams, guards and dialogs.
+    val pendingRepresented = pendingSendText != null &&
+        ChatMessageMapping.isPendingRepresented(
+            pendingSendText!!,
+            pendingSendAt,
+            (cloudMessages ?: emptyList())
+                .filter { it.senderUid == myUid }
+                .map { it.text to it.time }
+        )
+    ChatContent(
+        state = ChatContentState(
+            title = title,
+            arabic = arabic == true,
+            showMenu = isCloudChat && !otherUid.isNullOrBlank(),
+            reportEnabled = !cloudReported,
+            memberNoticeText = if (
+                memberNotice.isNotBlank() && !showMembers
+            ) {
+                when {
                     memberNotice.startsWith("block:") -> stringResource(
                         R.string.chat_member_blocked,
                         memberNotice.removePrefix("block:")
@@ -1055,431 +972,158 @@ fun ChatScreen(
                         memberNotice.removePrefix("report:")
                     )
                     else -> memberNotice
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    horizontal = MashyScreenSidePadding, vertical = 4.dp
-                )
-            )
-        }
-        if (memberActionError && !showMembers) {
-            ErrorText(
-                stringResource(R.string.chat_action_error),
-                modifier = Modifier.padding(
-                    horizontal = MashyScreenSidePadding
-                )
-            )
-        }
-
-        // R3b pinned walk card (cloud chats): real request
-        // details + start together + end/cancel behind confirm.
-        // M6: absence on load error / gone request is said
-        // plainly with retry, never silently missing.
-        val pinned = cloudRequest
-        if (isCloudChat && pinned == null && cloudRequestError) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(
-                    horizontal = MashyScreenSidePadding, vertical = 4.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically
+                }
+            } else {
+                null
+            },
+            memberActionError = memberActionError && !showMembers,
+            pinnedRequest = if (isCloudChat) cloudRequest else null,
+            pinnedError = isCloudChat && cloudRequest == null &&
+                cloudRequestError,
+            pinnedUnavailable = isCloudChat &&
+                cloudRequest == null && cloudRequestLoaded &&
+                !cloudRequestError,
+            startEnabled = !startingTogether,
+            startError = startError,
+            endError = endError,
+            bodyState = when {
+                !chatKindLoaded -> ChatBodyState.LOADING_KIND
+                isCloudChat && cloudLoadError &&
+                    cloudMessages.isNullOrEmpty() ->
+                    ChatBodyState.CLOUD_ERROR
+                isCloudChat && cloudMessages == null ->
+                    ChatBodyState.CLOUD_LOADING
+                isCloudChat && cloudMessages!!.isEmpty() &&
+                    pendingSendText == null && failedText == null ->
+                    ChatBodyState.CLOUD_EMPTY
+                !isCloudChat && loading && messages.isEmpty() ->
+                    ChatBodyState.LOCAL_LOADING
+                !isCloudChat && messages.isEmpty() &&
+                    loadError.isNotBlank() ->
+                    ChatBodyState.LOCAL_ERROR
+                !isCloudChat && messages.isEmpty() ->
+                    ChatBodyState.LOCAL_EMPTY
+                else -> ChatBodyState.LIST
+            },
+            rows = rows,
+            hasMore = hasMore,
+            earlierError = earlierError,
+            loadingEarlier = loadingEarlier,
+            pendingText = if (
+                isCloudChat && sending && !pendingRepresented
             ) {
-                ErrorText(
-                    stringResource(R.string.buddy_load_error),
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = { cloudRequestRetryNonce++ }
-                ) {
-                    Text(stringResource(R.string.retry))
+                pendingSendText
+            } else {
+                null
+            },
+            failedText = if (isCloudChat && !sending) {
+                failedText
+            } else {
+                null
+            },
+            loadErrorBanner = loadError.isNotBlank() &&
+                messages.isNotEmpty(),
+            cloudLoadErrorBanner = isCloudChat && cloudLoadError &&
+                cloudMessages?.isNotEmpty() == true,
+            sendError = sendError,
+            readOnlyNote = chatKindLoaded && !isCloudChat,
+            input = input,
+            composerEnabled = chatKindLoaded && isCloudChat,
+            showKindSpinner = !isGroup && !chatKindLoaded,
+            sendEnabled = !sending && chatKindLoaded && isCloudChat
+        ),
+        callbacks = ChatContentCallbacks(
+            onBack = onBack,
+            onShowMembers = { showMembers = true },
+            onBlockRequest = { showBlockConfirm = true },
+            onReport = {
+                val target = otherUid
+                val reportName = title.ifBlank {
+                    context.getString(R.string.chat_walker_fallback)
                 }
-            }
-        } else if (isCloudChat && pinned == null &&
-            cloudRequestLoaded
-        ) {
-            Text(
-                text = stringResource(R.string.chat_walk_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    horizontal = MashyScreenSidePadding, vertical = 4.dp
-                )
-            )
-        }
-        if (isCloudChat && pinned != null) {
-            ChatWalkCard(
-                request = pinned,
-                arabic = arabic == true,
-                startEnabled = !startingTogether,
-                onStartTogether = {
-                    // M6: mirror BuddyScreen.startBuddyWalk —
-                    // synchronous guard, different-live-walk
-                    // check, SharedPreferences cloud link so
-                    // finishing completes the request, honest
-                    // errors. No silent no-op.
-                    val partner = otherUid
-                    if (partner == null) {
-                        startError = "failed"
-                    } else if (!startingTogether) {
-                        startingTogether = true
-                        startAlive = true
-                        startError = ""
-                        scope.launch {
-                            try {
-                                val session = AppContainer.repository
-                                    .startLiveWalk(
-                                        WalkKind.BUDDY, partner, null
-                                    )
-                                if (session.buddyId != partner ||
-                                    session.requestId != null
-                                ) {
-                                    startError = "busy"
-                                } else {
-                                    context.getSharedPreferences(
-                                        BUDDY_PREFS_NAME,
-                                        android.content.Context.MODE_PRIVATE
-                                    ).edit()
-                                        .putString(
-                                            KEY_LIVE_CLOUD_REQUEST_ID,
-                                            chatId
-                                        )
-                                        .putLong(
-                                            KEY_LIVE_CLOUD_REQUEST_STARTED_AT,
-                                            session.startedAt
-                                        )
-                                        .apply()
-                                    TrackingService.start(
-                                        context, liveWalk = true
-                                    )
-                                    onStartWalk()
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                startError = "failed"
-                            } finally {
-                                startingTogether = false
-                                startAlive = false
-                            }
-                        }
-                    }
-                },
-                onEndCancel = { showEndConfirm = true }
-            )
-        }
-        if (startError.isNotBlank()) {
-            ErrorText(
-                stringResource(
-                    if (startError == "busy") {
-                        R.string.dt2_buddy_walk_busy
-                    } else {
-                        R.string.dt2_buddy_start_error
-                    }
-                ),
-                modifier = Modifier.padding(
-                    horizontal = MashyScreenSidePadding
-                )
-            )
-        }
-        if (endError) {
-            ErrorText(
-                stringResource(R.string.dt2_buddy_cancel_error),
-                modifier = Modifier.padding(
-                    horizontal = MashyScreenSidePadding
-                )
-            )
-        }
-
-        when {
-            // Cloud phase 1 branches first, and every local branch
-            // below is gated on !isCloudChat: local `messages` is
-            // always empty for a cloud chat (reload reads Room by the
-            // Firestore doc id, which has no local rows), so an
-            // ungated local "no messages" branch would swallow every
-            // cloud chat's list. The list branch renders `rows`,
-            // which is driven by displayMsgs — cloud messages for a
-            // cloud chat, local messages otherwise.
-            !chatKindLoaded -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        FitText(
-                            text = stringResource(R.string.chat_loading)
-                        )
-                    }
-                }
-            }
-            isCloudChat && cloudLoadError && cloudMessages.isNullOrEmpty() -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ErrorText(stringResource(R.string.chat_load_error))
-                        TextButton(onClick = { cloudRetryNonce++ }) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
-                }
-            }
-            isCloudChat && cloudMessages == null -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        FitText(
-                            text = stringResource(R.string.chat_loading)
-                        )
-                    }
-                }
-            }
-            isCloudChat && cloudMessages!!.isEmpty() &&
-                pendingSendText == null && failedText == null -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.chat_no_messages),
-                    )
-                }
-            }
-            !isCloudChat && loading && messages.isEmpty() -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        FitText(
-                            text = stringResource(R.string.chat_loading)
-                        )
-                    }
-                }
-            }
-            !isCloudChat && messages.isEmpty() && loadError.isNotBlank() -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ErrorText(stringResource(R.string.chat_load_error))
-                        TextButton(onClick = { reload() }) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
-                }
-            }
-            !isCloudChat && messages.isEmpty() -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.chat_no_messages),
-                    )
-                }
-            }
-            else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (hasMore) {
-                        item {
-                            if (earlierError) {
-                                // The last Load-earlier page failed: show
-                                // the error with Retry instead of the
-                                // button, and keep hasMore true so the
-                                // history is not latched as exhausted.
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    ErrorText(stringResource(R.string.chat_load_error))
-                                    TextButton(
-                                        onClick = { loadEarlier() },
-                                        enabled = !loadingEarlier
-                                    ) {
-                                        Text(stringResource(R.string.retry))
-                                    }
-                                }
-                            } else {
-                                TextButton(
-                                    onClick = { loadEarlier() },
-                                    enabled = !loadingEarlier
-                                ) {
-                                    Text(
-                                        if (loadingEarlier) stringResource(R.string.chat_loading)
-                                        else stringResource(R.string.chat_load_earlier)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    items(rows, key = { row ->
-                        when (row) {
-                            is ChatRow.Day -> "day-${row.date}"
-                            is ChatRow.Msg -> "msg-${row.msg.key}"
-                        }
-                    }) { row ->
-                        when (row) {
-                            is ChatRow.Day -> {
-                                // Day separator, year included — in a
-                                // muted pill, like WhatsApp/Telegram day
-                                // separators (defect 8), not bare text.
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = formatDisplayDate(row.date, arabic == true),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                            is ChatRow.Msg -> {
-                                ChatMessageBubble(
-                                    msg = row.msg,
-                                    arabic = arabic == true
+                if (target.isNullOrBlank()) {
+                    memberActionError = true
+                } else {
+                    scope.launch {
+                        try {
+                            features.notify(
+                                "report",
+                                context.getString(R.string.chat_report),
+                                context.getString(
+                                    R.string.chat_reported, reportName
                                 )
-                            }
+                            )
+                            cloudReported = true
+                            memberNotice = "report:" + reportName
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            memberActionError = true
                         }
                     }
                 }
-            }
-        }
-
-        // R3b per-message state: pending (offline queues here)
-        // and failed with إعادة, from the real write state.
-        val pendingText = pendingSendText
-        // H1: once the queued write appears in the snapshot its
-        // stored bubble (⏳ via hasPendingWrites) represents it —
-        // the separate pending bubble would duplicate it.
-        val pendingRepresented = pendingText != null &&
-            ChatMessageMapping.isPendingRepresented(
-                pendingText,
-                pendingSendAt,
-                (cloudMessages ?: emptyList())
-                    .filter { it.senderUid == myUid }
-                    .map { it.text to it.time }
-            )
-        if (isCloudChat && pendingText != null && sending &&
-            !pendingRepresented
-        ) {
-            ChatStatusBubble(
-                text = pendingText,
-                status = ChatMessageStatus.PENDING,
-                onRetry = null
-            )
-        }
-        val failed = failedText
-        if (isCloudChat && failed != null && !sending) {
-            ChatStatusBubble(
-                text = failed,
-                status = ChatMessageStatus.FAILED,
-                onRetry = { sendChatText(failed) }
-            )
-        }
-        if (loadError.isNotBlank() && messages.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ErrorText(
-                    stringResource(R.string.chat_load_error),
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { reload() }) {
-                    Text(stringResource(R.string.retry))
+            },
+            onPinnedRetry = { cloudRequestRetryNonce++ },
+            onStartTogether = {
+                val partner = otherUid
+                if (partner == null) {
+                    startError = "failed"
+                } else if (!startingTogether) {
+                    startingTogether = true
+                    startAlive = true
+                    startError = ""
+                    scope.launch {
+                        try {
+                            val session = AppContainer.repository
+                                .startLiveWalk(
+                                    WalkKind.BUDDY, partner, null
+                                )
+                            if (session.buddyId != partner ||
+                                session.requestId != null
+                            ) {
+                                startError = "busy"
+                            } else {
+                                context.getSharedPreferences(
+                                    BUDDY_PREFS_NAME,
+                                    android.content.Context.MODE_PRIVATE
+                                ).edit()
+                                    .putString(
+                                        KEY_LIVE_CLOUD_REQUEST_ID, chatId
+                                    )
+                                    .putLong(
+                                        KEY_LIVE_CLOUD_REQUEST_STARTED_AT,
+                                        session.startedAt
+                                    )
+                                    .apply()
+                                TrackingService.start(
+                                    context, liveWalk = true
+                                )
+                                onStartWalk()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            startError = "failed"
+                        } finally {
+                            startingTogether = false
+                            startAlive = false
+                        }
+                    }
                 }
-            }
-        }
-        // Cloud phase 1: the same reload banner for a cloud chat whose
-        // live stream failed after messages had already loaded.
-        if (isCloudChat && cloudLoadError && cloudMessages?.isNotEmpty() == true) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ErrorText(
-                    stringResource(R.string.chat_load_error),
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { cloudRetryNonce++ }) {
-                    Text(stringResource(R.string.retry))
-                }
-            }
-        }
-        when (sendError) {
-            "failed" -> ErrorText(stringResource(R.string.chat_send_error), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
-            "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
-        }
-
-        // Input + Send
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            // Cloud phase 1: a legacy local chat (seed walker or seed
-            // group) has nobody real on the other side, so sending is
-            // disabled and the history is read-only. The note says so
-            // plainly instead of letting the user type into a dead chat
-            // or faking a reply. (A blocked legacy walker is covered by
-            // the same note — sending is disabled for the whole chat
-            // either way.)
-            if (chatKindLoaded && !isCloudChat) {
-                ErrorText(
-                    stringResource(R.string.chat_not_real_user),
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = {
-                        // Over the 1000-char cap: trim to the cap instead
-                        // of discarding the whole paste.
-                        input = it.take(CHAT_MAX_LENGTH)
-                        // A stale send error ("blank"/"failed") must not
-                        // persist while the user is typing a new message:
-                        // it clears on input change, not only on the next
-                        // send attempt.
-                        if (sendError.isNotBlank()) sendError = ""
-                    },
-                    label = { Text(stringResource(R.string.chat_type_message)) },
-                    modifier = Modifier.weight(1f),
-                    // Cloud phase 1: only a cloud chat can send. A legacy
-                    // local chat is read-only history (nobody real is on
-                    // the other side), so the field stays disabled with
-                    // the note above explaining why. Disabled until the
-                    // chat-kind detection lands (chatKindLoaded) — before
-                    // it, a fast tap must not send into the wrong chat.
-                    enabled = chatKindLoaded && isCloudChat,
-                    singleLine = false,
-                    maxLines = 4
-                )
-                // ND-2 (round 18): spinner while the chat-kind detection
-                // is pending (1:1 chats only — groups resolve at once),
-                // so the briefly disabled input reads as loading, not
-                // frozen. It disappears exactly when chatKindLoaded sets.
-                if (!isGroup && !chatKindLoaded) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(start = 8.dp))
-                }
-                IconButton(
-                    onClick = { sendChatText(input) },
-                    enabled = !sending && chatKindLoaded && isCloudChat
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
-                }
-            }
-            Text(
-                text = "${formatNum(input.length, arabic == true)} / ${formatNum(CHAT_MAX_LENGTH, arabic == true)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-    }
+            },
+            onEndCancelRequest = { showEndConfirm = true },
+            onCloudRetry = { cloudRetryNonce++ },
+            onReload = { reload() },
+            onLoadEarlier = { loadEarlier() },
+            onRetryFailed = { failedText?.let { sendChatText(it) } },
+            onInputChange = {
+                input = it.take(CHAT_MAX_LENGTH)
+                if (sendError.isNotBlank()) sendError = ""
+            },
+            onSend = { sendChatText(input) }
+        ),
+        listState = listState
+    )
 
     if (showBlockConfirm && !otherUid.isNullOrBlank()) {
         ConfirmSheet(
@@ -1529,7 +1173,15 @@ fun ChatScreen(
         ConfirmSheet(
             title = stringResource(R.string.chat_end_confirm_title),
             body = stringResource(R.string.chat_end_confirm_body),
-            confirmLabel = stringResource(R.string.chat_end_cancel),
+            confirmLabel = stringResource(
+                if (cloudRequest?.status ==
+                    RequestStatus.ACCEPTED.name
+                ) {
+                    R.string.chat_end_walk
+                } else {
+                    R.string.chat_cancel_walk
+                }
+            ),
             cancelLabel = stringResource(R.string.common_cancel),
             destructive = true,
             onConfirm = {
@@ -1752,6 +1404,479 @@ fun ChatScreen(
 }
 
 
+/** Which body the chat shows; decided by the wrapper. */
+internal enum class ChatBodyState {
+    LOADING_KIND, CLOUD_ERROR, CLOUD_LOADING, CLOUD_EMPTY,
+    LOCAL_LOADING, LOCAL_ERROR, LOCAL_EMPTY, LIST
+}
+
+/**
+ * R3b.1 stateless chat: real top bar (back + members + ⋮
+ * Block/Report), pinned walk card, messages and composer.
+ * ChatScreen (wrapper: streams, guards, dialogs) and the
+ * screenshot sample both render this — no hand-made header.
+ */
+internal data class ChatContentState(
+    val title: String = "",
+    val arabic: Boolean = false,
+    val isSample: Boolean = false,
+    val showMenu: Boolean = false,
+    val reportEnabled: Boolean = true,
+    val memberNoticeText: String? = null,
+    val memberActionError: Boolean = false,
+    val pinnedRequest: CloudWalkRequest? = null,
+    val pinnedError: Boolean = false,
+    val pinnedUnavailable: Boolean = false,
+    val startEnabled: Boolean = true,
+    val startError: String = "",
+    val endError: Boolean = false,
+    val bodyState: ChatBodyState = ChatBodyState.LIST,
+    val rows: List<ChatRow> = emptyList(),
+    val hasMore: Boolean = false,
+    val earlierError: Boolean = false,
+    val loadingEarlier: Boolean = false,
+    val pendingText: String? = null,
+    val failedText: String? = null,
+    val loadErrorBanner: Boolean = false,
+    val cloudLoadErrorBanner: Boolean = false,
+    val sendError: String = "",
+    val readOnlyNote: Boolean = false,
+    val input: String = "",
+    val composerEnabled: Boolean = true,
+    val showKindSpinner: Boolean = false,
+    val sendEnabled: Boolean = true
+)
+
+internal data class ChatContentCallbacks(
+    val onBack: () -> Unit = {},
+    val onShowMembers: () -> Unit = {},
+    val onBlockRequest: () -> Unit = {},
+    val onReport: () -> Unit = {},
+    val onPinnedRetry: () -> Unit = {},
+    val onStartTogether: () -> Unit = {},
+    val onEndCancelRequest: () -> Unit = {},
+    val onCloudRetry: () -> Unit = {},
+    val onReload: () -> Unit = {},
+    val onLoadEarlier: () -> Unit = {},
+    val onRetryFailed: () -> Unit = {},
+    val onInputChange: (String) -> Unit = {},
+    val onSend: () -> Unit = {}
+)
+
+@Composable
+internal fun ChatContent(
+    state: ChatContentState,
+    callbacks: ChatContentCallbacks = ChatContentCallbacks(),
+    listState: LazyListState = remember { LazyListState() }
+) {
+    var showChatMenu by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header with back (+ members info for group chats, and
+        // block/report info for 1:1 chats — A2-10: the Info button
+        // is shown for both, and the dialog below loads the single
+        // walker for a 1:1 chat instead of a group roster.)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = callbacks.onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                // Defect 8: one line (D12) — a long chat title must
+                // shrink, never wrap under the Info button.
+                FitText(
+                    text = state.title.ifBlank { stringResource(R.string.chat_title) },
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                // Cloud phase 1: the "demo" note is gone — a real chat
+                // never labels itself demo, and a legacy chat says so
+                // above the input instead (chat_not_real_user).
+            }
+            if (state.isSample) {
+                com.mashy.walkers.ui.design.LabelChip(
+                    stringResource(R.string.design_catalog_example)
+                )
+            }
+            IconButton(onClick = callbacks.onShowMembers) {
+                Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_members_title))
+            }
+            if (state.showMenu) {
+                Box {
+                    IconButton(onClick = { showChatMenu = true }) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = stringResource(
+                                R.string.chat_menu
+                            )
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showChatMenu,
+                        onDismissRequest = { showChatMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(R.string.buddy_block))
+                            },
+                            onClick = {
+                                showChatMenu = false
+                                callbacks.onBlockRequest()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(R.string.chat_report))
+                            },
+                            enabled = state.reportEnabled,
+                            onClick = {
+                                showChatMenu = false
+                                callbacks.onReport()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Visible report/block confirmation + action error,
+        // outside the members dialog (cloud report is here).
+        val memberNoticeText = state.memberNoticeText
+        if (memberNoticeText != null) {
+            Text(
+                text = memberNoticeText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding, vertical = 4.dp
+                )
+            )
+        }
+        if (state.memberActionError) {
+            ErrorText(
+                stringResource(R.string.chat_action_error),
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding
+                )
+            )
+        }
+
+        // R3b pinned walk card (cloud chats): real request
+        // details + start together + end/cancel behind confirm.
+        // M6: absence on load error / gone request is said
+        // plainly with retry, never silently missing.
+        val pinned = state.pinnedRequest
+        if (state.pinnedError) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(
+                    horizontal = MashyScreenSidePadding, vertical = 4.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ErrorText(
+                    stringResource(R.string.buddy_load_error),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = callbacks.onPinnedRetry
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        } else if (state.pinnedUnavailable) {
+            Text(
+                text = stringResource(R.string.chat_walk_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding, vertical = 4.dp
+                )
+            )
+        }
+        if (pinned != null) {
+            ChatWalkCard(
+                request = pinned,
+                arabic = state.arabic,
+                startEnabled = state.startEnabled,
+                onStartTogether = callbacks.onStartTogether,
+                onEndCancel = callbacks.onEndCancelRequest
+            )
+        }
+        if (state.startError.isNotBlank()) {
+            ErrorText(
+                stringResource(
+                    if (state.startError == "busy") {
+                        R.string.dt2_buddy_walk_busy
+                    } else {
+                        R.string.dt2_buddy_start_error
+                    }
+                ),
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding
+                )
+            )
+        }
+        if (state.endError) {
+            ErrorText(
+                stringResource(R.string.dt2_buddy_cancel_error),
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding
+                )
+            )
+        }
+
+        when {
+            // Cloud phase 1 branches first, and every local branch
+            // below is gated on !isCloudChat: local `messages` is
+            // always empty for a cloud chat (reload reads Room by the
+            // Firestore doc id, which has no local rows), so an
+            // ungated local "no messages" branch would swallow every
+            // cloud chat's list. The list branch renders `rows`,
+            // which is driven by displayMsgs — cloud messages for a
+            // cloud chat, local messages otherwise.
+            state.bodyState == ChatBodyState.LOADING_KIND -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FitText(
+                            text = stringResource(R.string.chat_loading)
+                        )
+                    }
+                }
+            }
+            state.bodyState == ChatBodyState.CLOUD_ERROR -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ErrorText(stringResource(R.string.chat_load_error))
+                        TextButton(onClick = callbacks.onCloudRetry) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
+            state.bodyState == ChatBodyState.CLOUD_LOADING -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FitText(
+                            text = stringResource(R.string.chat_loading)
+                        )
+                    }
+                }
+            }
+            state.bodyState == ChatBodyState.CLOUD_EMPTY -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        stringResource(R.string.chat_no_messages),
+                    )
+                }
+            }
+            state.bodyState == ChatBodyState.LOCAL_LOADING -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FitText(
+                            text = stringResource(R.string.chat_loading)
+                        )
+                    }
+                }
+            }
+            state.bodyState == ChatBodyState.LOCAL_ERROR -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ErrorText(stringResource(R.string.chat_load_error))
+                        TextButton(onClick = callbacks.onReload) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
+            state.bodyState == ChatBodyState.LOCAL_EMPTY -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        stringResource(R.string.chat_no_messages),
+                    )
+                }
+            }
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.hasMore) {
+                        item {
+                            if (state.earlierError) {
+                                // The last Load-earlier page failed: show
+                                // the error with Retry instead of the
+                                // button, and keep hasMore true so the
+                                // history is not latched as exhausted.
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ErrorText(stringResource(R.string.chat_load_error))
+                                    TextButton(
+                                        onClick = callbacks.onLoadEarlier,
+                                        enabled = !state.loadingEarlier
+                                    ) {
+                                        Text(stringResource(R.string.retry))
+                                    }
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = callbacks.onLoadEarlier,
+                                    enabled = !state.loadingEarlier
+                                ) {
+                                    Text(
+                                        if (state.loadingEarlier) stringResource(R.string.chat_loading)
+                                        else stringResource(R.string.chat_load_earlier)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(state.rows, key = { row ->
+                        when (row) {
+                            is ChatRow.Day -> "day-${row.date}"
+                            is ChatRow.Msg -> "msg-${row.msg.key}"
+                        }
+                    }) { row ->
+                        when (row) {
+                            is ChatRow.Day -> {
+                                // Day separator, year included — in a
+                                // muted pill, like WhatsApp/Telegram day
+                                // separators (defect 8), not bare text.
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = formatDisplayDate(row.date, state.arabic),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            is ChatRow.Msg -> {
+                                ChatMessageBubble(
+                                    msg = row.msg,
+                                    arabic = state.arabic
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // R3b per-message state: pending (offline queues here)
+        // and failed with إعادة, from the real write state.
+        // The wrapper decides visibility (H1: a queued write
+        // already in the snapshot is not duplicated here).
+        val pendingText = state.pendingText
+        if (pendingText != null) {
+            ChatStatusBubble(
+                text = pendingText,
+                status = ChatMessageStatus.PENDING,
+                onRetry = null
+            )
+        }
+        val failed = state.failedText
+        if (failed != null) {
+            ChatStatusBubble(
+                text = failed,
+                status = ChatMessageStatus.FAILED,
+                onRetry = callbacks.onRetryFailed
+            )
+        }
+        if (state.loadErrorBanner) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ErrorText(
+                    stringResource(R.string.chat_load_error),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = callbacks.onReload) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        }
+        if (state.cloudLoadErrorBanner) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ErrorText(
+                    stringResource(R.string.chat_load_error),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = callbacks.onCloudRetry) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        }
+        when (state.sendError) {
+            "failed" -> ErrorText(stringResource(R.string.chat_send_error), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
+            "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
+        }
+
+        // Input + Send (real composer, also in screenshots).
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            if (state.readOnlyNote) {
+                ErrorText(
+                    stringResource(R.string.chat_not_real_user),
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = state.input,
+                    onValueChange = callbacks.onInputChange,
+                    label = { Text(stringResource(R.string.chat_type_message)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = state.composerEnabled,
+                    singleLine = false,
+                    maxLines = 4
+                )
+                if (state.showKindSpinner) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(start = 8.dp))
+                }
+                IconButton(
+                    onClick = callbacks.onSend,
+                    enabled = state.sendEnabled
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+                }
+            }
+            Text(
+                text = "${formatNum(state.input.length, state.arabic)} / ${formatNum(CHAT_MAX_LENGTH, state.arabic)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
 /**
  * One message bubble (production list + screenshot sample —
  * M7). Own messages show ⏳ while the write is unacknowledged
@@ -1855,8 +1980,13 @@ internal fun ChatWalkCard(
         Text(
             text = stringResource(
                 R.string.chat_walk_details_fmt,
-                formatDisplayDate(request.date, arabic) + " " +
-                    formatDisplayTime(request.time, arabic),
+                // R3b.1: NOW pinned card shows no date/time.
+                if (request.kind == RequestKind.PLANNED.name) {
+                    formatDisplayDate(request.date, arabic) + " " +
+                        formatDisplayTime(request.time, arabic)
+                } else {
+                    nowMetaLine(request.createdAt, "", arabic)
+                },
                 district,
                 statusLabel
             ),
@@ -1875,7 +2005,16 @@ internal fun ChatWalkCard(
             }
             Box(modifier = Modifier.weight(1f)) {
                 SecondaryButton(
-                    text = stringResource(R.string.chat_end_cancel),
+                    // R3b.1: label by state, no slash label.
+                    text = stringResource(
+                        if (request.status ==
+                            RequestStatus.ACCEPTED.name
+                        ) {
+                            R.string.chat_end_walk
+                        } else {
+                            R.string.chat_cancel_walk
+                        }
+                    ),
                     onClick = onEndCancel,
                     enabled = request.status ==
                         RequestStatus.ACCEPTED.name ||
@@ -1940,97 +2079,92 @@ internal fun ChatStatusBubble(
     }
 }
 
-/** Screenshot sample chat (labelled مثال/Example by caller). */
+/**
+ * Screenshot sample chat (labelled مثال/Example): the real
+ * ChatContent — top bar, pinned card, bubbles, composer —
+ * with sample data only.
+ */
 @Composable
 internal fun ChatSampleContent(
     arabic: Boolean,
     withPendingFailed: Boolean = false,
     blockConfirm: Boolean = false
 ) {
+    val name = if (arabic) "سارة" else "Sara"
+    val now = System.currentTimeMillis()
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (arabic) "سارة" else "Sara",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            com.mashy.walkers.ui.design.LabelChip(
-                stringResource(R.string.design_catalog_example)
-            )
-        }
-        ChatWalkCard(
-            request = CloudWalkRequest(
-                id = "sample",
-                creatorName = if (arabic) "سارة" else "Sara",
-                date = "2026-12-12",
-                time = "18:00",
-                district = if (arabic) "المعادي" else "Maadi",
-                status = RequestStatus.ACCEPTED.name
-            ),
-            arabic = arabic
-        )
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = MashyScreenSidePadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ChatMessageBubble(
-                msg = ChatMsg(
-                    key = "sample-other",
-                    mine = false,
-                    senderName = if (arabic) "سارة" else "Sara",
-                    text = if (arabic) {
-                        "تمام، نتقابل عند البوابة الساعة ٦"
+        Box(modifier = Modifier.weight(1f)) {
+            ChatContent(
+                state = ChatContentState(
+                    title = name,
+                    arabic = arabic,
+                    isSample = true,
+                    showMenu = true,
+                    pinnedRequest = CloudWalkRequest(
+                        id = "sample",
+                        creatorName = name,
+                        date = "2026-12-12",
+                        time = "18:00",
+                        district = if (arabic) "المعادي" else "Maadi",
+                        status = RequestStatus.ACCEPTED.name,
+                        createdAt = now - 5 * 60_000L
+                    ),
+                    bodyState = ChatBodyState.LIST,
+                    rows = buildRows(
+                        listOf(
+                            ChatMsg(
+                                key = "sample-other",
+                                mine = false,
+                                senderName = name,
+                                text = if (arabic) {
+                                    "تمام، نتقابل عند البوابة الساعة ٦"
+                                } else {
+                                    "Great, see you at the gate at 6"
+                                },
+                                time = now - 5 * 60_000L
+                            ),
+                            ChatMsg(
+                                key = "sample-mine",
+                                mine = true,
+                                senderName = "",
+                                text = if (arabic) {
+                                    "تمام، أنا جاي"
+                                } else {
+                                    "OK, on my way"
+                                },
+                                time = now - 4 * 60_000L,
+                                status = ChatMessageStatus.SENT
+                            )
+                        )
+                    ),
+                    pendingText = if (withPendingFailed) {
+                        if (arabic) "قربت أوصل" else "Almost there"
                     } else {
-                        "Great, see you at the gate at 6"
+                        null
                     },
-                    time = System.currentTimeMillis() - 5 * 60_000L
-                ),
-                arabic = arabic
-            )
-            ChatMessageBubble(
-                msg = ChatMsg(
-                    key = "sample-mine",
-                    mine = true,
-                    senderName = "",
-                    text = if (arabic) "تمام، أنا جاي"
-                    else "OK, on my way",
-                    time = System.currentTimeMillis() - 4 * 60_000L,
-                    status = ChatMessageStatus.SENT
-                ),
-                arabic = arabic
-            )
-            if (withPendingFailed) {
-                ChatStatusBubble(
-                    text = if (arabic) "قربت أوصل" else "Almost there",
-                    status = ChatMessageStatus.PENDING,
-                    onRetry = null
-                )
-                ChatStatusBubble(
-                    text = if (arabic) "استنيني خمس دقايق" else {
-                        "Wait five minutes"
+                    failedText = if (withPendingFailed) {
+                        if (arabic) {
+                            "استنيني خمس دقايق"
+                        } else {
+                            "Wait five minutes"
+                        }
+                    } else {
+                        null
                     },
-                    status = ChatMessageStatus.FAILED,
-                    onRetry = {}
+                    input = ""
                 )
-            }
+            )
         }
         if (blockConfirm) {
-            // M7: the real ConfirmSheet content, in a card
-            // instead of a modal window for the screenshot.
+            // Real ConfirmSheet content, in a card instead of
+            // a modal window for the screenshot.
             DesignCard(
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = MashyScreenSidePadding)
             ) {
                 ConfirmSheetContent(
                     title = stringResource(
-                        R.string.chat_block_confirm_title,
-                        if (arabic) "سارة" else "Sara"
+                        R.string.chat_block_confirm_title, name
                     ),
                     body = stringResource(
                         R.string.chat_block_confirm_body

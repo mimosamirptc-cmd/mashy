@@ -224,14 +224,17 @@ fun MetricTile(
     label: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    // R3b.1: compact tiles for the Live walk panel, so
+    // pause + end fit a real phone height without scrolling.
+    compact: Boolean = false
 ) {
     val colors = LocalMashyColors.current
     val accent = if (color == Color.Unspecified) colors.primary else color
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 88.dp)
+            .heightIn(min = if (compact) 72.dp else 88.dp)
             .then(
                 if (onClick != null) Modifier.clickable(
                     role = Role.Button, onClick = onClick
@@ -240,9 +243,13 @@ fun MetricTile(
         shape = RoundedCornerShape(MashyRadius.card),
         color = colors.surface
     ) {
-        Column(Modifier.padding(MashySpacing.l)) {
+        Column(
+            Modifier.padding(
+                if (compact) MashySpacing.m else MashySpacing.l
+            )
+        ) {
             Box(
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(if (compact) 28.dp else 36.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
@@ -251,15 +258,25 @@ fun MetricTile(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(
+                        if (compact) 16.dp else 20.dp
+                    )
                 )
             }
-            Spacer(Modifier.height(MashySpacing.s))
+            Spacer(
+                Modifier.height(
+                    if (compact) MashySpacing.xs else MashySpacing.s
+                )
+            )
             // R4a (R2 note 1): a tile value ("1,250 / 2,000")
             // shrinks further instead of truncating (D12).
             FitText(
                 text = value,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (compact) {
+                    MaterialTheme.typography.titleMedium
+                } else {
+                    MaterialTheme.typography.titleLarge
+                },
                 color = colors.onSurface,
                 minScale = 0.55f
             )

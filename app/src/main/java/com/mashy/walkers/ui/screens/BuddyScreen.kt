@@ -1191,6 +1191,39 @@ private fun BuddySignedIn(
 
 
 /**
+ * R3b.1 NOW meta: "دلوقتي · من ٥ دقايق" (+ district when
+ * known) — a Walk Now request never shows a date/time.
+ */
+@Composable
+internal fun nowMetaLine(
+    createdAtMs: Long,
+    district: String,
+    arabic: Boolean
+): String {
+    val minutes = BuddyViewModel.minutesAgo(
+        createdAtMs, System.currentTimeMillis()
+    )
+    val parts = listOf(
+        stringResource(R.string.buddy_walk_now),
+        // Legacy/sample docs with no createdAt: omit minutes
+        // instead of rendering millions of minutes ago.
+        if (createdAtMs > 0L) {
+            pluralStringResource(
+                R.plurals.buddy_minutes_ago,
+                minutes.toInt().coerceAtMost(10_000),
+                formatNum(
+                    minutes.toInt().coerceAtMost(10_000), arabic
+                )
+            )
+        } else {
+            ""
+        },
+        district.trim()
+    )
+    return parts.filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+/**
  * One incoming-request card (Quick NOW + Scheduled planned +
  * screenshot sample — M7: the sample renders this production
  * card with sample data). District + approximate distance only,
@@ -1215,9 +1248,16 @@ internal fun IncomingRequestCard(
                 fontWeight = FontWeight.Bold
             )
         )
-        FitText(
-            text = requestDateLine(req.date, req.time, "", arabic)
-        )
+        // R3b.1: one meta line. NOW never shows a date/time —
+        // "دلوقتي · من ٥ دقايق" with district + approx
+        // distance; PLANNED keeps its date line, then
+        // "المعادي · ≈ ١ كم · ٤٥ دقيقة · من ٥ دقايق".
+        val planned = req.kind == RequestKind.PLANNED.name
+        if (planned) {
+            FitText(
+                text = requestDateLine(req.date, req.time, "", arabic)
+            )
+        }
         val placeLabel = when {
             row.district == null ->
                 stringResource(R.string.buddy_district_unknown)
@@ -1235,41 +1275,36 @@ internal fun IncomingRequestCard(
                 formatNum(kotlin.math.round(distanceKm).toInt(), arabic)
             )
         }
-        FitText(
-            text = listOf(placeLabel, distanceLabel)
-                .filter { it.isNotBlank() }
-                .joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        val minutesLabel = pluralStringResource(
+            R.plurals.buddy_minutes_ago,
+            row.minutesAgo.toInt().coerceAtMost(10_000),
+            formatNum(row.minutesAgo.toInt().coerceAtMost(10_000), arabic)
         )
-        // Localised kind label — never the raw enum in the UI.
-        FitText(
-            text = if (req.kind == RequestKind.PLANNED.name) {
-                stringResource(R.string.buddy_kind_planned)
-            } else {
-                stringResource(R.string.buddy_walk_now)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        FitText(
-            text = pluralStringResource(
-                R.plurals.buddy_minutes_ago,
-                row.minutesAgo.toInt().coerceAtMost(10_000),
-                formatNum(row.minutesAgo.toInt(), arabic)
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (req.kind == RequestKind.PLANNED.name) {
-            FitText(
-                text = pluralStringResource(
+        val metaParts = if (planned) {
+            listOf(
+                placeLabel,
+                distanceLabel,
+                pluralStringResource(
                     R.plurals.buddy_duration_min, req.durationMin,
                     formatNum(req.durationMin, arabic)
                 ),
-                style = MaterialTheme.typography.bodySmall
+                minutesLabel
+            )
+        } else {
+            listOf(
+                stringResource(R.string.buddy_walk_now),
+                minutesLabel,
+                placeLabel,
+                distanceLabel
             )
         }
+        FitText(
+            text = metaParts.filter { it.isNotBlank() }
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            minScale = 0.55f
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Button(
             onClick = onAccept,
@@ -1310,12 +1345,33 @@ internal fun OpenPlannedRequestCard(
                 fontWeight = FontWeight.Bold
             )
         )
+        // R3b.1: one meta line under the date title.
         FitText(
-            text = pluralStringResource(
-                R.plurals.buddy_duration_min, request.durationMin,
-                formatNum(request.durationMin, arabic)
-            ),
-            style = MaterialTheme.typography.bodySmall
+            text = listOf(
+                request.district.takeIf { it.isNotBlank() }
+                    ?: request.area.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.buddy_district_unknown),
+                pluralStringResource(
+                    R.plurals.buddy_duration_min, request.durationMin,
+                    formatNum(request.durationMin, arabic)
+                ),
+                pluralStringResource(
+                    R.plurals.buddy_minutes_ago,
+                    BuddyViewModel.minutesAgo(
+                        request.createdAt,
+                        System.currentTimeMillis()
+                    ).toInt().coerceAtMost(10_000),
+                    formatNum(
+                        BuddyViewModel.minutesAgo(
+                            request.createdAt,
+                            System.currentTimeMillis()
+                        ).toInt().coerceAtMost(10_000), arabic
+                        )
+                )
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            minScale = 0.55f
         )
         Text(stringResource(R.string.buddy_waiting))
         Spacer(modifier = Modifier.height(8.dp))
@@ -2078,16 +2134,8 @@ private fun QuickTab(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
-        // D1: what Walking Buddy is, at the top of the tab — a new user
-        // otherwise has no way to know. Wraps (B2/QA #20: explanatory
-        // status text, not a label).
-        item {
-            Text(
-                text = stringResource(R.string.buddy_explainer_quick),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        // R3b.1: one explainer line at the top (the honest
+        // push/open-app note in BuddyContent), not two.
         // Walk Now card
         item {
             // Defect 8: 24dp soft card; the Walk Now title is the
@@ -2418,8 +2466,26 @@ private fun QuickTab(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
+                    // R3b.1: NOW shows no date/time.
                     FitText(
-                        text = requestDateLine(req.date, req.time, req.area, arabic)
+                        text = stringResource(R.string.buddy_walk_now) +
+                            " · " + pluralStringResource(
+                                R.plurals.buddy_minutes_ago,
+                                BuddyViewModel.minutesAgo(
+                                    req.createdAt,
+                                    System.currentTimeMillis()
+                                ).toInt().coerceAtMost(10_000),
+                                formatNum(
+                                    BuddyViewModel.minutesAgo(
+                                        req.createdAt,
+                                        System.currentTimeMillis()
+                                    ).toInt().coerceAtMost(10_000), arabic
+                        )
+                            ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                        minScale = 0.55f
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // D7: the searching screen is reachable from a
@@ -2539,7 +2605,18 @@ private fun QuickTab(
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 FitText(
-                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
+                                    text = if (req.kind == RequestKind.PLANNED.name) {
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
+                                } else {
+                                    // R3b.1: NOW archive rows keep
+                                    // the day, never a time.
+                                    "${formatDisplayDate(req.date, arabic)}" +
+                                        if (req.area.isBlank()) {
+                                            " · $kindLabel$statusLabel"
+                                        } else {
+                                            " · ${req.area.trim()} · $kindLabel$statusLabel"
+                                        }
+                                }
                                 )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
@@ -2555,7 +2632,18 @@ private fun QuickTab(
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 FitText(
-                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
+                                    text = if (req.kind == RequestKind.PLANNED.name) {
+                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
+                                } else {
+                                    // R3b.1: NOW archive rows keep
+                                    // the day, never a time.
+                                    "${formatDisplayDate(req.date, arabic)}" +
+                                        if (req.area.isBlank()) {
+                                            " · $kindLabel$statusLabel"
+                                        } else {
+                                            " · ${req.area.trim()} · $kindLabel$statusLabel"
+                                        }
+                                }
                                 )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
@@ -2733,12 +2821,20 @@ private fun CloudCancelConfirmSheet(
     // An OPEN request nobody accepted yet has no other party to name —
     // the generic message is used instead of "Cancel the walk with
     // Walking buddy…".
-    val message = if (request.status == RequestStatus.ACCEPTED.name) {
+    val message = if (request.status == RequestStatus.ACCEPTED.name &&
+        request.kind == RequestKind.PLANNED.name
+    ) {
         stringResource(
             R.string.buddy_cancel_message_named,
             request.otherName(myUid, fallbackName),
             formatDisplayDate(request.date, arabic),
             formatDisplayTime(request.time, arabic)
+        )
+    } else if (request.status == RequestStatus.ACCEPTED.name) {
+        // R3b.1: NOW cancel names the walker, never a date/time.
+        stringResource(
+            R.string.buddy_cancel_message_named_now,
+            request.otherName(myUid, fallbackName)
         )
     } else {
         stringResource(R.string.buddy_cancel_message)
@@ -2829,7 +2925,20 @@ private fun CloudAcceptedRequestCard(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             FitText(
-                text = requestDateLine(request.date, request.time, request.area, arabic)
+                text = if (request.kind == RequestKind.PLANNED.name) {
+                    requestDateLine(
+                        request.date, request.time, request.area, arabic
+                    )
+                } else {
+                    nowMetaLine(
+                        request.createdAt,
+                        request.district.ifBlank { request.area },
+                        arabic
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minScale = 0.55f
             )
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
@@ -2984,8 +3093,19 @@ private fun CloudCompletedRequestCard(
                 stringResource(R.string.buddy_walk_done_with, name),
             )
             FitText(
-                text = requestDateLine(request.date, request.time, request.area, arabic),
-                style = MaterialTheme.typography.bodySmall
+                text = if (request.kind == RequestKind.PLANNED.name) {
+                    requestDateLine(
+                        request.date, request.time, request.area, arabic
+                    )
+                } else {
+                    nowMetaLine(
+                        request.createdAt,
+                        request.district.ifBlank { request.area },
+                        arabic
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                minScale = 0.55f
             )
     }
 }
@@ -3273,15 +3393,8 @@ private fun ScheduledTab(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
-        // D1: what scheduling a walk is, at the top of the tab — same
-        // reason as the Quick tab's note. Wraps (B2/QA #20).
-        item {
-            Text(
-                text = stringResource(R.string.buddy_explainer_scheduled),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        // R3b.1: one explainer line at the top (the honest
+        // push/open-app note in BuddyContent), not two.
         item {
             // Defect 8: 24dp soft card; the schedule title is the bold
             // hero line (titleLarge), one line (D12).
@@ -3729,7 +3842,16 @@ private fun ScheduledTab(
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 FitText(
-                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
+                                    text = if (req.kind == RequestKind.PLANNED.name) {
+                                        "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
+                                    } else {
+                                        "${formatDisplayDate(req.date, arabic)}" +
+                                            if (req.area.isBlank()) {
+                                                " · ${stringResource(R.string.buddy_walk_now)}$statusLabel"
+                                            } else {
+                                                " · ${req.area.trim()} · ${stringResource(R.string.buddy_walk_now)}$statusLabel"
+                                            }
+                                    }
                                 )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
@@ -3740,7 +3862,16 @@ private fun ScheduledTab(
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 FitText(
-                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
+                                    text = if (req.kind == RequestKind.PLANNED.name) {
+                                        "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
+                                    } else {
+                                        "${formatDisplayDate(req.date, arabic)}" +
+                                            if (req.area.isBlank()) {
+                                                " · ${stringResource(R.string.buddy_walk_now)}$statusLabel"
+                                            } else {
+                                                " · ${req.area.trim()} · ${stringResource(R.string.buddy_walk_now)}$statusLabel"
+                                            }
+                                    }
                                 )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {

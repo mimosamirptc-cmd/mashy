@@ -4,6 +4,8 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -79,7 +81,7 @@ class TodayScreenshotTest {
                 }
             ) {
                 MashyTheme(darkTheme = dark) {
-                    Box(Modifier.size(width = 411.dp, height = heightDp.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.size(width = 411.dp, height = heightDp.dp)) {
                         content()
                     }
                 }

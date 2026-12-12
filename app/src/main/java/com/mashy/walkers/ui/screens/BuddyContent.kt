@@ -175,14 +175,6 @@ fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
                 MashySpacing.cardGap
             )
         ) {
-            Text(
-                text = stringResource(
-                    if (tab == 1) R.string.buddy_explainer_scheduled
-                    else R.string.buddy_explainer_quick
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant
-            )
             when (kind) {
                 BuddySampleKind.ERROR -> StateView(
                     kind = StateKind.ERROR,

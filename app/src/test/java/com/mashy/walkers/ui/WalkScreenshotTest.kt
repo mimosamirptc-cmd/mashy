@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -109,7 +110,7 @@ class WalkScreenshotTest {
                 }
             ) {
                 MashyTheme(darkTheme = dark) {
-                    Box(Modifier.size(width = 411.dp, height = 914.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.size(width = 411.dp, height = 914.dp)) {
                         content()
                     }
                 }

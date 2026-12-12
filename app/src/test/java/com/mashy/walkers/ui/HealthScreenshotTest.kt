@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -42,7 +44,6 @@ import com.mashy.walkers.ui.theme.MashyRadius
 import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.theme.MashyTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -98,7 +99,7 @@ class HealthScreenshotTest {
                 }
             ) {
                 MashyTheme(darkTheme = dark) {
-                    Box(Modifier.size(width = 411.dp, height = heightDp.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.size(width = 411.dp, height = heightDp.dp)) {
                         content()
                     }
                 }

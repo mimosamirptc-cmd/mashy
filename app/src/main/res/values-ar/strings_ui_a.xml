@@ -139,7 +139,7 @@
     <string name="buddy_title">رفيق المشي</string>
     <string name="buddy_tab_quick">الآن</string>
     <string name="buddy_tab_scheduled">مجدول</string>
-    <string name="buddy_walk_now">امشِ الآن</string>
+    <string name="buddy_walk_now">دلوقتي</string>
     <string name="buddy_fallback">جدّول مشية كمان لو محدش قبل</string>
     <string name="buddy_fallback_date">تاريخ الجدولة</string>
     <string name="buddy_fallback_time">وقت الجدولة</string>
@@ -168,12 +168,12 @@
     <string name="buddy_getting_location">جارٍ تحديد موقعك…</string>
     <string name="buddy_near_you">مشاة آخرون</string>
     <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
-    <string name="buddy_message">مراسلة</string>
+    <string name="buddy_message">افتح المحادثة</string>
     <string name="buddy_block">حظر</string>
     <string name="buddy_block_title">حظر %1$s؟</string>
     <string name="buddy_blocked">تم حظر %1$s.</string>
     <string name="buddy_accepted_by">قبل الطلب %1$s</string>
-    <string name="buddy_waiting">بانتظار قبول أحدهم…</string>
+    <string name="buddy_waiting">مستني حد يقبل…</string>
     <string name="buddy_meeting_points">أماكن لقاء مقترحة</string>
     <string name="buddy_meeting_suggestions">اقتراحات طرق (خارج منطقتك)</string>
     <string name="buddy_kind_planned">مجدولة</string>
@@ -252,7 +252,7 @@
     <string name="live_gps_waiting">بانتظار إشارة GPS…</string>
     <string name="live_map_title">المسار</string>
     <string name="live_buddy_with_fmt">تمشي مع %1$s</string>
-    <string name="live_buddy_message_fmt">مراسلة %1$s</string>
+    <string name="live_buddy_message_fmt">افتح المحادثة مع %1$s</string>
     <string name="live_buddy_chat_note">يمكنك مراسلة رفيقك من تبويب «رفيق المشي».</string>
     <string name="live_no_sensor_title">لا يوجد مستشعر خطوات في هذا الهاتف</string>
     <string name="live_no_sensor_body">لا يوجد مستشعر لعدّ الخطوات في هذا الهاتف، لذا لا يمكن عدّ الخطوات تلقائياً أثناء المشي.</string>
@@ -346,7 +346,7 @@
     <string name="buddy_range_km_approx">%1$s كم (تقريبًا)</string>
     <string name="buddy_past_date">اختار تاريخ ووقت في المستقبل.</string>
     <string name="buddy_duplicate">عندك مشي محجوز في نفس التاريخ والوقت.</string>
-    <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول تاني.</string>
+    <string name="buddy_load_error">مش قادرين نحمّل المشاوير</string>
     <string name="buddy_refresh">تحديث</string>
     <string name="buddy_no_meeting_points">لا توجد أماكن لقاء في هذه المنطقة بعد.</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->

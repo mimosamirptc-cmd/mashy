@@ -31,6 +31,8 @@
     <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
     <string name="chat_start_together">Start walking together</string>
     <string name="chat_end_cancel">End / cancel</string>
+    <string name="chat_cancel_walk">Cancel walk</string>
+    <string name="chat_end_walk">End walk</string>
     <string name="chat_end_confirm_title">End this walk?</string>
     <string name="chat_end_confirm_body">This walk will close and you will not be able to keep arranging it here.</string>
     <string name="chat_status_open">Open</string>
@@ -49,4 +51,5 @@
     <string name="walknow_title_error">Something went wrong</string>
     <string name="walknow_title_loading">Loading…</string>
     <string name="chat_walk_unavailable">This walk is no longer available here.</string>
+    <string name="buddy_cancel_message_named_now">Cancel the walk with %1$s now? They will no longer see it as active.</string>
 </resources>
