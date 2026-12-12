@@ -224,6 +224,8 @@
     <string name="live_gps_no_permission_body">Mashy cannot use GPS without the location permission, so distance is estimated from your steps.</string>
     <string name="live_gps_error">GPS error</string>
     <string name="live_gps_error_body">GPS ran into an error, so distance is estimated from your steps. Try again.</string>
+    <string name="live_gps_paused_background">GPS paused in background</string>
+    <string name="live_gps_paused_background_body">Mashy restarted in the background, so Android paused GPS while step counting continued. GPS resumes now that the app is open.</string>
     <string name="live_gps_retry">Retry GPS</string>
     <string name="live_gps_enable">Turn on location</string>
     <string name="live_gps_allow">Allow location</string>

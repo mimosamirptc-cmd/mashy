@@ -92,7 +92,14 @@ fun HomeScreen(
     // through this callback, wired by the Navigation agent to
     // Profile with section=health_connect. Default keeps the existing
     // Nav.kt call site compiling.
-    onOpenHealthConnectSection: () -> Unit = {}
+    onOpenHealthConnectSection: () -> Unit = {},
+    // B0.1 (review B0-2): true once MainActivity's activity-
+    // recognition prompt is settled (granted, or resolved by
+    // Allow/Later/denial) after onboarding. The one-time Health
+    // Connect offer below waits for this, so the activity card
+    // always comes first. Default false: an unwired call site
+    // delays the offer rather than stacking it over the card.
+    activityPromptSettled: Boolean = false
 ) {
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -195,7 +202,9 @@ fun HomeScreen(
     // Defect 2: one-time Health Connect offer — shown once, right after
     // onboarding finishes (this screen is where onboarding lands) or on
     // the first Home visit after a sign-in with the profile already
-    // done. Never blocking, never a forced choice: "Later" (or Back)
+    // done — but only after MainActivity's activity-recognition card
+    // is settled (B0.1 / review B0-2: counting first, offer second).
+    // Never blocking, never a forced choice: "Later" (or Back)
     // dismisses it, and the flag below means it is never shown again;
     // Home's Quick setup card stays the secondary path. Never shown
     // when already connected. SharedPreferences in the same "mashy_home"
@@ -221,13 +230,18 @@ fun HomeScreen(
     // B-L3: set by the dialog's onLinked the moment its link state
     // turns true — plain remember, not saveable, by design (see above).
     var hcOfferLinkedThisSession by remember { mutableStateOf(false) }
+    // B0.1 (review B0-2): activityPromptSettled is a key, so the
+    // offer appears in the same session the moment the activity
+    // card is settled (Allow/Later/denial/Settings grant) — and
+    // never before it. Counting comes first; this offer second.
     LaunchedEffect(
         profile?.onboardingDone,
         profile?.healthConnected,
-        hcOfferDismissed
+        hcOfferDismissed,
+        activityPromptSettled
     ) {
         if (profile?.onboardingDone == true && profile?.healthConnected != true &&
-            !hcOfferDismissed
+            !hcOfferDismissed && activityPromptSettled
         ) {
             hcOfferVisible = true
         }

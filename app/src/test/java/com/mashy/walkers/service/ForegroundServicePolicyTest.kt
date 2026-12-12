@@ -178,6 +178,98 @@ class ForegroundServicePolicyTest {
         }
     }
 
+    // ------------------------------------- B0.1 location-refusal retry (B0-1)
+
+    private fun retry(sdk: Int, types: Int) =
+        ForegroundServicePolicy.retryTypesAfterLocationRefusal(sdk, types)
+
+    @Test
+    fun `api34 health plus location refused retries health only`() {
+        // The Android 14 background while-in-use refusal: counting
+        // must survive on health alone instead of the service
+        // stopping until the app is next opened.
+        assertEquals(health, retry(sdk = 34, types = health or location))
+        assertEquals(health, retry(sdk = 35, types = health or location))
+    }
+
+    @Test
+    fun `api34 location only refused has no lawful retry`() {
+        // GPS-only walk (no activity permission): dropping location
+        // leaves nothing claimable on API 34+, so promotion fails
+        // and the caller stops honestly, as before B0.1.
+        assertEquals(null, retry(sdk = 34, types = location))
+        assertEquals(null, retry(sdk = 35, types = location))
+    }
+
+    @Test
+    fun `health only or no types refused is not a location refusal`() {
+        // The refusal was not about location: retrying the same
+        // claim would just throw again.
+        assertEquals(null, retry(sdk = 34, types = health))
+        assertEquals(null, retry(sdk = 34, types = none))
+        assertEquals(null, retry(sdk = 33, types = none))
+    }
+
+    @Test
+    fun `pre34 location refused retries with legacy promotion sentinel`() {
+        // API 29-33 cannot express health: TYPE_NONE here is the
+        // legacy two-argument retry sentinel (as in
+        // foregroundTypes), distinct from null = no retry.
+        for (sdk in listOf(29, 31, 33)) {
+            assertEquals(none, retry(sdk = sdk, types = location))
+        }
+    }
+
+    @Test
+    fun `below api29 there is no typed claim to retry`() {
+        // foregroundTypes never returns location there and the
+        // first attempt already used the legacy form.
+        assertEquals(null, retry(sdk = 28, types = location))
+        assertEquals(null, retry(sdk = 26, types = none))
+    }
+
+    // --------------------------------- B0.1 Health Connect offer order (B0-2)
+
+    private fun canShowHc(
+        sdk: Int = 34,
+        onboardingDone: Boolean = true,
+        activityGranted: Boolean = false,
+        activityResolved: Boolean = false
+    ) = ForegroundServicePolicy.canShowHealthConnectOffer(
+        sdk, onboardingDone, activityGranted, activityResolved
+    )
+
+    @Test
+    fun `health connect offer waits for the activity prompt after onboarding`() {
+        // Fresh user, onboarding just finished: the activity card
+        // comes first, the offer must not stack over it or defer it.
+        assertFalse(canShowHc())
+        // Settled either way — granted, or resolved by Later/denial
+        // — the offer may then appear in the same session.
+        assertTrue(canShowHc(activityGranted = true))
+        assertTrue(canShowHc(activityResolved = true))
+    }
+
+    @Test
+    fun `health connect offer never shows before onboarding`() {
+        assertFalse(canShowHc(onboardingDone = false))
+        assertFalse(
+            canShowHc(onboardingDone = false, activityGranted = true)
+        )
+        assertFalse(
+            canShowHc(onboardingDone = false, activityResolved = true)
+        )
+    }
+
+    @Test
+    fun `health connect offer is not blocked below api29`() {
+        // No activity runtime permission there: it counts as
+        // granted, so the offer follows onboarding directly.
+        assertTrue(canShowHc(sdk = 28))
+        assertTrue(canShowHc(sdk = 26))
+        assertFalse(canShowHc(sdk = 28, onboardingDone = false))
+    }
+
     // ------------------------------------------------- contextual permissions
 
     private fun next(

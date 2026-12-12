@@ -1678,9 +1678,14 @@ fun LiveWalkScreen(
             // GPS_ERROR is its own state: it must never read "Location is
             // off" (the GPS is on — it errored), and "Turn on location"
             // is the wrong action for it, so only Retry is offered.
+            // B0.1: GPS_PAUSED_BACKGROUND is its own state too — the
+            // service restarted in the background and Android refused
+            // the location type; counting continued, GPS resumes now
+            // that the app is open (Retry re-claims at once).
             if (gpsState == TrackingService.GPS_NO_PERMISSION ||
                 gpsState == TrackingService.GPS_OFF ||
-                gpsState == TrackingService.GPS_ERROR
+                gpsState == TrackingService.GPS_ERROR ||
+                gpsState == TrackingService.GPS_PAUSED_BACKGROUND
             ) {
                 // Defect 8: 24dp soft card; the GPS title is bold and
                 // one line (D12).
@@ -1690,6 +1695,7 @@ fun LiveWalkScreen(
                                 when (gpsState) {
                                     TrackingService.GPS_NO_PERMISSION -> R.string.live_gps_no_permission
                                     TrackingService.GPS_ERROR -> R.string.live_gps_error
+                                    TrackingService.GPS_PAUSED_BACKGROUND -> R.string.live_gps_paused_background
                                     else -> R.string.live_gps_off
                                 }
                             ),
@@ -1704,6 +1710,7 @@ fun LiveWalkScreen(
                                 when (gpsState) {
                                     TrackingService.GPS_NO_PERMISSION -> R.string.live_gps_no_permission_body
                                     TrackingService.GPS_ERROR -> R.string.live_gps_error_body
+                                    TrackingService.GPS_PAUSED_BACKGROUND -> R.string.live_gps_paused_background_body
                                     else -> R.string.live_gps_off_body
                                 }
                             ),

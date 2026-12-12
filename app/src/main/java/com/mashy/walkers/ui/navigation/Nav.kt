@@ -288,7 +288,12 @@ private val BOTTOM_ROUTES = BOTTOM_TABS.map { it.matchRoute }.toSet()
 @Composable
 fun MashyNavHost(
     navController: NavHostController = rememberNavController(),
-    startDestination: String = Routes.HOME
+    startDestination: String = Routes.HOME,
+    // B0.1 (review B0-2): MainActivity owns the contextual
+    // permission state; Home needs to know when the activity
+    // prompt is settled so its one-time Health Connect offer
+    // follows the activity card instead of preceding it.
+    activityPromptSettled: Boolean = false
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -357,7 +362,8 @@ fun MashyNavHost(
                     },
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
                     onOpenWater = { navController.navigate(Routes.WATER) },
-                    onOpenSleep = { navController.navigate(Routes.SLEEP) }
+                    onOpenSleep = { navController.navigate(Routes.SLEEP) },
+                    activityPromptSettled = activityPromptSettled
                 )
             }
             composable(Routes.LIVE_WALK) {

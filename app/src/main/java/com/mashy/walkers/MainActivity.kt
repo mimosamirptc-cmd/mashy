@@ -3,6 +3,7 @@ package com.mashy.walkers
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -96,10 +97,6 @@ class MainActivity : ComponentActivity() {
          * banner for the rest of this session. */
         private const val KEY_ACTIVITY_BANNER_SUPPRESSED_THIS_SESSION =
             "b0_activity_banner_suppressed_this_session"
-        /** M3: B0 card/banner deferred this session because the
-         * one-time Health Connect offer owns first Home. */
-        private const val KEY_B0_DEFERRED_FOR_HC_THIS_SESSION =
-            "b0_deferred_for_hc_this_session"
         private const val KEY_PENDING_DESTINATIONS = "pending_destinations"
     }
 
@@ -137,18 +134,25 @@ class MainActivity : ComponentActivity() {
      * across recreation like [contextualResolvedThisSession]. */
     private var activityBannerSuppressedThisSession by mutableStateOf(false)
 
-    /** M3: null until first evaluated with onboarding done, then
-     * latched for the session: true when the one-time Health
-     * Connect offer is still pending (not shown yet, not already
-     * connected), so the B0 card/banner must not stack with it on
-     * first Home. The B0 prompt is NOT resolved by deferring — it
-     * appears next session, and counting is never claimed while
-     * the permission is missing. Saved across recreation. */
-    private var b0DeferredForHcThisSession by mutableStateOf<Boolean?>(null)
-
     /** Bumped on every onResume so permission checks in composition
      * re-run after a grant made in system Settings. */
     private var permissionTick by mutableStateOf(0)
+
+    /** B0.1: bumped when Home dismisses the one-time Health
+     * Connect offer (it writes "hc_offer_shown" in the
+     * "mashy_home" prefs). hcOfferPending below reads that flag
+     * live, but a prefs read is not snapshot state: without this
+     * tick the dismissal changed nothing this activity's
+     * composition observes, so the notifications card stayed
+     * suppressed until the next resume / navigation / rotation
+     * instead of following the offer in the same session. The
+     * listener is held in a field because SharedPreferences keeps
+     * only a weak reference to it. */
+    private var hcOfferShownTick by mutableStateOf(0)
+    private val hcOfferPrefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "hc_offer_shown") hcOfferShownTick++
+        }
 
     /** Last known ACTIVITY_RECOGNITION grant, to start counting when
      * a Settings grant is first seen on resume. */
@@ -262,17 +266,14 @@ class MainActivity : ComponentActivity() {
         // records its result against the right prompt.
         pendingContextualPermission =
             savedInstanceState?.getString(KEY_PENDING_CONTEXTUAL_PERMISSION)
-        b0DeferredForHcThisSession =
-            if (savedInstanceState?.containsKey(
-                    KEY_B0_DEFERRED_FOR_HC_THIS_SESSION
-                ) == true
-            ) {
-                savedInstanceState?.getBoolean(
-                    KEY_B0_DEFERRED_FOR_HC_THIS_SESSION
-                ) ?: false
-            } else {
-                null
-            }
+        // B0.1: watch Home's Health Connect offer dismissal so
+        // hcOfferPending recomposes the moment it is dismissed
+        // (see hcOfferShownTick). Unregistered in onDestroy.
+        try {
+            getSharedPreferences("mashy_home", MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(hcOfferPrefsListener)
+        } catch (_: Exception) {
+        }
         val promptState = ContextualPromptPrefs.read(this)
         activityPromptResolved = promptState.activityPromptResolved
         activityDenied = promptState.activityDenied
@@ -440,9 +441,35 @@ class MainActivity : ComponentActivity() {
                     // dismisses the banner. L-11: the banner has an X
                     // that collapses it to a small warning chip — the
                     // failure stays visible, the top strip is freed.
+                    // B0.1 (review B0-2): computed before the
+                    // NavHost so Home can gate the one-time Health
+                    // Connect offer on it — after onboarding the
+                    // activity-recognition card comes FIRST and
+                    // the offer only once that prompt is settled
+                    // (granted, or resolved by Allow/Later/denial).
+                    // There is deliberately no session latch
+                    // deferring the activity card/banner behind
+                    // the offer any more: that left a new user
+                    // with counting off and nothing saying so
+                    // until a cold start.
+                    val onboardingDone = profile?.onboardingDone == true
+                    // L1: below API 29 activity recognition counts
+                    // as granted (shared policy helper) — no card,
+                    // no banner, counting runs.
+                    val activityGranted = remember(
+                        permissionTick, activityPromptResolved, activityDenied
+                    ) { isActivityGranted() }
+                    val activityPromptSettled =
+                        ForegroundServicePolicy.canShowHealthConnectOffer(
+                            sdkInt = Build.VERSION.SDK_INT,
+                            onboardingDone = onboardingDone,
+                            activityRecognitionGranted = activityGranted,
+                            activityPromptResolved = activityPromptResolved
+                        )
                     Box(modifier = Modifier.fillMaxSize()) {
                         MashyNavHost(
                             navController = navController,
+                            activityPromptSettled = activityPromptSettled,
                             // First-run order (Mahmoud 2026-12-03): the
                             // sign-in / sign-up choice comes FIRST, before
                             // the name/weight onboarding. A fresh install
@@ -532,38 +559,34 @@ class MainActivity : ComponentActivity() {
                         // saved state). Location and SMS are NOT
                         // asked here: LiveWalk/Buddy own location,
                         // the SOS card owns SMS.
-                        val onboardingDone = profile?.onboardingDone == true
-                        // L1: below API 29 activity recognition counts
-                        // as granted (shared policy helper) — no card,
-                        // no banner, counting runs.
-                        val activityGranted = remember(
-                            permissionTick, activityPromptResolved, activityDenied
-                        ) { isActivityGranted() }
-                        // M3: sequence with the one-time Health
-                        // Connect offer, which also owns first Home.
-                        // While that offer is still pending (never
-                        // shown, not already connected) the B0 card
-                        // and banner are deferred for this whole
-                        // session — computed synchronously here so
-                        // they never stack with the offer even on
-                        // the first frame, then latched by the effect
-                        // below so dismissing the offer does not pop
-                        // the B0 card up in the same session. Nothing
-                        // is marked resolved: the activity prompt
-                        // appears next session, and until it is
-                        // granted counting simply stays off (no
-                        // surface claims otherwise).
-                        val hcOfferPending = onboardingDone &&
-                            profile?.healthConnected != true &&
-                            !hcOfferAlreadyShown()
-                        val b0DeferredForHc =
-                            b0DeferredForHcThisSession ?: hcOfferPending
-                        LaunchedEffect(onboardingDone, hcOfferPending) {
-                            if (onboardingDone &&
-                                b0DeferredForHcThisSession == null
-                            ) {
-                                b0DeferredForHcThisSession = hcOfferPending
-                            }
+                        // B0.1 (review B0-2): the one-time Health
+                        // Connect offer is sequenced AFTER the
+                        // activity prompt (Home gates it on
+                        // activityPromptSettled above), never the
+                        // other way round — the activity card and
+                        // the counting-off banner are never deferred
+                        // behind it, latched or otherwise, so a user
+                        // finishing onboarding always sees one of
+                        // them in the same session. hcOfferPending
+                        // is read live (not latched) and only keeps
+                        // the later-session notifications card from
+                        // stacking under the offer dialog; once the
+                        // offer is dismissed or linked the
+                        // notifications card may follow it, still
+                        // one at a time and still in a later session
+                        // than the activity resolution.
+                        // hcOfferShownTick is read so Home's
+                        // dismissal of the offer recomposes this
+                        // immediately (the prefs flag alone is not
+                        // observable state).
+                        val hcOfferPending = remember(
+                            hcOfferShownTick,
+                            onboardingDone,
+                            profile?.healthConnected
+                        ) {
+                            onboardingDone &&
+                                profile?.healthConnected != true &&
+                                !hcOfferAlreadyShown()
                         }
                         val notificationsGranted = remember(
                             permissionTick, notificationsPromptResolved
@@ -597,8 +620,14 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(onHome) {
                             if (onHome) reloadPromptFlags()
                         }
-                        if (onHome && !b0DeferredForHc && nextPermission !=
-                            ForegroundServicePolicy.ContextualPermission.NONE
+                        if (onHome && nextPermission !=
+                            ForegroundServicePolicy.ContextualPermission.NONE &&
+                            // B0.1: only the notifications card
+                            // waits for the Health Connect offer;
+                            // the activity card never does.
+                            !(hcOfferPending && nextPermission ==
+                                ForegroundServicePolicy.ContextualPermission
+                                    .POST_NOTIFICATIONS)
                         ) {
                             val isActivity = nextPermission ==
                                 ForegroundServicePolicy.ContextualPermission
@@ -687,7 +716,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else if (onboardingDone && !activityGranted &&
-                            !b0DeferredForHc &&
                             !activityBannerSuppressedThisSession
                         ) {
                             // Honest visible state after a denial
@@ -803,9 +831,6 @@ class MainActivity : ComponentActivity() {
             KEY_ACTIVITY_BANNER_SUPPRESSED_THIS_SESSION,
             activityBannerSuppressedThisSession
         )
-        b0DeferredForHcThisSession?.let {
-            outState.putBoolean(KEY_B0_DEFERRED_FOR_HC_THIS_SESSION, it)
-        }
     }
 
     /**
@@ -816,6 +841,15 @@ class MainActivity : ComponentActivity() {
      * reflected honestly instead of the app claiming to count.
      * Nothing is requested here — resume never fires a dialog.
      */
+    override fun onDestroy() {
+        try {
+            getSharedPreferences("mashy_home", MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(hcOfferPrefsListener)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         permissionTick++
@@ -831,6 +865,18 @@ class MainActivity : ComponentActivity() {
             TrackingService.start(this)
         }
         lastKnownActivityGranted = activityGranted
+        // B0.1 (review B0-1): GPS was paused because the service
+        // (re)started in the background and Android refused the
+        // while-in-use `location` type. The app is in the
+        // foreground now, so re-claim `location` through the
+        // existing refresh path: onStartCommand re-promotes as a
+        // live walk (the persisted hint says one is running) and
+        // startTracking restarts GPS. Counting never stopped.
+        if (TrackingService.gpsState.value ==
+            TrackingService.GPS_PAUSED_BACKGROUND
+        ) {
+            TrackingService.refreshNotification(this)
+        }
     }
 
     private fun isGranted(permission: String): Boolean =
@@ -845,8 +891,11 @@ class MainActivity : ComponentActivity() {
             isGranted(Manifest.permission.ACTIVITY_RECOGNITION)
         )
 
-    /** M3: Home's one-time Health Connect offer flag ("mashy_home"
-     * prefs, written by HomeScreen when the offer is dismissed). */
+    /** Home's one-time Health Connect offer flag ("mashy_home"
+     * prefs, written by HomeScreen when the offer is dismissed).
+     * Read live for the notifications-card sequencing above; the
+     * offer itself is gated in HomeScreen on the activity prompt
+     * being settled (B0.1 / review B0-2). */
     private fun hcOfferAlreadyShown(): Boolean = try {
         getSharedPreferences("mashy_home", MODE_PRIVATE)
             .getBoolean("hc_offer_shown", false)

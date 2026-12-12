@@ -1,6 +1,7 @@
 package com.mashy.walkers.service
 
 import android.Manifest
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -73,6 +74,14 @@ import kotlinx.coroutines.sync.withLock
  *   walk), and onStartCommand defensively stops itself if no type
  *   can lawfully be claimed (permission revoked between the start
  *   call and delivery, sticky restart, notification action).
+ * - B0.1 (review B0-1): a background (re)start claiming `location`
+ *   can still be refused on Android 14 (while-in-use restriction)
+ *   even with every prerequisite met. Promotion then retries once
+ *   without `location` (`health` only on API 34+, legacy below),
+ *   so step counting keeps running and only GPS pauses
+ *   ([GPS_PAUSED_BACKGROUND]) until the app returns to the
+ *   foreground and `location` is re-claimed. The service stops
+ *   only when no lawful retry exists or the retry also fails.
  */
 class TrackingService : Service(), SensorEventListener {
 
@@ -97,6 +106,19 @@ class TrackingService : Service(), SensorEventListener {
      * retry gate needs to tell "promoted, legacy" apart from
      * "not promoted at all" before it may start GPS. */
     @Volatile private var foregroundPromoted: Boolean = false
+
+    /**
+     * B0.1 (review B0-1): true after a promotion that wanted
+     * `location` was refused and succeeded only by dropping it
+     * (health-only / legacy). While set, GPS must not run — it
+     * would be running without a `location` claim — and the
+     * background GPS-retry paths (checker, sensor events) must
+     * not re-attempt the claim every tick: only a foreground
+     * re-claim (app resumed, LiveWalk Retry, any successful
+     * non-downgraded promotion) clears it. Step counting is
+     * unaffected throughout.
+     */
+    @Volatile private var locationPausedInBackground: Boolean = false
 
     @Volatile private var paused: Boolean = false
     @Volatile private var walking: Boolean = false
@@ -246,9 +268,13 @@ class TrackingService : Service(), SensorEventListener {
             // cancel the scope and the pause write with it.
             when (action) {
                 ACTION_STOP -> endLiveWalk { stopSelf(startId) }
-                ACTION_PAUSE -> pauseSession { stopSelf(startId) }
-                ACTION_RESUME -> resumeSession { stopSelf(startId) }
-                else -> stopSelf(startId)
+                ACTION_PAUSE -> pauseSession {
+                    clearStaleWalkingHintThenStop(startId)
+                }
+                ACTION_RESUME -> resumeSession {
+                    clearStaleWalkingHintThenStop(startId)
+                }
+                else -> clearStaleWalkingHintThenStop(startId)
             }
             return START_NOT_STICKY
         }
@@ -296,6 +322,55 @@ class TrackingService : Service(), SensorEventListener {
     }
 
     /**
+     * B0.1 (review B0-4): promotion failed and the service is
+     * about to stop — but if the persisted walking hint is what
+     * made this start claim `location` and no live session
+     * actually exists (process died mid-save, walk finished
+     * elsewhere), the stale hint would make every later
+     * background start claim `location` again, forever. Verify
+     * against the DB asynchronously (promotion above was never
+     * blocked on this) and clear the hint only when the DB
+     * confirms no session; a failed read keeps the hint, because
+     * unknown is not "no walk" and clearing it would orphan a
+     * real GPS-only walk's recovery. The stop is deferred into
+     * the check exactly like the STOP/PAUSE/RESUME failure paths
+     * above defer theirs into their DB writes. With the hint
+     * already clear there is nothing to verify: stop at once.
+     */
+    private fun clearStaleWalkingHintThenStop(startId: Int) {
+        if (!cachedWalkingHint()) {
+            stopSelf(startId)
+            return
+        }
+        scope.launch {
+            try {
+                if (AppContainer.repository.getLiveSession() == null) {
+                    persistWalkingHint(false)
+                    // Re-check after clearing: a walk started while
+                    // this check was in flight created its session
+                    // BEFORE its start persisted the hint, so if
+                    // that start's persist(true) landed before the
+                    // clear above, the session is visible now and
+                    // the hint must be restored — clearing it would
+                    // orphan a GPS-only walk's recovery. A walk
+                    // started after this re-read persists true
+                    // after the clear, so it is safe either way.
+                    if (AppContainer.repository.getLiveSession() != null) {
+                        persistWalkingHint(true)
+                    }
+                }
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation.
+                throw e
+            } catch (_: Exception) {
+                // Session existence unknown: keep the hint.
+            } finally {
+                stopSelf(startId)
+            }
+        }
+    }
+
+    /**
      * B0: promote to foreground claiming only the types whose
      * runtime prerequisites are met right now
      * ([ForegroundServicePolicy]). The notification is built from
@@ -305,8 +380,25 @@ class TrackingService : Service(), SensorEventListener {
      *
      * Returns false — without claiming success — when no type can
      * lawfully be claimed or the system refuses promotion
-     * (SecurityException and friends). Callers stop the service on
-     * false instead of running unpromoted.
+     * (SecurityException and friends) with no lawful retry.
+     * Callers stop the service on false instead of running
+     * unpromoted.
+     *
+     * B0.1 (review B0-1): a refused claim that included
+     * `location` is retried once without it
+     * ([ForegroundServicePolicy.retryTypesAfterLocationRefusal]):
+     * on Android 14 a background (re)start — sticky restart or
+     * boot mid-walk — throws SecurityException for the
+     * while-in-use `location` type even with the permission
+     * granted, and stopping the whole service for that also
+     * stopped step counting until the app was next opened. The
+     * downgraded promotion keeps counting on `health` (legacy
+     * below API 34), stops the GPS tracker, and surfaces
+     * [GPS_PAUSED_BACKGROUND]; `location` is re-claimed when the
+     * app returns to the foreground (MainActivity.onResume via
+     * the refresh path, or LiveWalk Retry). This also shrinks
+     * the B0-3 window: a startForegroundService start now almost
+     * always does call startForeground successfully.
      */
     private fun promoteForeground(liveWalk: Boolean): Boolean {
         val activity = activityRecognitionGranted(this)
@@ -340,51 +432,110 @@ class TrackingService : Service(), SensorEventListener {
             }
             return false
         }
-        return try {
-            // L4: the notification build is inside the try — a
-            // throw while building it is a failed promotion like
-            // any other, not a crash out of onStartCommand.
-            val notification = Notifications.walkNotification(
+        // L4: a throw while building the notification is a failed
+        // promotion like any other, not a crash out of
+        // onStartCommand — but it is NOT a location refusal, so it
+        // never triggers the downgrade retry below.
+        val notification = try {
+            Notifications.walkNotification(
                 this, currentStepsHint(), cachedKmHint(),
                 cachedPausedHint(), cachedWalkingHint()
             )
-            if (Build.VERSION.SDK_INT >= 29 &&
-                types != ForegroundServicePolicy.TYPE_NONE
-            ) {
-                // Explicit types (API 29+): health only, location
-                // only, or both — never a type whose prerequisite
-                // is missing. TYPE_HEALTH only appears in [types]
-                // on API 34+ (the policy guarantees it), where the
-                // constant exists.
-                startForeground(Notifications.NOTIF_WALK_ID, notification, types)
-            } else {
-                // Pre-34 activity-only counting (health cannot be
-                // expressed before API 34) or pre-29: the legacy
-                // manifest-types promotion Build 36 used on those
-                // devices, where the Android 14 prerequisite
-                // enforcement does not exist.
-                @Suppress("DEPRECATION")
-                startForeground(Notifications.NOTIF_WALK_ID, notification)
-            }
+        } catch (e: RuntimeException) {
+            return promotionFailed(liveWalk, e)
+        }
+        return try {
+            claimForeground(types, notification)
             foregroundTypes = types
             foregroundPromoted = true
+            // A full (non-downgraded) promotion ends any
+            // paused-in-background GPS state: either `location`
+            // is claimed again, or it is not claimable right now
+            // and startGps surfaces the honest reason
+            // (GPS_OFF / GPS_NO_PERMISSION) instead.
+            locationPausedInBackground = false
+            if (!liveWalk && _gpsState.value == GPS_PAUSED_BACKGROUND) {
+                // No walk running: nothing is paused any more.
+                _gpsState.value = GPS_UNKNOWN
+            }
             true
-        } catch (e: SecurityException) {
-            // A prerequisite was revoked between the check and the
-            // promotion, or the platform disagrees with the policy.
-            // Report failure honestly; the caller stops the service.
-            Log.w("TrackingService", "Foreground promotion refused", e)
-            foregroundTypes = ForegroundServicePolicy.TYPE_NONE
-            foregroundPromoted = false
-            if (liveWalk) _gpsState.value = GPS_ERROR
-            false
         } catch (e: RuntimeException) {
-            Log.w("TrackingService", "Foreground promotion failed", e)
-            foregroundTypes = ForegroundServicePolicy.TYPE_NONE
-            foregroundPromoted = false
-            if (liveWalk) _gpsState.value = GPS_ERROR
-            false
+            // SecurityException (a RuntimeException) is the
+            // expected refusal — a prerequisite revoked between
+            // the check and the promotion, the platform
+            // disagreeing with the policy, or Android 14's
+            // while-in-use restriction on a background `location`
+            // claim (B0-1). Other RuntimeExceptions (e.g. an
+            // invalid-type refusal) get the same one downgrade
+            // attempt when `location` was in the claim.
+            val retryTypes = ForegroundServicePolicy
+                .retryTypesAfterLocationRefusal(Build.VERSION.SDK_INT, types)
+                ?: return promotionFailed(liveWalk, e)
+            try {
+                claimForeground(retryTypes, notification)
+            } catch (retryFailure: RuntimeException) {
+                Log.w(
+                    "TrackingService",
+                    "Foreground promotion refused, downgrade retry also failed",
+                    retryFailure
+                )
+                return promotionFailed(liveWalk, e)
+            }
+            // Downgraded promotion succeeded: counting keeps
+            // running, GPS pauses honestly until the app returns
+            // to the foreground and `location` is re-claimed.
+            // The tracker is stopped here so GPS never runs
+            // without a `location` claim, whatever path promoted.
+            Log.w(
+                "TrackingService",
+                "Location claim refused; promoted without it " +
+                    "(types=$types, retryTypes=$retryTypes), GPS paused",
+                e
+            )
+            foregroundTypes = retryTypes
+            foregroundPromoted = true
+            locationPausedInBackground = true
+            stopGpsTracker()
+            if (liveWalk) _gpsState.value = GPS_PAUSED_BACKGROUND
+            true
         }
+    }
+
+    /**
+     * One startForeground attempt claiming exactly [types].
+     * Explicit types on API 29+ — health only, location only, or
+     * both, never a type whose prerequisite is missing;
+     * TYPE_HEALTH only appears in [types] on API 34+ (the policy
+     * guarantees it), where the constant exists.
+     * [ForegroundServicePolicy.TYPE_NONE] is the legacy sentinel:
+     * pre-34 activity-only counting (health cannot be expressed
+     * before API 34), pre-29, or the B0.1 downgrade retry — the
+     * two-argument manifest-types promotion Build 36 used on
+     * those devices, where the Android 14 prerequisite
+     * enforcement does not exist.
+     */
+    private fun claimForeground(types: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= 29 &&
+            types != ForegroundServicePolicy.TYPE_NONE
+        ) {
+            startForeground(Notifications.NOTIF_WALK_ID, notification, types)
+        } else {
+            @Suppress("DEPRECATION")
+            startForeground(Notifications.NOTIF_WALK_ID, notification)
+        }
+    }
+
+    /**
+     * Promotion failed with no lawful retry left: report failure
+     * honestly and let the caller stop the service instead of
+     * running unpromoted while claiming to count.
+     */
+    private fun promotionFailed(liveWalk: Boolean, e: RuntimeException): Boolean {
+        Log.w("TrackingService", "Foreground promotion refused", e)
+        foregroundTypes = ForegroundServicePolicy.TYPE_NONE
+        foregroundPromoted = false
+        if (liveWalk) _gpsState.value = GPS_ERROR
+        return false
     }
 
     /**
@@ -407,17 +558,32 @@ class TrackingService : Service(), SensorEventListener {
      * exists; this gate never invents one.
      */
     private fun ensureLiveWalkPromotionForGps(): Boolean {
+        // B0.1: GPS is paused because a background `location`
+        // claim was refused. The checker / sensor retry paths
+        // that call this run in the background, where re-claiming
+        // would just be refused again (and re-post the
+        // notification every tick) — only the app returning to
+        // the foreground re-claims, via a direct promoteForeground
+        // in onStartCommand, which clears the flag on success.
+        if (locationPausedInBackground) return false
         val locationClaimable = Build.VERSION.SDK_INT >= 29 &&
             fineLocationGranted(this) && locationServicesEnabled(this)
         val locationClaimed =
             (foregroundTypes and ForegroundServicePolicy.TYPE_LOCATION) != 0
         if (locationClaimable && !locationClaimed) {
             // Location is back (or was never claimed for this
-            // walk): re-promote as a live walk first.
-            return promoteForeground(liveWalk = true)
+            // walk): re-promote as a live walk first. A downgraded
+            // promotion (background `location` refused again,
+            // B0-1) returns true from promoteForeground — counting
+            // survives — but GPS must not start under it, so the
+            // gate reports false and gpsState already says
+            // GPS_PAUSED_BACKGROUND.
+            return promoteForeground(liveWalk = true) &&
+                !locationPausedInBackground
         }
         if (foregroundPromoted) return true
-        return promoteForeground(liveWalk = true)
+        return promoteForeground(liveWalk = true) &&
+            !locationPausedInBackground
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -426,6 +592,17 @@ class TrackingService : Service(), SensorEventListener {
         isRunning = false
         foregroundTypes = ForegroundServicePolicy.TYPE_NONE
         foregroundPromoted = false
+        locationPausedInBackground = false
+        // B0.1: the companion gpsState outlives this instance.
+        // Every destroy path that leaves a live walk behind has
+        // already replaced GPS_PAUSED_BACKGROUND with its honest
+        // failure state (GPS_ERROR / GPS_OFF), so a lingering
+        // paused value here means the walk is over — clear it
+        // instead of leaving MainActivity.onResume re-claiming
+        // for a walk that no longer exists.
+        if (_gpsState.value == GPS_PAUSED_BACKGROUND) {
+            _gpsState.value = GPS_UNKNOWN
+        }
         autoPauseJob?.cancel()
         sensorRetryJob?.cancel()
         try {
@@ -448,6 +625,13 @@ class TrackingService : Service(), SensorEventListener {
         // the first; the guard clears when the save completes.
         registerStepListener()
         scope.launch {
+            // B0.1 (review B0-4): a failed session read is not
+            // "no session". Only a confirmed null may clear the
+            // persisted walking hint and drop the `location`
+            // claim (the alignment below); on a read failure the
+            // hint and claim stay as they are and the checker
+            // re-aligns once the DB answers again.
+            var sessionReadFailed = false
             val session = try {
                 AppContainer.repository.getLiveSession()
             } catch (e: CancellationException) {
@@ -456,15 +640,37 @@ class TrackingService : Service(), SensorEventListener {
                 // skip GPS and arm the checker for a walk that exists).
                 throw e
             } catch (_: Exception) {
+                sessionReadFailed = true
                 null
+            }
+            if (sessionReadFailed && (walking || cachedWalkingHint())) {
+                // A walk may exist but cannot be confirmed: keep
+                // the live-walk claim (downgrading to health-only
+                // if the background `location` claim is refused,
+                // B0-1), do not clear the hint, do not start GPS
+                // for an unconfirmed session, and let the checker
+                // align everything on its next successful read.
+                walking = true
+                if (!promoteForeground(liveWalk = true)) {
+                    stopGpsTracker()
+                    stopSelf()
+                    return@launch
+                }
+                startAutoPauseChecker()
+                return@launch
             }
             walking = session != null
             paused = session?.paused == true
             // M4: persist the session-existence proxy as soon as
             // the truth is known, so a sticky restart / boot can
             // claim `location` for a surviving GPS-only walk (and
-            // a finished walk stops claiming it).
-            persistWalkingHint(walking)
+            // a finished walk stops claiming it). B0-4: this is
+            // also where a stale hint from a walk that no longer
+            // exists is cleared at service start — the promotion
+            // below then drops the `location` claim and aligns to
+            // background counting. The check is async and never
+            // blocked the initial promotion in onStartCommand.
+            if (!sessionReadFailed) persistWalkingHint(walking)
             // H4, narrowed: only a GENUINELY NEW walk (a startedAt this
             // service has not seen) restarts the idle clock and clears a
             // pending Still-Walking prompt. A plain re-start for the same
@@ -757,6 +963,18 @@ class TrackingService : Service(), SensorEventListener {
             }
             // Saved (or confirmed no session): the walk is over.
             persistWalkingHint(false)
+            // B0.1: nothing is GPS-paused once the walk is over.
+            // A GPS-only STOP never promoted as background counting
+            // (no claimable type), so promoteForeground's
+            // clear-on-non-live-walk never ran and GPS_PAUSED_
+            // BACKGROUND would otherwise linger in the companion
+            // state — re-triggering MainActivity.onResume's
+            // re-claim (refused for a GPS-only service) and
+            // flashing the paused card on the next walk.
+            locationPausedInBackground = false
+            if (_gpsState.value == GPS_PAUSED_BACKGROUND) {
+                _gpsState.value = GPS_UNKNOWN
+            }
             try {
                 refreshNotification()
             } finally {
@@ -1259,6 +1477,19 @@ class TrackingService : Service(), SensorEventListener {
      */
     private fun startGps() {
         synchronized(gpsLock) {
+            // B0.1: never run GPS while its `location` claim was
+            // refused in the background and promotion downgraded
+            // to health-only / legacy — that is exactly the
+            // unclaimed-type state B0 exists to prevent. The
+            // downgrade already stopped any tracker; this guard
+            // keeps every caller (startTracking, checker, sensor
+            // retry) honest until a foreground re-claim clears it.
+            if (locationPausedInBackground) {
+                gpsTracker?.stop()
+                gpsTracker = null
+                _gpsState.value = GPS_PAUSED_BACKGROUND
+                return
+            }
             if (gpsTracker != null) {
                 // An assigned tracker is a started tracker (a failed
                 // start clears the field below), so GPS is running:
@@ -1389,6 +1620,13 @@ class TrackingService : Service(), SensorEventListener {
                                 ForegroundServicePolicy.TYPE_LOCATION) != 0
                         walking = false
                         persistWalkingHint(false)
+                        // B0.1: no session confirmed — nothing is
+                        // GPS-paused any more, even if the downgraded
+                        // claim left no stale location type above.
+                        locationPausedInBackground = false
+                        if (_gpsState.value == GPS_PAUSED_BACKGROUND) {
+                            _gpsState.value = GPS_UNKNOWN
+                        }
                         if (staleClaim) {
                             stopGpsTracker()
                             if (!promoteForeground(liveWalk = false)) {
@@ -1633,6 +1871,16 @@ class TrackingService : Service(), SensorEventListener {
         const val GPS_NO_PERMISSION = 2
         const val GPS_OFF = 3
         const val GPS_ERROR = 4
+
+        /**
+         * B0.1 (review B0-1): GPS is paused because the service
+         * (re)started in the background and Android refused the
+         * while-in-use `location` foreground-service type; step
+         * counting continues on the downgraded claim. Opening the
+         * app re-claims `location` and GPS resumes — the live
+         * screen says exactly that instead of a generic GPS error.
+         */
+        const val GPS_PAUSED_BACKGROUND = 5
 
         /**
          * Last GPS state reported by [startGps], read by the live screen.

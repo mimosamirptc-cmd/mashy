@@ -138,6 +138,72 @@ object ForegroundServicePolicy {
             (liveWalk && fineLocationGranted && locationServicesEnabled)
     }
 
+    /**
+     * B0.1 (review B0-1): the types to retry promotion with, once,
+     * after `startForeground` refused a claim that included
+     * [TYPE_LOCATION] — or null when there is no lawful retry and
+     * the caller must fail promotion as before.
+     *
+     * The refusal this exists for is Android 14's while-in-use
+     * restriction: a background (re)start claiming `location` throws
+     * SecurityException even with the permission granted, when the
+     * app is not in the foreground. Dropping `location` and
+     * retrying with what remains keeps step counting (`health`)
+     * alive instead of stopping the whole service until the user
+     * next opens the app; GPS stays paused until the app returns
+     * to the foreground and `location` can be claimed again.
+     *
+     * - No `location` in [types]: the refusal was not about
+     *   location (health-only / legacy counting) — no retry.
+     * - API 34+, `health|location`: retry with `health` only.
+     * - API 34+, `location` only (GPS-only walk, no activity
+     *   permission): nothing lawful remains — null, promotion
+     *   fails and the caller stops honestly as before.
+     * - API 29–33 with `location`: `health` cannot be expressed
+     *   there, so the retry is the legacy two-argument promotion,
+     *   reported as the [TYPE_NONE] sentinel exactly as in
+     *   [foregroundTypes] (the caller tells "legacy retry" apart
+     *   from "no retry" by null vs [TYPE_NONE]).
+     * - Below API 29 there is no typed promotion and
+     *   [foregroundTypes] never returns `location`, so a refusal
+     *   there already came from the legacy form — no retry.
+     */
+    fun retryTypesAfterLocationRefusal(sdkInt: Int, types: Int): Int? {
+        if (types and TYPE_LOCATION == 0) return null
+        if (sdkInt < 29) return null
+        if (sdkInt < 34) return TYPE_NONE
+        val remaining = types and TYPE_LOCATION.inv()
+        return if (remaining != TYPE_NONE) remaining else null
+    }
+
+    /**
+     * B0.1 (review B0-2): whether the one-time Health Connect
+     * offer may be shown. Counting is the app's core, so after
+     * onboarding the activity-recognition explanation comes FIRST
+     * and the Health Connect offer only after that prompt is
+     * settled — granted, or resolved by Allow/Later/denial
+     * ([activityPromptResolved], the shared ContextualPromptPrefs
+     * record). The old order deferred the activity card/banner
+     * for the whole session behind the Health Connect offer, so a
+     * new user could finish onboarding with counting off and no
+     * card or banner saying so until a cold start.
+     *
+     * Nothing shows before onboarding is done. Below API 29 the
+     * activity permission does not exist and counts as granted
+     * ([isActivityRecognitionGranted]), so it never blocks the
+     * offer there.
+     */
+    fun canShowHealthConnectOffer(
+        sdkInt: Int,
+        onboardingDone: Boolean,
+        activityRecognitionGranted: Boolean,
+        activityPromptResolved: Boolean
+    ): Boolean {
+        if (!onboardingDone) return false
+        return isActivityRecognitionGranted(sdkInt, activityRecognitionGranted) ||
+            activityPromptResolved
+    }
+
     /** Which contextual permission explanation may be shown next. */
     enum class ContextualPermission { ACTIVITY_RECOGNITION, POST_NOTIFICATIONS, NONE }
 

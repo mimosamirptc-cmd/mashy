@@ -236,6 +236,8 @@
     <string name="live_gps_no_permission_body">لا يمكن لمشي استخدام GPS دون إذن الموقع، لذا المسافة تقديرية من خطواتك.</string>
     <string name="live_gps_error">خطأ في GPS</string>
     <string name="live_gps_error_body">حدث خطأ في GPS، لذا المسافة تقديرية من خطواتك. حاول مرة أخرى.</string>
+    <string name="live_gps_paused_background">توقف GPS في الخلفية</string>
+    <string name="live_gps_paused_background_body">أُعيد تشغيل مشي في الخلفية، فأوقف أندرويد GPS مؤقتًا بينما استمر عدّ الخطوات. سيستأنف GPS الآن بعد فتح التطبيق.</string>
     <string name="live_gps_retry">إعادة محاولة GPS</string>
     <string name="live_gps_enable">تشغيل الموقع</string>
     <string name="live_gps_allow">السماح بالموقع</string>
