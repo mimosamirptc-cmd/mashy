@@ -1,1 +1,20 @@
-{"description":"BP: Cloudflare Worker that sends Mashy FCM pushes (Walk Now topics, accept, message). Code only in the repo — Mahmoud deploys; node_modules/dist are never committed.","devDependencies":{"@cloudflare/workers-types":"^4.20241218.0","typescript":"^5.7.0","vitest":"^3.0.0","wrangler":"^4.0.0"},"name":"mashy-push-worker","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","test":"vitest run","typecheck":"tsc --noEmit"},"type":"module","version":"1.0.0"}
+{
+  "description": "BP: Cloudflare Worker that sends Mashy FCM pushes (Walk Now topics, accept, message). Code only in the repo \u2014 Mahmoud deploys; node_modules/dist are never committed.",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241218.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "wrangler": "^4.0.0",
+    "@types/node": "^22.0.0"
+  },
+  "name": "mashy-push-worker",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
