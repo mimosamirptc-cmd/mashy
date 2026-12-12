@@ -1,5 +1,6 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,14 +80,14 @@ fun SplashContent(isSample: Boolean = false) {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // R6.1: transparent stride foreground only — the
-            // launcher PNG bakes in a black square, so it must
-            // never sit on the splash background.
-            Icon(
-                painter = painterResource(R.drawable.ic_notification),
+            // P3.1: the Mashy logo itself — two walkers, route
+            // and pin, transparent version derived from the
+            // launcher foreground (no black square, no single
+            // notification silhouette).
+            Image(
+                painter = painterResource(R.drawable.ic_splash_logo),
                 contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(128.dp)
+                modifier = Modifier.size(width = 220.dp, height = 153.dp)
             )
             Spacer(Modifier.height(MashySpacing.l))
             FitText(
@@ -631,24 +632,19 @@ fun HcScreenContent(
                     onClick = callbacks.onOpenSamsungHealth
                 )
             }
+            // P3.1: no Connect until Health Connect is actually
+            // available — update/install first, then it returns
+            // as NOT_CONNECTED with the Connect button.
             HcLinkStatus.NEEDS_UPDATE -> {
                 PrimaryButton(
                     text = stringResource(R.string.prof_hc_update),
                     onClick = callbacks.onUpdateHealthConnect
-                )
-                SecondaryButton(
-                    text = stringResource(R.string.prof_connect_short),
-                    onClick = callbacks.onConnect
                 )
             }
             HcLinkStatus.UNAVAILABLE -> {
                 PrimaryButton(
                     text = stringResource(R.string.prof_hc_install),
                     onClick = callbacks.onInstallHealthConnect
-                )
-                SecondaryButton(
-                    text = stringResource(R.string.prof_connect_short),
-                    onClick = callbacks.onConnect
                 )
             }
         }

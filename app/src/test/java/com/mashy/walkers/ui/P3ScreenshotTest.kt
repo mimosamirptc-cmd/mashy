@@ -72,6 +72,11 @@ class P3ScreenshotTest {
         fontScale: Float = 1f,
         content: @Composable () -> Unit
     ) {
+        // Claude: resources must resolve in the screenshot language
+        // and the window must match the capture size (R4a.3 rule).
+        org.robolectric.RuntimeEnvironment.setQualifiers(
+            "+$language-w411dp-h${heightDp}dp"
+        )
         val config = Configuration().apply {
             setLocale(Locale(language))
             this.fontScale = fontScale

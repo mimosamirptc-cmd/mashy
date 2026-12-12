@@ -67,7 +67,7 @@
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
     </plurals>
-    <string name="home_calories">السعرات</string>
+    <string name="home_calories">حرق المشي</string>
     <string name="home_distance">المسافة</string>
     <string name="home_week_chart">آخر ٧ أيام</string>
     <string name="home_exercise">التمرين</string>

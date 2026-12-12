@@ -57,7 +57,7 @@
         <item quantity="one">%1$s min</item>
         <item quantity="other">%1$s min</item>
     </plurals>
-    <string name="home_calories">Calories</string>
+    <string name="home_calories">Walking burn</string>
     <string name="home_distance">Distance</string>
     <string name="home_week_chart">Last 7 days</string>
     <string name="home_exercise">Exercise</string>

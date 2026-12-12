@@ -137,10 +137,11 @@ class CaloriesTest {
 
     @Test
     fun implausibleBirthYearIsMissingNotGuessed() {
-        // Age 3 and age 200 are both outside 5..120.
-        assertFalse(Calories.isValidBirthYear(2023, 2026))
+        // P3.1: MIN_AGE 13 (Mifflin is an adult formula).
+        // Age 12 and age 200 are both outside 13..120.
+        assertFalse(Calories.isValidBirthYear(2014, 2026))
         assertFalse(Calories.isValidBirthYear(1826, 2026))
-        assertTrue(Calories.isValidBirthYear(2021, 2026))
+        assertTrue(Calories.isValidBirthYear(2013, 2026))
         assertTrue(Calories.isValidBirthYear(1906, 2026))
         val s = Calories.summary(
             kcalIn = 0, steps = 0, weightKg = 80,
@@ -165,18 +166,18 @@ class CaloriesTest {
     }
 
     @Test
-    fun pastYearBeforeAgeFiveDoesNotResurrectMissingCard() {
+    fun pastYearBeforeMinAgeDoesNotResurrectMissingCard() {
         // Viewing a day in 1999 (age 3 then, 30 now): age/sex
         // were given, so numbers show with the age clamped to
-        // 5 — BMR male 80kg/180cm/age5 = 800+1125-25+5 = 1905,
-        // full day + 440 steps = 2345.
+        // MIN_AGE 13 — BMR male 80kg/180cm/age13 =
+        // 800+1125-65+5 = 1865, full day + 440 steps = 2305.
         val s = Calories.summary(
             kcalIn = 0, steps = 10_000, weightKg = 80,
             heightCm = 180, birthYear = 1996, sex = "MALE",
             nowMs = noon, fullDay = true, referenceYear = 1999
         )
         assertFalse(s.missingAgeSex)
-        assertEquals(2345, s.kcalOut)
+        assertEquals(2305, s.kcalOut)
     }
 
     @Test

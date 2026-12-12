@@ -37,8 +37,12 @@ data class CaloriesDaySummary(
  */
 object Calories {
 
-    /** Plausible age window for a birth year (5..120 years). */
-    const val MIN_AGE = 5
+    /**
+     * Plausible age window for a birth year (13..120 years).
+     * MIN_AGE 13: Mifflin-St Jeor is an adult formula, so a
+     * younger birth year is treated as missing, not guessed.
+     */
+    const val MIN_AGE = 13
     const val MAX_AGE = 120
 
     fun isValidBirthYear(birthYear: Int?, currentYear: Int): Boolean {
@@ -121,7 +125,7 @@ object Calories {
         val currentYear = referenceYear ?: nowYear
         // Validity is judged against TODAY, not the viewed day:
         // navigating أكلي back to a year when the user was under
-        // 5 must not resurrect the missing-age/sex card for
+        // MIN_AGE must not resurrect the missing-age/sex card for
         // someone who already gave both (saving again could
         // never fix it). The BMR age below clamps instead.
         if (missingAgeSex(birthYear, sex, nowYear)) {

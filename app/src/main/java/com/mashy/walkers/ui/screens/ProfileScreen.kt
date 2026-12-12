@@ -13,7 +13,6 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -60,9 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -2135,23 +2131,59 @@ private fun ProfileHost(
                         }
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                modifier = Modifier.height(56.dp),
-                                enabled = !syncBusy,
-                                onClick = {
-                                    // R6: one-line explainer before
-                                    // the Health Connect prompt, from
-                                    // its own screen only.
-                                    showExplainer(
-                                        MashyPermission.HEALTH_CONNECT
-                                    ) { connectApp() }
-                                }) {
-                                Text(
-                                    stringResource(R.string.prof_connect_short),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            // P3.1: Connect stays hidden until
+                            // Health Connect is actually available;
+                            // needs-update / not-installed offer
+                            // Update / Install instead.
+                            val hcProviderNow = remember(permissionsTick) {
+                                HealthConnectManager.providerState(context)
+                            }
+                            if (hcProviderNow ==
+                                HealthConnectManager.ProviderState.AVAILABLE
+                            ) {
+                                Button(
+                                    modifier = Modifier.height(56.dp),
+                                    enabled = !syncBusy,
+                                    onClick = {
+                                        // R6: one-line explainer before
+                                        // the Health Connect prompt, from
+                                        // its own screen only.
+                                        showExplainer(
+                                            MashyPermission.HEALTH_CONNECT
+                                        ) { connectApp() }
+                                    }) {
+                                    Text(
+                                        stringResource(R.string.prof_connect_short),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else if (hcProviderNow ==
+                                HealthConnectManager.ProviderState.UPDATE_REQUIRED ||
+                                hcProviderNow ==
+                                HealthConnectManager.ProviderState.NOT_INSTALLED
+                            ) {
+                                Button(
+                                    modifier = Modifier.height(56.dp),
+                                    onClick = {
+                                        leftForExternalApp =
+                                            HealthConnectManager
+                                                .openHealthConnectInPlayStore(context)
+                                    }) {
+                                    Text(
+                                        stringResource(
+                                            if (hcProviderNow ==
+                                                HealthConnectManager.ProviderState
+                                                    .UPDATE_REQUIRED
+                                            ) R.string.prof_hc_update
+                                            else R.string.prof_hc_install
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             OutlinedButton(onClick = { openSamsungHealth() }) {
                                 Text(

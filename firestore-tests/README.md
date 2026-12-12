@@ -12,8 +12,11 @@ delete it before pushing).
 
 ```bash
 cd firestore-tests
-npm install
-npm test   # firebase emulators:exec --only firestore "node --test rules.test.mjs"
+npm ci
+npm test   # pretest copies ../firestore.rules + ../firestore.indexes.json
+           # here (firebase-tools refuses paths outside the project
+           # dir); copies are gitignored. Runs:
+           # firebase emulators:exec --only firestore "node --test rules.test.mjs"
 ```
 
 Requires Node 18+ and a JDK for the Firestore emulator. No Firebase
