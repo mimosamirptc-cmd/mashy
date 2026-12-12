@@ -27,18 +27,25 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.LabelChip
-import com.mashy.walkers.ui.screens.BadgesSectionContent
+import com.mashy.walkers.data.Levels
+import com.mashy.walkers.ui.screens.BadgesContent
+import com.mashy.walkers.ui.screens.BadgesPreviewSectionContent
 import com.mashy.walkers.ui.screens.LevelsContent
 import com.mashy.walkers.ui.screens.MeContent
 import com.mashy.walkers.ui.screens.MonthlyGoalSheetContent
 import com.mashy.walkers.ui.screens.ProgressContent
 import com.mashy.walkers.ui.screens.SettingsContent
+import com.mashy.walkers.ui.screens.SAMPLE_LIFETIME_KM
+import com.mashy.walkers.ui.screens.SAMPLE_STREAK_LONGEST
+import com.mashy.walkers.ui.screens.SAMPLE_TOTAL_WALKS
+import com.mashy.walkers.ui.screens.badgesSampleState
 import com.mashy.walkers.ui.screens.levelsSampleState
 import com.mashy.walkers.ui.screens.meSampleState
 import com.mashy.walkers.ui.screens.progressSampleState
 import com.mashy.walkers.ui.screens.settingsSampleState
 import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.theme.MashyTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -50,8 +57,9 @@ import java.io.File
 import java.util.Locale
 
 /**
- * R5 screenshot tests (Roborazzi, JVM): Me, Progress, Levels
- * (top + current-level area), Badges, Settings list and the
+ * R5/R5.1 screenshot tests (Roborazzi, JVM): Me, Progress
+ * (incl. the badges preview), Levels (top + current-level
+ * area), Badges screen, Settings list and the
  * monthly-goal sheet — AR dark + EN light each, plus AR light
  * + EN dark for Me and Progress, and AR dark fontScale 1.3
  * for Me, Progress and Settings. Surface background, ar/en
@@ -234,21 +242,23 @@ class MeProgressSettingsScreenshotTest {
             )
         }
 
-    // ---- Badges ----
+    // ---- Badges preview (Progress section, R5.1) ----
     @Test
     @Config(qualifiers = "ar-w411dp-h2400dp")
-    fun badgesArabicDark() = capture("badges-ar-dark", "ar", true) {
-        BadgesSample(arabic = true)
-    }
+    fun badgesPreviewArabicDark() =
+        capture("badges-preview-ar-dark", "ar", true) {
+            BadgesPreviewSample(arabic = true)
+        }
 
     @Test
     @Config(qualifiers = "en-w411dp-h2400dp")
-    fun badgesEnglishLight() = capture("badges-en-light", "en", false) {
-        BadgesSample(arabic = false)
-    }
+    fun badgesPreviewEnglishLight() =
+        capture("badges-preview-en-light", "en", false) {
+            BadgesPreviewSample(arabic = false)
+        }
 
     @Composable
-    private fun BadgesSample(arabic: Boolean) {
+    private fun BadgesPreviewSample(arabic: Boolean) {
         Column(
             Modifier.padding(
                 horizontal = MashySpacing.screenMargin,
@@ -257,12 +267,64 @@ class MeProgressSettingsScreenshotTest {
         ) {
             LabelChip(stringResource(R.string.design_catalog_example))
             Spacer(Modifier.height(MashySpacing.m))
-            BadgesSectionContent(
+            BadgesPreviewSectionContent(
                 arabic = arabic,
                 earnedBadgeIds = progressSampleState(arabic)
                     .earnedBadgeIds
             )
         }
+    }
+
+    // ---- Badges screen (R5.1 sections) ----
+    @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
+    fun badgesArabicDark() = capture("badges-ar-dark", "ar", true) {
+        BadgesContent(badgesSampleState(arabic = true))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
+    fun badgesEnglishLight() = capture("badges-en-light", "en", false) {
+        BadgesContent(badgesSampleState(arabic = false))
+    }
+
+    /**
+     * R5.1: every sample XP is computed via Levels.xpFor from
+     * the sample km / walks / best streak, so Me, Progress and
+     * Levels samples agree with the XP explanation.
+     */
+    @Test
+    fun sampleXpAgreesWithXpExplanation() {
+        val expectedXp = Levels.xpFor(
+            SAMPLE_LIFETIME_KM,
+            SAMPLE_TOTAL_WALKS,
+            SAMPLE_STREAK_LONGEST
+        )
+        // 8.2 km, 1 walk, best streak 12 -> 820 + 50 + 300.
+        assertEquals(1_170L, expectedXp)
+        val me = meSampleState(arabic = true)
+        val progress = progressSampleState(arabic = true)
+        val levels = levelsSampleState(arabic = true)
+        assertEquals(expectedXp, me.xp)
+        assertEquals(expectedXp, progress.xp)
+        assertEquals(expectedXp, levels.xp)
+        val expectedLevel = Levels.levelForXp(expectedXp).index
+        assertEquals(expectedLevel, me.levelIndex)
+        assertEquals(expectedLevel, progress.levelIndex)
+        assertEquals(expectedLevel, levels.currentLevelIndex)
+        val expectedToNext =
+            Levels.nextLevelForXp(expectedXp).thresholdXp - expectedXp
+        assertEquals(expectedToNext, me.xpToNext)
+        assertEquals(expectedToNext, progress.xpToNext)
+        // Current-area Levels sample: 300 km, 20 walks, streak 20.
+        val currentArea = levelsSampleState(
+            arabic = true, currentArea = true
+        )
+        assertEquals(Levels.xpFor(300.0, 20, 20), currentArea.xp)
+        assertEquals(
+            Levels.levelForXp(currentArea.xp).index,
+            currentArea.currentLevelIndex
+        )
     }
 
     // ---- Settings list ----

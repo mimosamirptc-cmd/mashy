@@ -76,6 +76,11 @@
     <string name="r5_signed_out_body">مشياتك وتقدّمك على الموبايل ده. سجّل دخول عشان تستخدم الرفقاء وحاجات السحابة.</string>
     <string name="r5_current_level">مستواك الحالي</string>
     <string name="r5_open_settings">الإعدادات</string>
+    <string name="r5_all_badges_fmt">كل الشارات (%1$s من %2$s)</string>
+    <string name="r5_badges_section_titles">الألقاب</string>
+    <string name="r5_badges_section_streak">السلسلة</string>
+    <string name="r5_badges_section_distance">المسافة</string>
+    <string name="r5_badges_section_walks">المشيات</string>
     <string name="r5_history_entry">سجل المشيات</string>
     <string name="r5_reports_entry">التقارير</string>
 </resources>

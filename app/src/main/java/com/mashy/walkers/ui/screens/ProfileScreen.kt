@@ -160,6 +160,11 @@ fun ProgressScreen(navController: NavController) {
 }
 
 @Composable
+fun BadgesScreen(navController: NavController) {
+    ProfileHost(navController, ProfileDestination.BADGES)
+}
+
+@Composable
 fun SettingsScreen(navController: NavController) {
     ProfileHost(navController, ProfileDestination.SETTINGS)
 }
@@ -169,7 +174,9 @@ fun SettingsDetailScreen(navController: NavController, section: String) {
     ProfileHost(navController, ProfileDestination.DETAIL, section)
 }
 
-private enum class ProfileDestination { ME, PROGRESS, SETTINGS, DETAIL }
+private enum class ProfileDestination {
+    ME, PROGRESS, BADGES, SETTINGS, DETAIL
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1340,6 +1347,7 @@ private fun ProfileHost(
             callbacks = ProgressCallbacks(
                 onBack = { navController.popBackStack() },
                 onOpenLevels = { navController.navigate(Routes.LEVELS) },
+                onOpenBadges = { navController.navigate(Routes.BADGES) },
                 onOpenChallenges = {
                     navController.navigate(Routes.CHALLENGES)
                 },
@@ -1439,6 +1447,18 @@ private fun ProfileHost(
                 }
             }
             }
+        )
+        ProfileDestination.BADGES -> BadgesContent(
+            state = BadgesState(
+                arabic = arabic,
+                loaded = statsLoaded,
+                loadError = statsError,
+                earnedBadgeIds = earnedIds
+            ),
+            callbacks = BadgesCallbacks(
+                onBack = { navController.popBackStack() },
+                onRetry = { retryStats() }
+            )
         )
         ProfileDestination.SETTINGS -> SettingsContent(
             state = SettingsState(

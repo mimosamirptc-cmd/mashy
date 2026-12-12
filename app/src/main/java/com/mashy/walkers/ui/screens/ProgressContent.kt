@@ -54,11 +54,10 @@ import com.mashy.walkers.ui.theme.MashySpacing
  * R5 "تقدّمي" (design section 8): level card (tap opens
  * Levels, XP explanation beside the bar), streak card + metal
  * rank, monthly-goal ring (editable 10..31, default 20), my
- * challenges, badges grid (earned in colour, the rest grey,
- * counter against the REAL fixed badge count from
- * [Levels.allFixedBadges] — 40, not the 29 in the old design
- * text), then history/reports entries and the walk-history
- * section the wrapper passes in. Stateless.
+ * challenges, badges preview (R5.1: earned first, up to 6,
+ * then "كل الشارات (٥ من ٤٠)" opens the Badges screen with all
+ * 40 in sections), then history/reports entries and the
+ * walk-history section the wrapper passes in. Stateless.
  */
 data class ProgressState(
     val arabic: Boolean = false,
@@ -84,6 +83,7 @@ data class ProgressState(
 data class ProgressCallbacks(
     val onBack: () -> Unit = {},
     val onOpenLevels: () -> Unit = {},
+    val onOpenBadges: () -> Unit = {},
     val onOpenChallenges: () -> Unit = {},
     val onOpenHistory: () -> Unit = {},
     val onOpenReports: () -> Unit = {},
@@ -170,9 +170,10 @@ fun ProgressContent(
                     onEdit = callbacks.onEditMonthlyGoal
                 )
                 ChallengesCardContent(state, callbacks)
-                BadgesSectionContent(
+                BadgesPreviewSectionContent(
                     arabic = state.arabic,
-                    earnedBadgeIds = state.earnedBadgeIds
+                    earnedBadgeIds = state.earnedBadgeIds,
+                    onOpenBadges = callbacks.onOpenBadges
                 )
                 if (state.signedOut) {
                     DesignCard {
@@ -367,15 +368,17 @@ private fun ChallengesCardContent(
 }
 
 /**
- * Badges grid: earned in colour, the rest grey, counter
- * "X من 40" against the real fixed list (11 title + 10 streak
- * + 12 km + 7 walks). Endless generated tiers beyond the fixed
- * list never inflate the counter.
+ * Badges preview on Progress (R5.1): earned badges first, up
+ * to 6, counter against the real fixed list (11 title + 10
+ * streak + 12 km + 7 walks = 40; endless generated tiers never
+ * inflate it), then "كل الشارات (٥ من ٤٠)" / "All badges (5 of
+ * 40)" opens the Badges screen. Earned in colour, locked grey.
  */
 @Composable
-internal fun BadgesSectionContent(
+internal fun BadgesPreviewSectionContent(
     arabic: Boolean,
-    earnedBadgeIds: Set<String>
+    earnedBadgeIds: Set<String>,
+    onOpenBadges: () -> Unit = {}
 ) {
     val colors = LocalMashyColors.current
     val allBadges = Levels.allFixedBadges(arabic)
@@ -398,7 +401,151 @@ internal fun BadgesSectionContent(
             minScale = 0.55f
         )
         Spacer(Modifier.height(MashySpacing.s))
-        for (row in allBadges.chunked(3)) {
+        BadgeGrid(
+            badges = Levels.badgePreview(allBadges, earnedBadgeIds),
+            earnedBadgeIds = earnedBadgeIds
+        )
+        Spacer(Modifier.height(MashySpacing.s))
+        SecondaryButton(
+            text = stringResource(
+                R.string.r5_all_badges_fmt,
+                formatNum(earnedFixedCount, arabic),
+                formatNum(allBadges.size, arabic)
+            ),
+            onClick = onOpenBadges
+        )
+    }
+}
+
+/** Badges screen state (R5.1), stateless like Progress. */
+data class BadgesState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val earnedBadgeIds: Set<String> = emptySet(),
+    val isSample: Boolean = false
+)
+
+data class BadgesCallbacks(
+    val onBack: () -> Unit = {},
+    val onRetry: () -> Unit = {}
+)
+
+/**
+ * Badges screen (R5.1): all 40 fixed badges in sections —
+ * الألقاب / السلسلة / المسافة / المشيات (Titles / Streak /
+ * Distance / Walks) — earned first within each section.
+ * Reached from Progress's "كل الشارات" button; Back returns
+ * to Progress. Honest loading / error states, never fake data.
+ */
+@Composable
+fun BadgesContent(
+    state: BadgesState,
+    callbacks: BadgesCallbacks = BadgesCallbacks()
+) {
+    val colors = LocalMashyColors.current
+    val allBadges = Levels.allFixedBadges(state.arabic)
+    val earnedFixedCount = allBadges.count {
+        it.id in state.earnedBadgeIds
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MashySpacing.screenMargin)
+            .padding(vertical = MashySpacing.l),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.l)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = callbacks.onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = colors.onSurface
+                )
+            }
+            FitText(
+                text = stringResource(R.string.prof_badges),
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.isSample) {
+                LabelChip(
+                    stringResource(R.string.design_catalog_example)
+                )
+            }
+        }
+        when {
+            state.loadError -> StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.r5_load_error_title),
+                body = stringResource(R.string.r5_load_error_body),
+                actionLabel = stringResource(R.string.common_retry),
+                onAction = callbacks.onRetry
+            )
+            !state.loaded -> StateView(
+                kind = StateKind.LOADING,
+                title = stringResource(R.string.common_loading)
+            )
+            else -> {
+                FitText(
+                    text = pluralStringResource(
+                        R.plurals.r5_badges_counter_fmt,
+                        earnedFixedCount,
+                        formatNum(earnedFixedCount, state.arabic),
+                        formatNum(allBadges.size, state.arabic)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    minScale = 0.55f
+                )
+                for ((category, badges) in Levels.badgesByCategory(
+                    allBadges, state.earnedBadgeIds
+                )) {
+                    Column {
+                        FitText(
+                            text = stringResource(
+                                badgeCategoryTitleRes(category)
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface
+                        )
+                        Spacer(Modifier.height(MashySpacing.s))
+                        BadgeGrid(
+                            badges = badges,
+                            earnedBadgeIds = state.earnedBadgeIds
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun badgeCategoryTitleRes(
+    category: Levels.BadgeCategory
+): Int = when (category) {
+    Levels.BadgeCategory.TITLES -> R.string.r5_badges_section_titles
+    Levels.BadgeCategory.STREAK -> R.string.r5_badges_section_streak
+    Levels.BadgeCategory.DISTANCE -> R.string.r5_badges_section_distance
+    Levels.BadgeCategory.WALKS -> R.string.r5_badges_section_walks
+}
+
+/** 3-column badge grid shared by the preview and the Badges screen. */
+@Composable
+private fun BadgeGrid(
+    badges: List<Levels.Badge>,
+    earnedBadgeIds: Set<String>
+) {
+    Column {
+        for ((rowIndex, row) in badges.chunked(3).withIndex()) {
+            if (rowIndex > 0) {
+                Spacer(Modifier.height(MashySpacing.s))
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(
                     MashySpacing.s
@@ -406,76 +553,77 @@ internal fun BadgesSectionContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 for (badge in row) {
-                    val earned = badge.id in earnedBadgeIds
                     Box(Modifier.weight(1f)) {
-                        DesignCard(
-                            containerColor = if (earned) {
-                                colors.primaryContainer
-                            } else {
-                                colors.surfaceContainer
-                            }
-                        ) {
-                            Icon(
-                                if (earned) {
-                                    Icons.Outlined.EmojiEvents
-                                } else {
-                                    Icons.Outlined.Lock
-                                },
-                                contentDescription = null,
-                                tint = if (earned) {
-                                    colors.primary
-                                } else {
-                                    Color.Gray
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.height(MashySpacing.xs))
-                            FitText(
-                                text = badgeName(badge),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (earned) {
-                                    colors.onPrimaryContainer
-                                } else {
-                                    Color.Gray
-                                },
-                                minScale = 0.5f
-                            )
-                            Text(
-                                text = if (earned) {
-                                    badgeDescription(badge)
-                                } else {
-                                    stringResource(R.string.prof_locked)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (earned) {
-                                    colors.onPrimaryContainer
-                                } else {
-                                    Color.Gray
-                                }
-                            )
-                            if (badge.id.startsWith("streak-")) {
-                                val rankResId =
-                                    Levels.streakMetalRankResId(badge.qty)
-                                if (rankResId != 0) {
-                                    FitText(
-                                        text = stringResource(rankResId),
-                                        style = MaterialTheme
-                                            .typography.labelSmall,
-                                        color = if (earned) {
-                                            colors.onPrimaryContainer
-                                        } else {
-                                            Color.Gray
-                                        },
-                                        minScale = 0.55f
-                                    )
-                                }
-                            }
-                        }
+                        BadgeCard(
+                            badge = badge,
+                            earned = badge.id in earnedBadgeIds
+                        )
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
-            Spacer(Modifier.height(MashySpacing.s))
+        }
+    }
+}
+
+@Composable
+private fun BadgeCard(badge: Levels.Badge, earned: Boolean) {
+    val colors = LocalMashyColors.current
+    DesignCard(
+        containerColor = if (earned) {
+            colors.primaryContainer
+        } else {
+            colors.surfaceContainer
+        }
+    ) {
+        Icon(
+            if (earned) {
+                Icons.Outlined.EmojiEvents
+            } else {
+                Icons.Outlined.Lock
+            },
+            contentDescription = null,
+            tint = if (earned) colors.primary else Color.Gray,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        // D12: the badge name is a label — FitText, one line.
+        FitText(
+            text = badgeName(badge),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (earned) {
+                colors.onPrimaryContainer
+            } else {
+                Color.Gray
+            },
+            minScale = 0.5f
+        )
+        // Description is a sentence, so it wraps: earned past
+        // tense (كمّلت سلسلة ٣ أيام), locked imperative
+        // (كمّل سلسلة ٣ أيام) — never the same copy (R5.1).
+        Text(
+            text = badgeDescription(badge, earned),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (earned) {
+                colors.onPrimaryContainer
+            } else {
+                Color.Gray
+            }
+        )
+        if (badge.id.startsWith("streak-")) {
+            val rankResId = Levels.streakMetalRankResId(badge.qty)
+            if (rankResId != 0) {
+                FitText(
+                    text = stringResource(rankResId),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (earned) {
+                        colors.onPrimaryContainer
+                    } else {
+                        Color.Gray
+                    },
+                    minScale = 0.55f
+                )
+            }
         }
     }
 }
@@ -493,29 +641,42 @@ private fun badgeName(badge: Levels.Badge): String =
         badge.name
     }
 
+/**
+ * Badge description via the resId + qty contract: earned
+ * past-tense copy when [earned], locked imperative otherwise.
+ */
 @Composable
-private fun badgeDescription(badge: Levels.Badge): String =
-    if (badge.descResId != 0) {
+private fun badgeDescription(
+    badge: Levels.Badge,
+    earned: Boolean
+): String {
+    val resId = if (earned) badge.earnedDescResId else badge.descResId
+    return if (resId != 0) {
         if (badge.qty != 0) {
-            pluralStringResource(badge.descResId, badge.qty, badge.arg)
+            pluralStringResource(resId, badge.qty, badge.arg)
         } else {
-            stringResource(badge.descResId, badge.arg)
+            stringResource(resId, badge.arg)
         }
+    } else if (earned) {
+        badge.earnedDescription
     } else {
         badge.description
     }
+}
 
 /** Screenshot sample state, clearly labelled مثال/Example. */
 internal fun progressSampleState(arabic: Boolean): ProgressState =
     ProgressState(
         arabic = arabic,
         loaded = true,
-        xp = 820,
-        levelIndex = 2,
-        levelFraction = 0.2f,
-        xpToNext = 680,
-        streakNow = 5,
-        streakLongest = 12,
+        // XP/level derived from the shared sample numbers via
+        // Levels.xpFor (MeContent.kt), never hard-coded (R5.1).
+        xp = sampleXp(),
+        levelIndex = sampleLevelIndex(),
+        levelFraction = sampleLevelFraction(),
+        xpToNext = sampleXpToNext(),
+        streakNow = SAMPLE_STREAK_NOW,
+        streakLongest = SAMPLE_STREAK_LONGEST,
         challenges = listOf(
             ChallengeEntity(
                 id = 1,
@@ -530,5 +691,14 @@ internal fun progressSampleState(arabic: Boolean): ProgressState =
         ),
         monthlyGoalDays = 20,
         monthlyGoalDone = 9,
+        isSample = true
+    )
+
+/** Badges-screen screenshot sample, clearly labelled مثال/Example. */
+internal fun badgesSampleState(arabic: Boolean): BadgesState =
+    BadgesState(
+        arabic = arabic,
+        loaded = true,
+        earnedBadgeIds = progressSampleState(arabic).earnedBadgeIds,
         isSample = true
     )

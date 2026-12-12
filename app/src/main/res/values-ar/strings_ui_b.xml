@@ -252,7 +252,7 @@
     <string name="wgt_delete_title">حذف هذا القياس؟</string>
     <string name="wgt_delete_msg">سيتم حذف هذا القياس.</string>
     <string name="wgt_open">الوزن ومؤشر كتلة الجسم</string>
-    <string name="prof_height">الطول (سم)</string>
+    <string name="prof_height">الطول</string>
     <string name="prof_height_hint">الطول بالسنتيمتر، مثال: 175</string>
     <string name="prof_height_error">أدخل طولاً بين 100 و250 سم، أو اتركه فارغاً</string>
     <string name="prof_height_saved">تم حفظ الطول</string>
@@ -275,12 +275,12 @@
     </plurals>
     <!-- R15 sweep: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
     <plurals name="prof_streak_fmt">
-        <item quantity="zero">سلسلة %1$s يومًا</item>
+        <item quantity="zero">سلسلة %1$s يوم</item>
         <item quantity="one">سلسلة %1$s يوم</item>
-        <item quantity="two">سلسلة يومان</item>
+        <item quantity="two">سلسلة يومين</item>
         <item quantity="few">سلسلة %1$s أيام</item>
-        <item quantity="many">سلسلة %1$s يومًا</item>
-        <item quantity="other">سلسلة %1$s يومًا</item>
+        <item quantity="many">سلسلة %1$s يوم</item>
+        <item quantity="other">سلسلة %1$s يوم</item>
     </plurals>
     <string name="prof_badges">الشارات</string>
     <!-- R15 sweep: صيغ الجمع — العدد الحاكم هو الشارات المحصلة (%1$d)،
@@ -310,7 +310,7 @@
     <string name="prof_goal_daily">يومي</string>
     <string name="prof_goal_weekly">أسبوعي</string>
     <string name="prof_goal_monthly">شهري</string>
-    <string name="prof_weight">الوزن (كجم)</string>
+    <string name="prof_weight">الوزن</string>
     <string name="prof_weight_hint">مثال: 70</string>
     <string name="prof_saved">تم الحفظ.</string>
     <string name="prof_weight_value_fmt">%1$s كجم</string>
@@ -401,63 +401,105 @@
     <string name="lvl_title_40">رحّال</string>
     <string name="lvl_title_45">حارس الدروب</string>
     <string name="lvl_title_50">أسطورة ماشي</string>
-    <string name="lvl_badge_title_desc_fmt">اوصل لليفل %1$s</string>
+    <!-- R5.1: وصف الشارة المقفلة أمر (كمّل/امشي)، والمفتوحة ماضي
+         (كمّلت/مشيت). يوم دايمًا، مش يومًا أبدًا. -->
+    <string name="lvl_badge_title_desc_fmt">اوصل للمستوى %1$s</string>
+    <string name="lvl_badge_title_earned_desc_fmt">وصلت للمستوى %1$s</string>
     <string name="lvl_new_ladder_banner">اتعمل سلّم مستويات جديد — مستواك اتحسب من جديد من نفس الـ XP</string>
     <string name="lvl_new_ladder_dismiss">تمام</string>
-    <!-- R16: صيغ الجمع — رقم المستوى يحدد الصيغة (أيام السلسلة / عدد المشيات).
-         شارة الكيلومترات تبقى نصاً عادياً: «كم» لا تتغير. -->
+    <!-- R16/R5.1: صيغ الجمع — رقم الدرجة يحدد الصيغة (أيام السلسلة /
+         الكيلومترات / عدد المشيات)، عشان صيغة الواحد تبقى أول كيلو /
+         أول مشية. -->
     <plurals name="lvl_badge_streak_fmt">
-        <item quantity="zero">سلسلة %1$s يومًا</item>
+        <item quantity="zero">سلسلة %1$s يوم</item>
         <item quantity="one">سلسلة %1$s يوم</item>
         <item quantity="two">سلسلة يومين</item>
         <item quantity="few">سلسلة %1$s أيام</item>
-        <item quantity="many">سلسلة %1$s يومًا</item>
-        <item quantity="other">سلسلة %1$s يومًا</item>
+        <item quantity="many">سلسلة %1$s يوم</item>
+        <item quantity="other">سلسلة %1$s يوم</item>
     </plurals>
     <plurals name="lvl_badge_streak_desc_fmt">
-        <item quantity="zero">حقق سلسلة %1$s يومًا</item>
-        <item quantity="one">حقق سلسلة %1$s يوم</item>
-        <item quantity="two">حقق سلسلة يومين</item>
-        <item quantity="few">حقق سلسلة %1$s أيام</item>
-        <item quantity="many">حقق سلسلة %1$s يومًا</item>
-        <item quantity="other">حقق سلسلة %1$s يومًا</item>
+        <item quantity="zero">كمّل سلسلة %1$s يوم</item>
+        <item quantity="one">كمّل سلسلة %1$s يوم</item>
+        <item quantity="two">كمّل سلسلة يومين</item>
+        <item quantity="few">كمّل سلسلة %1$s أيام</item>
+        <item quantity="many">كمّل سلسلة %1$s يوم</item>
+        <item quantity="other">كمّل سلسلة %1$s يوم</item>
     </plurals>
-    <string name="lvl_badge_km_fmt">مشيت %1$s كم</string>
-    <string name="lvl_badge_km_desc_fmt">امشِ %1$s كم إجمالاً</string>
+    <plurals name="lvl_badge_streak_earned_desc_fmt">
+        <item quantity="zero">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="one">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="two">كمّلت سلسلة يومين</item>
+        <item quantity="few">كمّلت سلسلة %1$s أيام</item>
+        <item quantity="many">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="other">كمّلت سلسلة %1$s يوم</item>
+    </plurals>
+    <plurals name="lvl_badge_km_fmt">
+        <item quantity="zero">مشيت %1$s كم</item>
+        <item quantity="one">أول كيلو</item>
+        <item quantity="two">مشيت %1$s كم</item>
+        <item quantity="few">مشيت %1$s كم</item>
+        <item quantity="many">مشيت %1$s كم</item>
+        <item quantity="other">مشيت %1$s كم</item>
+    </plurals>
+    <plurals name="lvl_badge_km_desc_fmt">
+        <item quantity="zero">امشي %1$s كم في المجمل</item>
+        <item quantity="one">امشي %1$s كم في المجمل</item>
+        <item quantity="two">امشي %1$s كم في المجمل</item>
+        <item quantity="few">امشي %1$s كم في المجمل</item>
+        <item quantity="many">امشي %1$s كم في المجمل</item>
+        <item quantity="other">امشي %1$s كم في المجمل</item>
+    </plurals>
+    <plurals name="lvl_badge_km_earned_desc_fmt">
+        <item quantity="zero">مشيت %1$s كم في المجمل</item>
+        <item quantity="one">مشيت %1$s كم في المجمل</item>
+        <item quantity="two">مشيت %1$s كم في المجمل</item>
+        <item quantity="few">مشيت %1$s كم في المجمل</item>
+        <item quantity="many">مشيت %1$s كم في المجمل</item>
+        <item quantity="other">مشيت %1$s كم في المجمل</item>
+    </plurals>
     <plurals name="lvl_badge_walks_fmt">
         <item quantity="zero">%1$s مشية</item>
-        <item quantity="one">%1$s مشية</item>
-        <item quantity="two">مشيتان</item>
+        <item quantity="one">أول مشية</item>
+        <item quantity="two">مشيتين</item>
         <item quantity="few">%1$s مشيات</item>
         <item quantity="many">%1$s مشية</item>
         <item quantity="other">%1$s مشية</item>
     </plurals>
     <plurals name="lvl_badge_walks_desc_fmt">
-        <item quantity="zero">أكمل %1$s مشية</item>
-        <item quantity="one">أكمل %1$s مشية</item>
-        <item quantity="two">أكمل مشيتين</item>
-        <item quantity="few">أكمل %1$s مشيات</item>
-        <item quantity="many">أكمل %1$s مشية</item>
-        <item quantity="other">أكمل %1$s مشية</item>
+        <item quantity="zero">كمّل %1$s مشية</item>
+        <item quantity="one">كمّل أول مشية</item>
+        <item quantity="two">كمّل مشيتين</item>
+        <item quantity="few">كمّل %1$s مشيات</item>
+        <item quantity="many">كمّل %1$s مشية</item>
+        <item quantity="other">كمّل %1$s مشية</item>
+    </plurals>
+    <plurals name="lvl_badge_walks_earned_desc_fmt">
+        <item quantity="zero">خلّصت %1$s مشية</item>
+        <item quantity="one">خلّصت أول مشية</item>
+        <item quantity="two">خلّصت مشيتين</item>
+        <item quantity="few">خلّصت %1$s مشيات</item>
+        <item quantity="many">خلّصت %1$s مشية</item>
+        <item quantity="other">خلّصت %1$s مشية</item>
     </plurals>
     <!-- الـ XP (بناء 35): نقاط لعبة بتتحسب من الأرقام الحقيقية. -->
     <string name="lvl_xp_fmt">%1$s XP</string>
     <string name="lvl_xp_progress_fmt">%1$s / %2$s XP</string>
     <string name="lvl_xp_to_next_fmt">%1$s XP لـ %2$s</string>
-    <string name="lvl_title">الليفلات</string>
+    <string name="lvl_title">المستويات</string>
     <string name="lvl_how_xp_works">إزاي الـ XP بيتحسب</string>
     <string name="lvl_rule_distance">١٠٠ XP لكل كم تمشيه</string>
     <string name="lvl_rule_walk">+٥٠ XP لكل مشية تخلّصها</string>
     <string name="lvl_rule_streak">+٢٥ XP لكل يوم من أطول سلسلة ليك</string>
-    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ٥٠ ليفل في ٥ مجموعات، وبعدها أسطورة بتكمّل</string>
-    <string name="lvl_endless_note">…وبعد الليفل ٥٠، أسطورة بتكمّل بأرقام +١ و+٢…</string>
+    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ٥٠ مستوى في ٥ مجموعات، وبعدها أسطورة بتكمّل</string>
+    <string name="lvl_endless_note">وبعد المستوى ٥٠، أسطورة بتكمّل بأرقام +١ و+٢ وطالع</string>
     <!-- مجموعات الليفلات (بناء 35): رتب من ١٠ ليفلات. -->
     <string name="lvl_group_amateur">هاوي</string>
     <string name="lvl_group_practitioner">ممارس</string>
     <string name="lvl_group_pro">محترف</string>
     <string name="lvl_group_expert">خبير</string>
     <string name="lvl_group_legend">أسطورة</string>
-    <string name="lvl_group_section_fmt">%1$s · ليفلات %2$s–%3$s</string>
+    <string name="lvl_group_section_fmt">%1$s · المستويات %2$s–%3$s</string>
     <!-- رتب المعدن للسلاسل (بناء 35): أسماء المعادن للسلاسل، وليست
          لليفلات. الرتبة تتبع السلسلة الحالية (3 أيام فأكثر)؛ وأقل من
          3 أيام لسه مفيش رانك. -->
@@ -803,19 +845,19 @@
     <string name="steps_no_data">لا توجد خطوات مسجلة في آخر 7 أيام بعد.</string>
     <string name="steps_open_details">عرض تفاصيل الخطوات</string>
     <plurals name="steps_badge_streak_fmt">
-        <item quantity="zero">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
+        <item quantity="zero">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="one">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="two">حققت هدفك يومين على التوالي. أحسنت!</item>
         <item quantity="few">حققت هدفك %1$s أيام على التوالي. أحسنت!</item>
-        <item quantity="many">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
+        <item quantity="many">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="other">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
     </plurals>
     <plurals name="steps_longest_fmt">
-        <item quantity="zero">أطول سلسلة: %1$s يومًا</item>
+        <item quantity="zero">أطول سلسلة: %1$s يوم</item>
         <item quantity="one">أطول سلسلة: %1$s يوم</item>
         <item quantity="two">أطول سلسلة: يومين</item>
         <item quantity="few">أطول سلسلة: %1$s أيام</item>
-        <item quantity="many">أطول سلسلة: %1$s يومًا</item>
+        <item quantity="many">أطول سلسلة: %1$s يوم</item>
         <item quantity="other">أطول سلسلة: %1$s يوم</item>
     </plurals>
     <plurals name="steps_badges_earned_fmt">

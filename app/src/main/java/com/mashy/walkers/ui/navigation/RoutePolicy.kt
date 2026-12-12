@@ -118,6 +118,7 @@ object RoutePolicy {
         Routes.LOGIN_ROUTE,
         Routes.SETTINGS,
         Routes.PROGRESS,
+        Routes.BADGES,
         Routes.SETTINGS_DETAIL
     )
 

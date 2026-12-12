@@ -38,7 +38,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -66,14 +65,16 @@ import kotlinx.coroutines.CancellationException
  *
  * XP comes only from the user's REAL stored totals — lifetime
  * km, total finished walks, longest streak — computed live
- * with [Levels.xpFor]. At 8.2 km / 0 walks / 0 streak the
- * screen reads 820 XP, level 3 "هاوي ٣" / "Amateur 3".
+ * with [Levels.xpFor].
  *
- * All 50 levels are listed, grouped by the 11 milestone
- * titles (levels 1 / 5 / 10 / … / 50 each head their range),
- * the current level highlighted, thresholds in localised
- * digits. Past 50, Legend +N keeps going — the note under the
- * last group says so; the ladder never claims to end at 50.
+ * All 50 levels are listed in the 5 groups (R5.1: هاوي
+ * ١–١٠، ممارس ١١–٢٠، محترف ٢١–٣٠، خبير ٣١–٤٠، أسطورة
+ * ٤١–٥٠; section header "هاوي · المستويات ١–١٠"), the 11
+ * milestone titles only tagging rows 1 / 5 / 10 / … / 50,
+ * every row keeping its km equivalent, the current level
+ * highlighted, thresholds in localised digits. Past 50,
+ * Legend +N keeps going — the note under the last group says
+ * so; the ladder never claims to end at 50.
  */
 data class LevelsState(
     val arabic: Boolean = false,
@@ -256,24 +257,18 @@ fun LevelsContent(
                         )
                     }
                 }
-                // All 50 levels, grouped by the 11 milestone titles:
-                // each title level heads its range up to the next title.
-                val titleLevels = Levels.TITLE_LEVELS
-                for ((groupPos, firstDisplayed) in
-                    titleLevels.withIndex()) {
-                    val lastDisplayed = if (groupPos + 1 <
-                        titleLevels.size
-                    ) {
-                        titleLevels[groupPos + 1] - 1
-                    } else {
-                        Levels.THRESHOLDS_XP.size
-                    }
-                    item(key = "title_$firstDisplayed") {
+                // All 50 levels in the 5 groups (R5.1): هاوي
+                // ١–١٠ … أسطورة ٤١–٥٠. The 11 milestone titles
+                // only tag their rows (see LevelRow).
+                for (range in Levels.LEVEL_GROUP_RANGES) {
+                    val firstDisplayed = range.first
+                    val lastDisplayed = range.last
+                    item(key = "group_$firstDisplayed") {
                         SectionTitle(
                             text = stringResource(
                                 R.string.lvl_group_section_fmt,
                                 stringResource(
-                                    Levels.titleNameResId(firstDisplayed)
+                                    Levels.groupNameResId(firstDisplayed)
                                 ),
                                 formatNum(firstDisplayed, arabic),
                                 formatNum(lastDisplayed, arabic)
@@ -340,21 +335,36 @@ fun LevelsContent(
     }
 }
 
-/** Screenshot sample states, clearly labelled مثال/Example. */
+/**
+ * Screenshot sample states, clearly labelled مثال/Example.
+ * XP is computed via [Levels.xpFor] from sample totals, never
+ * hard-coded (R5.1): the top sample shares Me/Progress's
+ * numbers (8.2 km, 1 walk, best streak 12 -> 1,170 XP, level
+ * 3); the current-area sample is 300 km, 20 walks, best
+ * streak 20 -> 30,000 + 1,000 + 500 = 31,500 XP, level 14.
+ */
 internal fun levelsSampleState(
     arabic: Boolean,
     currentArea: Boolean = false
-): LevelsState = LevelsState(
-    arabic = arabic,
-    loaded = true,
-    xp = if (currentArea) 31_500 else 820,
-    currentLevelIndex = if (currentArea) 13 else 2,
-    // Items: header, how_xp, then 2 per title group. Level 14
-    // sits in the title-10 group (group position 2), whose card
-    // item index is 2 + 2*2 + 1 = 7.
-    initialItemIndex = if (currentArea) 7 else 0,
-    isSample = true
-)
+): LevelsState {
+    val xp = if (currentArea) {
+        Levels.xpFor(300.0, 20, 20)
+    } else {
+        sampleXp()
+    }
+    return LevelsState(
+        arabic = arabic,
+        loaded = true,
+        xp = xp,
+        currentLevelIndex = Levels.levelForXp(xp).index,
+        // Items: header, how_xp, then 2 per group (section +
+        // card). Level 14 sits in the ممارس ١١–٢٠ group
+        // (group position 1), whose section item index is
+        // 2 + 2*1 = 4.
+        initialItemIndex = if (currentArea) 4 else 0,
+        isSample = true
+    )
+}
 
 /**
  * One level of the ladder: displayed number badge, name + km threshold,
@@ -408,16 +418,17 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            // D12: shrink to fit the badge, never ellipsis.
+            FitText(
                 text = formatNum(index + 1, arabic),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.Bold
+                ),
                 color = if (isCurrent) MaterialTheme.colorScheme.onPrimary
                 else if (isReached) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center,
+                minScale = 0.5f
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -434,9 +445,13 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
             )
             val titleResId = Levels.titleNameResId(index + 1)
             FitText(
-                // Milestone title where one exists, else km equivalent.
-                text = if (titleResId != 0) stringResource(titleResId)
-                else formatKm(Levels.thresholdKm(index), arabic) +
+                // Milestone title tags rows 1/5/10/…/50 only;
+                // the km equivalent stays on every row (R5.1).
+                text = (if (titleResId != 0) {
+                    stringResource(titleResId) + " · "
+                } else {
+                    ""
+                }) + formatKm(Levels.thresholdKm(index), arabic) +
                     " " + stringResource(R.string.common_km),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

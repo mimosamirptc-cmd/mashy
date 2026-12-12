@@ -83,6 +83,7 @@ import com.mashy.walkers.ui.screens.WalkNowSearchScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
+import com.mashy.walkers.ui.screens.BadgesScreen
 import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ProgressScreen
 import com.mashy.walkers.ui.screens.SettingsDetailScreen
@@ -153,6 +154,9 @@ object Routes {
 
     /** R5 Progress ("تقدّمي", reached from Me). */
     const val PROGRESS = "progress"
+
+    /** R5.1 Badges ("الشارات", reached from Progress). */
+    const val BADGES = "badges"
 
     /** R5 Settings detail screen for one large section. */
     const val SETTINGS_DETAIL = "settings/{section}"
@@ -790,6 +794,9 @@ fun MashyNavHost(
             // returns to Me / Settings).
             composable(Routes.SETTINGS) { SettingsScreen(navController) }
             composable(Routes.PROGRESS) { ProgressScreen(navController) }
+            // R5.1: Badges (not a bottom tab: no bottom bar,
+            // Back returns to Progress).
+            composable(Routes.BADGES) { BadgesScreen(navController) }
             composable(
                 route = Routes.SETTINGS_DETAIL,
                 arguments = listOf(

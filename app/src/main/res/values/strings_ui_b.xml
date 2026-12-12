@@ -208,7 +208,7 @@
     <string name="wgt_delete_title">Delete this entry?</string>
     <string name="wgt_delete_msg">This weight entry will be removed.</string>
     <string name="wgt_open">Weight &amp; BMI</string>
-    <string name="prof_height">Height (cm)</string>
+    <string name="prof_height">Height</string>
     <string name="prof_height_hint">Height in cm, e.g. 175</string>
     <string name="prof_height_error">Enter a height between 100 and 250 cm, or leave it blank</string>
     <string name="prof_height_saved">Height saved</string>
@@ -257,7 +257,7 @@
     <string name="prof_goal_daily">Daily</string>
     <string name="prof_goal_weekly">Weekly</string>
     <string name="prof_goal_monthly">Monthly</string>
-    <string name="prof_weight">Weight (kg)</string>
+    <string name="prof_weight">Weight</string>
     <string name="prof_weight_hint">e.g. 70</string>
     <string name="prof_saved">Saved.</string>
     <string name="prof_weight_value_fmt">%1$s kg</string>
@@ -344,28 +344,50 @@
     <string name="lvl_title_40">Wayfarer</string>
     <string name="lvl_title_45">Trail Keeper</string>
     <string name="lvl_title_50">Mashy Legend</string>
+    <!-- R5.1 badge copy: desc = locked (imperative), earned_desc =
+         earned (past tense). The UI picks by earned state. -->
     <string name="lvl_badge_title_desc_fmt">Reach level %1$s</string>
+    <string name="lvl_badge_title_earned_desc_fmt">Reached level %1$s</string>
     <string name="lvl_new_ladder_banner">A new level ladder is here — your level was recalculated from the same XP</string>
     <string name="lvl_new_ladder_dismiss">Got it</string>
-    <!-- R16: plurals — the tier number governs (streak days / walk count).
-         The km badge stays a plain string: "km" is invariant. -->
+    <!-- R16/R5.1: plurals — the tier number governs (streak days / km /
+         walk count), so the "one" forms can be First kilometre /
+         First walk. -->
     <plurals name="lvl_badge_streak_fmt">
         <item quantity="one">%1$s-day streak</item>
         <item quantity="other">%1$s-day streak</item>
     </plurals>
     <plurals name="lvl_badge_streak_desc_fmt">
-        <item quantity="one">Reach a %1$s-day streak</item>
-        <item quantity="other">Reach a %1$s-day streak</item>
+        <item quantity="one">Complete a %1$s-day streak</item>
+        <item quantity="other">Complete a %1$s-day streak</item>
     </plurals>
-    <string name="lvl_badge_km_fmt">%1$s km walked</string>
-    <string name="lvl_badge_km_desc_fmt">Walk %1$s km in total</string>
+    <plurals name="lvl_badge_streak_earned_desc_fmt">
+        <item quantity="one">Completed a %1$s-day streak</item>
+        <item quantity="other">Completed a %1$s-day streak</item>
+    </plurals>
+    <plurals name="lvl_badge_km_fmt">
+        <item quantity="one">First kilometre</item>
+        <item quantity="other">%1$s km walked</item>
+    </plurals>
+    <plurals name="lvl_badge_km_desc_fmt">
+        <item quantity="one">Walk %1$s km in total</item>
+        <item quantity="other">Walk %1$s km in total</item>
+    </plurals>
+    <plurals name="lvl_badge_km_earned_desc_fmt">
+        <item quantity="one">Walked %1$s km in total</item>
+        <item quantity="other">Walked %1$s km in total</item>
+    </plurals>
     <plurals name="lvl_badge_walks_fmt">
-        <item quantity="one">%1$s walk</item>
+        <item quantity="one">First walk</item>
         <item quantity="other">%1$s walks</item>
     </plurals>
     <plurals name="lvl_badge_walks_desc_fmt">
-        <item quantity="one">Finish %1$s walk</item>
+        <item quantity="one">Finish your first walk</item>
         <item quantity="other">Finish %1$s walks</item>
+    </plurals>
+    <plurals name="lvl_badge_walks_earned_desc_fmt">
+        <item quantity="one">Finished your first walk</item>
+        <item quantity="other">Finished %1$s walks</item>
     </plurals>
     <!-- XP (build 35): game points computed live from real totals. -->
     <string name="lvl_xp_fmt">%1$s XP</string>
@@ -377,7 +399,7 @@
     <string name="lvl_rule_walk">+50 XP per finished walk</string>
     <string name="lvl_rule_streak">+25 XP per day of your longest streak</string>
     <string name="lvl_xp_caption">100 XP/km · +50/walk · +25/streak day — 50 levels in 5 groups, then Legend keeps going</string>
-    <string name="lvl_endless_note">…and past level 50, Legend keeps going as +1, +2, …</string>
+    <string name="lvl_endless_note">Past level 50, Legend keeps going as +1, +2 and beyond</string>
     <!-- Level groups (build 35): ranks of 10 displayed levels. -->
     <string name="lvl_group_amateur">Amateur</string>
     <string name="lvl_group_practitioner">Practitioner</string>

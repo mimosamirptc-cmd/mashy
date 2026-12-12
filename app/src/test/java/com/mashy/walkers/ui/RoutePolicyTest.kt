@@ -192,7 +192,7 @@ class RoutePolicyTest {
     fun everyRegisteredRouteIsKnown() {
         // Guards Nav.kt/policy drift: the policy set is the
         // checklist a new destination must be added to.
-        assertEquals(23, RoutePolicy.registeredRoutes.size)
+        assertEquals(24, RoutePolicy.registeredRoutes.size)
         assertTrue(Routes.ACTIVE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.HEALTH in RoutePolicy.registeredRoutes)
         assertTrue(Routes.BUDDY_ROUTE in RoutePolicy.registeredRoutes)
@@ -203,6 +203,7 @@ class RoutePolicyTest {
     fun r5RoutesAreRegisteredAndStable() {
         assertEquals("settings", Routes.SETTINGS)
         assertEquals("progress", Routes.PROGRESS)
+        assertEquals("badges", Routes.BADGES)
         assertEquals("settings/{section}", Routes.SETTINGS_DETAIL)
         assertEquals(
             "settings/health_connect",
@@ -210,10 +211,12 @@ class RoutePolicyTest {
         )
         assertTrue(Routes.SETTINGS in RoutePolicy.registeredRoutes)
         assertTrue(Routes.PROGRESS in RoutePolicy.registeredRoutes)
+        assertTrue(Routes.BADGES in RoutePolicy.registeredRoutes)
         assertTrue(Routes.SETTINGS_DETAIL in RoutePolicy.registeredRoutes)
         // Detail screens are not tab roots: no bottom bar, Back pops.
         assertFalse(RoutePolicy.showBottomBar(Routes.SETTINGS))
         assertFalse(RoutePolicy.showBottomBar(Routes.PROGRESS))
+        assertFalse(RoutePolicy.showBottomBar(Routes.BADGES))
         assertFalse(RoutePolicy.showBottomBar(Routes.SETTINGS_DETAIL))
         assertEquals(
             BackAction.POP,
@@ -222,6 +225,10 @@ class RoutePolicyTest {
         assertEquals(
             BackAction.POP,
             RoutePolicy.backAction(Routes.PROGRESS, Routes.PROFILE_ROUTE)
+        )
+        assertEquals(
+            BackAction.POP,
+            RoutePolicy.backAction(Routes.BADGES, Routes.PROGRESS)
         )
     }
 

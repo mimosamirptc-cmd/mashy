@@ -676,7 +676,10 @@ private fun bmiCategoryResR5(category: BmiCategory): Int = when (category) {
 }
 
 internal fun formatOneDecimalR5(value: Double, arabic: Boolean): String {
-    val text = "%.1f".format(Locale.US, value)
+    // R5.1: a whole value reads whole — الوزن ٧٥ كجم / 75 kg,
+    // never ٧٥٫٠ — the unit itself comes from the *_value_fmt
+    // string, once (no duplicated units).
+    val text = "%.1f".format(Locale.US, value).removeSuffix(".0")
     return if (arabic) toArabicDigits(text.replace('.', '٫')) else text
 }
 
@@ -772,6 +775,43 @@ internal fun decodeAvatarBitmap(
     }
 }
 
+/**
+ * Shared screenshot sample numbers (R5.1): Me, Progress and
+ * Levels samples all derive XP / level / fraction / XP-to-next
+ * from these via [Levels.xpFor], so the sample always agrees
+ * with the XP explanation beside it (١٠٠ XP لكل كم · +٥٠ لكل
+ * مشية · +٢٥ لكل يوم سلسلة). 8.2 km, 1 walk (the earned أول
+ * مشية badge), best streak 12 -> 820 + 50 + 300 = 1,170 XP,
+ * level 3. Never hard-code a sample XP again.
+ */
+internal const val SAMPLE_LIFETIME_KM = 8.2
+internal const val SAMPLE_TOTAL_WALKS = 1
+internal const val SAMPLE_STREAK_NOW = 5
+internal const val SAMPLE_STREAK_LONGEST = 12
+
+internal fun sampleXp(): Long = Levels.xpFor(
+    SAMPLE_LIFETIME_KM, SAMPLE_TOTAL_WALKS, SAMPLE_STREAK_LONGEST
+)
+
+internal fun sampleLevelIndex(): Int =
+    Levels.levelForXp(sampleXp()).index
+
+internal fun sampleXpToNext(): Long =
+    Levels.nextLevelForXp(sampleXp()).thresholdXp - sampleXp()
+
+internal fun sampleLevelFraction(): Float {
+    val xp = sampleXp()
+    val level = Levels.levelForXp(xp)
+    val next = Levels.nextLevelForXp(xp)
+    return if (next.thresholdXp > level.thresholdXp) {
+        ((xp - level.thresholdXp).toFloat() /
+            (next.thresholdXp - level.thresholdXp).toFloat())
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+}
+
 /** Screenshot sample state, clearly labelled مثال/Example. */
 internal fun meSampleState(arabic: Boolean): MeState = MeState(
     arabic = arabic,
@@ -780,14 +820,14 @@ internal fun meSampleState(arabic: Boolean): MeState = MeState(
     name = if (arabic) "محمود" else "Mahmoud",
     city = if (arabic) "الهرم، الجيزة" else "Haram, Giza",
     avatarIndex = 0,
-    xp = 820,
-    levelIndex = 2,
-    levelFraction = 0.2f,
-    xpToNext = 680,
-    streakNow = 5,
-    streakLongest = 12,
-    lifetimeKm = 8.2,
-    totalWalks = 0,
+    xp = sampleXp(),
+    levelIndex = sampleLevelIndex(),
+    levelFraction = sampleLevelFraction(),
+    xpToNext = sampleXpToNext(),
+    streakNow = SAMPLE_STREAK_NOW,
+    streakLongest = SAMPLE_STREAK_LONGEST,
+    lifetimeKm = SAMPLE_LIFETIME_KM,
+    totalWalks = SAMPLE_TOTAL_WALKS,
     heightCm = 175,
     weightKg = 75.0,
     isSample = true

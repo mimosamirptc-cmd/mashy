@@ -110,6 +110,20 @@ object Levels {
         }
     }
 
+    /**
+     * The 5 level groups as displayed-level ranges (R5.1): the
+     * Levels screen sections are these groups — هاوي ١–١٠،
+     * ممارس ١١–٢٠، محترف ٢١–٣٠، خبير ٣١–٤٠، أسطورة ٤١–٥٠ —
+     * never the 11 milestone titles, which only tag their rows.
+     */
+    val LEVEL_GROUP_RANGES: List<IntRange> = listOf(
+        1..10, 11..20, 21..30, 31..40, 41..50
+    )
+
+    /** True when displayed level [displayedLevel] carries a milestone title tag. */
+    fun isMilestoneLevel(displayedLevel: Int): Boolean =
+        displayedLevel in TITLE_LEVELS
+
     /** Legacy English name for level [index]. Kept for existing call sites. */
     fun levelName(index: Int): String = levelName(index, arabic = false)
 
@@ -245,37 +259,119 @@ object Levels {
         }
     }
 
+    /** Badge sections on the Badges screen, in display order (R5.1). */
+    enum class BadgeCategory { TITLES, STREAK, DISTANCE, WALKS }
+
+    /** Category of a badge id ("title-"/"streak-"/"km-"/"walks-"); null if unknown. */
+    fun badgeCategory(badgeId: String): BadgeCategory? = when {
+        badgeId.startsWith("title-") -> BadgeCategory.TITLES
+        badgeId.startsWith("streak-") -> BadgeCategory.STREAK
+        badgeId.startsWith("km-") -> BadgeCategory.DISTANCE
+        badgeId.startsWith("walks-") -> BadgeCategory.WALKS
+        else -> null
+    }
+
     /**
-     * A badge. [name]/[description] are FALLBACK-ONLY display strings in
-     * the locale requested from [badgesFor]/[allFixedBadges] (English by
-     * default) — Profile never renders them when a resId exists (see the
-     * file header). [nameResId]/[descResId] are the string resources
-     * behind them and [arg] is the already locale-formatted number to
-     * pass as their %1$s argument — e.g. pluralStringResource(
+     * Earned badges first, locked after, stable within each half
+     * (the fixed-list order — category, then tier — is preserved).
+     */
+    fun badgesEarnedFirst(
+        badges: List<Badge>,
+        earnedBadgeIds: Set<String>
+    ): List<Badge> = badges.sortedBy { it.id !in earnedBadgeIds }
+
+    /** Progress preview: earned first, at most [limit] badges (R5.1: 6). */
+    fun badgePreview(
+        badges: List<Badge>,
+        earnedBadgeIds: Set<String>,
+        limit: Int = 6
+    ): List<Badge> = badgesEarnedFirst(badges, earnedBadgeIds).take(limit)
+
+    /**
+     * Badges grouped into the Badges-screen sections (الألقاب /
+     * السلسلة / المسافة / المشيات), earned first within each
+     * section. Unknown ids are dropped; empty sections are omitted.
+     */
+    fun badgesByCategory(
+        badges: List<Badge>,
+        earnedBadgeIds: Set<String>
+    ): List<Pair<BadgeCategory, List<Badge>>> =
+        BadgeCategory.entries.mapNotNull { category ->
+            val inCategory = badges.filter {
+                badgeCategory(it.id) == category
+            }
+            if (inCategory.isEmpty()) {
+                null
+            } else {
+                category to badgesEarnedFirst(inCategory, earnedBadgeIds)
+            }
+        }
+
+    /**
+     * A badge. [name]/[description]/[earnedDescription] are
+     * FALLBACK-ONLY display strings in the locale requested from
+     * [badgesFor]/[allFixedBadges] (English by default) — the UI
+     * never renders them when a resId exists (see the file header).
+     * [description] is the LOCKED copy (imperative: كمّل سلسلة… /
+     * امشي ٥ كم في المجمل) and [earnedDescription] the EARNED copy
+     * (past tense: كمّلت سلسلة… / مشيت ٥ كم في المجمل); the UI picks
+     * by earned state, so the two always differ (R5.1).
+     * [nameResId]/[descResId]/[earnedDescResId] are the resources
+     * behind them and [arg] is the already locale-formatted number
+     * to pass as their %1$s argument — e.g. pluralStringResource(
      * badge.nameResId, badge.qty, badge.arg). [qty] is the raw tier
-     * number (days for a streak badge, walks for a walks badge) that
-     * selects the <plurals> form; it is 0 for the km badge, whose
-     * resources are plain <string>s ("كم" is invariant) and which is
-     * resolved with stringResource(resId, arg) instead.
+     * number (streak days / km / walks) that selects the <plurals>
+     * form — the km badge is plurals too, so its "one" form can be
+     * أول كيلو / First kilometre; it is 0 only for title badges,
+     * whose resources are plain <string>s resolved with
+     * stringResource(resId, arg) instead. Arabic badge copy always
+     * uses يوم, never يومًا.
      */
     data class Badge(
         val id: String,
         val name: String,
         val description: String,
+        val earnedDescription: String = description,
         val nameResId: Int = 0,
         val descResId: Int = 0,
+        val earnedDescResId: Int = 0,
         val arg: String = "",
         val qty: Int = 0
     )
 
+    /** Arabic day count after سلسلة: يومين / ٣ أيام / ٣٠ يوم — never يومًا. */
+    private fun arabicStreakDays(t: Int, arg: String): String = when {
+        t == 2 -> "يومين"
+        t in 3..10 -> "$arg أيام"
+        else -> "$arg يوم"
+    }
+
+    /** Arabic walk count: مشيتين / ١٠ مشيات / ٥٠ مشية. */
+    private fun arabicWalks(t: Int, arg: String): String = when {
+        t == 2 -> "مشيتين"
+        t in 3..10 -> "$arg مشيات"
+        else -> "$arg مشية"
+    }
+
     private fun streakBadge(t: Int, arabic: Boolean): Badge {
         val arg = formatInt(t.toLong(), arabic)
+        val days = arabicStreakDays(t, arg)
         return Badge(
             id = "streak-$t",
-            name = if (arabic) "سلسلة $arg يوم" else "$arg-day streak",
-            description = if (arabic) "حقق سلسلة $arg يوم" else "Reach a $arg-day streak",
+            name = if (arabic) "سلسلة $days" else "$arg-day streak",
+            description = if (arabic) {
+                "كمّل سلسلة $days"
+            } else {
+                "Complete a $arg-day streak"
+            },
+            earnedDescription = if (arabic) {
+                "كمّلت سلسلة $days"
+            } else {
+                "Completed a $arg-day streak"
+            },
             nameResId = R.plurals.lvl_badge_streak_fmt,
             descResId = R.plurals.lvl_badge_streak_desc_fmt,
+            earnedDescResId = R.plurals.lvl_badge_streak_earned_desc_fmt,
             arg = arg,
             qty = t
         )
@@ -285,22 +381,58 @@ object Levels {
         val arg = formatInt(t.toLong(), arabic)
         return Badge(
             id = "km-${t.toInt()}",
-            name = if (arabic) "مشيت $arg كم" else "$arg km walked",
-            description = if (arabic) "امشِ $arg كم إجمالاً" else "Walk $arg km in total",
-            nameResId = R.string.lvl_badge_km_fmt,
-            descResId = R.string.lvl_badge_km_desc_fmt,
-            arg = arg
+            // أول كيلو / First kilometre — never مشيت ١ كم.
+            name = when {
+                t == 1.0 && arabic -> "أول كيلو"
+                t == 1.0 -> "First kilometre"
+                arabic -> "مشيت $arg كم"
+                else -> "$arg km walked"
+            },
+            description = if (arabic) {
+                "امشي $arg كم في المجمل"
+            } else {
+                "Walk $arg km in total"
+            },
+            earnedDescription = if (arabic) {
+                "مشيت $arg كم في المجمل"
+            } else {
+                "Walked $arg km in total"
+            },
+            nameResId = R.plurals.lvl_badge_km_fmt,
+            descResId = R.plurals.lvl_badge_km_desc_fmt,
+            earnedDescResId = R.plurals.lvl_badge_km_earned_desc_fmt,
+            arg = arg,
+            qty = t.toInt()
         )
     }
 
     private fun walksBadge(t: Int, arabic: Boolean): Badge {
         val arg = formatInt(t.toLong(), arabic)
+        val walks = arabicWalks(t, arg)
         return Badge(
             id = "walks-$t",
-            name = if (arabic) "$arg مشية" else "$arg walks",
-            description = if (arabic) "أكمل $arg مشية" else "Finish $arg walks",
+            // أول مشية / First walk — never ١ مشية.
+            name = when {
+                t == 1 && arabic -> "أول مشية"
+                t == 1 -> "First walk"
+                arabic -> walks
+                else -> "$arg walks"
+            },
+            description = when {
+                t == 1 && arabic -> "كمّل أول مشية"
+                t == 1 -> "Finish your first walk"
+                arabic -> "كمّل $walks"
+                else -> "Finish $arg walks"
+            },
+            earnedDescription = when {
+                t == 1 && arabic -> "خلّصت أول مشية"
+                t == 1 -> "Finished your first walk"
+                arabic -> "خلّصت $walks"
+                else -> "Finished $arg walks"
+            },
             nameResId = R.plurals.lvl_badge_walks_fmt,
             descResId = R.plurals.lvl_badge_walks_desc_fmt,
+            earnedDescResId = R.plurals.lvl_badge_walks_earned_desc_fmt,
             arg = arg,
             qty = t
         )
@@ -347,9 +479,19 @@ object Levels {
         return Badge(
             id = "title-$displayedLevel",
             name = titleName(displayedLevel, arabic),
-            description = if (arabic) "اوصل لليفل $arg" else "Reach level $arg",
+            description = if (arabic) {
+                "اوصل للمستوى $arg"
+            } else {
+                "Reach level $arg"
+            },
+            earnedDescription = if (arabic) {
+                "وصلت للمستوى $arg"
+            } else {
+                "Reached level $arg"
+            },
             nameResId = titleNameResId(displayedLevel),
             descResId = R.string.lvl_badge_title_desc_fmt,
+            earnedDescResId = R.string.lvl_badge_title_earned_desc_fmt,
             arg = arg
         )
     }
