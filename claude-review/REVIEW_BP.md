@@ -23,4 +23,4 @@
 ## المطلوب (BP.1)
 1. يصلّح `BuddyScreen.kt:266`.
 2. يصلّح الـ 2 errors بتوع tsc (`constructor(ctx: DurableObjectState, env: Env)` وtype صح في الـ test).
-3. يضيف `npm ci && npm run typecheck && npm test` لـ `push-worker` في الـ CI. ده تعديل في الـ workflow، وأنا أقدر أعمله على `ci/lintdebug` لو حبيت، أو يتعمل فيه commit من عندي.
+3. ✅ **عملتها أنا:** الـ branch `ci/worker-tests` (فوق `4e9893e`) فيه job جديد `push-worker` في الـ CI (`npm ci` ← typecheck ← tests)، ومعاه `push-worker/package-lock.json`. Milo يبني BP.1 فوقه. الـ job ده **هيفشل لحد ما الـ tsc errors تتصلح**، وده مقصود.
