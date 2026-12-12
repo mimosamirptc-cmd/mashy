@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.BmiCategory
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
@@ -3396,6 +3397,30 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             scope.launch {
                                 try {
                                     features.unblockWalker(walkerId)
+                                    // BZ: remove the server block mirror
+                                    // too — only when the local profile
+                                    // is linked to the signed-in account
+                                    // (account-switch gate). Best-effort:
+                                    // a stale mirror only ever refuses
+                                    // that user's accepts of my requests
+                                    // until the next successful delete.
+                                    // Queue under the profile's linked uid
+                                    // even while unlinked/switched, so the
+                                    // mirror delete is never lost; drain
+                                    // only when that account is signed in.
+                                    val linkedUid = profile?.firebaseUid.orEmpty()
+                                    if (linkedUid.isNotBlank()) {
+                                        AppContainer.firestoreRepository
+                                            .queueServerBlock(linkedUid, walkerId, block = false)
+                                        val uid = AppContainer.authRepository.currentUid()
+                                        if (uid != null && AccountSwitchPolicy.canUseCloud(
+                                                linkedUid, uid
+                                            )
+                                        ) {
+                                            AppContainer.firestoreRepository
+                                                .drainBlockOutbox(uid)
+                                        }
+                                    }
                                     blockedIds = blockedIds - walkerId
                                     blockError = false
                                     unblockNotice = blockedName

@@ -1013,6 +1013,29 @@ class MashyRepository(
      */
     suspend fun totalWalks(): Int = walkDao.count()
 
+    /**
+     * BZ: real, rounded lifetime stats for the public cloud profile
+     * (Buddy cards). Same computation Profile shows: lifetime km
+     * from daily steps (bad-date rows excluded), XP level from
+     * [Levels], best streak, earned badge count. Rounded to whole
+     * km; no location, no step-level detail ever leaves the phone.
+     */
+    suspend fun cloudProfileStats(): FirestoreRepository.ProfileStats {
+        val rows = lifetimeDailySteps().filter { isValidBackupDate(it.date) }
+        val lifetimeKm = rows.sumOf { it.steps } * Constants.KM_PER_STEP
+        val walks = totalWalks()
+        val streak = computeStreak(rows)
+        val xp = Levels.xpFor(lifetimeKm, walks, streak.longestStreak)
+        return FirestoreRepository.ProfileStats(
+            totalKm = kotlin.math.round(lifetimeKm).toInt().coerceAtLeast(0),
+            level = Levels.levelForXp(xp).index + 1,
+            bestStreak = streak.longestStreak.coerceAtLeast(0),
+            badges = Levels.badgesFor(
+                lifetimeKm, streak.longestStreak, streak.currentStreak, walks
+            ).size
+        )
+    }
+
     /** Walks started at or after [fromMillis] (epoch ms). */
     suspend fun countWalksSince(fromMillis: Long): Int = walkDao.countSince(fromMillis)
 

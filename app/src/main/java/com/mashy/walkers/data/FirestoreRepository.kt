@@ -7,11 +7,15 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.Timestamp
+import java.util.Date
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -32,9 +36,10 @@ import kotlin.coroutines.resumeWithException
  * - No users are ever invented and no message is ever fabricated: every
  *   row comes from the server, and an empty result only means the query
  *   returned nothing (or failed — check logcat).
- * - Composite indexes: [observeOpenRequests] (status + createdAt) and
- *   [observeMyRequests] (creatorUid/accepterUid + createdAt) need
- *   Firestore composite indexes. Until they are created in the console,
+ * - Composite indexes: [observeIncomingRequests] (status + kind +
+ *   geohash5 + expiresAt) and [observeMyRequests]
+ *   (creatorUid/accepterUid + createdAt) need Firestore composite
+ *   indexes. Until they are created in the console,
  *   those listeners fail with FAILED_PRECONDITION and emit
  *   [Result.failure] — never a silent empty list. The first failure's
  *   logcat line carries the console link to create the index.
@@ -59,9 +64,21 @@ import kotlin.coroutines.resumeWithException
  */
 class FirestoreRepository(context: Context) {
     private val appContext = context.applicationContext
+    /** Serialises block-outbox read-modify-write cycles. */
+    private val blockOutboxMutex = Mutex()
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 
     // ------------------------------------------------------------------ profiles
+
+    /** Real, rounded lifetime stats published on the profile (BZ).
+     * Computed from Room by the caller; never invented, and no
+     * location ever rides along. Null on profiles written before BZ. */
+    data class ProfileStats(
+        val totalKm: Int,
+        val level: Int,
+        val bestStreak: Int,
+        val badges: Int
+    )
 
     /** A real user's public profile, as stored in `profiles/{uid}`. */
     data class CloudProfile(
@@ -76,18 +93,33 @@ class FirestoreRepository(context: Context) {
          * callers keep compiling; nothing reads it. */
         val fcmToken: String = "",
         /** Server timestamp; null while the write is still pending. */
-        val updatedAt: Long? = null
+        val updatedAt: Long? = null,
+        /** BZ stats; null until that user runs a BZ build. */
+        val stats: ProfileStats? = null
     )
 
-    private fun DocumentSnapshot.toCloudProfile(): CloudProfile = CloudProfile(
-        uid = id,
-        name = getString("name").orEmpty(),
-        city = getString("city").orEmpty(),
-        goal = getLong("goal")?.toInt() ?: Constants.DEFAULT_GOAL,
-        avatarIndex = getLong("avatarIndex")?.toInt() ?: -1,
-        fcmToken = getString("fcmToken").orEmpty(),
-        updatedAt = getTimestamp("updatedAt")?.toDate()?.time
-    )
+    private fun DocumentSnapshot.toCloudProfile(): CloudProfile {
+        val statsMap = get("stats") as? Map<*, *>
+        fun statInt(key: String): Int? = (statsMap?.get(key) as? Number)?.toInt()
+        val totalKm = statInt("totalKm")
+        val level = statInt("level")
+        val bestStreak = statInt("bestStreak")
+        val badges = statInt("badges")
+        return CloudProfile(
+            uid = id,
+            name = getString("name").orEmpty(),
+            city = getString("city").orEmpty(),
+            goal = getLong("goal")?.toInt() ?: Constants.DEFAULT_GOAL,
+            avatarIndex = getLong("avatarIndex")?.toInt() ?: -1,
+            fcmToken = getString("fcmToken").orEmpty(),
+            updatedAt = getTimestamp("updatedAt")?.toDate()?.time,
+            stats = if (totalKm != null && level != null && bestStreak != null && badges != null) {
+                ProfileStats(totalKm, level, bestStreak, badges)
+            } else {
+                null
+            }
+        )
+    }
 
     private fun storedFcmToken(): String = try {
         appContext.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
@@ -107,20 +139,41 @@ class FirestoreRepository(context: Context) {
      * is deleted here, and a blank stored token never overwrites the
      * stored one.
      */
-    suspend fun upsertMyProfile(profile: ProfileEntity) {
+    suspend fun upsertMyProfile(profile: ProfileEntity, stats: ProfileStats? = null) {
         val uid = profile.firebaseUid
         if (uid.isBlank()) return
         try {
-            val fields = mapOf(
-                "name" to profile.name,
-                "city" to profile.city,
+            val fields = mutableMapOf<String, Any>(
+                "name" to profile.name.take(120),
+                "city" to profile.city.take(80),
                 "goal" to profile.goal,
                 "avatarIndex" to profile.avatarIndex,
                 "fcmToken" to FieldValue.delete(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection(COLLECTION_PROFILES).document(uid)
-                .set(fields, SetOptions.merge()).awaitTask()
+            if (stats != null) {
+                // BZ: real rounded Room values only (see ProfileStats).
+                // Merge-write of the whole stats map so a stale partial
+                // map can never survive.
+                fields["stats"] = mapOf(
+                    "totalKm" to stats.totalKm.coerceAtLeast(0),
+                    "level" to stats.level.coerceAtLeast(1),
+                    "bestStreak" to stats.bestStreak.coerceAtLeast(0),
+                    "badges" to stats.badges.coerceAtLeast(0),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            try {
+                db.collection(COLLECTION_PROFILES).document(uid)
+                    .set(fields, SetOptions.merge()).awaitTask()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "upsertMyProfile failed (uid=$uid)", e)
+            }
+            // Token write is decoupled: a profile-write failure must
+            // not block FCM token refresh, and vice versa.
+            try {
             val token = storedFcmToken()
             if (token.isNotBlank()) {
                 db.collection(COLLECTION_PROFILES).document(uid)
@@ -132,6 +185,11 @@ class FirestoreRepository(context: Context) {
                         ),
                         SetOptions.merge()
                     ).awaitTask()
+            }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "upsertMyProfile token write failed (uid=$uid)", e)
             }
         } catch (e: CancellationException) {
             throw e
@@ -163,6 +221,125 @@ class FirestoreRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "updateMyFcmToken failed (uid=$uid)", e)
+        }
+    }
+
+    // ------------------------------------------------------------------ server block (BZ)
+
+    /**
+     * BZ: mirror a block to `profiles/{uid}/blocked/{blockedUid}` so
+     * the rules can refuse that user's accepts of my requests (local
+     * hiding alone could not). Owner-only subcollection; the doc
+     * carries only `createdAt`. Callers must already have passed the
+     * account-switch gate (profile linked to [uid]) — this function
+     * trusts [uid] is the signed-in, linked account. Returns false on
+     * failure (e.g. rules not yet published); the local block still
+     * stands and [syncServerBlocks] retries on the next Buddy visit.
+     */
+    suspend fun writeServerBlock(uid: String, blockedUid: String): Boolean {
+        if (uid.isBlank() || blockedUid.isBlank() || uid == blockedUid) return false
+        return try {
+            db.collection(COLLECTION_PROFILES).document(uid)
+                .collection(COLLECTION_BLOCKED).document(blockedUid)
+                .set(mapOf("createdAt" to FieldValue.serverTimestamp()))
+                .awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "writeServerBlock failed", e)
+            false
+        }
+    }
+
+    /** BZ: remove the server block mirror on unblock. Same gate and
+     * failure contract as [writeServerBlock]. */
+    suspend fun deleteServerBlock(uid: String, blockedUid: String): Boolean {
+        if (uid.isBlank() || blockedUid.isBlank()) return false
+        return try {
+            db.collection(COLLECTION_PROFILES).document(uid)
+                .collection(COLLECTION_BLOCKED).document(blockedUid)
+                .delete().awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteServerBlock failed", e)
+            false
+        }
+    }
+
+    /**
+     * BZ: re-mirror every locally blocked cloud uid (retry path for
+     * blocks made before the rules were published or while offline).
+     * [blockedUids] must contain cloud uids only — callers intersect
+     * the local block list with known cloud profiles/participants so
+     * legacy local walker ids never pollute the subcollection.
+     * Best-effort per id; returns how many writes succeeded.
+     */
+    suspend fun syncServerBlocks(uid: String, blockedUids: Collection<String>): Int {
+        var written = 0
+        for (blockedUid in blockedUids.distinct()) {
+            if (writeServerBlock(uid, blockedUid)) written++
+        }
+        return written
+    }
+
+    // BZ block outbox: block/unblock intents that could not reach
+    // the server yet (offline, rules unpublished, signed out) are
+    // queued on-device and drained on the next Buddy visit, so a
+    // mirror is never silently missing (blocked user accepts) or
+    // silently stale (unblocked user refused forever). Entries are
+    // "uid|blockedUid|1" (block) / "uid|blockedUid|0" (unblock);
+    // only entries for the currently linked uid are drained.
+    private fun blockOutboxPrefs() =
+        appContext.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
+
+    fun queueServerBlock(uid: String, blockedUid: String, block: Boolean) {
+        if (uid.isBlank() || blockedUid.isBlank() || uid == blockedUid) return
+        val prefs = blockOutboxPrefs()
+        val entries = (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
+            .filterNot { it.startsWith("$uid|$blockedUid|") }
+            .toMutableSet()
+        entries += "$uid|$blockedUid|${if (block) 1 else 0}"
+        prefs.edit().putStringSet(KEY_BLOCK_OUTBOX, entries).commit()
+    }
+
+    /** True when a queued intent for this pair is still pending. */
+    fun hasQueuedServerBlock(uid: String, blockedUid: String): Boolean =
+        (blockOutboxPrefs().getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
+            .any { it.startsWith("$uid|$blockedUid|") }
+
+    /** Drain queued intents for [uid]; returns how many remain.
+     * Serialised by [blockOutboxMutex] and merged on write-back:
+     * entries queued while a drain was in flight are never erased. */
+    suspend fun drainBlockOutbox(uid: String): Int {
+        if (uid.isBlank()) return 0
+        return blockOutboxMutex.withLock {
+            val prefs = blockOutboxPrefs()
+            val snapshot = (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
+            val completed = mutableSetOf<String>()
+            for (entry in snapshot.filter { it.startsWith("$uid|") }) {
+                val parts = entry.split("|")
+                if (parts.size != 3 || parts[1].isBlank() || parts[1] == uid ||
+                    (parts[2] != "1" && parts[2] != "0")
+                ) {
+                    completed += entry // malformed: drop, never guess
+                    continue
+                }
+                val done = if (parts[2] == "1") {
+                    writeServerBlock(uid, parts[1])
+                } else {
+                    deleteServerBlock(uid, parts[1])
+                }
+                if (done) completed += entry
+            }
+            // Merge: re-read so intents queued during the drain stay.
+            val current = (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
+                .toMutableSet()
+            current.removeAll(completed)
+            prefs.edit().putStringSet(KEY_BLOCK_OUTBOX, current).commit()
+            current.count { it.startsWith("$uid|") }
         }
     }
 
@@ -208,7 +385,21 @@ class FirestoreRepository(context: Context) {
         val status: String = RequestStatus.OPEN.name,
         val accepterUid: String = "",
         val accepterName: String = "",
-        val createdAt: Long = 0L
+        val createdAt: Long = 0L,
+        // BZ schemaVersion 2. Exact coordinates are NEVER stored:
+        // geohash6 is a ~1.1 x 0.6 km cell, geohash5 its prefix.
+        // Pre-BZ docs have these blank/null and are treated as
+        // expired (never shown live, never acceptable).
+        val geohash6: String = "",
+        val geohash5: String = "",
+        val district: String = "",
+        /** "geocoder" | "city" (see DistrictResolver). */
+        val districtSource: String = "",
+        /** Epoch ms; null on pre-BZ docs. */
+        val expiresAt: Long? = null,
+        /** Epoch ms, PLANNED only; null for NOW and pre-BZ docs. */
+        val plannedAt: Long? = null,
+        val schemaVersion: Int = 1
     )
 
     private fun DocumentSnapshot.toCloudWalkRequest(): CloudWalkRequest = CloudWalkRequest(
@@ -225,30 +416,80 @@ class FirestoreRepository(context: Context) {
         status = getString("status") ?: RequestStatus.OPEN.name,
         accepterUid = getString("accepterUid").orEmpty(),
         accepterName = getString("accepterName").orEmpty(),
-        createdAt = getLong("createdAt") ?: 0L
+        createdAt = getLong("createdAt") ?: 0L,
+        geohash6 = getString("geohash6").orEmpty(),
+        geohash5 = getString("geohash5").orEmpty(),
+        district = getString("district").orEmpty(),
+        districtSource = getString("districtSource").orEmpty(),
+        expiresAt = getTimestamp("expiresAt")?.toDate()?.time,
+        plannedAt = getTimestamp("plannedAt")?.toDate()?.time,
+        schemaVersion = getLong("schemaVersion")?.toInt() ?: 1
     )
 
     /**
-     * Create a walk request. The doc id is auto-generated and returned;
-     * "" means the write failed (logged). The stored status is always
-     * OPEN, whatever the caller passed — a request starts open.
+     * Create a walk request (BZ schemaVersion 2). The doc id is
+     * auto-generated and returned; "" means the write failed
+     * (logged) or the request was refused locally. The stored status
+     * is always OPEN, whatever the caller passed.
+     *
+     * The caller supplies the coarse cell + district computed from a
+     * fresh fix on-device; exact coordinates never reach this
+     * function. Expiry is derived here (WalkRequestTiming) so every
+     * create path agrees with the rules: NOW = createdAt + 30 min,
+     * PLANNED = plannedAt + duration + 30 min, deleteAt = expiresAt
+     * + 7 days (TTL). A request without a valid geohash6/district is
+     * refused locally — writing it would only fail the rules, and a
+     * location-less request is exactly the phantom BZ removes.
+     * `area` mirrors `district` for old readers.
      */
     suspend fun createRequest(req: CloudWalkRequest): String {
+        val geohash6 = req.geohash6.trim().lowercase()
+        val district = req.district.trim().let {
+            if (it.codePointCount(0, it.length) <= 60) it
+            else it.substring(0, it.offsetByCodePoints(0, 60))
+        }
+        if (geohash6.length != 6 || !GeoHash.isValid(geohash6) || district.isBlank()) {
+            Log.w(TAG, "createRequest refused locally: missing geohash6/district")
+            return ""
+        }
+        val createdAt = if (req.createdAt != 0L) req.createdAt else System.currentTimeMillis()
+        val plannedAtMs = if (req.kind == RequestKind.PLANNED.name) {
+            req.plannedAt ?: WalkRequestTiming.plannedAtMs(req.date, req.time)
+        } else {
+            null
+        }
+        if (req.kind == RequestKind.PLANNED.name && plannedAtMs == null) {
+            Log.w(TAG, "createRequest refused locally: unparseable planned slot")
+            return ""
+        }
+        val expiresAtMs = WalkRequestTiming.expiresAtMs(req.kind, createdAt, plannedAtMs, req.durationMin)
+        if (expiresAtMs <= System.currentTimeMillis()) {
+            Log.w(TAG, "createRequest refused locally: already expired")
+            return ""
+        }
         return try {
-            val fields = mapOf(
+            val fields = mapOf<String, Any?>(
                 "creatorUid" to req.creatorUid,
-                "creatorName" to req.creatorName,
-                "creatorCity" to req.creatorCity,
+                "creatorName" to req.creatorName.take(120),
+                "creatorCity" to req.creatorCity.take(80),
                 "kind" to req.kind,
                 "date" to req.date,
                 "time" to req.time,
-                "area" to req.area,
+                "area" to district,
                 "durationMin" to req.durationMin,
                 "rangeKm" to req.rangeKm,
                 "status" to RequestStatus.OPEN.name,
                 "accepterUid" to "",
                 "accepterName" to "",
-                "createdAt" to if (req.createdAt != 0L) req.createdAt else System.currentTimeMillis()
+                "createdAt" to createdAt,
+                "geohash6" to geohash6,
+                "geohash5" to geohash6.take(5),
+                "district" to district,
+                "districtSource" to if (req.districtSource == "city") "city" else "geocoder",
+                "expiresAt" to Timestamp(Date(expiresAtMs)),
+                "plannedAt" to plannedAtMs?.let { Timestamp(Date(it)) },
+                "schemaVersion" to 2,
+                "deleteAt" to Timestamp(Date(WalkRequestTiming.deleteAtMs(expiresAtMs)))
             )
             db.collection(COLLECTION_REQUESTS).add(fields).awaitTask().id
         } catch (e: CancellationException) {
@@ -260,19 +501,40 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
-     * Open walk requests, newest first, capped at 50. Needs a composite
-     * index (status + createdAt desc) — see the class KDoc; without it
-     * this emits [Result.failure] (FAILED_PRECONDITION), never a silent
-     * empty list.
+     * BZ / QA #9+#10: incoming OPEN requests of one [kind] whose
+     * geohash5 cell is in [cells] (the viewer's own cells covering a
+     * 5 km radius, computed on-device — the viewer's cell is used
+     * only as query input and is never written anywhere) and that
+     * have not expired, soonest-expiring first, capped at 50. The
+     * caller then filters by centre-to-centre distance against each
+     * creator's chosen rangeKm.
+     *
+     * Needs the composite index (status, kind, geohash5, expiresAt);
+     * without it this emits [Result.failure] (FAILED_PRECONDITION),
+     * never a silent empty list. An empty [cells] list is a caller
+     * bug / no-fix state and emits an empty success without querying
+     * (Firestore whereIn rejects empty lists).
      */
-    fun observeOpenRequests(): Flow<Result<List<CloudWalkRequest>>> = callbackFlow {
+    fun observeIncomingRequests(
+        kind: String,
+        cells: List<String>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Flow<Result<List<CloudWalkRequest>>> = callbackFlow {
+        if (cells.isEmpty()) {
+            trySend(Result.success(emptyList()))
+            awaitClose { }
+            return@callbackFlow
+        }
         val registration = db.collection(COLLECTION_REQUESTS)
             .whereEqualTo("status", RequestStatus.OPEN.name)
-            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .whereEqualTo("kind", kind)
+            .whereIn("geohash5", cells.distinct().take(30))
+            .whereGreaterThan("expiresAt", Timestamp(Date(nowMs)))
+            .orderBy("expiresAt", Query.Direction.ASCENDING)
             .limit(50)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "observeOpenRequests failed", error)
+                    Log.w(TAG, "observeIncomingRequests($kind) failed", error)
                     trySend(Result.failure(error))
                     return@addSnapshotListener
                 }
@@ -362,13 +624,22 @@ class FirestoreRepository(context: Context) {
                 val snapshot = transaction.get(ref)
                 if (!snapshot.exists()) false
                 else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
+                // BZ / QA #10: an expired request is never acceptable,
+                // even if it is still OPEN in the list the user saw.
+                // Pre-BZ docs have no expiresAt and are refused too.
+                // The rules enforce the same against server time.
+                else if (WalkRequestTiming.isExpired(
+                        snapshot.getTimestamp("expiresAt")?.toDate()?.time,
+                        System.currentTimeMillis()
+                    )
+                ) false
                 else {
                     transaction.update(
                         ref,
                         mapOf(
                             "status" to RequestStatus.ACCEPTED.name,
                             "accepterUid" to accepterUid,
-                            "accepterName" to accepterName
+                            "accepterName" to accepterName.take(120)
                         )
                     )
                     true
@@ -378,6 +649,66 @@ class FirestoreRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "acceptRequest failed (requestId=$requestId)", e)
+            false
+        }
+    }
+
+    /**
+     * BZ: flip an OPEN request past its expiry to EXPIRED (status
+     * only). Any signed-in user may do this — the rules allow exactly
+     * this transition after expiresAt — so the first client to notice
+     * cleans up for everyone. Best-effort: false when not expired,
+     * already transitioned, or the write failed (e.g. rules not yet
+     * published); the query/client filters hide it either way.
+     */
+    suspend fun expireRequest(requestId: String): Boolean {
+        if (requestId.isBlank()) return false
+        return try {
+            db.runTransaction { transaction ->
+                val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
+                val snapshot = transaction.get(ref)
+                val expiresAtMs = snapshot.getTimestamp("expiresAt")?.toDate()?.time
+                if (!snapshot.exists()) false
+                else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
+                else if (expiresAtMs == null || expiresAtMs > System.currentTimeMillis()) false
+                else {
+                    transaction.update(ref, "status", RequestStatus.EXPIRED.name)
+                    true
+                }
+            }.awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "expireRequest failed (requestId=$requestId)", e)
+            false
+        }
+    }
+
+    /**
+     * BZ: auto-cancel my own still-OPEN Walk Now request when I leave
+     * the search screen without an accept (QA #10). Transactional and
+     * narrow: only OPEN + NOW + creator == [uid] flips to CANCELLED;
+     * an accepted/planned/other user's request is untouched.
+     */
+    suspend fun autoCancelOwnNowRequest(requestId: String, uid: String): Boolean {
+        if (requestId.isBlank() || uid.isBlank()) return false
+        return try {
+            db.runTransaction { transaction ->
+                val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
+                val snapshot = transaction.get(ref)
+                if (!snapshot.exists()) false
+                else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
+                else if (snapshot.getString("kind") != RequestKind.NOW.name) false
+                else if (snapshot.getString("creatorUid") != uid) false
+                else {
+                    transaction.update(ref, "status", RequestStatus.CANCELLED.name)
+                    true
+                }
+            }.awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "autoCancelOwnNowRequest failed (requestId=$requestId)", e)
             false
         }
     }
@@ -521,15 +852,18 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
-     * Send a chat message. Blank text returns false and is never
-     * stored. Returns true only when the server write succeeded.
+     * Send a chat message. Blank text — or text over the BZ
+     * 1000-character cap the rules enforce — returns false and is
+     * never stored (the chat UI caps input at the same limit, so
+     * this is a backstop, never a silent truncation). Returns true
+     * only when the server write succeeded.
      */
     suspend fun sendMessage(requestId: String, senderUid: String, senderName: String, text: String): Boolean {
-        if (requestId.isBlank() || text.isBlank()) return false
+        if (requestId.isBlank() || text.isBlank() || text.codePointCount(0, text.length) > 1000) return false
         return try {
             val fields = mapOf(
                 "senderUid" to senderUid,
-                "senderName" to senderName,
+                "senderName" to senderName.take(120),
                 "text" to text,
                 "time" to System.currentTimeMillis()
             )
@@ -553,6 +887,9 @@ class FirestoreRepository(context: Context) {
         private const val COLLECTION_MESSAGES = "messages"
         /** Owner-only subcollection under `profiles/{uid}` (FCM token). */
         private const val COLLECTION_PRIVATE = "private"
+        /** Owner-only BZ server-block mirror under `profiles/{uid}`. */
+        private const val COLLECTION_BLOCKED = "blocked"
+        private const val KEY_BLOCK_OUTBOX = "bz_block_outbox"
         /** Doc id holding the FCM token inside [COLLECTION_PRIVATE]. */
         private const val DOC_TOKEN = "token"
     }

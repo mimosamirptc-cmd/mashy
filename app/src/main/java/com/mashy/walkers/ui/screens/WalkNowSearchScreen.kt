@@ -22,7 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +54,8 @@ import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.SearchAreaMap
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -87,6 +93,8 @@ private fun CloudWalkRequest.otherDisplayName(myUid: String, fallback: String): 
  * - no one found after [SEARCH_TIMEOUT_MS]: an honest message with
  *   Try again (keeps observing the same still-OPEN request) or Cancel;
  * - cancelled / expired / completed: the real terminal state + Back;
+ * - leaving this screen while the request is still OPEN auto-cancels
+ *   it (BZ / QA #10) — except on rotation, and never once accepted;
  * - load failure: a visible error with Retry; map failure: the map's
  *   own honest error with Retry.
  * - signed out: sign-in instead of a dead Retry — the request
@@ -149,6 +157,51 @@ fun WalkNowSearchScreen(
             throw e
         } catch (_: Exception) {
             requestError = true
+        }
+    }
+
+    // BZ auto-cancel: leaving the search screen without an accept
+    // cancels my still-OPEN Walk Now request, so it cannot linger
+    // OPEN for other walkers. Rotation is NOT leaving (the activity
+    // is changing configurations) and an accepted request is never
+    // touched — the repository transaction re-checks OPEN + NOW +
+    // creator, so a race with an accept resolves honestly. The
+    // composition scope dies with the screen, so the cancel runs on
+    // an IO scope that outlives disposal.
+    val latestRequest by rememberUpdatedState(request)
+    val latestUid by rememberUpdatedState(myUid)
+    // Capture the uid at entry too: signing out / switching account
+    // before leaving must not silently skip the auto-cancel (the
+    // transaction + rules still only cancel my own OPEN NOW).
+    var entryUid by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(myUid) {
+        if (entryUid == null && myUid != null) entryUid = myUid
+    }
+    // Minute tick so an OPEN request flips to the expired state
+    // while this screen stays open past its 30-minute expiry.
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            nowTickMs = System.currentTimeMillis()
+        }
+    }
+    DisposableEffect(requestId) {
+        onDispose {
+            val activity = generateSequence(context) {
+                (it as? ContextWrapper)?.baseContext
+            }.filterIsInstance<Activity>().firstOrNull()
+            if (activity?.isChangingConfigurations == true) return@onDispose
+            val uid = latestUid ?: entryUid ?: return@onDispose
+            val req = latestRequest
+            if (req != null && req.status != RequestStatus.OPEN.name) return@onDispose
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    firestore.autoCancelOwnNowRequest(requestId, uid)
+                } catch (_: Exception) {
+                    // Best-effort: expiry (30 min) is the backstop.
+                }
+            }
         }
     }
 
@@ -426,8 +479,32 @@ fun WalkNowSearchScreen(
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                when (req.status) {
-                                    RequestStatus.OPEN.name -> {
+                                when {
+                                    // BZ: OPEN on the server but past
+                                    // its expiry reads as expired here
+                                    // (the flip to EXPIRED is cleanup).
+                                    req.status == RequestStatus.OPEN.name &&
+                                        com.mashy.walkers.data.WalkRequestTiming.isExpired(
+                                            req.expiresAt, nowTickMs
+                                        ) -> {
+                                        Text(
+                                            text = stringResource(R.string.buddy_search_expired),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        OutlinedButton(
+                                            onClick = onBack,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.back),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    req.status == RequestStatus.OPEN.name -> {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -441,6 +518,11 @@ fun WalkNowSearchScreen(
                                                 fontWeight = FontWeight.Bold,
                                             )
                                         }
+                                        Text(
+                                            text = stringResource(R.string.buddy_search_leave_cancels),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         if (searchTimedOut) {
                                             Text(
                                                 text = stringResource(R.string.buddy_search_no_one_yet),
@@ -491,7 +573,7 @@ fun WalkNowSearchScreen(
                                             }
                                         }
                                     }
-                                    RequestStatus.ACCEPTED.name -> {
+                                    req.status == RequestStatus.ACCEPTED.name -> {
                                         // The accepter's real name, straight from the
                                         // cloud row — never a placeholder.
                                         Text(
@@ -530,7 +612,7 @@ fun WalkNowSearchScreen(
                                             )
                                         }
                                     }
-                                    RequestStatus.CANCELLED.name -> {
+                                    req.status == RequestStatus.CANCELLED.name -> {
                                         Text(
                                             text = stringResource(R.string.buddy_search_cancelled),
                                             style = MaterialTheme.typography.titleLarge,
@@ -548,7 +630,7 @@ fun WalkNowSearchScreen(
                                             )
                                         }
                                     }
-                                    RequestStatus.EXPIRED.name -> {
+                                    req.status == RequestStatus.EXPIRED.name -> {
                                         Text(
                                             text = stringResource(R.string.buddy_search_expired),
                                             style = MaterialTheme.typography.titleLarge,
@@ -566,7 +648,7 @@ fun WalkNowSearchScreen(
                                             )
                                         }
                                     }
-                                    RequestStatus.COMPLETED.name -> {
+                                    req.status == RequestStatus.COMPLETED.name -> {
                                         Text(
                                             text = stringResource(R.string.buddy_search_completed),
                                             style = MaterialTheme.typography.titleLarge,

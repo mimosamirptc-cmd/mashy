@@ -24,3 +24,6 @@ Thumbs.db
 # --- Editor / scratch ---
 *.swp
 *.swo
+
+# --- Firestore rules tests (BZ): dependencies are never committed ---
+firestore-tests/node_modules/

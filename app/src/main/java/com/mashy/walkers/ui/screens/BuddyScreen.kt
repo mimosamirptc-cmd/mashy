@@ -79,11 +79,14 @@ import com.mashy.walkers.data.FirestoreRepository.CloudProfile
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.data.GeoHash
+import com.mashy.walkers.data.WalkRequestTiming
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.data.WalkRequestEntity
 import com.mashy.walkers.data.WalkStatus
+import com.mashy.walkers.service.DistrictResolver
 import com.mashy.walkers.service.GpsTracker
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
@@ -130,7 +133,9 @@ private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_starte
 // (FirestoreRepository) and signs in through AppContainer.authRepository.
 // This file uses exactly these members:
 //   firestoreRepository.observeProfiles(): Flow<Result<List<CloudProfile>>>
-//   firestoreRepository.observeOpenRequests(): Flow<Result<List<CloudWalkRequest>>>
+//   firestoreRepository.observeIncomingRequests(kind, cells):
+//     Flow<Result<List<CloudWalkRequest>>> (BZ: OPEN + kind +
+//     geohash5 in the viewer's 5 km cells + not expired)
 //   firestoreRepository.observeMyRequests(uid): Flow<Result<List<CloudWalkRequest>>>
 //   (Result: a listener failure — e.g. a missing composite index — is
 //   emitted as Result.failure, never thrown and never an empty list;
@@ -146,14 +151,16 @@ private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_starte
 // Model fields (nested classes of FirestoreRepository, exactly as defined
 // there — do not rename a field here without changing that file too):
 //   CloudProfile: uid, name, city, goal (daily step goal, Int),
-//     avatarIndex, fcmToken, updatedAt. There is NO area, distance,
-//     lifetime steps, achievements, badges or rating on a cloud profile —
-//     the walker card shows only what the profile carries (name, city,
-//     daily goal). No distance sorting is possible in phase 1.
+//     avatarIndex, fcmToken, updatedAt, stats (BZ: real rounded
+//     totalKm/level/bestStreak/badges, null on pre-BZ profiles).
+//     There is NO location on a cloud profile — the walker card
+//     shows name, city, daily goal and stats when present.
 //   CloudWalkRequest: id, creatorUid, creatorName, creatorCity, kind
-//     ("NOW"/"PLANNED"), date (yyyy-MM-dd), time (HH:mm), area,
-//     durationMin, rangeKm, status ("OPEN"/"ACCEPTED"/"CANCELLED"/
-//     "COMPLETED"/"EXPIRED"), accepterUid, accepterName, createdAt.
+//     ("NOW"/"PLANNED"), date (yyyy-MM-dd), time (HH:mm), area
+//     (= district), durationMin, rangeKm, status ("OPEN"/"ACCEPTED"/
+//     "CANCELLED"/"COMPLETED"/"EXPIRED"), accepterUid, accepterName,
+//     createdAt, geohash6/geohash5 (coarse cell, never coordinates),
+//     district, districtSource, expiresAt, plannedAt, schemaVersion.
 //     The accepter fields are "" (not null) while unaccepted.
 //   observeMyRequests(uid) returns requests the user created OR accepted.
 //   FirestoreRepository never throws into the UI (except cancellation):
@@ -239,7 +246,7 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
 
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
-    val myCity = profile?.city ?: Constants.DEFAULT_CITY
+    val myCity = profile?.city?.takeIf { it.isNotBlank() } ?: Constants.DEFAULT_CITY
     // Name written onto cloud requests as creator/accepter name. A blank
     // profile name never reaches Firestore as a blank — the generic
     // "Walking buddy" label, the same fallback the chat uses.
@@ -262,6 +269,39 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     var profilesError by remember { mutableStateOf(false) }
     var myRequestsError by remember { mutableStateOf(false) }
     var openRequestsError by remember { mutableStateOf(false) }
+    // BZ: the viewer's own coarse cell, computed on-device from a
+    // fresh fix and used ONLY as query input — never uploaded.
+    // null + viewerLocationUnavailable = no fresh fix (permission
+    // off, GPS off, or no fix yet): incoming stays empty with an
+    // honest note instead of showing far-away requests.
+    var viewerGeohash6 by remember { mutableStateOf<String?>(null) }
+    var viewerLocationUnavailable by remember { mutableStateOf(false) }
+    var viewerLocationNonce by remember { mutableStateOf(0) }
+    // Minute tick so requests expiring while Buddy is open drop out
+    // of the lists without waiting for a new snapshot.
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            nowTickMs = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(viewerLocationNonce) {
+        viewerLocationUnavailable = false
+        val fix = try {
+            acquireFreshFix(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (fix != null) {
+            viewerGeohash6 = GeoHash.encode(fix.latitude, fix.longitude, 6)
+        } else {
+            viewerGeohash6 = null
+            viewerLocationUnavailable = true
+        }
+    }
     val cloudError = profilesError || myRequestsError || openRequestsError
     var cloudRetryNonce by remember { mutableStateOf(0) }
     LaunchedEffect(cloudRetryNonce) {
@@ -304,21 +344,75 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 myRequestsError = true
             }
         }
+    }
+    // BZ incoming: one query per kind over the viewer's 5 km cells.
+    // Re-subscribes when the cell changes or on retry; each kind
+    // keeps its last-good list on error (same rule as above).
+    var incomingNow by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
+    var incomingPlanned by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
+    var incomingNowError by remember { mutableStateOf(false) }
+    var incomingPlannedError by remember { mutableStateOf(false) }
+    LaunchedEffect(viewerGeohash6, cloudRetryNonce) {
+        val cell = viewerGeohash6
+        if (cell == null) {
+            incomingNow = null
+            incomingPlanned = null
+            return@LaunchedEffect
+        }
+        val cells = GeoHash.cellsCoveringRadius(cell, 5.0)
         launch {
             try {
-                firestore.observeOpenRequests().collect { result ->
+                firestore.observeIncomingRequests(RequestKind.NOW.name, cells).collect { result ->
                     result.onSuccess {
-                        openCloudRequests = it
-                        openRequestsError = false
+                        incomingNow = it
+                        incomingNowError = false
                     }.onFailure {
-                        openRequestsError = true
+                        incomingNowError = true
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                openRequestsError = true
+                incomingNowError = true
             }
+        }
+        launch {
+            try {
+                firestore.observeIncomingRequests(RequestKind.PLANNED.name, cells).collect { result ->
+                    result.onSuccess {
+                        incomingPlanned = it
+                        incomingPlannedError = false
+                    }.onFailure {
+                        incomingPlannedError = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                incomingPlannedError = true
+            }
+        }
+    }
+    LaunchedEffect(incomingNowError, incomingPlannedError) {
+        openRequestsError = incomingNowError || incomingPlannedError
+    }
+    // Periodic re-subscribe so the query's expiresAt bound stays
+    // fresh on a long-lived screen (expired docs must not pile up
+    // at the head of the limit-50).
+    LaunchedEffect(viewerGeohash6) {
+        if (viewerGeohash6 == null) return@LaunchedEffect
+        while (true) {
+            delay(5 * 60_000L)
+            cloudRetryNonce++
+        }
+    }
+    LaunchedEffect(incomingNow, incomingPlanned) {
+        val now = incomingNow
+        val planned = incomingPlanned
+        openCloudRequests = if (now == null && planned == null) {
+            null
+        } else {
+            (now ?: emptyList()) + (planned ?: emptyList())
         }
     }
 
@@ -518,6 +612,10 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
         scope.launch {
             try {
                 blockedIdList = features.allBlockedIds()
+                // BZ: refresh the viewer cell + drain queued block
+                // mirrors on every resume.
+                viewerLocationNonce++
+                firestore.drainBlockOutbox(myUid)
                 // A2-2: this re-read is also a completed blocked-read —
                 // if it lands before refresh()'s, the list is known.
                 blockedLoaded = true
@@ -635,27 +733,106 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     // (newest-updated first): the profile carries no distance, so no
     // distance sorting is possible in phase 1.
     val profilesLoaded = cloudProfiles != null
+    // BZ decision (1-C.5): "other walkers" are same-city only — no
+    // location is stored in the profile, so city text (normalised
+    // through cityForDistrict) is the only honest filter.
     val visibleWalkers = if (blockedLoaded && profilesLoaded) {
         (cloudProfiles ?: emptyList())
-            .filter { it.uid != myUid && it.uid !in blockedIds }
+            .filter {
+                it.uid != myUid && it.uid !in blockedIds &&
+                    cityForDistrict(it.city) == cityForDistrict(myCity)
+            }
     } else {
         emptyList()
     }
     val myRequests = myCloudRequests ?: emptyList()
-    // Incoming: other users' OPEN requests, newest first. My own requests
-    // are excluded (they live in myRequests) and so are requests from
-    // walkers I blocked. Gated on blockedLoaded like visibleWalkers
-    // above: on first entry a blocked user's OPEN request was briefly
-    // visible and tappable until the first blocked-read landed. No
-    // distance filtering in phase 1: Firestore profiles carry no live
-    // location to filter on, so every open request is shown honestly
-    // rather than pretending a range was applied.
-    val incoming = if (blockedLoaded) {
-        (openCloudRequests ?: emptyList())
-            .filter { it.creatorUid != myUid && it.creatorUid !in blockedIds }
-            .sortedByDescending { it.createdAt }
-    } else {
-        emptyList()
+    // BZ incoming: other users' OPEN, unexpired requests inside the
+    // creator's chosen range. The server query already bounded by
+    // kind + geohash5 cells + expiresAt; here the exact rule runs:
+    // centre-to-centre distance <= req.rangeKm (the creator's range,
+    // not the viewer's). My own requests are excluded (they live in
+    // myRequests) and so are blocked creators'. Gated on
+    // blockedLoaded like visibleWalkers above. Sorted by distance,
+    // then soonest expiry.
+    val incomingWithDistance: List<Pair<CloudWalkRequest, Double>> =
+        if (blockedLoaded && viewerGeohash6 != null) {
+            val myCell = viewerGeohash6!!
+            (openCloudRequests ?: emptyList())
+                .filter {
+                    it.creatorUid != myUid && it.creatorUid !in blockedIds &&
+                        it.geohash6.length == 6 && GeoHash.isValid(it.geohash6) &&
+                        !WalkRequestTiming.isExpired(it.expiresAt, nowTickMs)
+                }
+                .map { it to GeoHash.approxDistanceKm(myCell, it.geohash6) }
+                .filter { (req, distanceKm) -> distanceKm <= req.rangeKm }
+                .sortedWith(compareBy({ it.second }, { it.first.expiresAt ?: Long.MAX_VALUE }))
+        } else {
+            emptyList()
+        }
+    val incoming = incomingWithDistance.map { it.first }
+    val incomingDistanceById = incomingWithDistance.associate { it.first.id to it.second }
+
+    // BZ expiry sweep: any OPEN request I can see that is past its
+    // expiry gets flipped to EXPIRED (rules allow any signed-in
+    // user, status only). Each id is attempted once per visit;
+    // failures are silent here because the lists already hide
+    // expired requests — the flip is cleanup, not correctness.
+    var expireAttempted by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(myCloudRequests, openCloudRequests, nowTickMs) {
+        val expired = ((myCloudRequests ?: emptyList()) + (openCloudRequests ?: emptyList()))
+            .filter {
+                it.status == RequestStatus.OPEN.name &&
+                    it.expiresAt != null && it.expiresAt <= nowTickMs &&
+                    it.id !in expireAttempted
+            }
+            .map { it.id }
+            .distinct()
+        if (expired.isNotEmpty()) {
+            // Screen scope, not the effect scope: a snapshot restart
+            // must not cancel in-flight flips, and an id is only
+            // marked attempted once its attempt actually completes.
+            expired.forEach { id ->
+                scope.launch {
+                    try {
+                        firestore.expireRequest(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    } finally {
+                        expireAttempted = expireAttempted + id
+                    }
+                }
+            }
+        }
+    }
+
+    // BZ server-block retry: mirror locally blocked cloud uids to
+    // profiles/{uid}/blocked (blocks made before the rules publish
+    // or while offline). Only ids known to be cloud users — profile
+    // uids and request participants — never legacy local walker ids.
+    var blockSyncAttemptedFor by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(blockedIdList, cloudProfiles, myCloudRequests, openCloudRequests) {
+        if (!blockedLoaded) return@LaunchedEffect
+        val cloudUids = buildSet {
+            (cloudProfiles ?: emptyList()).forEach { add(it.uid) }
+            ((myCloudRequests ?: emptyList()) + (openCloudRequests ?: emptyList())).forEach {
+                add(it.creatorUid)
+                if (it.accepterUid.isNotBlank()) add(it.accepterUid)
+            }
+        }
+        val toSync = blockedIds.intersect(cloudUids) - blockSyncAttemptedFor
+        if (toSync.isNotEmpty()) {
+            scope.launch {
+                try {
+                    firestore.syncServerBlocks(myUid, toSync)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                } finally {
+                    blockSyncAttemptedFor = blockSyncAttemptedFor + toSync
+                }
+            }
+        }
     }
 
     var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
@@ -722,6 +899,10 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 walkersLoaded = blockedLoaded && profilesLoaded,
                 myRequests = myRequests,
                 incoming = incoming,
+                incomingDistanceById = incomingDistanceById,
+                viewerLocationUnavailable = viewerLocationUnavailable,
+                viewerLocationLoading = viewerGeohash6 == null && !viewerLocationUnavailable,
+                onRetryViewerLocation = { viewerLocationNonce++ },
                 legacyRequests = legacyRequests,
                 routes = routes,
                 onRefresh = { refresh() },
@@ -812,6 +993,10 @@ private fun QuickTab(
     walkersLoaded: Boolean,
     myRequests: List<CloudWalkRequest>,
     incoming: List<CloudWalkRequest>,
+    incomingDistanceById: Map<String, Double>,
+    viewerLocationUnavailable: Boolean,
+    viewerLocationLoading: Boolean,
+    onRetryViewerLocation: () -> Unit,
     legacyRequests: List<WalkRequestEntity>,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
@@ -891,6 +1076,7 @@ private fun QuickTab(
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by rememberSaveable { mutableStateOf("") }
     var blockError by rememberSaveable { mutableStateOf(false) }
+    var blockPartial by rememberSaveable { mutableStateOf(false) }
     // Saveable, like sendError above: a cancel error set before a
     // rotation must survive it instead of vanishing with the banner.
     var cancelError by rememberSaveable { mutableStateOf(false) }
@@ -900,6 +1086,7 @@ private fun QuickTab(
     // rotation mid-accept keeps the card disabled until the grace
     // effect below reconciles it.
     var acceptingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var acceptAlive by remember { mutableStateOf(false) }
     var acceptError by rememberSaveable { mutableStateOf("") }
     // Banner nonce: see BuddySignedIn — same value twice must restart the
     // 8 s auto-clear timer.
@@ -919,6 +1106,9 @@ private fun QuickTab(
     }
     LaunchedEffect(blockError, bannerNonce) {
         if (blockError) { delay(8000); blockError = false }
+    }
+    LaunchedEffect(blockPartial, bannerNonce) {
+        if (blockPartial) { delay(8000); blockPartial = false }
     }
     LaunchedEffect(cancelError, bannerNonce) {
         if (cancelError) { delay(8000); cancelError = false }
@@ -1024,10 +1214,10 @@ private fun QuickTab(
     LaunchedEffect(acceptingId) {
         val id = acceptingId ?: return@LaunchedEffect
         delay(8000)
-        if (acceptingId != id) return@LaunchedEffect
+        if (acceptingId != id || acceptAlive) return@LaunchedEffect
         val stillOpen = try {
-            withTimeoutOrNull(5000) { firestore.observeOpenRequests().first().getOrNull() }
-                ?.any { it.id == id && it.status == RequestStatus.OPEN.name } == true
+            withTimeoutOrNull(5000) { firestore.getRequestStatus(id) } ==
+                RequestStatus.OPEN.name
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1048,7 +1238,12 @@ private fun QuickTab(
     // banner below.
     val acceptedNowList = myNowRequests.filter { it.status == RequestStatus.ACCEPTED.name }
     val acceptedNow = acceptedNowList.firstOrNull()
-    val openNow = myNowRequests.filter { it.status == RequestStatus.OPEN.name }
+    // BZ: an OPEN request past its expiry (or pre-BZ, no expiry) is
+    // not waiting anymore — it belongs to the archive below.
+    val openNow = myNowRequests.filter {
+        it.status == RequestStatus.OPEN.name &&
+            !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis())
+    }
     val completedNow = myNowRequests.filter { it.status == RequestStatus.COMPLETED.name }
     // Past-requests archive: user cancellations plus auto-expired
     // requests — expired rows must not vanish from every list, so they
@@ -1062,7 +1257,9 @@ private fun QuickTab(
             (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
     }
     val cloudArchived = myNowRequests.filter {
-        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name
+        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
+            (it.status == RequestStatus.OPEN.name &&
+                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))
     }
     val archivedCount = legacyArchived.size + cloudArchived.size
     // The other party's name comes straight from the cloud row — no
@@ -1071,7 +1268,23 @@ private fun QuickTab(
 
     fun acceptIncoming(req: CloudWalkRequest) {
         if (acceptingId != null) return
+        // BZ: never attempt to accept an expired request — say so,
+        // and flip it to EXPIRED for everyone.
+        if (WalkRequestTiming.isExpired(req.expiresAt, System.currentTimeMillis())) {
+            acceptError = "expired"
+            touchBanners()
+            scope.launch {
+                try {
+                    firestore.expireRequest(req.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            return
+        }
         acceptingId = req.id
+        acceptAlive = true
         acceptError = ""
         scope.launch {
             try {
@@ -1094,6 +1307,7 @@ private fun QuickTab(
                 touchBanners()
             } finally {
                 acceptingId = null
+                acceptAlive = false
             }
         }
     }
@@ -1139,7 +1353,9 @@ private fun QuickTab(
         }
         if (fallbackOn && myRequests.any {
                 it.kind == RequestKind.PLANNED.name &&
-                    (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                    (it.status == RequestStatus.ACCEPTED.name ||
+                        (it.status == RequestStatus.OPEN.name &&
+                            !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))) &&
                     it.date == fallbackDate && it.time == fallbackTime
             }) {
             sendError = "duplicate"
@@ -1187,8 +1403,18 @@ private fun QuickTab(
                 // gating the send gates both. A failed
                 // gate shows the dialog and returns
                 // without creating anything.
+                // BZ: the fix itself is now needed — the request
+                // carries its coarse geohash cell + district. Exact
+                // coordinates are never stored or shown to other walkers.
+                var sendFix: Location? = null
                 when (checkWalkNowLocationGate(context)) {
-                    LocationGateResult.Ready -> Unit
+                    LocationGateResult.Ready -> {
+                        sendFix = acquireFreshFix(context)
+                        if (sendFix == null) {
+                            locationDialog = "no_fix"
+                            return@launch
+                        }
+                    }
                     LocationGateResult.NoPermission -> {
                         locationDialog = "permission"
                         return@launch
@@ -1208,7 +1434,8 @@ private fun QuickTab(
                         // while this runs.
                         acquiringLocation = true
                         try {
-                            if (acquireFreshFix(context) == null) {
+                            sendFix = acquireFreshFix(context)
+                            if (sendFix == null) {
                                 locationDialog = "no_fix"
                                 return@launch
                             }
@@ -1217,15 +1444,23 @@ private fun QuickTab(
                         }
                     }
                 }
+                val fix = sendFix ?: run {
+                    locationDialog = "no_fix"
+                    return@launch
+                }
+                val sendGeohash6 = GeoHash.encode(fix.latitude, fix.longitude, 6)
+                val sendDistrict = DistrictResolver.resolve(
+                    context, fix.latitude, fix.longitude, myCity
+                )
                 // Cloud phase 1: one OPEN NOW request.
                 // There is no simulated accepter
                 // anymore — nobody accepts instantly,
                 // nobody is faked in. The request
                 // stays OPEN until a real user accepts
-                // it (live flow) or the user cancels
-                // it. No auto-expiry in phase 1: the
-                // waiting card below is the way to
-                // cancel it.
+                // it (live flow), the user cancels
+                // it, it expires after 30 minutes
+                // (BZ), or leaving the search screen
+                // auto-cancels it.
                 // createRequest returns "" (not a
                 // throw) when the write fails, so the
                 // id is always checked: a blank id is
@@ -1241,12 +1476,16 @@ private fun QuickTab(
                         status = RequestStatus.OPEN.name,
                         date = Dates.today(),
                         time = Dates.timeOfDay(nowMs),
-                        area = myCity,
+                        area = sendDistrict.name,
                         durationMin = sendFallbackDurationMin,
                         rangeKm = sendRangeKm,
                         accepterUid = "",
                         accepterName = "",
-                        createdAt = nowMs
+                        createdAt = nowMs,
+                        geohash6 = sendGeohash6,
+                        geohash5 = sendGeohash6.take(5),
+                        district = sendDistrict.name,
+                        districtSource = sendDistrict.source
                     )
                 )
                 if (nowId.isBlank()) {
@@ -1282,12 +1521,17 @@ private fun QuickTab(
                             status = RequestStatus.OPEN.name,
                             date = sendFallbackDate,
                             time = sendFallbackTime,
-                            area = myCity,
+                            area = sendDistrict.name,
                             durationMin = sendFallbackDurationMin,
                             rangeKm = sendRangeKm,
                             accepterUid = "",
                             accepterName = "",
-                            createdAt = System.currentTimeMillis()
+                            createdAt = System.currentTimeMillis(),
+                            geohash6 = sendGeohash6,
+                            geohash5 = sendGeohash6.take(5),
+                            district = sendDistrict.name,
+                            districtSource = sendDistrict.source,
+                            plannedAt = WalkRequestTiming.plannedAtMs(sendFallbackDate, sendFallbackTime)
                         )
                     )
                     if (plannedId.isBlank()) {
@@ -1511,6 +1755,58 @@ private fun QuickTab(
             }
         }
 
+        // BZ: without a fresh fix there is no honest "near you" list.
+        if (viewerLocationLoading) {
+            // Cell still acquiring: loading, not "no requests".
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(
+                        stringResource(R.string.buddy_getting_location),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (viewerLocationUnavailable) {
+            item {
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.buddy_incoming_location_needed),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        // Retry can never grant permission by itself:
+                        // ask first when it is missing (the user taps
+                        // Retry again after granting, same rule as
+                        // the Walk Now gate).
+                        if (ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.ACCESS_FINE_LOCATION
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            locationPermissionLauncher.launch(
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            )
+                        }
+                        onRetryViewerLocation()
+                    }) {
+                        Text(
+                            stringResource(R.string.retry),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
         // Incoming: other users' OPEN requests waiting for an accept.
         // Accepting one moves it to the accepted list below (live flow);
         // a request taken by someone else first reports "already taken"
@@ -1534,7 +1830,36 @@ private fun QuickTab(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            requestDateLine(req.date, req.time, req.area, arabic),
+                            requestDateLine(req.date, req.time, "", arabic),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        // BZ: district (exact as the creator's phone
+                        // returned it; "في <city>" when the geocoder
+                        // failed) + approximate centre-to-centre
+                        // distance. Never a pin, never exact.
+                        val placeLabel = when {
+                            req.district.isBlank() -> req.area
+                            req.districtSource == DistrictResolver.SOURCE_CITY ->
+                                stringResource(R.string.buddy_in_place, req.district)
+                            else -> req.district
+                        }
+                        val distanceKm = incomingDistanceById[req.id]
+                        val distanceLabel = when {
+                            distanceKm == null -> ""
+                            distanceKm < 1.0 -> stringResource(R.string.buddy_distance_less_than_1km)
+                            else -> stringResource(
+                                R.string.buddy_distance_approx_km,
+                                formatNum(kotlin.math.round(distanceKm).toInt(), arabic)
+                            )
+                        }
+                        Text(
+                            listOf(placeLabel, distanceLabel)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1579,15 +1904,19 @@ private fun QuickTab(
                         }
                 }
             }
-            if (acceptError.isNotBlank()) {
-                item {
-                    ErrorText(
-                        when (acceptError) {
-                            "taken" -> stringResource(R.string.buddy_accepted_by_other)
-                            else -> stringResource(R.string.buddy_accept_error)
-                        }
-                    )
-                }
+        }
+        // Outside the incoming gate: when the single incoming request
+        // is taken/expired its card disappears, and the error must
+        // still show instead of vanishing with it.
+        if (acceptError.isNotBlank()) {
+            item {
+                ErrorText(
+                    when (acceptError) {
+                        "taken" -> stringResource(R.string.buddy_accepted_by_other)
+                        "expired" -> stringResource(R.string.buddy_accept_expired)
+                        else -> stringResource(R.string.buddy_accept_error)
+                    }
+                )
             }
         }
 
@@ -1636,9 +1965,9 @@ private fun QuickTab(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // D7: the searching screen is reachable from a
-                    // waiting request too — e.g. after pressing Back
-                    // from it, or for a request sent before this
-                    // screen existed. The request itself is untouched.
+                    // waiting request too. BZ: leaving that screen
+                    // while still OPEN auto-cancels the request —
+                    // the search screen says so plainly.
                     OutlinedButton(onClick = { onOpenSearch(req.id) }) {
                         Text(
                             stringResource(R.string.buddy_open_search),
@@ -1760,7 +2089,10 @@ private fun QuickTab(
                                 } else {
                                     stringResource(R.string.buddy_walk_now)
                                 }
-                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name ||
+                                    (req.status == RequestStatus.OPEN.name &&
+                                        WalkRequestTiming.isExpired(req.expiresAt, System.currentTimeMillis()))
+                                ) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 Text(
@@ -1782,6 +2114,9 @@ private fun QuickTab(
 
         if (blockNotice.isNotBlank()) {
             item { SuccessText(stringResource(R.string.buddy_blocked, blockNotice)) }
+        }
+        if (blockPartial) {
+            item { ErrorText(stringResource(R.string.buddy_block_partial)) }
         }
         if (blockError) {
             item { ErrorText(stringResource(R.string.dt2_buddy_block_error)) }
@@ -1895,7 +2230,15 @@ private fun QuickTab(
                         // and the confirm message above promises exactly
                         // that, nothing more.
                         features.blockWalker(walker.uid, context)
+                        // BZ: mirror to the server so the rules refuse
+                        // this user's accepts of my requests. A failed
+                        // mirror (rules not yet published / offline)
+                        // is said plainly and retried on the next
+                        // Buddy visit — never claimed as done.
+                        firestore.queueServerBlock(myUid, walker.uid, block = true)
+                        firestore.drainBlockOutbox(myUid)
                         blockNotice = blockName
+                        blockPartial = firestore.hasQueuedServerBlock(myUid, walker.uid)
                         blockError = false
                         touchBanners()
                         onRefresh()
@@ -2274,10 +2617,7 @@ private fun CloudWalkerCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            // The daily step goal is the one comparable number the
-            // profile carries — shown when set (> 0). No lifetime steps,
-            // achievements, badges or rating exist on a cloud profile in
-            // phase 1, so the card does not pretend to show them.
+            // The daily step goal, shown when set (> 0).
             if (walker.goal > 0) {
                 Text(
                     pluralStringResource(
@@ -2286,6 +2626,24 @@ private fun CloudWalkerCard(
                         formatNum(walker.goal, arabic)
                     ),
                     style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // BZ: real rounded stats when the walker runs a BZ build;
+            // absent (never zero-filled) on pre-BZ profiles.
+            walker.stats?.let { stats ->
+                Text(
+                    stringResource(
+                        R.string.buddy_walker_stats,
+                        formatNum(stats.totalKm, arabic),
+                        formatNum(stats.level, arabic),
+                        formatNum(stats.bestStreak, arabic),
+                        formatNum(stats.badges, arabic)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -2422,7 +2780,9 @@ private fun ScheduledTab(
                 emptyList()
             }
             val isOpenOrAccepted: (CloudWalkRequest) -> Boolean = {
-                it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name
+                it.status == RequestStatus.ACCEPTED.name ||
+                    (it.status == RequestStatus.OPEN.name &&
+                        !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))
             }
             val landed = live.any {
                 it.kind == RequestKind.PLANNED.name &&
@@ -2455,7 +2815,10 @@ private fun ScheduledTab(
         }
     }
 
-    val openPlanned = requests.filter { it.status == RequestStatus.OPEN.name }
+    val openPlanned = requests.filter {
+        it.status == RequestStatus.OPEN.name &&
+            !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis())
+    }
     val acceptedPlanned = requests.filter { it.status == RequestStatus.ACCEPTED.name }
     val completedPlanned = requests.filter { it.status == RequestStatus.COMPLETED.name }
     // Past-requests archive, same as the Quick tab: user cancellations
@@ -2467,7 +2830,9 @@ private fun ScheduledTab(
             (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
     }
     val cloudArchived = requests.filter {
-        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name
+        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
+            (it.status == RequestStatus.OPEN.name &&
+                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))
     }
     val archivedCount = legacyArchived.size + cloudArchived.size
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
@@ -2619,7 +2984,9 @@ private fun ScheduledTab(
                                 return@Button
                             }
                             if (requests.any {
-                                    (it.status == RequestStatus.OPEN.name || it.status == RequestStatus.ACCEPTED.name) &&
+                                    (it.status == RequestStatus.ACCEPTED.name ||
+                                        (it.status == RequestStatus.OPEN.name &&
+                                            !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))) &&
                                         it.date == date && it.time == time
                                 }) {
                                 publishResult = "duplicate"
@@ -2649,6 +3016,33 @@ private fun ScheduledTab(
                             publishResult = ""
                             scope.launch {
                                 try {
+                                    // BZ: a planned request carries the
+                                    // same coarse cell + district as
+                                    // Walk Now, so publishing needs the
+                                    // same fresh-fix gate. No fix = no
+                                    // request, said plainly below.
+                                    val publishFix = when (checkWalkNowLocationGate(context)) {
+                                        LocationGateResult.Ready -> acquireFreshFix(context)
+                                        LocationGateResult.NeedsFix -> acquireFreshFix(context)
+                                        LocationGateResult.NoPermission -> {
+                                            publishResult = "location_permission"
+                                            null
+                                        }
+                                        LocationGateResult.GpsOff -> {
+                                            publishResult = "location_off"
+                                            null
+                                        }
+                                    }
+                                    if (publishFix == null) {
+                                        if (publishResult.isBlank()) publishResult = "location_no_fix"
+                                        return@launch
+                                    }
+                                    val publishGeohash6 = GeoHash.encode(
+                                        publishFix.latitude, publishFix.longitude, 6
+                                    )
+                                    val publishDistrict = DistrictResolver.resolve(
+                                        context, publishFix.latitude, publishFix.longitude, area
+                                    )
                                     // createRequest returns "" (not a
                                     // throw) when the write fails, so the
                                     // id is always checked: a blank id is
@@ -2663,12 +3057,17 @@ private fun ScheduledTab(
                                             status = RequestStatus.OPEN.name,
                                             date = publishDate,
                                             time = publishTime,
-                                            area = area,
+                                            area = publishDistrict.name,
                                             durationMin = publishDurationMin,
                                             rangeKm = publishRangeKm,
                                             accepterUid = "",
                                             accepterName = "",
-                                            createdAt = publishStartedAt
+                                            createdAt = publishStartedAt,
+                                            geohash6 = publishGeohash6,
+                                            geohash5 = publishGeohash6.take(5),
+                                            district = publishDistrict.name,
+                                            districtSource = publishDistrict.source,
+                                            plannedAt = WalkRequestTiming.plannedAtMs(publishDate, publishTime)
                                         )
                                     )
                                     publishResult = if (docId.isBlank()) "failed" else "ok"
@@ -2706,6 +3105,9 @@ private fun ScheduledTab(
                     if (publishResult == "past") ErrorText(stringResource(R.string.buddy_past_date))
                     if (publishResult == "duplicate") ErrorText(stringResource(R.string.buddy_duplicate))
                     if (publishResult == "failed") ErrorText(stringResource(R.string.buddy_publish_error))
+                    if (publishResult == "location_permission") ErrorText(stringResource(R.string.buddy_location_permission_message))
+                    if (publishResult == "location_off") ErrorText(stringResource(R.string.buddy_location_off_message))
+                    if (publishResult == "location_no_fix") ErrorText(stringResource(R.string.buddy_location_no_fix_message))
             }
         }
 
@@ -2818,7 +3220,10 @@ private fun ScheduledTab(
                                 )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
-                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
+                                val statusLabel = if (req.status == RequestStatus.EXPIRED.name ||
+                                    (req.status == RequestStatus.OPEN.name &&
+                                        WalkRequestTiming.isExpired(req.expiresAt, System.currentTimeMillis()))
+                                ) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
                                 Text(
@@ -2858,11 +3263,9 @@ private fun ScheduledTab(
 // location basis. The gate runs inside QuickTab's send coroutine,
 // before ANY createRequest in that send — the NOW row and its fallback
 // PLANNED row are created in the same send, so gating the send gates
-// both. `area` stays the profile city (the existing convention — a
-// cloud request carries no lat/lng field in phase 1); the gate proves
-// the user is really located, it does not reverse-geocode a district
-// (no Geocoder in the app, and a network geocode would add a failure
-// mode to the send path).
+// both. BZ: the fix's coarse geohash cell + on-device district are
+// stored on the request; exact coordinates are never stored or shown to other walkers.
+// The Scheduled tab publish runs the same gate for the same reason.
 
 /** Outcome of the synchronous Walk Now location check. */
 internal enum class LocationGateResult {
@@ -2884,8 +3287,7 @@ internal enum class LocationGateResult {
  * that — or none at all — is not a position: it proves nothing about
  * where the user is now, so it must not green-light a request. A
  * network fix is a real position, not an invented one: it only counts
- * when fresh, and the request itself carries no lat/lng in phase 1 —
- * the gate proves the user is really located.
+ * when fresh, and the request itself carries only the coarse cell.
  */
 internal fun checkWalkNowLocationGate(context: Context): LocationGateResult {
     if (ContextCompat.checkSelfPermission(
@@ -2893,10 +3295,14 @@ internal fun checkWalkNowLocationGate(context: Context): LocationGateResult {
         ) != PackageManager.PERMISSION_GRANTED
     ) return LocationGateResult.NoPermission
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return LocationGateResult.GpsOff
-    return if (GpsTracker(context).lastKnownFix() != null || lastKnownNetworkFix(context) != null) {
-        LocationGateResult.Ready
-    } else LocationGateResult.NeedsFix
+    // A fresh network fix is a real position even with the GPS
+    // provider toggled off (indoors) — Ready wins over GpsOff.
+    if (GpsTracker(context).lastKnownFix() != null || lastKnownNetworkFix(context) != null) {
+        return LocationGateResult.Ready
+    }
+    val anyProviderOn = manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+        manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    return if (!anyProviderOn) LocationGateResult.GpsOff else LocationGateResult.NeedsFix
 }
 
 /** True when [fix] was recorded in the last [GpsTracker.MAX_FIX_AGE_MS]. */
@@ -3100,9 +3506,14 @@ private fun showDatePicker(context: Context, current: String, onPicked: (String)
     val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
     val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
     val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
-    DatePickerDialog(context, { _, year, month, day ->
+    val dialog = DatePickerDialog(context, { _, year, month, day ->
         onPicked("%04d-%02d-%02d".format(Locale.US, year, month + 1, day))
-    }, y, m, d).show()
+    }, y, m, d)
+    // BZ: rules refuse planned requests expiring >15 days out, so
+    // the picker stops at +14 days instead of offering a slot that
+    // can only fail generically at publish.
+    dialog.datePicker.maxDate = System.currentTimeMillis() + 14L * 24 * 60 * 60 * 1000
+    dialog.show()
 }
 
 private fun showTimePicker(context: Context, current: String, onPicked: (String) -> Unit) {

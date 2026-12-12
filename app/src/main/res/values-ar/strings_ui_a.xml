@@ -344,6 +344,14 @@
     <string name="buddy_search_location_unavailable">موقعك غير متاح، فلا يمكن عرض الخريطة.</string>
     <string name="buddy_search_range">النطاق الذي اخترته: %1$s كم (تقريبًا)</string>
     <string name="buddy_search_gone">هذا الطلب لم يعد متاحًا.</string>
+    <string name="buddy_distance_less_than_1km">أقل من ١ كم</string>
+    <string name="buddy_distance_approx_km">≈ %1$s كم</string>
+    <string name="buddy_in_place">في %1$s</string>
+    <string name="buddy_incoming_location_needed">اسمح بالموقع عشان تشوف طلبات المشي القريبة منك. اللي هيشوفه غيرك منطقة تقريبية ومسافة تقريبية بس — موقعك بالظبط مش بيتخزن في «ماشي» ولا بيظهر لحد.</string>
+    <string name="buddy_accept_expired">الطلب ده انتهى خلاص، ومش ممكن يتقبل.</string>
+    <string name="buddy_walker_stats">%1$s كم · مستوى %2$s · أطول سلسلة %3$s يوم · شارات %4$s</string>
+    <string name="buddy_block_partial">اتحظر على الموبايل ده. الحظر على السيرفر لسه ما اتحفظش — هيتحاول تاني أول ما تفتح رفيق المشي.</string>
+    <string name="buddy_search_leave_cancels">لو خرجت من الشاشة دي الطلب هيتلغي.</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="buddy_duration_min">
         <item quantity="zero">%1$s دقيقة</item>

@@ -133,7 +133,7 @@ class AuthRepository(
                         AccountSwitchPolicy.canUpsert(it.firebaseUid, auth.currentUser?.uid)
                     } ?: return@collect
                     try {
-                        firestoreRepository.upsertMyProfile(linked)
+                        firestoreRepository.upsertMyProfile(linked, computeStatsOrNull())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -398,13 +398,27 @@ class AuthRepository(
         }
     }
 
+    /**
+     * BZ stats for the profile upsert, or null when they cannot be
+     * computed — the profile itself still upserts, and stale stats
+     * are never replaced with invented zeros.
+     */
+    private suspend fun computeStatsOrNull(): FirestoreRepository.ProfileStats? = try {
+        repository.cloudProfileStats()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Cloud profile stats computation failed", e)
+        null
+    }
+
     /** Upsert only when the profile is linked to the signed-in account. */
     private suspend fun upsertIfAllowed(profile: ProfileEntity) {
         if (!AccountSwitchPolicy.canUpsert(profile.firebaseUid, auth.currentUser?.uid)) {
             return
         }
         try {
-            firestoreRepository.upsertMyProfile(profile)
+            firestoreRepository.upsertMyProfile(profile, computeStatsOrNull())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

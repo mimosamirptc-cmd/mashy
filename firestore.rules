@@ -2,15 +2,28 @@
 // HOW TO APPLY (console paste — there is no supported API for this):
 //   Firebase console → Firestore Database → Rules tab → paste this file's
 //   contents → Publish.
+// BZ (2026-12-12): walk requests are schemaVersion 2 — coarse
+// geohash6/geohash5 cell + district + expiresAt/plannedAt/deleteAt.
+// Exact coordinates (lat/lng/accuracy) can never be stored: the
+// create whitelist has no such field. Requests expire (NOW +30 min,
+// PLANNED slot+duration+30 min); accepts after expiry are refused
+// against server time, and any signed-in user may flip an expired
+// OPEN request to EXPIRED (status only). A server-side block mirror
+// (profiles/{uid}/blocked/{blockedUid}, owner-only) makes the rules
+// refuse accepts from someone the creator blocked. Profile stats
+// are validated (real rounded ints, no location). Chat messages are
+// capped at 1000 chars. Old (pre-BZ) clients are refused at create
+// because the v2 fields are mandatory — testers must update.
 // Profiles: any signed-in user may read a profile doc (Buddy needs
-// name/city/goal/avatar); only the owner may write it. The FCM token
-// lives in the owner-only `private/token` subcollection, never in the
-// public doc — rules cannot restrict reads to single fields, so a token
-// in the profile doc would be readable by every signed-in user.
-// Walk requests: readable by any signed-in user; creates only by the
-// creator, always OPEN with no accepter; updates only for the legal
-// transitions below, with only the named fields allowed to change;
-// deletes by creator or accepter.
+// name/city/goal/avatar/stats); only the owner may write it, and
+// only the whitelisted fields. The FCM token lives in the
+// owner-only `private/token` subcollection, never in the public
+// doc — rules cannot restrict reads to single fields, so a token in
+// the profile doc would be readable by every signed-in user.
+// Walk requests: readable by any signed-in user; creates only by
+// the creator, always OPEN with no accepter; updates only for the
+// legal transitions below, with only the named fields allowed to
+// change; client deletes are denied (TTL cleans up).
 // Messages: readable/creatable only by the request's creator or
 // accepter, and a message's senderUid must be the caller's own uid.
 rules_version = '2';
@@ -27,74 +40,152 @@ service cloud.firestore {
           || request.auth.uid == req.accepterUid;
     }
 
+    function isGeohash(s, n) {
+      return s is string && s.size() == n
+          && s.matches('^[0123456789bcdefghjkmnpqrstuvwxyz]+$');
+    }
+
+    // BZ request shape. hasOnly is the privacy wall: no lat/lng/
+    // accuracy (or anything else) can be added by any client.
+    function validRequestV2(d) {
+      return d.keys().hasOnly(['creatorUid', 'creatorName', 'creatorCity', 'kind', 'date', 'time',
+              'area', 'durationMin', 'rangeKm', 'status', 'accepterUid', 'accepterName', 'createdAt',
+              'geohash6', 'geohash5', 'district', 'districtSource', 'expiresAt', 'plannedAt',
+              'schemaVersion', 'deleteAt'])
+          && d.keys().hasAll(['creatorUid', 'creatorName', 'creatorCity', 'kind', 'date', 'time',
+              'area', 'durationMin', 'rangeKm', 'status', 'accepterUid', 'accepterName', 'createdAt',
+              'geohash6', 'geohash5', 'district', 'districtSource', 'expiresAt', 'plannedAt',
+              'schemaVersion', 'deleteAt'])
+          && d.schemaVersion == 2
+          && d.kind in ['NOW', 'PLANNED']
+          && isGeohash(d.geohash6, 6) && isGeohash(d.geohash5, 5)
+          && d.geohash5 == d.geohash6[0:5]
+          && d.district is string && d.district.size() > 0 && d.district.size() <= 60
+          && d.area == d.district
+          && d.districtSource in ['geocoder', 'city']
+          && d.creatorName is string && d.creatorName.size() > 0 && d.creatorName.size() <= 120
+          && d.creatorCity is string && d.creatorCity.size() > 0 && d.creatorCity.size() <= 80
+          && d.date is string && d.date.size() == 10
+          && d.time is string && d.time.size() == 5
+          && d.accepterName is string && d.accepterName.size() <= 120
+          && d.durationMin is int && d.durationMin > 0 && d.durationMin <= 1440
+          && d.rangeKm is int && d.rangeKm in [1, 3, 5]
+          && d.createdAt is int && d.createdAt > 0
+          && d.expiresAt is timestamp && d.expiresAt > request.time
+          && d.deleteAt is timestamp
+          && d.deleteAt == d.expiresAt + duration.value(7, 'd')
+          && ((d.kind == 'NOW'
+                && d.plannedAt == null
+                && d.expiresAt <= request.time + duration.value(35, 'm'))
+              || (d.kind == 'PLANNED'
+                && d.plannedAt is timestamp
+                && d.plannedAt > request.time - duration.value(5, 'm')
+                && d.expiresAt == d.plannedAt
+                    + duration.value(d.durationMin + 30, 'm')
+                && d.expiresAt <= request.time + duration.value(15, 'd')));
+    }
+
+    // Has the creator blocked the caller? (BZ server block mirror.)
+    function blockedBy(ownerUid) {
+      return exists(/databases/$(database)/documents/profiles/$(ownerUid)/blocked/$(request.auth.uid));
+    }
+
+    // BZ profile shape: whitelisted fields only (no location, no
+    // token), stats validated when present. Merge writes are judged
+    // on the post-merge document, so a legacy fcmToken field must be
+    // deleted in the same write (upsertMyProfile does exactly that).
+    function validStats(st) {
+      return st is map
+          && st.keys().hasOnly(['totalKm', 'level', 'bestStreak', 'badges', 'updatedAt'])
+          && st.keys().hasAll(['totalKm', 'level', 'bestStreak', 'badges', 'updatedAt'])
+          && st.totalKm is int && st.totalKm >= 0 && st.totalKm <= 10000000
+          && st.level is int && st.level >= 1 && st.level <= 10000
+          && st.bestStreak is int && st.bestStreak >= 0 && st.bestStreak <= 100000
+          && st.badges is int && st.badges >= 0 && st.badges <= 100000
+          && st.updatedAt is timestamp
+          && st.updatedAt <= request.time + duration.value(5, 'm');
+    }
+
+    function validProfile(d) {
+      return d.keys().hasOnly(['name', 'city', 'goal', 'avatarIndex', 'updatedAt', 'stats'])
+          && d.name is string && d.name.size() <= 120
+          && d.city is string && d.city.size() <= 80
+          && d.goal is int && d.goal >= 0 && d.goal <= 100000
+          && d.avatarIndex is int && d.avatarIndex >= -1 && d.avatarIndex <= 100
+          && d.updatedAt is timestamp
+          && d.updatedAt <= request.time + duration.value(5, 'm')
+          && (!('stats' in d) || validStats(d.stats));
+    }
+
     match /profiles/{uid} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+          && validProfile(request.resource.data);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
       // Owner-only private data (currently just the FCM token, doc
       // `token`): no other signed-in user may read or write it.
       match /private/{docId} {
-        allow read, write: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create, update: if isSignedIn() && request.auth.uid == uid
+            && request.resource.data.keys().hasOnly(['fcmToken', 'updatedAt'])
+            && request.resource.data.fcmToken is string
+            && request.resource.data.fcmToken.size() > 0
+            && request.resource.data.fcmToken.size() <= 4096
+            && request.resource.data.updatedAt is timestamp;
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+      }
+      // BZ server block mirror: owner-only. The rules read it (via
+      // blockedBy) to refuse accepts from a blocked user; nobody
+      // else can read who you blocked.
+      match /blocked/{blockedUid} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create, update: if isSignedIn() && request.auth.uid == uid
+            && blockedUid != uid
+            && request.resource.data.keys().hasOnly(['createdAt'])
+            && request.resource.data.keys().hasAll(['createdAt'])
+            && request.resource.data.createdAt is timestamp;
+        allow delete: if isSignedIn() && request.auth.uid == uid;
       }
     }
 
     match /walkRequests/{requestId} {
       allow read: if isSignedIn();
-      // LOW-1: the create clause whitelists the exact field set
-      // FirestoreRepository.createRequest writes (13 fields) and
-      // bounds the numerics, mirroring the update clauses below.
-      // Checked field by field against createRequest's mapOf:
-      // creatorUid/creatorName/creatorCity/kind/date/time/area/
-      // durationMin/rangeKm/status/accepterUid/accepterName/createdAt.
-      // kind is only NOW/PLANNED (RequestKind); durationMin is only
-      // 30/45/60 in the UI, so > 0 has margin; rangeKm is only 1/3/5
-      // (Constants.WALK_NOW_RANGES); createdAt is always a positive
-      // epoch-ms. String fields get type checks only — creatorName may
-      // legitimately be blank on a fresh profile, so no non-empty
-      // requirement. A rogue client can no longer store extra fields
-      // or out-of-range numerics at creation; the accept/finish
-      // transitions were already locked by affectedKeys() below.
       allow create: if isSignedIn()
           && request.auth.uid == request.resource.data.creatorUid
           && request.resource.data.status == 'OPEN'
           && request.resource.data.accepterUid == ''
-          && request.resource.data.keys().hasAll([
-              'creatorUid', 'creatorName', 'creatorCity', 'kind', 'date',
-              'time', 'area', 'durationMin', 'rangeKm', 'status',
-              'accepterUid', 'accepterName', 'createdAt'])
-          && request.resource.data.keys().hasOnly([
-              'creatorUid', 'creatorName', 'creatorCity', 'kind', 'date',
-              'time', 'area', 'durationMin', 'rangeKm', 'status',
-              'accepterUid', 'accepterName', 'createdAt'])
-          && request.resource.data.kind in ['NOW', 'PLANNED']
-          && request.resource.data.durationMin is int
-          && request.resource.data.durationMin > 0
-          && request.resource.data.rangeKm is int
-          && request.resource.data.rangeKm in [1, 3, 5]
-          && request.resource.data.createdAt is int
-          && request.resource.data.createdAt > 0
-          && request.resource.data.creatorName is string
-          && request.resource.data.creatorCity is string
-          && request.resource.data.date is string
-          && request.resource.data.time is string
-          && request.resource.data.area is string
-          && request.resource.data.accepterName is string;
-      // Updates: only the legal transitions, and only the named fields
-      // may change (diff().affectedKeys() rejects any other rewrite).
-      // - Accept: OPEN -> ACCEPTED by a non-creator; the accepter is
-      //   whoever calls (accepterUid == auth.uid). Before acceptance
-      //   accepterUid is "", so the old creator-or-accepter check
-      //   denied every accept (C2).
+          && validRequestV2(request.resource.data);
+      // Updates: only the legal transitions, and only the named
+      // fields may change (diff().affectedKeys() rejects any other
+      // rewrite).
+      // - Accept: OPEN -> ACCEPTED by a non-creator who is not
+      //   blocked by the creator, before expiry (server time).
+      // - Expire: OPEN -> EXPIRED by any signed-in user, only after
+      //   expiresAt, status only.
       // - Finish/cancel: ACCEPTED -> COMPLETED/CANCELLED by a
       //   participant; only status may change.
       // - Cancel: OPEN -> CANCELLED by the creator; only status may
       //   change.
+      // Pre-BZ docs have no expiresAt: accept/expire clauses error
+      // on the missing field and deny, which is intended — they can
+      // still be cancelled by their creator.
       allow update: if isSignedIn() && (
         (resource.data.status == 'OPEN'
           && request.resource.data.status == 'ACCEPTED'
+          && resource.data.expiresAt > request.time
+          && !blockedBy(resource.data.creatorUid)
           && request.resource.data.accepterUid == request.auth.uid
           && request.resource.data.accepterUid != resource.data.creatorUid
+          && request.resource.data.accepterName is string
+          && request.resource.data.accepterName.size() > 0
+          && request.resource.data.accepterName.size() <= 120
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status', 'accepterUid', 'accepterName']))
+        || (resource.data.status == 'OPEN'
+          && request.resource.data.status == 'EXPIRED'
+          && request.time > resource.data.expiresAt
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status']))
         || (resource.data.status == 'ACCEPTED'
           && request.resource.data.status in ['COMPLETED', 'CANCELLED']
           && (request.auth.uid == resource.data.creatorUid
@@ -107,20 +198,33 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status']))
       );
-      allow delete: if isSignedIn()
-          && (request.auth.uid == resource.data.creatorUid
-              || request.auth.uid == resource.data.accepterUid);
+      // No client delete: deleting a request would orphan its
+      // messages subcollection. TTL on deleteAt is the cleanup.
+      allow delete: if false;
 
       match /messages/{messageId} {
-        // senderUid must be the caller's own uid: a participant cannot
-        // post as the other side (impersonation). senderName is NOT
-        // checked against the profile: the client sends its local
-        // profile name, which can legitimately differ from the cloud
-        // profile name (offline edit, upsert not yet run), so
-        // enforcing equality would deny legitimate sends.
+        // senderUid must be the caller's own uid: a participant
+        // cannot post as the other side (impersonation). senderName
+        // is NOT checked against the profile: the client sends its
+        // local profile name, which can legitimately differ from
+        // the cloud profile name (offline edit, upsert not yet
+        // run), so enforcing equality would deny legitimate sends.
+        // BZ: text is 1..1000 chars, exact field whitelist.
         allow read: if isSignedIn() && isRequestParticipant(requestId);
         allow create: if isSignedIn() && isRequestParticipant(requestId)
-            && request.resource.data.senderUid == request.auth.uid;
+            && request.resource.data.keys().hasOnly(
+                ['senderUid', 'senderName', 'text', 'time'])
+            && request.resource.data.keys().hasAll(
+                ['senderUid', 'senderName', 'text', 'time'])
+            && request.resource.data.senderUid == request.auth.uid
+            && request.resource.data.senderName is string
+            && request.resource.data.senderName.size() > 0
+            && request.resource.data.senderName.size() <= 120
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 1000
+            && request.resource.data.time is int
+            && request.resource.data.time > 0;
       }
     }
   }

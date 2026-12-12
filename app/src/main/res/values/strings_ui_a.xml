@@ -311,6 +311,14 @@
     <string name="buddy_search_location_unavailable">Your location is unavailable, so the map cannot be shown.</string>
     <string name="buddy_search_range">Your chosen range: %1$s km (approx.)</string>
     <string name="buddy_search_gone">This request is no longer available.</string>
+    <string name="buddy_distance_less_than_1km">Less than 1 km</string>
+    <string name="buddy_distance_approx_km">≈ %1$s km</string>
+    <string name="buddy_in_place">In %1$s</string>
+    <string name="buddy_incoming_location_needed">Allow location to see walk requests near you. Other walkers only see a coarse area and approximate distance — your exact location is never stored in Mashy or shown to them.</string>
+    <string name="buddy_accept_expired">This request just expired, so it can no longer be accepted.</string>
+    <string name="buddy_walker_stats">%1$s km · Level %2$s · Best streak %3$s days · Badges %4$s</string>
+    <string name="buddy_block_partial">Blocked on this phone. The server block did not save yet — it will retry next time you open Buddy.</string>
+    <string name="buddy_search_leave_cancels">Leaving this screen cancels this request.</string>
     <!-- R15 sweep: plurals — the minute count governs; "min" is
          invariant in EN, so both items read the same. -->
     <plurals name="buddy_duration_min">
