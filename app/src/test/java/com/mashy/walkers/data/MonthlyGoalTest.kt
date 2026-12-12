@@ -83,8 +83,9 @@ class MonthlyGoalTest {
             key: String,
             defValues: Set<String>?
         ): Set<String>? = defValues
-        override fun getInt(key: String, defValue: Int): Int =
-            (values[key] ?: return defValue) as Int
+        override fun getInt(key: String, defValue: Int): Int {
+            return (values[key] ?: return defValue) as Int
+        }
         override fun getLong(key: String, defValue: Long): Long = defValue
         override fun getFloat(key: String, defValue: Float): Float =
             defValue
