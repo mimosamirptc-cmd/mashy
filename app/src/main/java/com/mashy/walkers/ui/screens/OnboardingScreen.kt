@@ -2,7 +2,6 @@ package com.mashy.walkers.ui.screens
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -917,38 +916,5 @@ private fun deletePrivateAvatarFile(context: Context, path: String?) {
         }
     } catch (_: Exception) {
         // Best effort only.
-    }
-}
-
-/** Decode an avatar bitmap downsampled to at most [maxSize] px on its
- * longest side. Accepts app-private file paths, file:// URIs and
- * content:// URIs (photos stored before the private-copy fix). */
-private fun decodeAvatarBitmap(context: Context, uriString: String?, maxSize: Int = 512): Bitmap? {
-    if (uriString.isNullOrBlank()) return null
-    return try {
-        val filePath = when {
-            uriString.startsWith("/") -> uriString
-            uriString.startsWith("file://") -> Uri.parse(uriString).path
-            else -> null
-        }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        if (filePath != null) {
-            BitmapFactory.decodeFile(filePath, bounds)
-        } else {
-            context.contentResolver.openInputStream(Uri.parse(uriString))
-                ?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        }
-        var sample = 1
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        while (longest / sample > maxSize) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        if (filePath != null) {
-            BitmapFactory.decodeFile(filePath, opts)
-        } else {
-            context.contentResolver.openInputStream(Uri.parse(uriString))
-                ?.use { BitmapFactory.decodeStream(it, null, opts) }
-        }
-    } catch (_: Exception) {
-        null
     }
 }
