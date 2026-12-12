@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -440,7 +440,13 @@ internal fun MashyBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        // M51 blank-screen fix: NEVER fillMaxHeight()
+                        // here. The Scaffold gives the bottom bar loose
+                        // constraints up to the whole window, so
+                        // fillMaxHeight made the bar screen-tall and the
+                        // content area 0dp (BottomBarLayoutTest). Same
+                        // 80dp minimum as NavigationBarItem.
+                        .heightIn(min = 80.dp)
                         // Labels on the clickable itself, so TalkBack
                         // exposes tap = start walk and the long-press
                         // action = Walk Now on the SAME node as the
