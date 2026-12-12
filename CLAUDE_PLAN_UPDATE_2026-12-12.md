@@ -216,6 +216,7 @@ districtSource: "geocoder"|"city"  ← جديد
 expiresAt: timestamp       ← جديد
 plannedAt: timestamp|null  ← جديد (PLANNED بس)
 schemaVersion: 2           ← جديد
+deleteAt: timestamp        ← جديد = expiresAt + 7 أيام (علشان TTL)
 ```
 
 **الـ queries (على الـ client):**
@@ -245,7 +246,7 @@ function isGeohash(s, n) {
 function validRequestV2(d) {
   return d.keys().hasOnly(['creatorUid','creatorName','creatorCity','kind','date','time',
             'area','durationMin','rangeKm','status','accepterUid','accepterName','createdAt',
-            'geohash6','geohash5','district','districtSource','expiresAt','plannedAt','schemaVersion'])
+            'geohash6','geohash5','district','districtSource','expiresAt','plannedAt','schemaVersion','deleteAt'])
       && d.schemaVersion == 2
       && isGeohash(d.geohash6, 6) && isGeohash(d.geohash5, 5)
       && d.geohash5 == d.geohash6[0:5]
@@ -297,7 +298,7 @@ match /profiles/{uid}/blocked/{blockedUid} {
 **ملاحظات:**
 - النسخ القديمة من الأبلكيشن (Build 36) **هتترفض لما تيجي تعمل طلب**، لأن الحقول الجديدة إجبارية. ده مقصود: كل اللي بيجربوا لازم يحدّثوا.
 - **الـ rules مش بتفلتر النتايج.** فلترة "مش منتهي" بتحصل في الـ query. السيرفر بيمنع قبول الطلب المنتهي، لكن مش بيمنع قرايته.
-- **TTL (اختياري):** لو Firestore TTL متاح على Spark، نعمل policy على حقل `deleteAt` = `expiresAt` + 7 أيام. ⚠ **ما أقدرش أتأكد إنه متاح على Spark. محمود يبص في Console ← Firestore ← TTL.** ولو مش متاح، الطلبات القديمة هتفضل موجودة بس مفلترة.
+- **TTL (✅ متاح على Spark، اتأكد محمود من الـ console 12/12):** في دفعة BZ نضيف حقل `deleteAt` = `expiresAt` + 7 أيام، وبعد ما الكود ينزل محمود يعمل TTL policy على `walkRequests.deleteAt` (ولسه ما فيش policy معمولة). لازم نضيف `deleteAt` لقايمة الـ `hasOnly` في الـ rules، ونتأكد إن قيمته = `expiresAt + 7d` بالظبط. الحذف بالـ TTL بيتم في خلال حوالي 24 ساعة من الميعاد، فالـ query لازم تفضل بتفلتر على `expiresAt`.
 - **اختبار الـ rules من غير Blaze:** Firebase Emulator Suite + `@firebase/rules-unit-testing` على جهاز Milo أو في الـ CI. **تعديل الـ CI workflow محتاج موافقة محمود.**
 
 ---
@@ -403,8 +404,10 @@ match /profiles/{uid}/blocked/{blockedUid} {
 4. **مرجع Uber/inDrive** لشاشة البحث.
 5. **رقم إصدار Android على الـ M51** (Settings ← About phone ← Software information) **وإصدار Samsung Health**. وهل Samsung Health بيشارك النوم مع Health Connect.
 6. **حسابين test على موبايلين** علشان BZ وchat. وانت اللي تسجّل الدخول بنفسك.
-7. **من الـ Console:**
-   - الـ rules المنشورة مطابقة لـ `firestore.rules` في الريبو؟
-   - الـ 3 indexes شغالين؟
-   - TTL متاح على Spark؟
+7. ~~الـ Console~~: ✅ محمود راجعه 12/12:
+   - الـ rules المنشورة مطابقة للنسخة اللي في الريبو (127 سطر).
+   - الـ 3 indexes بتوع `walkRequests` شغالين.
+   - TTL متاح على Spark (لسه ما فيش policy معمولة).
+   - اسم OAuth اتغير لـ "Mashy" (الـ branding verification لسه pending).
+
 8. ~~قرارات صغيرة (١-ج)~~: ✅ اتحسمت 12/12. ✅ **اسم الحي:** بيتخزن ويظهر زي ما موبايل صاحب الطلب بيرجّعه بالظبط (نفس الاسم ونفس لغة الموبايل)، ومن غير أي ترجمة.
