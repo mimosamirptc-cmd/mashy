@@ -54,4 +54,18 @@ object AccountSwitchPolicy {
      */
     fun canUpsert(profileFirebaseUid: String, currentUid: String?): Boolean =
         profileFirebaseUid.isNotBlank() && profileFirebaseUid == currentUid
+
+    /**
+     * B1.1 / B1-1: may Buddy / Chat / Walk Now use the cloud right
+     * now? Same rule as [canUpsert]: only when the local profile is
+     * linked to the account actually signed in. While an account
+     * switch awaits the user's choice the profile is unlinked
+     * (firebaseUid blank) but Firebase is signed in as the new
+     * account — without this gate, Buddy requests and chat messages
+     * were written under the new UID carrying the previous
+     * account's local name, the exact silent publish B1 exists to
+     * prevent. Signed out (currentUid null) is also closed.
+     */
+    fun canUseCloud(profileFirebaseUid: String, currentUid: String?): Boolean =
+        canUpsert(profileFirebaseUid, currentUid)
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.ui.ConfirmSheet
@@ -110,9 +111,16 @@ fun WalkNowSearchScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val authUser by AppContainer.authRepository.currentUser.collectAsState()
-    val myUid = authUser?.uid
     val walkerFallback = stringResource(R.string.chat_walker_fallback)
     val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
+    // B1.1 / B1-1: cloud actions (observe/cancel this request)
+    // require the local profile linked to the signed-in account.
+    // While an account switch awaits the user's choice the profile
+    // is unlinked but Firebase is signed in as the new account, so
+    // myUid stays null and the signed-out gate shows instead.
+    val myUid = authUser?.uid?.takeIf { uid ->
+        profile?.let { AccountSwitchPolicy.canUseCloud(it.firebaseUid, uid) } == true
+    }
     val arabic = profile?.language == "ar"
 
     // Live request, same source as BuddyScreen's waiting card. Null =

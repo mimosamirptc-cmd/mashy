@@ -7,6 +7,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,17 @@ class MashyMessagingService : FirebaseMessagingService() {
         } ?: return
         serviceScope.launch {
             try {
+                // B1.1 / B1-1: only publish the token under an
+                // account the local profile is linked to. While an
+                // account switch awaits the user's choice, Firebase
+                // may be signed in as the new account over the
+                // previous account's data — nothing is written
+                // under that UID. The token stays in prefs and is
+                // re-pushed on the next rotation / linked session.
+                val profile = AppContainer.repository.getProfile()
+                if (!AccountSwitchPolicy.canUseCloud(profile.firebaseUid, uid)) {
+                    return@launch
+                }
                 AppContainer.firestoreRepository.updateMyFcmToken(uid, token)
             } catch (e: CancellationException) {
                 throw e

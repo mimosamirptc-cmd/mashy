@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudMessage
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MessageEntity
@@ -173,7 +174,16 @@ fun ChatScreen(
     // Keyed on myUid too: a sign-out while this chat is on the back
     // stack re-runs detection, so the chat falls back to local
     // read-only instead of keeping the signed-in cloud UI.
-    LaunchedEffect(chatId, isGroup, myUid) {
+    // B1.1 / B1-1: keyed on the profile link too, and a chat is
+    // cloud only when the local profile is linked to the signed-in
+    // account. While an account switch awaits the user's choice
+    // the profile is unlinked but Firebase is signed in as the new
+    // account — sending then would publish under the new UID with
+    // the previous account's name, so it stays read-only local.
+    // Profile not loaded yet fails safe the same way and re-runs
+    // when the link state lands.
+    val profileFirebaseUid = profile?.firebaseUid ?: ""
+    LaunchedEffect(chatId, isGroup, myUid, profileFirebaseUid) {
         if (isGroup) {
             isCloudChat = false
             chatKindLoaded = true
@@ -181,7 +191,8 @@ fun ChatScreen(
         }
         try {
             val walker = features.getWalker(chatId)
-            isCloudChat = myUid != null && walker == null
+            isCloudChat = walker == null &&
+                AccountSwitchPolicy.canUseCloud(profileFirebaseUid, myUid)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1092,6 +1103,11 @@ fun ChatScreen(
                         // them; this is the second guard, not the only one.
                         if (!isCloudChat) return@IconButton
                         val uid = myUid ?: return@IconButton
+                        // B1.1 / B1-1: re-check the account link at
+                        // send time, not only at detection time.
+                        if (!AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
+                            return@IconButton
+                        }
                         val text = input.trim()
                         if (text.isBlank()) {
                             sendError = "blank"

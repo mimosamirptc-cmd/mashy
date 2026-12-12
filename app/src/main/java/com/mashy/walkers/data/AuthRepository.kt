@@ -319,6 +319,28 @@ class AuthRepository(
     }
 
     /**
+     * Choice (c) "Not now" (B1.1 / B1-1): sign the new account OUT
+     * and clear the pending switch, so the app continues local-only
+     * and signed out. The local profile is already unlinked
+     * (linkProfile did that when the choice arose) and
+     * lastLinkedUid is kept, so signing in as the new account again
+     * re-asks the choice; signing in as the previous account links
+     * straight back. No local data is touched. Without this, "Not
+     * now" left Firebase signed in as the new account while the
+     * profile carried the previous account's name, and Buddy/Chat
+     * published under the new UID with the old name.
+     */
+    fun resolvePendingNotNow() {
+        val pending = _pendingAccountSwitch.value ?: return
+        // Only sign out the pending account itself, never a
+        // different session that somehow replaced it.
+        if (auth.currentUser?.uid == pending.newUid) {
+            auth.signOut()
+        }
+        _pendingAccountSwitch.value = null
+    }
+
+    /**
      * Choice (b): keep the local data for the new account. Links the
      * profile to the pending UID and upserts it — now with the
      * user's explicit consent to publish this data under the new

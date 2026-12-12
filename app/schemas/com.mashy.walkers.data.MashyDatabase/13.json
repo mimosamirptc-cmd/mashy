@@ -2,60 +2,53 @@
   "formatVersion": 1,
   "database": {
     "version": 13,
-    "identityHash": "b1-hand-authored-schema-regenerate-on-first-build",
+    "identityHash": "0f585da4603c9dd0fa0e8b62e27f90ef",
     "entities": [
       {
         "tableName": "profile",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL DEFAULT 1, `name` TEXT NOT NULL DEFAULT '', `city` TEXT NOT NULL DEFAULT '', `goal` INTEGER NOT NULL DEFAULT 8000, `weightKg` INTEGER NOT NULL DEFAULT 0, `language` TEXT NOT NULL DEFAULT 'en', `stepSource` TEXT NOT NULL DEFAULT 'BUILTIN', `healthApp` TEXT, `healthConnected` INTEGER NOT NULL DEFAULT 0, `healthLastSync` INTEGER NOT NULL DEFAULT 0, `streakFreezes` INTEGER NOT NULL DEFAULT 2, `freezeMonth` TEXT NOT NULL DEFAULT '', `reminderTime` TEXT NOT NULL DEFAULT '20:00', `muteFriendNotifications` INTEGER NOT NULL DEFAULT 0, `muteRequestNotifications` INTEGER NOT NULL DEFAULT 0, `authMethod` TEXT NOT NULL DEFAULT 'NONE', `authId` TEXT NOT NULL DEFAULT '', `firebaseUid` TEXT NOT NULL DEFAULT '', `avatarUri` TEXT, `avatarIndex` INTEGER NOT NULL DEFAULT -1, `onboardingDone` INTEGER NOT NULL DEFAULT 0, `heightCm` INTEGER, `waterGoalMl` INTEGER NOT NULL DEFAULT 2000, `sleepGoalMin` INTEGER NOT NULL DEFAULT 480, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `city` TEXT NOT NULL, `goal` INTEGER NOT NULL, `weightKg` INTEGER NOT NULL, `language` TEXT NOT NULL, `stepSource` TEXT NOT NULL, `healthApp` TEXT, `healthConnected` INTEGER NOT NULL, `healthLastSync` INTEGER NOT NULL, `streakFreezes` INTEGER NOT NULL, `freezeMonth` TEXT NOT NULL, `reminderTime` TEXT NOT NULL, `muteFriendNotifications` INTEGER NOT NULL, `muteRequestNotifications` INTEGER NOT NULL, `authMethod` TEXT NOT NULL, `authId` TEXT NOT NULL, `firebaseUid` TEXT NOT NULL, `avatarUri` TEXT, `avatarIndex` INTEGER NOT NULL, `onboardingDone` INTEGER NOT NULL, `heightCm` INTEGER, `waterGoalMl` INTEGER NOT NULL, `sleepGoalMin` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
             "columnName": "id",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "1"
+            "notNull": true
           },
           {
             "fieldPath": "name",
             "columnName": "name",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "city",
             "columnName": "city",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "goal",
             "columnName": "goal",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "8000"
+            "notNull": true
           },
           {
             "fieldPath": "weightKg",
             "columnName": "weightKg",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "language",
             "columnName": "language",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'en'"
+            "notNull": true
           },
           {
             "fieldPath": "stepSource",
             "columnName": "stepSource",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'BUILTIN'"
+            "notNull": true
           },
           {
             "fieldPath": "healthApp",
@@ -67,71 +60,61 @@
             "fieldPath": "healthConnected",
             "columnName": "healthConnected",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "healthLastSync",
             "columnName": "healthLastSync",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "streakFreezes",
             "columnName": "streakFreezes",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "2"
+            "notNull": true
           },
           {
             "fieldPath": "freezeMonth",
             "columnName": "freezeMonth",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "reminderTime",
             "columnName": "reminderTime",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'20:00'"
+            "notNull": true
           },
           {
             "fieldPath": "muteFriendNotifications",
             "columnName": "muteFriendNotifications",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "muteRequestNotifications",
             "columnName": "muteRequestNotifications",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "authMethod",
             "columnName": "authMethod",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'NONE'"
+            "notNull": true
           },
           {
             "fieldPath": "authId",
             "columnName": "authId",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "firebaseUid",
             "columnName": "firebaseUid",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "avatarUri",
@@ -143,15 +126,13 @@
             "fieldPath": "avatarIndex",
             "columnName": "avatarIndex",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "-1"
+            "notNull": true
           },
           {
             "fieldPath": "onboardingDone",
             "columnName": "onboardingDone",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "heightCm",
@@ -163,15 +144,13 @@
             "fieldPath": "waterGoalMl",
             "columnName": "waterGoalMl",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "2000"
+            "notNull": true
           },
           {
             "fieldPath": "sleepGoalMin",
             "columnName": "sleepGoalMin",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "480"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -185,7 +164,7 @@
       },
       {
         "tableName": "daily_steps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `steps` INTEGER NOT NULL DEFAULT 0, `goal` INTEGER NOT NULL DEFAULT 8000, `liveWalkSteps` INTEGER NOT NULL DEFAULT 0, `healthSteps` INTEGER NOT NULL DEFAULT 0, `manualSteps` INTEGER NOT NULL DEFAULT 0, `backgroundSteps` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`date`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `steps` INTEGER NOT NULL, `goal` INTEGER NOT NULL, `liveWalkSteps` INTEGER NOT NULL, `healthSteps` INTEGER NOT NULL, `manualSteps` INTEGER NOT NULL, `backgroundSteps` INTEGER NOT NULL, PRIMARY KEY(`date`))",
         "fields": [
           {
             "fieldPath": "date",
@@ -197,43 +176,37 @@
             "fieldPath": "steps",
             "columnName": "steps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "goal",
             "columnName": "goal",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "8000"
+            "notNull": true
           },
           {
             "fieldPath": "liveWalkSteps",
             "columnName": "liveWalkSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "healthSteps",
             "columnName": "healthSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "manualSteps",
             "columnName": "manualSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "backgroundSteps",
             "columnName": "backgroundSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -247,7 +220,7 @@
       },
       {
         "tableName": "walks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `durationSec` INTEGER NOT NULL DEFAULT 0, `steps` INTEGER NOT NULL DEFAULT 0, `gpsKm` REAL, `routeJson` TEXT, `kind` TEXT NOT NULL DEFAULT 'SOLO', `buddyId` TEXT, `requestId` INTEGER, `date` TEXT NOT NULL, `status` TEXT NOT NULL DEFAULT 'RUNNING', `isDetected` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `durationSec` INTEGER NOT NULL, `steps` INTEGER NOT NULL, `gpsKm` REAL, `routeJson` TEXT, `kind` TEXT NOT NULL, `buddyId` TEXT, `requestId` INTEGER, `date` TEXT NOT NULL, `status` TEXT NOT NULL, `isDetected` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -271,15 +244,13 @@
             "fieldPath": "durationSec",
             "columnName": "durationSec",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "steps",
             "columnName": "steps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "gpsKm",
@@ -297,8 +268,7 @@
             "fieldPath": "kind",
             "columnName": "kind",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'SOLO'"
+            "notNull": true
           },
           {
             "fieldPath": "buddyId",
@@ -322,15 +292,13 @@
             "fieldPath": "status",
             "columnName": "status",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'RUNNING'"
+            "notNull": true
           },
           {
             "fieldPath": "isDetected",
             "columnName": "isDetected",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -344,7 +312,7 @@
       },
       {
         "tableName": "walk_requests",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL DEFAULT 'NOW', `date` TEXT NOT NULL, `time` TEXT NOT NULL, `area` TEXT NOT NULL DEFAULT '', `durationMin` INTEGER NOT NULL DEFAULT 45, `rangeKm` INTEGER NOT NULL DEFAULT 3, `status` TEXT NOT NULL DEFAULT 'OPEN', `acceptedBy` TEXT, `fallbackEnabled` INTEGER NOT NULL DEFAULT 0, `fallbackDate` TEXT, `fallbackTime` TEXT, `createdAt` INTEGER NOT NULL DEFAULT 0, `lookupFailed` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `date` TEXT NOT NULL, `time` TEXT NOT NULL, `area` TEXT NOT NULL, `durationMin` INTEGER NOT NULL, `rangeKm` INTEGER NOT NULL, `status` TEXT NOT NULL, `acceptedBy` TEXT, `fallbackEnabled` INTEGER NOT NULL, `fallbackDate` TEXT, `fallbackTime` TEXT, `createdAt` INTEGER NOT NULL, `lookupFailed` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -356,8 +324,7 @@
             "fieldPath": "kind",
             "columnName": "kind",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'NOW'"
+            "notNull": true
           },
           {
             "fieldPath": "date",
@@ -375,29 +342,25 @@
             "fieldPath": "area",
             "columnName": "area",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "durationMin",
             "columnName": "durationMin",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "45"
+            "notNull": true
           },
           {
             "fieldPath": "rangeKm",
             "columnName": "rangeKm",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "3"
+            "notNull": true
           },
           {
             "fieldPath": "status",
             "columnName": "status",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'OPEN'"
+            "notNull": true
           },
           {
             "fieldPath": "acceptedBy",
@@ -409,8 +372,7 @@
             "fieldPath": "fallbackEnabled",
             "columnName": "fallbackEnabled",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "fallbackDate",
@@ -428,15 +390,13 @@
             "fieldPath": "createdAt",
             "columnName": "createdAt",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "lookupFailed",
             "columnName": "lookupFailed",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -450,7 +410,7 @@
       },
       {
         "tableName": "messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `chatId` TEXT NOT NULL, `isGroup` INTEGER NOT NULL DEFAULT 0, `sender` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `chatId` TEXT NOT NULL, `isGroup` INTEGER NOT NULL, `sender` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -468,8 +428,7 @@
             "fieldPath": "isGroup",
             "columnName": "isGroup",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "sender",
@@ -487,8 +446,7 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -502,7 +460,7 @@
       },
       {
         "tableName": "posts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `author` TEXT NOT NULL, `authorId` TEXT NOT NULL DEFAULT '', `text` TEXT NOT NULL, `steps` INTEGER, `distanceKm` REAL, `kcal` REAL, `time` INTEGER NOT NULL DEFAULT 0, `isMine` INTEGER NOT NULL DEFAULT 0, `walkId` INTEGER, `kudosCount` INTEGER NOT NULL DEFAULT 0, `likedByMe` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `author` TEXT NOT NULL, `authorId` TEXT NOT NULL, `text` TEXT NOT NULL, `steps` INTEGER, `distanceKm` REAL, `kcal` REAL, `time` INTEGER NOT NULL, `isMine` INTEGER NOT NULL, `walkId` INTEGER, `kudosCount` INTEGER NOT NULL, `likedByMe` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -520,8 +478,7 @@
             "fieldPath": "authorId",
             "columnName": "authorId",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "text",
@@ -551,15 +508,13 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "isMine",
             "columnName": "isMine",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "walkId",
@@ -571,15 +526,13 @@
             "fieldPath": "kudosCount",
             "columnName": "kudosCount",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "likedByMe",
             "columnName": "likedByMe",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -593,7 +546,7 @@
       },
       {
         "tableName": "post_comments",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `postId` INTEGER NOT NULL, `author` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL DEFAULT 0, `isMine` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `postId` INTEGER NOT NULL, `author` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL, `isMine` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -623,15 +576,13 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "isMine",
             "columnName": "isMine",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -645,7 +596,7 @@
       },
       {
         "tableName": "challenges",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL DEFAULT 'WEEKLY', `targetSteps` INTEGER NOT NULL DEFAULT 0, `targetGoalDays` INTEGER NOT NULL DEFAULT 0, `startDate` TEXT NOT NULL, `endDate` TEXT NOT NULL, `progressSteps` INTEGER NOT NULL DEFAULT 0, `goalDaysDone` INTEGER NOT NULL DEFAULT 0, `joined` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `targetSteps` INTEGER NOT NULL, `targetGoalDays` INTEGER NOT NULL, `startDate` TEXT NOT NULL, `endDate` TEXT NOT NULL, `progressSteps` INTEGER NOT NULL, `goalDaysDone` INTEGER NOT NULL, `joined` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -663,22 +614,19 @@
             "fieldPath": "type",
             "columnName": "type",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'WEEKLY'"
+            "notNull": true
           },
           {
             "fieldPath": "targetSteps",
             "columnName": "targetSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "targetGoalDays",
             "columnName": "targetGoalDays",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "startDate",
@@ -696,22 +644,19 @@
             "fieldPath": "progressSteps",
             "columnName": "progressSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "goalDaysDone",
             "columnName": "goalDaysDone",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "joined",
             "columnName": "joined",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -725,7 +670,7 @@
       },
       {
         "tableName": "walkers",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `city` TEXT NOT NULL DEFAULT 'Giza', `area` TEXT NOT NULL DEFAULT '', `distanceKm` REAL NOT NULL DEFAULT 0.0, `streak` INTEGER NOT NULL DEFAULT 0, `rating` REAL NOT NULL DEFAULT 0.0, `ratingCount` INTEGER NOT NULL DEFAULT 0, `badgesJson` TEXT NOT NULL DEFAULT '[]', `achievementsJson` TEXT NOT NULL DEFAULT '[]', `joinedAt` INTEGER NOT NULL DEFAULT 0, `avatarIndex` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `city` TEXT NOT NULL, `area` TEXT NOT NULL, `distanceKm` REAL NOT NULL, `streak` INTEGER NOT NULL, `rating` REAL NOT NULL, `ratingCount` INTEGER NOT NULL, `badgesJson` TEXT NOT NULL, `achievementsJson` TEXT NOT NULL, `joinedAt` INTEGER NOT NULL, `avatarIndex` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -743,71 +688,61 @@
             "fieldPath": "city",
             "columnName": "city",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'Giza'"
+            "notNull": true
           },
           {
             "fieldPath": "area",
             "columnName": "area",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "distanceKm",
             "columnName": "distanceKm",
             "affinity": "REAL",
-            "notNull": true,
-            "defaultValue": "0.0"
+            "notNull": true
           },
           {
             "fieldPath": "streak",
             "columnName": "streak",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "rating",
             "columnName": "rating",
             "affinity": "REAL",
-            "notNull": true,
-            "defaultValue": "0.0"
+            "notNull": true
           },
           {
             "fieldPath": "ratingCount",
             "columnName": "ratingCount",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "badgesJson",
             "columnName": "badgesJson",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'[]'"
+            "notNull": true
           },
           {
             "fieldPath": "achievementsJson",
             "columnName": "achievementsJson",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'[]'"
+            "notNull": true
           },
           {
             "fieldPath": "joinedAt",
             "columnName": "joinedAt",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "avatarIndex",
             "columnName": "avatarIndex",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -821,7 +756,7 @@
       },
       {
         "tableName": "walker_ratings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `walkerId` TEXT NOT NULL, `walkId` INTEGER NOT NULL, `stars` INTEGER NOT NULL, `time` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `walkerId` TEXT NOT NULL, `walkId` INTEGER NOT NULL, `stars` INTEGER NOT NULL, `time` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -851,8 +786,7 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -898,7 +832,7 @@
       },
       {
         "tableName": "notifications",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `body` TEXT NOT NULL, `time` INTEGER NOT NULL DEFAULT 0, `isRead` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `body` TEXT NOT NULL, `time` INTEGER NOT NULL, `isRead` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -928,15 +862,13 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "isRead",
             "columnName": "isRead",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -950,7 +882,7 @@
       },
       {
         "tableName": "groups",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `area` TEXT NOT NULL DEFAULT '', `memberCount` INTEGER NOT NULL DEFAULT 0, `joined` INTEGER NOT NULL DEFAULT 0, `memberIds` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `area` TEXT NOT NULL, `memberCount` INTEGER NOT NULL, `joined` INTEGER NOT NULL, `memberIds` TEXT NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -968,29 +900,25 @@
             "fieldPath": "area",
             "columnName": "area",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "memberCount",
             "columnName": "memberCount",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "joined",
             "columnName": "joined",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "memberIds",
             "columnName": "memberIds",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1004,7 +932,7 @@
       },
       {
         "tableName": "routes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `area` TEXT NOT NULL DEFAULT '', `distanceKm` REAL NOT NULL DEFAULT 0.0, `pointsJson` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `area` TEXT NOT NULL, `distanceKm` REAL NOT NULL, `pointsJson` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1022,15 +950,13 @@
             "fieldPath": "area",
             "columnName": "area",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "distanceKm",
             "columnName": "distanceKm",
             "affinity": "REAL",
-            "notNull": true,
-            "defaultValue": "0.0"
+            "notNull": true
           },
           {
             "fieldPath": "pointsJson",
@@ -1050,7 +976,7 @@
       },
       {
         "tableName": "health_day_steps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `app` TEXT NOT NULL DEFAULT '', `reportedSteps` INTEGER NOT NULL DEFAULT 0, `countedSteps` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`date`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `app` TEXT NOT NULL, `reportedSteps` INTEGER NOT NULL, `countedSteps` INTEGER NOT NULL, PRIMARY KEY(`date`))",
         "fields": [
           {
             "fieldPath": "date",
@@ -1062,22 +988,19 @@
             "fieldPath": "app",
             "columnName": "app",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "''"
+            "notNull": true
           },
           {
             "fieldPath": "reportedSteps",
             "columnName": "reportedSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "countedSteps",
             "columnName": "countedSteps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1111,14 +1034,13 @@
       },
       {
         "tableName": "live_walk_session",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL DEFAULT 1, `startedAt` INTEGER NOT NULL, `steps` INTEGER NOT NULL DEFAULT 0, `kind` TEXT NOT NULL DEFAULT 'SOLO', `buddyId` TEXT, `requestId` INTEGER, `routeJson` TEXT NOT NULL DEFAULT '[]', `gpsKm` REAL NOT NULL DEFAULT 0.0, `paused` INTEGER NOT NULL DEFAULT 0, `pausedByAuto` INTEGER NOT NULL DEFAULT 0, `totalPausedMs` INTEGER NOT NULL DEFAULT 0, `pausedSinceMs` INTEGER NOT NULL DEFAULT 0, `lastStepAt` INTEGER NOT NULL DEFAULT 0, `lastStepAtMs` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `startedAt` INTEGER NOT NULL, `steps` INTEGER NOT NULL, `kind` TEXT NOT NULL, `buddyId` TEXT, `requestId` INTEGER, `routeJson` TEXT NOT NULL, `gpsKm` REAL NOT NULL, `paused` INTEGER NOT NULL, `pausedByAuto` INTEGER NOT NULL, `totalPausedMs` INTEGER NOT NULL, `pausedSinceMs` INTEGER NOT NULL, `lastStepAt` INTEGER NOT NULL, `lastStepAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
             "columnName": "id",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "1"
+            "notNull": true
           },
           {
             "fieldPath": "startedAt",
@@ -1130,15 +1052,13 @@
             "fieldPath": "steps",
             "columnName": "steps",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "kind",
             "columnName": "kind",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'SOLO'"
+            "notNull": true
           },
           {
             "fieldPath": "buddyId",
@@ -1156,57 +1076,49 @@
             "fieldPath": "routeJson",
             "columnName": "routeJson",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'[]'"
+            "notNull": true
           },
           {
             "fieldPath": "gpsKm",
             "columnName": "gpsKm",
             "affinity": "REAL",
-            "notNull": true,
-            "defaultValue": "0.0"
+            "notNull": true
           },
           {
             "fieldPath": "paused",
             "columnName": "paused",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "pausedByAuto",
             "columnName": "pausedByAuto",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "totalPausedMs",
             "columnName": "totalPausedMs",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "pausedSinceMs",
             "columnName": "pausedSinceMs",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "lastStepAt",
             "columnName": "lastStepAt",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           },
           {
             "fieldPath": "lastStepAtMs",
             "columnName": "lastStepAtMs",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1220,7 +1132,7 @@
       },
       {
         "tableName": "weight_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `weightKg` REAL NOT NULL, `time` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `weightKg` REAL NOT NULL, `time` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1244,8 +1156,7 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1259,7 +1170,7 @@
       },
       {
         "tableName": "water_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `ml` INTEGER NOT NULL, `time` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `ml` INTEGER NOT NULL, `time` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1283,8 +1194,7 @@
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1298,7 +1208,7 @@
       },
       {
         "tableName": "sleep_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nightDate` TEXT NOT NULL, `bedtimeMs` INTEGER NOT NULL, `wakeMs` INTEGER NOT NULL, `source` TEXT NOT NULL DEFAULT 'manual', `time` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nightDate` TEXT NOT NULL, `bedtimeMs` INTEGER NOT NULL, `wakeMs` INTEGER NOT NULL, `source` TEXT NOT NULL, `time` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1328,15 +1238,13 @@
             "fieldPath": "source",
             "columnName": "source",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'manual'"
+            "notNull": true
           },
           {
             "fieldPath": "time",
             "columnName": "time",
             "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1396,7 +1304,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b1-hand-authored-schema-regenerate-on-first-build')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0f585da4603c9dd0fa0e8b62e27f90ef')"
     ]
   }
 }

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudProfile
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.Constants
@@ -187,8 +188,23 @@ fun BuddyScreen(navController: NavController) {
     // taken once per composition would keep the signed-in tree after
     // a sign-out while Buddy sits on the back stack.
     val authUser by AppContainer.authRepository.currentUser.collectAsState()
-    val myUid = authUser?.uid
-    if (myUid == null) {
+    // B1.1 / B1-1: Buddy is cloud-only, so it requires the local
+    // profile to be linked to the signed-in account, not merely a
+    // Firebase session. While an account switch awaits the user's
+    // choice the profile is unlinked but Firebase is signed in as
+    // the new account — requests would be written under the new
+    // UID with the previous account's local name. Profile not
+    // loaded yet = spinner, never a gate flash, never the tabs.
+    val gateProfile by AppContainer.repository.profileFlow()
+        .collectAsState(initial = null)
+    val myUid = authUser?.uid?.takeIf { uid ->
+        gateProfile?.let { AccountSwitchPolicy.canUseCloud(it.firebaseUid, uid) } == true
+    }
+    if (authUser != null && gateProfile == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else if (myUid == null) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding, vertical = 8.dp),

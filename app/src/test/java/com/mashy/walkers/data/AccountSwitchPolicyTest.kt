@@ -1,6 +1,7 @@
 package com.mashy.walkers.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,5 +68,22 @@ class AccountSwitchPolicyTest {
         // under B is the user's explicit decision and allowed.
         attemptUpsert(profileFirebaseUid = "uid-b", currentUid = "uid-b", name = "Account A Name")
         assertEquals(listOf("uid-b" to "Account A Name"), upserts)
+    }
+
+    @Test
+    fun `buddy and chat are closed while switch awaits choice`() {
+        // B1.1 / B1-1: B signed in over A's local data, no choice
+        // yet — the profile is unlinked (blank firebaseUid) while
+        // Firebase is signed in as B. Buddy/Chat must stay closed,
+        // or requests/messages publish under B's UID with A's name.
+        assertFalse(AccountSwitchPolicy.canUseCloud("", "uid-b"))
+        // Profile still carrying A's UID with B signed in: closed.
+        assertFalse(AccountSwitchPolicy.canUseCloud("uid-a", "uid-b"))
+        // Signed out ("Not now" signs B out): closed.
+        assertFalse(AccountSwitchPolicy.canUseCloud("", null))
+        assertFalse(AccountSwitchPolicy.canUseCloud("uid-a", null))
+        // Linked to the signed-in account: open.
+        assertTrue(AccountSwitchPolicy.canUseCloud("uid-b", "uid-b"))
+        assertTrue(AccountSwitchPolicy.canUseCloud("uid-a", "uid-a"))
     }
 }

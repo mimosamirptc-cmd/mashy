@@ -66,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.LiveWalkSessionEntity
 import com.mashy.walkers.data.RequestStatus
@@ -133,11 +134,17 @@ fun LiveWalkScreen(
     // M-AJOR-2: my uid, for resolving the cloud request's other party
     // (observeMyRequests merges requests I created or accepted).
     val authUser by AppContainer.authRepository.currentUser.collectAsState()
-    val myUid = authUser?.uid
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val profile by repository.profileFlow().collectAsState(initial = null)
+    // B1.1 / B1-1: cloud identity only when the local profile is
+    // linked to the signed-in account. While an account switch
+    // awaits the user's choice, the walk stays fully local: no
+    // observeMyRequests and no completeRequest under the new UID.
+    val myUid = authUser?.uid?.takeIf { uid ->
+        profile?.let { AccountSwitchPolicy.canUseCloud(it.firebaseUid, uid) } == true
+    }
     val contacts by features.contactsFlow().collectAsState(initial = emptyList())
     val arabic = profile?.language == "ar"
 

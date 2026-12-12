@@ -73,7 +73,12 @@ android {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
         }
+        getByName("debug") {
+            assets.srcDir("$projectDir/schemas")
+        }
     }
+
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2") } }
 
     packaging {
         resources {
@@ -137,6 +142,10 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.room:room-testing:2.6.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     // B1: MigrationTestHelper for the v13 -> v14 migration test.
     androidTestImplementation("androidx.room:room-testing:2.6.1")

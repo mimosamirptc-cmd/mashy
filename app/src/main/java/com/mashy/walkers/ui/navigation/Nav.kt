@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +58,7 @@ import java.io.File
 import androidx.navigation.navArgument
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.ui.screens.BuddyScreen
 import com.mashy.walkers.ui.screens.ChallengesScreen
 import com.mashy.walkers.ui.screens.ChatScreen
@@ -437,6 +437,16 @@ fun MashyNavHost(
                 // same as ChatScreen's own detection. The gate also
                 // re-evaluates if the user signs out mid-chat.
                 val currentUser by AppContainer.authRepository.currentUser.collectAsState()
+                // B1.1 / B1-1: a cloud chat also requires the local
+                // profile to be linked to the signed-in account.
+                // While an account switch awaits the user's choice
+                // the profile is unlinked but Firebase is signed in
+                // as the new account — opening the chat then would
+                // send under the new UID with the previous
+                // account's name. Profile not loaded yet = spinner,
+                // never a gate flash and never the chat.
+                val chatProfile by AppContainer.repository.profileFlow()
+                    .collectAsState(initial = null)
                 var chatKind by remember(chatId, isGroup) { mutableStateOf<ChatKind?>(null) }
                 LaunchedEffect(chatId, isGroup) {
                     if (isGroup) {
@@ -452,12 +462,18 @@ fun MashyNavHost(
                     }
                 }
                 when {
-                    chatKind == null -> {
+                    chatKind == null ||
+                        (chatKind == ChatKind.CLOUD && currentUser != null &&
+                            chatProfile == null) -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
                     }
-                    currentUser == null && chatKind == ChatKind.CLOUD -> {
+                    chatKind == ChatKind.CLOUD &&
+                        !AccountSwitchPolicy.canUseCloud(
+                            chatProfile?.firebaseUid ?: "",
+                            currentUser?.uid
+                        ) -> {
                         SignInGateBox(onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) })
                     }
                     else -> {
@@ -525,7 +541,16 @@ fun MashyNavHost(
                 // and the Firestore SDK shares the identical query
                 // listener with the screen's own observation.
                 val chatNameUser by AppContainer.authRepository.currentUser.collectAsState()
-                val chatNameUid = chatNameUser?.uid
+                // B1.1: same account-link gate as every other cloud
+                // read/write — no observing under a pending-switch
+                // session.
+                val chatNameProfile by AppContainer.repository.profileFlow()
+                    .collectAsState(initial = null)
+                val chatNameUid = chatNameUser?.uid?.takeIf { uid ->
+                    chatNameProfile?.let {
+                        AccountSwitchPolicy.canUseCloud(it.firebaseUid, uid)
+                    } == true
+                }
                 var acceptedName by remember(requestId, chatNameUid) { mutableStateOf("") }
                 LaunchedEffect(chatNameUid, requestId) {
                     val uid = chatNameUid ?: return@LaunchedEffect
@@ -646,24 +671,31 @@ fun MashyNavHost(
  * (a) export a backup first, then — only after a second explicit
  *     confirm — clear and start fresh for the new account;
  * (b) keep the local data for the new account;
- * Not now: dismiss for this launch only; the pending switch (and
- * the no-upsert gate) remains and the dialog returns next launch.
+ * Not now (and dismissing the dialog the same way): the new
+ * account is signed OUT and the pending switch cleared (B1.1 /
+ * B1-1), so the app continues local-only and signed out; the
+ * choice returns if the new account signs in again. Leaving the
+ * session signed in here let Buddy/Chat publish under the new
+ * UID with the previous account's local name.
  */
 @Composable
 private fun AccountSwitchDialog(navController: NavHostController) {
     val pending by AppContainer.authRepository.pendingAccountSwitch.collectAsState()
     // All remembers run unconditionally, before any early return.
-    var dismissedUid by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var exported by remember(pending?.newUid) { mutableStateOf(false) }
     var busy by remember(pending?.newUid) { mutableStateOf(false) }
     var error by remember(pending?.newUid) { mutableStateOf(false) }
     val current = pending ?: return
-    if (dismissedUid == current.newUid) return
 
     AlertDialog(
-        onDismissRequest = { if (!busy) dismissedUid = current.newUid },
+        // Dismissing (tap outside / back) is "Not now": sign the
+        // new account out, never leave it signed in over the
+        // previous account's local data (B1.1 / B1-1).
+        onDismissRequest = {
+            if (!busy) AppContainer.authRepository.resolvePendingNotNow()
+        },
         title = {
             Text(
                 text = stringResource(R.string.acct_switch_title),
@@ -817,7 +849,7 @@ private fun AccountSwitchDialog(navController: NavHostController) {
         dismissButton = {
             TextButton(
                 enabled = !busy,
-                onClick = { dismissedUid = current.newUid }
+                onClick = { AppContainer.authRepository.resolvePendingNotNow() }
             ) {
                 Text(
                     text = stringResource(R.string.acct_switch_not_now),
