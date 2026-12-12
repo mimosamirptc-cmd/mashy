@@ -224,7 +224,7 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
                 WeeklyDay(dayName(DayOfWeek.THURSDAY), 9300),
                 WeeklyDay(
                     dayName(DayOfWeek.FRIDAY), 4200,
-                    isToday = true, isFriday = true
+                    isToday = true
                 )
             ),
             goal = 10000,

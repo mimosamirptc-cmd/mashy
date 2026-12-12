@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R3a: Live walk + Walk Now redesign, R4b.1 corrections. -->
+<resources>
+    <string name="health_weight_down_fmt">Down %1$s kg in 30 days</string>
+    <string name="health_weight_up_fmt">Up %1$s kg in 30 days</string>
+    <string name="health_weight_same_30">Same as 30 days ago</string>
+    <string name="slp_hc_not_connected">Health Connect is not connected — connect it so we can read your sleep on its own.</string>
+    <string name="slp_night_date">Night date</string>
+    <string name="act_no_walk_past">No walk</string>
+    <string name="live_pace">Pace</string>
+    <string name="live_pace_unit">min/km</string>
+    <string name="live_auto_paused">Auto-paused</string>
+    <string name="live_gps_steps_only">Distance from steps only — counting continues.</string>
+    <string name="live_open_settings_short">Open settings</string>
+    <string name="live_sos_hold">Hold SOS for 2 seconds</string>
+    <string name="live_sos_add_contact_hint">Add a trusted contact</string>
+    <string name="live_finish_confirm_title">Finish this walk?</string>
+    <string name="live_finish_confirm_body">The walk will be saved with its steps, distance and time.</string>
+    <string name="live_map_placeholder">Map</string>
+    <string name="walknow_range_real_fmt">Searching within %1$s km around you — district and approximate distance only, never your exact location.</string>
+    <string name="walknow_approx_distance_fmt">About %1$s km away</string>
+    <string name="walknow_searching_for_fmt">Searching for %1$s</string>
+    <string name="walknow_offline_title">You are offline</string>
+    <string name="walknow_offline_body">The request cannot be loaded or sent without a connection. Check your connection and try again.</string>
+    <string name="walknow_location_settings">Open location settings</string>
+    <string name="walknow_map_placeholder">Map</string>
+    <string name="walknow_try_again">Try again</string>
+    <string name="wgt_bmi_ranges">Under &lt; 18.5 · Normal 18.5–25 · Over 25–30 · Obese ≥ 30</string>
+    <string name="walknow_offline_searching">You are offline — updates may pause until the connection returns.</string>
+</resources>

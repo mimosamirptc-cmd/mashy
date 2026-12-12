@@ -1,0 +1,732 @@
+package com.mashy.walkers.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.mashy.walkers.R
+import com.mashy.walkers.ui.ErrorText
+import com.mashy.walkers.ui.design.BannerTone
+import com.mashy.walkers.ui.design.ConfirmSheet as DesignConfirmSheet
+import com.mashy.walkers.ui.design.DesignCard
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.InlineBanner
+import com.mashy.walkers.ui.design.LabelChip
+import com.mashy.walkers.ui.design.MetricTile
+import com.mashy.walkers.ui.design.PrimaryButton
+import com.mashy.walkers.ui.design.SecondaryButton
+import com.mashy.walkers.ui.design.TextButton
+import com.mashy.walkers.ui.formatDuration
+import com.mashy.walkers.ui.formatKcal
+import com.mashy.walkers.ui.formatKm
+import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
+import com.mashy.walkers.ui.theme.displayNumberStyle
+import kotlinx.coroutines.delay
+
+/** GPS banner states, mirrored from TrackingService by the wrapper. */
+enum class LiveGpsState {
+    OK, OFF, NO_PERMISSION, ERROR, PAUSED_BACKGROUND
+}
+
+/**
+ * R3a Live walk (design 5.3): map on top (~45%), panel below
+ * with time as the hero number, distance / steps / pace /
+ * calories tiles, a large pause/resume button in the centre,
+ * End behind a confirm sheet, and a red SOS button pinned in
+ * the map corner with a 2 s long-press + progress ring.
+ * Stateless: the wrapper owns TrackingService/session/SOS
+ * logic and passes [mapContent] / [sosContent] slots (the
+ * real map and the existing two-channel SOS card).
+ */
+data class LiveWalkState(
+    val arabic: Boolean = false,
+    val elapsedSec: Long = 0L,
+    val distanceKm: Double = 0.0,
+    val distanceIsGps: Boolean = false,
+    val steps: Int = 0,
+    val kcal: Double = 0.0,
+    val paused: Boolean = false,
+    val autoPaused: Boolean = false,
+    val autoResumeFailed: Boolean = false,
+    val gpsState: LiveGpsState = LiveGpsState.OK,
+    val stepSensorAvailable: Boolean? = true,
+    val activityGranted: Boolean = true,
+    val buddyName: String? = null,
+    val canOpenChat: Boolean = false,
+    val pauseBusy: Boolean = false,
+    val pauseError: String = "",
+    val finishing: Boolean = false,
+    val finishError: String = "",
+    val discardError: String = "",
+    val shareBusy: Boolean = false,
+    val shareError: Boolean = false,
+    val gpsRetryBusy: Boolean = false,
+    val activityPermissionBusy: Boolean = false,
+    val locationPermissionBusy: Boolean = false,
+    val contactsCount: Int = 0,
+    val sosOpen: Boolean = false,
+    val isSample: Boolean = false
+)
+
+data class LiveWalkCallbacks(
+    val onTogglePause: () -> Unit = {},
+    val onFinish: () -> Unit = {},
+    val onDiscardRequest: () -> Unit = {},
+    val onShare: () -> Unit = {},
+    val onOpenChat: () -> Unit = {},
+    val onAllowSteps: () -> Unit = {},
+    val onOpenAppSettings: () -> Unit = {},
+    val onGpsRetry: () -> Unit = {},
+    val onAllowLocation: () -> Unit = {},
+    val onOpenLocationSettings: () -> Unit = {},
+    val onSosTrigger: () -> Unit = {}
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LiveWalkContent(
+    state: LiveWalkState,
+    callbacks: LiveWalkCallbacks = LiveWalkCallbacks(),
+    mapContent: @Composable () -> Unit,
+    sosContent: @Composable () -> Unit = {}
+) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    var showFinishConfirm by remember { mutableStateOf(false) }
+    // H4: the SOS card renders below the fold; bring its
+    // slot into view when the long-press opens it (not
+    // scroll-to-bottom: the share card follows it).
+    val panelScroll = rememberScrollState()
+    val sosBringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.sosOpen) {
+        if (state.sosOpen) {
+            // Let the card compose/measure first.
+            delay(50L)
+            sosBringIntoView.bringIntoView()
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        val mapHeight = (maxHeight * 0.45f).coerceAtLeast(200.dp)
+        Column(Modifier.fillMaxSize()) {
+            // Map on top (~45%) with the SOS button pinned in
+            // its corner. The map slot carries its own
+            // attribution (Esri dark / OSM light tiles).
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(mapHeight)
+            ) {
+                mapContent()
+                SosLongPressButton(
+                    contactsCount = state.contactsCount,
+                    onTrigger = callbacks.onSosTrigger,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(MashySpacing.m)
+                )
+                if (state.isSample) {
+                    LabelChip(
+                        stringResource(R.string.design_catalog_example),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(MashySpacing.m)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(panelScroll)
+                    .padding(MashySpacing.screenMargin),
+                verticalArrangement = Arrangement.spacedBy(
+                    MashySpacing.cardGap
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Buddy line + chat (real name only, never an id).
+                val buddyName = state.buddyName
+                if (buddyName != null) {
+                    DesignCard {
+                        FitText(
+                            text = stringResource(
+                                R.string.live_buddy_with_fmt, buddyName
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurface
+                        )
+                        if (state.canOpenChat) {
+                            Spacer(Modifier.height(MashySpacing.s))
+                            SecondaryButton(
+                                text = stringResource(
+                                    R.string.live_buddy_message_fmt,
+                                    buddyName
+                                ),
+                                onClick = callbacks.onOpenChat
+                            )
+                        }
+                    }
+                }
+
+                // No sensor / step permission: explain, never
+                // silently show 0 steps.
+                if (state.stepSensorAvailable != null &&
+                    (state.stepSensorAvailable == false ||
+                        !state.activityGranted)
+                ) {
+                    DesignCard {
+                        FitText(
+                            text = stringResource(
+                                if (state.stepSensorAvailable == false) {
+                                    R.string.live_no_sensor_title
+                                } else {
+                                    R.string.live_no_step_permission_title
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurface
+                        )
+                        Spacer(Modifier.height(MashySpacing.xs))
+                        FitText(
+                            text = stringResource(
+                                if (state.stepSensorAvailable == false) {
+                                    R.string.live_no_sensor_body
+                                } else {
+                                    R.string.live_no_step_permission_body
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.6f
+                        )
+                        if (state.stepSensorAvailable == true &&
+                            !state.activityGranted
+                        ) {
+                            Spacer(Modifier.height(MashySpacing.s))
+                            PrimaryButton(
+                                text = stringResource(
+                                    R.string.live_allow_steps
+                                ),
+                                onClick = callbacks.onAllowSteps,
+                                enabled = !state.activityPermissionBusy
+                            )
+                            Spacer(Modifier.height(MashySpacing.s))
+                            SecondaryButton(
+                                text = stringResource(
+                                    R.string.live_open_settings_short
+                                ),
+                                onClick = callbacks.onOpenAppSettings
+                            )
+                        }
+                    }
+                }
+
+                // GPS banners/chips. Counting always continues;
+                // distance is labelled estimated until GPS is
+                // reliable (wrapper latch).
+                when (state.gpsState) {
+                    LiveGpsState.OK -> Unit
+                    LiveGpsState.OFF -> {
+                        InlineBanner(
+                            stringResource(R.string.live_gps_steps_only),
+                            tone = BannerTone.WARNING
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                MashySpacing.s
+                            )
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                SecondaryButton(
+                                    text = stringResource(
+                                        R.string.live_gps_enable
+                                    ),
+                                    onClick =
+                                        callbacks.onOpenLocationSettings
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                SecondaryButton(
+                                    text = stringResource(
+                                        R.string.live_gps_retry
+                                    ),
+                                    onClick = callbacks.onGpsRetry,
+                                    enabled = !state.gpsRetryBusy
+                                )
+                            }
+                        }
+                    }
+                    LiveGpsState.NO_PERMISSION -> {
+                        InlineBanner(
+                            stringResource(
+                                R.string.live_gps_no_permission_body
+                            ),
+                            tone = BannerTone.WARNING
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                MashySpacing.s
+                            )
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                PrimaryButton(
+                                    text = stringResource(
+                                        R.string.live_gps_allow
+                                    ),
+                                    onClick = callbacks.onAllowLocation,
+                                    enabled =
+                                        !state.locationPermissionBusy
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                SecondaryButton(
+                                    text = stringResource(
+                                        R.string.live_open_settings_short
+                                    ),
+                                    onClick = callbacks.onOpenAppSettings
+                                )
+                            }
+                        }
+                    }
+                    LiveGpsState.ERROR -> {
+                        InlineBanner(
+                            stringResource(R.string.live_gps_error_body),
+                            tone = BannerTone.WARNING
+                        )
+                        SecondaryButton(
+                            text = stringResource(R.string.live_gps_retry),
+                            onClick = callbacks.onGpsRetry,
+                            enabled = !state.gpsRetryBusy
+                        )
+                    }
+                    LiveGpsState.PAUSED_BACKGROUND -> {
+                        InlineBanner(
+                            stringResource(
+                                R.string.live_gps_paused_background_body
+                            ),
+                            tone = BannerTone.INFO
+                        )
+                        SecondaryButton(
+                            text = stringResource(R.string.live_gps_retry),
+                            onClick = callbacks.onGpsRetry,
+                            enabled = !state.gpsRetryBusy
+                        )
+                    }
+                }
+
+                if (state.autoPaused) {
+                    LabelChip(stringResource(R.string.live_auto_paused))
+                } else if (state.paused) {
+                    LabelChip(stringResource(R.string.live_paused))
+                }
+                if (state.paused && state.autoResumeFailed) {
+                    ErrorText(
+                        stringResource(R.string.live_autoresume_failed)
+                    )
+                }
+
+                // Time is the hero number.
+                FitText(
+                    text = formatDuration(state.elapsedSec, arabic),
+                    style = displayNumberStyle(arabic),
+                    color = colors.onSurface,
+                    minScale = 0.6f
+                )
+                FitText(
+                    text = stringResource(R.string.live_time),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.s
+                    )
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.Outlined.Place,
+                            value = formatKm(state.distanceKm, arabic) +
+                                " " + stringResource(R.string.common_km),
+                            label = stringResource(
+                                if (state.distanceIsGps) {
+                                    R.string.live_gps_distance
+                                } else {
+                                    R.string.live_estimated_distance
+                                }
+                            ),
+                            color = colors.metricDistance
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                            value = formatNum(state.steps, arabic),
+                            label = stringResource(R.string.live_steps),
+                            color = colors.metricSteps
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.s
+                    )
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        val pace = formatPaceLabel(
+                            state.elapsedSec, state.distanceKm, arabic
+                        )
+                        MetricTile(
+                            icon = Icons.Outlined.Timer,
+                            value = if (pace == null) {
+                                "—"
+                            } else {
+                                pace + " " + stringResource(
+                                    R.string.live_pace_unit
+                                )
+                            },
+                            label = stringResource(R.string.live_pace),
+                            color = colors.metricActive
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.Outlined.LocalFireDepartment,
+                            value = formatKcal(state.kcal, arabic) +
+                                " " + stringResource(R.string.common_kcal),
+                            label = stringResource(R.string.live_calories),
+                            color = colors.metricCalories
+                        )
+                    }
+                }
+
+                // Large pause/resume in the centre.
+                val pauseLabel = stringResource(
+                    if (state.paused) R.string.live_resume
+                    else R.string.live_pause
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.pauseBusy) {
+                                    colors.surfaceContainerHigh
+                                } else {
+                                    colors.primary
+                                }
+                            )
+                            .pointerInput(state.pauseBusy) {
+                                detectTapGestures(
+                                    onTap = {
+                                        if (!state.pauseBusy) {
+                                            callbacks.onTogglePause()
+                                        }
+                                    }
+                                )
+                            }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = pauseLabel
+                                onClick {
+                                    if (!state.pauseBusy) {
+                                        callbacks.onTogglePause()
+                                    }
+                                    true
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (state.pauseBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(32.dp),
+                                color = colors.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (state.paused) {
+                                    Icons.Filled.PlayArrow
+                                } else {
+                                    Icons.Filled.Pause
+                                },
+                                contentDescription = null,
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(MashySpacing.xs))
+                    FitText(
+                        text = stringResource(
+                            when {
+                                state.pauseBusy && state.paused ->
+                                    R.string.live_resuming
+                                state.pauseBusy -> R.string.live_pausing
+                                state.paused -> R.string.live_resume
+                                else -> R.string.live_pause
+                            }
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
+                    )
+                }
+                if (state.pauseError == "pause") {
+                    ErrorText(stringResource(R.string.live_pause_error))
+                } else if (state.pauseError == "resume") {
+                    ErrorText(stringResource(R.string.live_resume_error))
+                }
+
+                // End behind a confirm sheet; discard asks in
+                // the wrapper's existing sheet.
+                PrimaryButton(
+                    text = stringResource(
+                        if (state.finishing) {
+                            R.string.live_finishing
+                        } else {
+                            R.string.live_finish
+                        }
+                    ),
+                    onClick = { showFinishConfirm = true },
+                    enabled = !state.finishing,
+                    loading = state.finishing
+                )
+                if (state.finishError == "failed") {
+                    ErrorText(stringResource(R.string.live_finish_error))
+                } else if (state.finishError == "no-session") {
+                    ErrorText(stringResource(R.string.live_no_session))
+                }
+                TextButton(
+                    text = stringResource(R.string.live_discard),
+                    onClick = callbacks.onDiscardRequest,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.discardError == "failed") {
+                    ErrorText(stringResource(R.string.live_discard_error))
+                }
+
+                // Existing two-channel SOS card (SMS + WhatsApp,
+                // drill kept) renders here when opened.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(sosBringIntoView)
+                ) {
+                    sosContent()
+                }
+
+                DesignCard {
+                    FitText(
+                        text = stringResource(R.string.live_share_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
+                    )
+                    Spacer(Modifier.height(MashySpacing.xs))
+                    FitText(
+                        text = stringResource(R.string.live_share_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        minScale = 0.6f
+                    )
+                    Spacer(Modifier.height(MashySpacing.s))
+                    SecondaryButton(
+                        text = stringResource(R.string.live_summary_share),
+                        onClick = callbacks.onShare,
+                        enabled = !state.shareBusy
+                    )
+                    if (state.shareError) {
+                        ErrorText(stringResource(R.string.live_share_error))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFinishConfirm) {
+        DesignConfirmSheet(
+            title = stringResource(R.string.live_finish_confirm_title),
+            body = stringResource(R.string.live_finish_confirm_body),
+            confirmLabel = stringResource(R.string.live_finish),
+            cancelLabel = stringResource(R.string.common_cancel),
+            onConfirm = {
+                showFinishConfirm = false
+                callbacks.onFinish()
+            },
+            onDismiss = { showFinishConfirm = false }
+        )
+    }
+}
+
+/**
+ * Red SOS button: 2 s long-press with a visible progress
+ * ring, then the existing SOS flow opens. TalkBack gets a
+ * click action with the hold label. With no trusted contacts
+ * the hint says to add one — the card it opens is where the
+ * contact is added; nobody is ever invented.
+ */
+@Composable
+private fun SosLongPressButton(
+    contactsCount: Int,
+    onTrigger: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalMashyColors.current
+    var pressing by remember { mutableStateOf(false) }
+    var heldMs by remember { mutableLongStateOf(0L) }
+    var triggered by remember { mutableStateOf(false) }
+    val holdLabel = stringResource(R.string.live_sos_hold)
+
+    LaunchedEffect(pressing) {
+        if (!pressing) {
+            heldMs = 0L
+            triggered = false
+            return@LaunchedEffect
+        }
+        while (pressing) {
+            delay(16L)
+            heldMs += 16L
+            if (SosLongPress.shouldTrigger(heldMs, triggered)) {
+                triggered = true
+                onTrigger()
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(colors.error)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            pressing = true
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                pressing = false
+                            }
+                        }
+                    )
+                }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = holdLabel
+                    // TalkBack: same deliberate hold, no tap
+                    // bypass (double-tap-and-hold).
+                    onLongClick(label = holdLabel) {
+                        onTrigger()
+                        true
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                progress = { SosLongPress.progress(heldMs) },
+                modifier = Modifier.size(72.dp),
+                color = colors.onError,
+                trackColor = colors.onError.copy(alpha = 0.35f),
+                strokeWidth = 5.dp
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = colors.onError,
+                    modifier = Modifier.size(22.dp)
+                )
+                FitText(
+                    text = stringResource(R.string.live_sos),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colors.onError
+                )
+            }
+        }
+        if (contactsCount == 0) {
+            Spacer(Modifier.height(MashySpacing.xs))
+            LabelChip(stringResource(R.string.live_sos_add_contact_hint))
+        }
+    }
+}
+
+/** Screenshot sample states, clearly labelled مثال/Example. */
+internal fun liveWalkSampleState(
+    arabic: Boolean,
+    paused: Boolean = false,
+    autoPaused: Boolean = false,
+    gpsState: LiveGpsState = LiveGpsState.OK
+): LiveWalkState = LiveWalkState(
+    arabic = arabic,
+    elapsedSec = 1_845L,
+    distanceKm = 2.4,
+    distanceIsGps = gpsState == LiveGpsState.OK,
+    steps = 3_210,
+    kcal = 141.0,
+    paused = paused || autoPaused,
+    autoPaused = autoPaused,
+    gpsState = gpsState,
+    contactsCount = 1,
+    isSample = true
+)

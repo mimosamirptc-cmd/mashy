@@ -103,15 +103,17 @@ data class WeeklyDay(
     val label: String,
     val steps: Int?,
     val isToday: Boolean = false,
-    val isFriday: Boolean = false
+    /** Narrow weekday name, used when the slot is too tight
+     * for [label] (R4b.1: labels must never touch). */
+    val narrowLabel: String? = null
 )
 
 /**
  * Weekly goal chart (plan update section 2): 7 pill bars, goal-met
  * full primary + small check dot, not-met primary at 35% alpha,
  * missing day outline only, today partial with dashed outline,
- * dotted average line ending in an average pill, Friday label
- * tinted. Pass days oldest-first; Row mirrors in RTL so today
+ * dotted average line ending in an average pill. Today is
+ * bold only — no red weekday (red means error/SOS, R4b.1). Pass days oldest-first; Row mirrors in RTL so today
  * sits on the left in Arabic.
  */
 @Composable
@@ -169,25 +171,43 @@ fun WeeklyGoalChart(
                 }
             }
             Spacer(Modifier.height(MashySpacing.s))
-            Row(Modifier.fillMaxWidth()) {
-                days.forEach { day ->
-                    // R2 (R1 note d): FitText day labels — shrink
-                    // to one line instead of touching neighbours
-                    // at fontScale 1.3 (D12).
-                    FitText(
-                        text = day.label,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (day.isToday) FontWeight.Bold
-                            else FontWeight.Normal
-                        ),
-                        color = when {
-                            day.isFriday -> colors.error
-                            day.isToday -> colors.onSurface
-                            else -> colors.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+            // R4b.1: narrow weekday names when the slot cannot
+            // hold the short name (fontScale 1.3 overlapped
+            // "السبتالجمعة"); FitText + padding as backstop.
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxWidth()
+            ) {
+                val fontScale =
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val slot = if (days.isEmpty()) maxWidth
+                else maxWidth / days.size
+                val useNarrow = slot < 46.dp * fontScale
+                Row(Modifier.fillMaxWidth()) {
+                    days.forEach { day ->
+                        FitText(
+                            text = if (useNarrow) {
+                                day.narrowLabel ?: day.label
+                            } else {
+                                day.label
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (day.isToday) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                }
+                            ),
+                            color = if (day.isToday) {
+                                colors.onSurface
+                            } else {
+                                colors.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.Center,
+                            minScale = 0.55f,
+                            modifier = Modifier.weight(1f)
+                                .padding(horizontal = 1.dp)
+                        )
+                    }
                 }
             }
         }
@@ -368,21 +388,25 @@ fun MapOverlayCard(
 ) {
     val colors = LocalMashyColors.current
     Column(modifier.fillMaxWidth()) {
-        Surface(
-            shape = RoundedCornerShape(MashyRadius.button),
-            color = colors.surface.copy(alpha = 0.88f),
-            modifier = Modifier.align(Alignment.End)
-        ) {
-            Text(
-                text = attribution,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    horizontal = MashySpacing.s, vertical = 2.dp
+        // Blank attribution = the map underneath carries its
+        // own strip (Walk Now); render no empty pill.
+        if (attribution.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(MashyRadius.button),
+                color = colors.surface.copy(alpha = 0.88f),
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text(
+                    text = attribution,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        horizontal = MashySpacing.s, vertical = 2.dp
+                    )
                 )
-            )
+            }
+            Spacer(Modifier.height(MashySpacing.s))
         }
-        Spacer(Modifier.height(MashySpacing.s))
         Surface(
             shape = RoundedCornerShape(MashyRadius.card),
             color = colors.surface,
@@ -399,7 +423,8 @@ data class PeriodBar(
     val value: Int?,
     val goalMet: Boolean = false,
     val isToday: Boolean = false,
-    val isFriday: Boolean = false
+    /** Narrow weekday name for tight slots (R4b.1). */
+    val narrowLabel: String? = null
 )
 
 /**
@@ -470,26 +495,48 @@ fun PeriodBarChart(
                 }
             }
             Spacer(Modifier.height(MashySpacing.s))
-            Row(Modifier.fillMaxWidth()) {
-                bars.forEachIndexed { index, bar ->
-                    FitText(
-                        text = if (index % labelStep.coerceAtLeast(1) == 0) {
-                            bar.label
-                        } else {
-                            ""
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (bar.isToday) FontWeight.Bold
-                            else FontWeight.Normal
-                        ),
-                        color = when {
-                            bar.isFriday -> colors.error
-                            bar.isToday -> colors.onSurface
-                            else -> colors.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+            // R4b.1: narrow labels in tight slots, today bold
+            // only (no red weekday).
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxWidth()
+            ) {
+                val fontScale =
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val slot = if (bars.isEmpty()) maxWidth
+                else maxWidth / bars.size
+                val useNarrow = slot < 46.dp * fontScale
+                Row(Modifier.fillMaxWidth()) {
+                    bars.forEachIndexed { index, bar ->
+                        FitText(
+                            text = if (
+                                index % labelStep.coerceAtLeast(1) == 0
+                            ) {
+                                if (useNarrow) {
+                                    bar.narrowLabel ?: bar.label
+                                } else {
+                                    bar.label
+                                }
+                            } else {
+                                ""
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (bar.isToday) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                }
+                            ),
+                            color = if (bar.isToday) {
+                                colors.onSurface
+                            } else {
+                                colors.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.Center,
+                            minScale = 0.55f,
+                            modifier = Modifier.weight(1f)
+                                .padding(horizontal = 1.dp)
+                        )
+                    }
                 }
             }
         }

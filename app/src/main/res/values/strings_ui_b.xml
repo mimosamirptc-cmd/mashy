@@ -205,7 +205,6 @@
     <string name="wgt_bmi_overweight">Overweight</string>
     <string name="wgt_bmi_obese">Obese</string>
     <string name="wgt_bmi_need_height">Add your height so we can work out your BMI</string>
-    <string name="wgt_bmi_ranges">Underweight &lt; 18.5 · Normal 18.5–25 · Overweight 25–30 · Obese ≥ 30</string>
     <string name="wgt_delete_title">Delete this entry?</string>
     <string name="wgt_delete_msg">This weight entry will be removed.</string>
     <string name="wgt_open">Weight &amp; BMI</string>

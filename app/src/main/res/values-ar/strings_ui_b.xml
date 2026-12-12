@@ -249,7 +249,6 @@
     <string name="wgt_bmi_overweight">زيادة في الوزن</string>
     <string name="wgt_bmi_obese">سمنة</string>
     <string name="wgt_bmi_need_height">ضيف طولك عشان نحسب الـ BMI</string>
-    <string name="wgt_bmi_ranges">نقص &lt; 18.5 · طبيعي 18.5–25 · زيادة 25–30 · سمنة ≥ 30</string>
     <string name="wgt_delete_title">حذف هذا القياس؟</string>
     <string name="wgt_delete_msg">سيتم حذف هذا القياس.</string>
     <string name="wgt_open">الوزن ومؤشر كتلة الجسم</string>
@@ -560,24 +559,24 @@
 
     <!-- شرب المياه -->
     <string name="wtr_title">شرب المياه</string>
-    <string name="wtr_today_fmt">المياه اليوم: %1$s / %2$s مل</string>
-    <string name="wtr_remaining_fmt">متبقٍّ %1$s مل</string>
-    <string name="wtr_goal_reached">تم تحقيق هدف اليوم</string>
-    <string name="wtr_nothing_yet">لم يتم تسجيل شيء بعد اليوم</string>
+    <string name="wtr_today_fmt">شربت النهاردة: %1$s / %2$s مل</string>
+    <string name="wtr_remaining_fmt">فاضل %1$s مل</string>
+    <string name="wtr_goal_reached">وصلت لهدف النهاردة</string>
+    <string name="wtr_nothing_yet">لسه ما شربتش حاجة النهاردة</string>
     <string name="wtr_add_glass">+250 مل (كوب)</string>
     <string name="wtr_add_bottle">+500 مل (زجاجة)</string>
     <string name="wtr_add_small">+100 مل</string>
     <string name="wtr_custom_hint">كمية مخصصة بالمل</string>
-    <string name="wtr_add">أضف</string>
-    <string name="wtr_amount_error">أدخل كمية بين 50 و1000 مل</string>
+    <string name="wtr_add">ضيف</string>
+    <string name="wtr_amount_error">دخّل كمية بين ٥٠ و١٠٠٠ مل</string>
     <string name="wtr_saved">تم حفظ المياه</string>
     <string name="wtr_goal">الهدف اليومي (مل)</string>
     <string name="wtr_goal_hint">الهدف اليومي بالمل، مثال: 2000</string>
     <string name="wtr_goal_error">أدخل هدفاً بين 500 و5000 مل</string>
     <string name="wtr_goal_saved">تم حفظ الهدف</string>
-    <string name="wtr_today_entries">قياسات اليوم</string>
-    <string name="wtr_no_entries">لا توجد قياسات بعد</string>
-    <string name="wtr_last_7_days">آخر 7 أيام</string>
+    <string name="wtr_today_entries">شربت النهاردة</string>
+    <string name="wtr_no_entries">لسه مفيش حاجة متسجلة</string>
+    <string name="wtr_last_7_days">آخر ٧ أيام</string>
     <string name="wtr_delete_title">حذف هذا القياس؟</string>
     <string name="wtr_delete_msg">سيتم حذف هذا القياس.</string>
     <string name="his_title">سجل المشي</string>

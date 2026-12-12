@@ -17,12 +17,12 @@
     <string name="wtr_goal_chip_fmt">Goal %1$s ml</string>
     <string name="wtr_added_fmt">Added %1$s ml</string>
     <string name="wtr_glass_desc">Water glass, %1$s of %2$s ml</string>
-    <string name="act_week_total">This week</string>
+    <string name="act_week_total">Last 7 days</string>
     <string name="act_today">Today</string>
     <string name="act_last_7">Last 7 days</string>
     <string name="act_empty_title">No active minutes yet</string>
     <string name="act_empty_body">Finish a walk and your active minutes will show here.</string>
-    <string name="act_ring_desc">Active minutes this week: %1$s</string>
+    <string name="act_ring_desc">Active minutes in the last 7 days: %1$s</string>
     <string name="act_min_unit">min</string>
-    <string name="act_ring_ref_fmt">of %1$s min this week</string>
+    <string name="act_ring_ref_fmt">of %1$s min in the last 7 days</string>
 </resources>

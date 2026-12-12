@@ -70,7 +70,6 @@ import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
@@ -339,8 +338,10 @@ fun StepsContent(
                                     ),
                                     steps = bar?.steps,
                                     isToday = date == state.today,
-                                    isFriday =
-                                        date.dayOfWeek == DayOfWeek.FRIDAY
+                                    narrowLabel = date.dayOfWeek
+                                        .getDisplayName(
+                                            TextStyle.NARROW, locale
+                                        )
                                 )
                             }
                             // Average over elapsed days (gaps
@@ -368,9 +369,7 @@ fun StepsContent(
                                         ),
                                         value = bar.steps,
                                         goalMet = bar.goalMet,
-                                        isToday = bar.date == state.today,
-                                        isFriday = bar.date.dayOfWeek ==
-                                            DayOfWeek.FRIDAY
+                                        isToday = bar.date == state.today
                                     )
                                 },
                                 goal = bars.lastOrNull { it.goal > 0 }?.goal
@@ -395,6 +394,10 @@ fun StepsContent(
                                         label = bar.month.month
                                             .getDisplayName(
                                                 TextStyle.SHORT, locale
+                                            ),
+                                        narrowLabel = bar.month.month
+                                            .getDisplayName(
+                                                TextStyle.NARROW, locale
                                             ),
                                         value = bar.steps,
                                         // No daily-goal colouring

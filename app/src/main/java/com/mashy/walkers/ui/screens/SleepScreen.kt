@@ -76,7 +76,6 @@ import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -133,10 +132,11 @@ data class SleepCallbacks(
     val onBack: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onConnectHc: () -> Unit = {},
-    val onSaveSleep: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit = { _, _, _ -> },
+    val onSaveSleep: (nightDateIso: String, bedTime: String, wakeTime: String) -> Unit = { _, _, _ -> },
     val onSaveGoal: (hoursText: String) -> Unit = {},
     val onDeleteEntry: (Long) -> Unit = {},
-    val onRetryDelete: (Long) -> Unit = {}
+    val onRetryDelete: (Long) -> Unit = {},
+    val onOpenLogSheet: () -> Unit = {}
 )
 
 @Composable
@@ -204,7 +204,9 @@ fun SleepScreen(navController: NavController) {
             hcProbe = probe
             if (probe == HealthConnectManager.PermissionProbe.Granted) {
                 val today = Dates.todayLocalDate()
-                val from = today.minusDays((CHART_NIGHTS - 1).toLong())
+                // R4b.1: last 7 nights = today-7..today-1,
+                // never tonight.
+                val from = today.minusDays(CHART_NIGHTS.toLong())
                     .atStartOfDay(Dates.CAIRO).toInstant()
                 when (val result = HealthConnectManager.readSleepSessions(
                     context, from, Instant.now()
@@ -242,7 +244,7 @@ fun SleepScreen(navController: NavController) {
         val hcByNight = hcSessions
             .groupBy { Dates.nightDateOf(it.bedtimeMs) }
             .mapValues { (_, list) -> list.maxByOrNull { it.durationMin }!! }
-        (CHART_NIGHTS - 1 downTo 0).map { offset ->
+        (CHART_NIGHTS downTo 1).map { offset ->
             val dateStr = Dates.format(todayDate.minusDays(offset.toLong()))
             val manual = manualByNight[dateStr]
             val hc = hcByNight[dateStr]
@@ -338,9 +340,11 @@ fun SleepScreen(navController: NavController) {
                     HealthConnectManager.sleepPermissions()
                 )
             },
-            onSaveSleep = { bedDateIso, bedTime, wakeTime ->
+            onSaveSleep = { nightDateIso, bedTime, wakeTime ->
                 if (!logging) {
-                    val draft = deriveSleepLog(bedDateIso, bedTime, wakeTime)
+                    val draft = deriveSleepLogForNight(
+                        nightDateIso, bedTime, wakeTime
+                    )
                     if (draft == null) {
                         logError = true
                     } else {
@@ -400,7 +404,11 @@ fun SleepScreen(navController: NavController) {
                 }
             },
             onDeleteEntry = { deleteEntryNow(it) },
-            onRetryDelete = { deleteEntryNow(it) }
+            onRetryDelete = { deleteEntryNow(it) },
+            onOpenLogSheet = {
+                logError = false
+                logStatus = null
+            }
         )
     )
 }
@@ -552,7 +560,10 @@ fun SleepContent(
                 }
                 PrimaryButton(
                     text = stringResource(R.string.slp_log_sleep),
-                    onClick = { showLogSheet = true }
+                    onClick = {
+                        callbacks.onOpenLogSheet()
+                        showLogSheet = true
+                    }
                 )
                 if (state.goalStatus == "saved") {
                     InlineBanner(stringResource(R.string.slp_goal_saved))
@@ -592,9 +603,11 @@ fun SleepContent(
                                     value = night.durationMin,
                                     goalMet = (night.durationMin ?: 0) >=
                                         state.goalMin,
-                                    isToday = date == state.today,
-                                    isFriday = date?.dayOfWeek ==
-                                        DayOfWeek.FRIDAY
+                                    isToday = date == state.today.minusDays(1),
+                                    narrowLabel = date?.dayOfWeek
+                                        ?.getDisplayName(
+                                            TextStyle.NARROW, locale
+                                        )
                                 )
                             },
                             goal = state.goalMin,
@@ -653,6 +666,16 @@ fun SleepContent(
                         }
                     }
                     SleepHcState.NOT_CONNECTED -> DesignCard {
+                        // R4b.1: say the state, not just a button.
+                        FitText(
+                            text = stringResource(
+                                R.string.slp_hc_not_connected
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.6f
+                        )
+                        Spacer(Modifier.height(MashySpacing.s))
                         SecondaryButton(
                             text = stringResource(R.string.slp_hc_connect),
                             onClick = callbacks.onConnectHc
@@ -712,8 +735,8 @@ fun SleepContent(
             LogSleepSheetContent(
                 state = state,
                 onDismiss = { showLogSheet = false },
-                onSave = { bedDateIso, bedTime, wakeTime ->
-                    callbacks.onSaveSleep(bedDateIso, bedTime, wakeTime)
+                onSave = { nightDateIso, bedTime, wakeTime ->
+                    callbacks.onSaveSleep(nightDateIso, bedTime, wakeTime)
                 }
             )
         }
@@ -722,8 +745,8 @@ fun SleepContent(
         LogSleepSheet(
             state = state,
             onDismiss = { showLogSheet = false },
-            onSave = { bedDateIso, bedTime, wakeTime ->
-                callbacks.onSaveSleep(bedDateIso, bedTime, wakeTime)
+            onSave = { nightDateIso, bedTime, wakeTime ->
+                callbacks.onSaveSleep(nightDateIso, bedTime, wakeTime)
             }
         )
     }
@@ -833,16 +856,17 @@ private fun SleepHistoryRow(
 }
 
 /**
- * Log-sleep sheet (design 5.11): bedtime + wake only. The night
- * date is derived (bedtime − 12 h) and shown read-only; the bed
- * date itself is editable only via the explicit "another night"
- * control. Defaults: last night 23:00 → 07:00.
+ * Log-sleep sheet (design 5.11): bedtime + wake only. The
+ * night date (default yesterday) is shown read-only and is
+ * editable only via the explicit "another night" control;
+ * the bedtime calendar date derives from it (R4b.1), so an
+ * after-midnight bedtime lands on the chosen night.
  */
 @Composable
 private fun LogSleepSheet(
     state: SleepState,
     onDismiss: () -> Unit,
-    onSave: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit
+    onSave: (nightDateIso: String, bedTime: String, wakeTime: String) -> Unit
 ) {
     AppBottomSheet(onDismiss = onDismiss) {
         LogSleepSheetContent(state, onDismiss, onSave)
@@ -853,26 +877,32 @@ private fun LogSleepSheet(
 private fun LogSleepSheetContent(
     state: SleepState,
     onDismiss: () -> Unit,
-    onSave: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit
+    onSave: (nightDateIso: String, bedTime: String, wakeTime: String) -> Unit
 ) {
     val colors = LocalMashyColors.current
     val context = LocalContext.current
     val arabic = state.arabic
-    var bedDate by rememberSaveable {
+    // R4b.1: the explicit control picks the NIGHT date
+    // (default yesterday); the bedtime calendar date is
+    // derived from it, so 01:30 belongs to that night.
+    var nightDate by remember {
         mutableStateOf(Dates.format(state.today.minusDays(1)))
     }
-    var bedTime by rememberSaveable { mutableStateOf("23:00") }
-    var wakeTime by rememberSaveable { mutableStateOf("07:00") }
-    var showDate by rememberSaveable { mutableStateOf(false) }
-    val draft = deriveSleepLog(bedDate, bedTime, wakeTime)
-    val nightLabel = draft?.let { d ->
-        val date = parseStrictIsoDate(d.nightDate)
+    var bedTime by remember { mutableStateOf("23:00") }
+    var wakeTime by remember { mutableStateOf("07:00") }
+    var showDate by remember { mutableStateOf(false) }
+    // No error banner on first open: only after the user
+    // changes a time/night or a save fails.
+    var touched by remember { mutableStateOf(false) }
+    val draft = deriveSleepLogForNight(nightDate, bedTime, wakeTime)
+    val nightLabel = run {
+        val date = parseStrictIsoDate(nightDate)
         val weekday = date?.dayOfWeek?.getDisplayName(
             TextStyle.FULL, if (arabic) Locale("ar", "EG") else Locale.US
         ) ?: ""
         stringResource(
             R.string.slp_night_fmt,
-            weekday + " " + formatDisplayDate(d.nightDate, arabic)
+            weekday + " " + formatDisplayDate(nightDate, arabic)
         )
     }
     Column {
@@ -890,7 +920,12 @@ private fun LogSleepSheetContent(
         Spacer(Modifier.height(MashySpacing.xs))
         SecondaryButton(
             text = formatDisplayTime(bedTime, arabic),
-            onClick = { showTimePicker(context, bedTime) { bedTime = it } }
+            onClick = {
+                showTimePicker(context, bedTime) {
+                    bedTime = it
+                    touched = true
+                }
+            }
         )
         Spacer(Modifier.height(MashySpacing.m))
         FitText(
@@ -901,7 +936,12 @@ private fun LogSleepSheetContent(
         Spacer(Modifier.height(MashySpacing.xs))
         SecondaryButton(
             text = formatDisplayTime(wakeTime, arabic),
-            onClick = { showTimePicker(context, wakeTime) { wakeTime = it } }
+            onClick = {
+                showTimePicker(context, wakeTime) {
+                    wakeTime = it
+                    touched = true
+                }
+            }
         )
         if (draft?.wakeNextDay == true) {
             Spacer(Modifier.height(MashySpacing.s))
@@ -912,9 +952,7 @@ private fun LogSleepSheetContent(
             )
         }
         Spacer(Modifier.height(MashySpacing.m))
-        if (nightLabel != null) {
-            LabelChip(nightLabel)
-        }
+        LabelChip(nightLabel)
         Spacer(Modifier.height(MashySpacing.s))
         if (!showDate) {
             TextButton(
@@ -923,17 +961,22 @@ private fun LogSleepSheetContent(
             )
         } else {
             FitText(
-                text = stringResource(R.string.slp_bedtime_date),
+                text = stringResource(R.string.slp_night_date),
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.onSurfaceVariant
             )
             Spacer(Modifier.height(MashySpacing.xs))
             SecondaryButton(
-                text = formatDisplayDate(bedDate, arabic),
-                onClick = { showDatePicker(context, bedDate) { bedDate = it } }
+                text = formatDisplayDate(nightDate, arabic),
+                onClick = {
+                    showDatePicker(context, nightDate) {
+                        nightDate = it
+                        touched = true
+                    }
+                }
             )
         }
-        if (state.logError || draft == null) {
+        if (state.logError || (touched && draft == null)) {
             Spacer(Modifier.height(MashySpacing.s))
             InlineBanner(
                 stringResource(R.string.slp_sleep_error),
@@ -950,7 +993,7 @@ private fun LogSleepSheetContent(
         Spacer(Modifier.height(MashySpacing.l))
         PrimaryButton(
             text = stringResource(R.string.common_save),
-            onClick = { onSave(bedDate, bedTime, wakeTime) },
+            onClick = { onSave(nightDate, bedTime, wakeTime) },
             enabled = draft != null,
             loading = state.logging
         )
@@ -1110,13 +1153,18 @@ internal fun sleepSampleState(
         arabic = arabic,
         loaded = true,
         nights = if (withData) listOf(
-            night(6, 420, true),
-            night(5, null, false),
-            night(4, 465, false),
-            night(3, 390, true),
-            night(2, 510, false),
-            night(1, 455, false),
-            night(0, null, false)
+            night(7, 420, true),
+            night(6, null, false),
+            night(5, 465, false),
+            night(4, 390, true),
+            night(3, 510, false),
+            night(2, 430, true),
+            // R4b.1: HC-not-connected sample must not carry an
+            // HC tag — last night is manual there.
+            night(
+                1, 455,
+                hcState == SleepHcState.NOT_CONNECTED
+            )
         ) else emptyList(),
         history = if (withData) listOf(
             SleepHistoryItem(2L, night(2, 510, true)),

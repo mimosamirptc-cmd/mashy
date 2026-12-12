@@ -6,7 +6,6 @@
     <string name="health_none_yet">Nothing yet</string>
     <string name="health_steps_value_fmt">%1$s / %2$s steps</string>
     <string name="health_weight_value_fmt">%1$s kg</string>
-    <string name="health_weight_change_fmt">%1$s kg in 30 days</string>
     <string name="health_active_title">Active minutes</string>
     <string name="health_active_value_fmt">%1$s this week</string>
     <string name="health_history_value_fmt">%1$s this month</string>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,6 +69,7 @@ import com.mashy.walkers.ui.design.StateView
 import com.mashy.walkers.ui.design.TextButton
 import com.mashy.walkers.ui.design.ConfirmSheet as DesignConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
+import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.parseStrictIsoDate
 import com.mashy.walkers.ui.theme.LocalMashyColors
@@ -329,10 +331,7 @@ fun WeightContent(
                                     R.string.wgt_current_weight
                                 ),
                                 progressCaption = state.change30Kg?.let {
-                                    stringResource(
-                                        R.string.health_weight_change_fmt,
-                                        formatSignedKg(it, arabic)
-                                    )
+                                    weightChangeText(it, arabic)
                                 } ?: stringResource(
                                     R.string.wgt_no_change_30
                                 ),
@@ -388,12 +387,7 @@ fun WeightContent(
                             Spacer(Modifier.height(MashySpacing.m))
                             BmiBand(bmi = bmi)
                             Spacer(Modifier.height(MashySpacing.s))
-                            FitText(
-                                text = stringResource(R.string.wgt_bmi_ranges),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                minScale = 0.55f
-                            )
+                            BmiLegend(arabic = arabic)
                         } else {
                             FitText(
                                 text = stringResource(
@@ -589,6 +583,71 @@ private fun BmiBand(bmi: Double) {
                 radius = 4.dp.toPx(),
                 center = Offset(x, size.height / 2f)
             )
+        }
+    }
+}
+
+
+/**
+ * R4b.1 BMI legend: two rows of two, each category under its
+ * band segment with a colour dot and localized digits — the
+ * old single line rendered Latin digits reversed in Arabic.
+ * Row order matches the band (mirrors in RTL with it).
+ */
+@Composable
+private fun BmiLegend(arabic: Boolean) {
+    val colors = LocalMashyColors.current
+    val items = listOf(
+        Triple(
+            colors.metricDistance,
+            stringResource(R.string.wgt_bmi_underweight),
+            "< " + formatOneDecimal(18.5, arabic)
+        ),
+        Triple(
+            colors.primary,
+            stringResource(R.string.wgt_bmi_normal),
+            formatOneDecimal(18.5, arabic) + "–" +
+                formatPlainInt(25, arabic)
+        ),
+        Triple(
+            colors.warning,
+            stringResource(R.string.wgt_bmi_overweight),
+            formatPlainInt(25, arabic) + "–" +
+                formatPlainInt(30, arabic)
+        ),
+        Triple(
+            colors.error,
+            stringResource(R.string.wgt_bmi_obese),
+            "≥ " + formatPlainInt(30, arabic)
+        )
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(MashySpacing.xs)) {
+        items.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)
+            ) {
+                rowItems.forEach { (dot, label, range) ->
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dot)
+                        )
+                        Spacer(Modifier.size(MashySpacing.xs))
+                        FitText(
+                            text = label + " " + range,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.55f
+                        )
+                    }
+                }
+            }
         }
     }
 }

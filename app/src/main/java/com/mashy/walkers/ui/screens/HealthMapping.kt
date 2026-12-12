@@ -1,6 +1,7 @@
 package com.mashy.walkers.ui.screens
 
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.parseStrictIsoDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -65,6 +66,57 @@ fun deriveSleepLog(
         durationMin = durationMin,
         wakeNextDay = wakeNextDay
     )
+}
+
+
+/**
+ * R4b.1: derive a manual sleep log from the NIGHT the user
+ * picked (default yesterday), not from the bedtime calendar
+ * date. Bedtime at/after noon falls on the night date itself;
+ * bedtime before noon (the common after-midnight case, e.g.
+ * 01:30) falls on the following calendar day, so
+ * Dates.nightDateOf(bedtime) always equals the chosen night.
+ */
+fun deriveSleepLogForNight(
+    nightDateIso: String,
+    bedTime: String,
+    wakeTime: String,
+    nowMs: Long = System.currentTimeMillis()
+): SleepLogDraft? {
+    val night = parseStrictIsoDate(nightDateIso) ?: return null
+    val bedMinutes = Dates.minutesOf(bedTime)
+    val bedDate = if (bedMinutes >= 12 * 60) night else night.plusDays(1)
+    val draft = deriveSleepLog(
+        Dates.format(bedDate), bedTime, wakeTime, nowMs
+    ) ?: return null
+    // Invariant: the derived night is the chosen night.
+    return draft.takeIf { it.nightDate == Dates.format(night) }
+}
+
+/** Weight change said in words, never a bidi-flipped sign. */
+enum class WeightChangeKind { DOWN, UP, SAME }
+
+fun weightChangeKind(deltaKg: Double): WeightChangeKind = when {
+    deltaKg < -0.05 -> WeightChangeKind.DOWN
+    deltaKg > 0.05 -> WeightChangeKind.UP
+    else -> WeightChangeKind.SAME
+}
+
+/**
+ * R4b.1 duration with zero parts dropped: "٨ س" / "8h",
+ * "٢٥ د" / "25m", "٧ س ٢٠ د" / "7h 20m". Zero is "٠ د"/"0m".
+ */
+fun formatHoursMinutes(totalMin: Int, arabic: Boolean): String {
+    val clamped = totalMin.coerceAtLeast(0)
+    val h = clamped / 60
+    val m = clamped % 60
+    return when {
+        h > 0 && m > 0 ->
+            if (arabic) "${formatNum(h, true)} س ${formatNum(m, true)} د"
+            else "${h}h ${m}m"
+        h > 0 -> if (arabic) "${formatNum(h, true)} س" else "${h}h"
+        else -> if (arabic) "${formatNum(m, true)} د" else "${m}m"
+    }
 }
 
 /**

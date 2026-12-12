@@ -354,8 +354,8 @@
     <string name="buddy_search_title">جارٍ البحث عن مشاة</string>
     <string name="buddy_search_searching">في انتظار حد يقبل طلبك…</string>
     <string name="buddy_search_accepted">%1$s قبل طلب المشي!</string>
-    <string name="buddy_search_open_chat">افتح الشات</string>
-    <string name="buddy_search_no_one_yet">لسه محدش قبل الطلب.</string>
+    <string name="buddy_search_open_chat">افتح المحادثة</string>
+    <string name="buddy_search_no_one_yet">محدش قبل لسه.</string>
     <string name="buddy_search_cancelled">تم إلغاء هذا الطلب.</string>
     <string name="buddy_search_expired">انتهت صلاحية الطلب قبل ما حد يقبله.</string>
     <string name="buddy_search_completed">تم المشي.</string>

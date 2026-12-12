@@ -6,7 +6,11 @@ import com.mashy.walkers.ui.screens.WaterUndo
 import com.mashy.walkers.ui.screens.activeWeekProgress
 import com.mashy.walkers.ui.screens.bmiBandFraction
 import com.mashy.walkers.ui.screens.bmiBandSegments
+import com.mashy.walkers.ui.screens.WeightChangeKind
 import com.mashy.walkers.ui.screens.deriveSleepLog
+import com.mashy.walkers.ui.screens.deriveSleepLogForNight
+import com.mashy.walkers.ui.screens.formatHoursMinutes
+import com.mashy.walkers.ui.screens.weightChangeKind
 import com.mashy.walkers.ui.screens.shortWeekLabel
 import com.mashy.walkers.ui.screens.weightDelta30
 import org.junit.Assert.assertEquals
@@ -157,5 +161,58 @@ class HealthMappingTest {
         assertEquals(0f, activeWeekProgress(0), 0.001f)
         assertEquals(0.5f, activeWeekProgress(75), 0.001f)
         assertEquals(1f, activeWeekProgress(300), 0.001f)
+    }
+
+    // R4b.1: the sheet picks the NIGHT date (default
+    // yesterday = 2026-12-11); bedtime calendar date is
+    // derived so the night always equals the chosen night.
+    @Test
+    fun sleepNightPickerAfterMidnight() {
+        val draft = deriveSleepLogForNight(
+            "2026-12-11", "01:30", "09:00", Long.MAX_VALUE
+        )!!
+        assertEquals("2026-12-11", draft.nightDate)
+        assertEquals(450, draft.durationMin)
+    }
+
+    @Test
+    fun sleepNightPickerEvening() {
+        val draft = deriveSleepLogForNight(
+            "2026-12-11", "23:00", "07:00", Long.MAX_VALUE
+        )!!
+        assertEquals("2026-12-11", draft.nightDate)
+        assertEquals(480, draft.durationMin)
+    }
+
+    @Test
+    fun sleepNightPickerNoonAndInvalid() {
+        val noon = deriveSleepLogForNight(
+            "2026-12-11", "12:00", "20:00", Long.MAX_VALUE
+        )!!
+        assertEquals("2026-12-11", noon.nightDate)
+        assertNull(
+            deriveSleepLogForNight(
+                "not-a-date", "23:00", "07:00", Long.MAX_VALUE
+            )
+        )
+    }
+
+    @Test
+    fun weightChangeKindWords() {
+        assertEquals(WeightChangeKind.DOWN, weightChangeKind(-1.5))
+        assertEquals(WeightChangeKind.UP, weightChangeKind(0.8))
+        assertEquals(WeightChangeKind.SAME, weightChangeKind(0.0))
+        assertEquals(WeightChangeKind.SAME, weightChangeKind(-0.03))
+    }
+
+    @Test
+    fun durationsDropZeroParts() {
+        assertEquals("٨ س", formatHoursMinutes(480, true))
+        assertEquals("٢٥ د", formatHoursMinutes(25, true))
+        assertEquals("٧ س ٣٠ د", formatHoursMinutes(450, true))
+        assertEquals("8h", formatHoursMinutes(480, false))
+        assertEquals("25m", formatHoursMinutes(25, false))
+        assertEquals("7h 30m", formatHoursMinutes(450, false))
+        assertEquals("0m", formatHoursMinutes(0, false))
     }
 }

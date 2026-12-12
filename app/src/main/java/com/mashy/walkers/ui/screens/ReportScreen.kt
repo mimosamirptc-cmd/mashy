@@ -62,7 +62,6 @@ import com.mashy.walkers.ui.parseStrictIsoDate
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
@@ -298,14 +297,17 @@ private fun buildReportState(
         streakIsCurrentPeriod = isCurrentPeriod,
         freezesLeft = periodStreak?.freezesLeft
     )
-    fun dayBar(dateStr: String, steps: Int, goal: Int, label: String): PeriodBar {
+    fun dayBar(
+        dateStr: String, steps: Int, goal: Int, label: String,
+        narrowLabel: String? = null
+    ): PeriodBar {
         val date = Dates.parse(dateStr)
         return PeriodBar(
             // Missing day = gap, stored zero = real zero.
-            label = label, value = if (dateStr in rowDates) steps else null,
+            label = label, narrowLabel = narrowLabel,
+            value = if (dateStr in rowDates) steps else null,
             goalMet = goal > 0 && steps >= goal,
-            isToday = dateStr == todayStr,
-            isFriday = date.dayOfWeek == DayOfWeek.FRIDAY
+            isToday = dateStr == todayStr
         )
     }
     return when (period) {
@@ -345,6 +347,8 @@ private fun buildReportState(
                         PeriodBar(
                             label = Month.of(month.month)
                                 .getDisplayName(TextStyle.SHORT, locale),
+                            narrowLabel = Month.of(month.month)
+                                .getDisplayName(TextStyle.NARROW, locale),
                             value = if (elapsedRows.none {
                                     it.date.take(7) ==
                                         "%04d-%02d".format(year, month.month)
@@ -376,8 +380,13 @@ private fun buildReportState(
                 canPrev = viewedWeekStart > LocalDate.of(2020, 1, 1),
                 canNext = viewedWeekStart < Dates.weekStart(today),
                 bars = report?.days?.filter { it.date <= todayStr }?.map {
-                    dayBar(it.date, it.steps, it.goal,
-                        Dates.parse(it.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale))
+                    dayBar(
+                        it.date, it.steps, it.goal,
+                        Dates.parse(it.date).dayOfWeek
+                            .getDisplayName(TextStyle.SHORT, locale),
+                        Dates.parse(it.date).dayOfWeek
+                            .getDisplayName(TextStyle.NARROW, locale)
+                    )
                 } ?: emptyList(),
                 goal = report?.days?.firstOrNull()?.goal,
                 totalSteps = elapsedTotalSteps,
@@ -652,7 +661,7 @@ internal fun reportSampleState(arabic: Boolean): ReportState {
             PeriodBar(
                 label = formatPlainInt(index + 1, arabic),
                 value = value, goalMet = value >= 10000,
-                isToday = index == 11, isFriday = index % 7 == 5
+                isToday = index == 11
             )
         },
         barLabelStep = 2, goal = 10000,

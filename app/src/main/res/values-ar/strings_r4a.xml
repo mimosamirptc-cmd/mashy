@@ -6,7 +6,6 @@
     <string name="health_none_yet">لسه مفيش</string>
     <string name="health_steps_value_fmt">%1$s / %2$s خطوة</string>
     <string name="health_weight_value_fmt">%1$s كجم</string>
-    <string name="health_weight_change_fmt">%1$s كجم في ٣٠ يوم</string>
     <string name="health_active_title">دقائق النشاط</string>
     <string name="health_active_value_fmt">%1$s الأسبوع ده</string>
     <string name="health_history_value_fmt">%1$s الشهر ده</string>

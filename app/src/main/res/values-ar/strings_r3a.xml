@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R3a: المشي المباشر + Walk Now، وتصحيحات R4b.1. -->
+<resources>
+    <string name="health_weight_down_fmt">نزلت %1$s كجم في ٣٠ يوم</string>
+    <string name="health_weight_up_fmt">زادت %1$s كجم في ٣٠ يوم</string>
+    <string name="health_weight_same_30">نفس الوزن من ٣٠ يوم</string>
+    <string name="slp_hc_not_connected">Health Connect مش مربوط — اربطه عشان نقرا نومك لوحده.</string>
+    <string name="slp_night_date">تاريخ الليلة</string>
+    <string name="act_no_walk_past">ما فيش مشي</string>
+    <string name="live_pace">السرعة</string>
+    <string name="live_pace_unit">د/كم</string>
+    <string name="live_auto_paused">متوقف تلقائيًا</string>
+    <string name="live_gps_steps_only">المسافة من الخطوات بس — والعدّ شغال عادي.</string>
+    <string name="live_open_settings_short">افتح الإعدادات</string>
+    <string name="live_sos_hold">اضغط SOS مطولًا ثانيتين</string>
+    <string name="live_sos_add_contact_hint">ضيف جهة اتصال موثوقة</string>
+    <string name="live_finish_confirm_title">تخلّص المشية دي؟</string>
+    <string name="live_finish_confirm_body">المشية هتتحفظ بخطواتها ومسافتها ووقتها.</string>
+    <string name="live_map_placeholder">الخريطة</string>
+    <string name="walknow_range_real_fmt">بندوّر في نطاق %1$s كم حواليك — الحي والمسافة التقريبية بس، من غير موقعك الدقيق أبدًا.</string>
+    <string name="walknow_approx_distance_fmt">تقريبًا %1$s كم منك</string>
+    <string name="walknow_searching_for_fmt">بندوّر من %1$s</string>
+    <string name="walknow_offline_title">إنت أوفلاين</string>
+    <string name="walknow_offline_body">الطلب ما يقدرش يتحمّل ولا يتبعت من غير اتصال. اتأكد من الاتصال وحاول تاني.</string>
+    <string name="walknow_location_settings">افتح إعدادات الموقع</string>
+    <string name="walknow_map_placeholder">الخريطة</string>
+    <string name="walknow_try_again">حاول تاني</string>
+    <string name="wgt_bmi_ranges">نحيف &lt; ١٨٫٥ · طبيعي ١٨٫٥–٢٥ · زايد ٢٥–٣٠ · سمنة ≥ ٣٠</string>
+    <string name="walknow_offline_searching">إنت أوفلاين — التحديثات ممكن تقف لحد ما النت يرجع.</string>
+</resources>

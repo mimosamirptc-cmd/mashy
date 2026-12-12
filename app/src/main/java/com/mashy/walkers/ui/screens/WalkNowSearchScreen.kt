@@ -2,25 +2,12 @@ package com.mashy.walkers.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import android.app.Activity
 import android.content.ContextWrapper
@@ -38,21 +25,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
+import com.mashy.walkers.BuildConfig
+import com.mashy.walkers.data.PushPolicy
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.ui.ConfirmSheet
-import com.mashy.walkers.ui.ErrorText
-import com.mashy.walkers.ui.MashyCard
-import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.SearchAreaMap
-import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,14 +169,27 @@ fun WalkNowSearchScreen(
     LaunchedEffect(myUid) {
         if (entryUid == null && myUid != null) entryUid = myUid
     }
-    // Minute tick so an OPEN request flips to the expired state
-    // while this screen stays open past its 30-minute expiry.
+    // 1 s tick: searching timer + an OPEN request flips to
+    // the expired state while this screen stays open past
+    // its 30-minute expiry.
     var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    // R3a offline state (re-checked on the tick + resume).
+    var online by remember { mutableStateOf(isOnlineNow(context)) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(30_000)
+            delay(1_000)
             nowTickMs = System.currentTimeMillis()
+            online = isOnlineNow(context)
         }
+    }
+    // BP push opt-in (re-read on resume; switch in Profile,
+    // default off).
+    var pushOptedIn by remember {
+        mutableStateOf(PushTopics.isOptedIn(context))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        online = isOnlineNow(context)
+        pushOptedIn = PushTopics.isOptedIn(context)
     }
     DisposableEffect(requestId) {
         onDispose {
@@ -258,445 +263,134 @@ fun WalkNowSearchScreen(
         if (cancelError) { delay(8000); cancelError = false }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Top bar, same shape as Buddy's header.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
-                )
-            }
-            Text(
-                text = stringResource(R.string.buddy_search_title),
-                // Defect 8: the shared headlineMedium screen title,
-                // like the other detail screens.
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+    // R3a: stateless design content; this wrapper keeps
+    // Firestore observation, location, auto-cancel on leave
+    // and the cancel transaction.
+    val req = request
+    val cardState = req?.let {
+        walkNowCardState(it.status, it.expiresAt, nowTickMs, searchTimedOut)
+    }
+    val phase = when {
+        myUid == null -> WalkNowPhase.SIGN_IN
+        requestError && !online -> WalkNowPhase.OFFLINE
+        requestError -> WalkNowPhase.LOAD_ERROR
+        !requestLoaded && !online -> WalkNowPhase.OFFLINE
+        !requestLoaded -> WalkNowPhase.LOADING
+        req == null || cardState == null -> WalkNowPhase.GONE
+        locationFailed && (cardState == WalkNowCardState.SEARCHING ||
+            cardState == WalkNowCardState.NO_ONE_YET) ->
+            WalkNowPhase.LOCATION_UNAVAILABLE
+        else -> when (cardState) {
+            WalkNowCardState.SEARCHING -> WalkNowPhase.SEARCHING
+            WalkNowCardState.NO_ONE_YET -> WalkNowPhase.NO_ONE_YET
+            WalkNowCardState.ACCEPTED -> WalkNowPhase.ACCEPTED
+            WalkNowCardState.EXPIRED -> WalkNowPhase.EXPIRED
+            WalkNowCardState.CANCELLED -> WalkNowPhase.CANCELLED
+            WalkNowCardState.COMPLETED -> WalkNowPhase.COMPLETED
+            WalkNowCardState.GONE -> WalkNowPhase.GONE
         }
-        when {
-            myUid == null -> {
-                // A-L4: signed out mid-search — Retry is dead here
-                // (the collector above returns early while myUid is
-                // null, so bumping the nonce reloads nothing), so the
-                // branch offers sign-in instead of a button that does
-                // nothing. Nav always wires onSignIn (Nav.kt:532), so
-                // the shared SignInGate is the only path here. The old
-                // onSignIn == null fallback — a "Back to sign in"
-                // button back to Buddy — was dead code and is removed
-                // (round 3, L-3), along with its string.
-                SignInGate(onSignIn = onSignIn)
-            }
-            requestError -> {
-                // The listener failed: an honest error with Retry and
-                // Back — never a fake searching state for a request
-                // that cannot be read.
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ErrorText(stringResource(R.string.buddy_search_load_error))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { requestRetryNonce++ }) {
-                            Text(
-                                stringResource(R.string.retry),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(onClick = onBack) {
-                            Text(
-                                stringResource(R.string.back),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+    }
+    // R3a re-test H3: req.geohash6/district are the
+    // CREATOR's (this screen is the creator's) and accept
+    // writes no accepter cell/district, so the accepted card
+    // must not present them as the accepter's. District +
+    // approximate distance stay hidden until a schema batch
+    // writes accepter geohash6/district on accept.
+    WalkNowContent(
+        state = WalkNowState(
+            arabic = arabic,
+            phase = phase,
+            rangeKm = req?.rangeKm ?: 3,
+            searchingElapsedSec = if (req != null && req.createdAt > 0L) {
+                ((nowTickMs - req.createdAt) / 1000L).coerceAtLeast(0L)
+            } else {
+                0L
+            },
+            accepterName = req?.otherDisplayName(
+                myUid ?: "", walkerFallback
+            ) ?: "",
+            district = "",
+            approxDistanceKm = null,
+            pushOptedIn = pushOptedIn,
+            pushConfigured = PushPolicy.isPushConfigured(
+                BuildConfig.PUSH_WORKER_URL
+            ),
+            cancelling = cancelling,
+            offline = !online,
+            cancelError = cancelError
+        ),
+        callbacks = WalkNowCallbacks(
+            onBack = onBack,
+            onOpenChat = { onOpenChat(requestId) },
+            onCancelRequest = { showCancelConfirm = true },
+            onTryAgain = {
+                if (phase == WalkNowPhase.EXPIRED) {
+                    // Expired requests cannot revive: back to
+                    // Buddy to send a fresh one.
+                    onBack()
+                } else {
+                    searchTimedOut = false
+                    timeoutNonce++
                 }
-            }
-            !requestLoaded -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            },
+            onRetryLoad = {
+                online = isOnlineNow(context)
+                requestRetryNonce++
+            },
+            onRetryLocation = { locationRetryNonce++ },
+            onOpenLocationSettings = {
+                context.startActivity(
+                    Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                )
+            },
+            onSignIn = onSignIn
+        ),
+        mapContent = {
+            val mapCentre = centre
+            when {
+                locating -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            request == null -> {
-                // The first emission landed without this id: the
-                // request is gone (deleted, or never mine) — said
-                // plainly, with Back.
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.buddy_search_gone),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    OutlinedButton(onClick = onBack) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp)
+                        )
                         Text(
-                            stringResource(R.string.back),
+                            stringResource(
+                                R.string.buddy_getting_location
+                            ),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
-            else -> {
-                val req = request!!
-                // Full-bleed map + floating bottom card (Uber's
-                // searching-screen shape). DELIBERATE EXCEPTION to the
-                // "16dp map frames everywhere" rule (D-L5): the map
-                // fills the whole area under the top bar edge-to-edge,
-                // and the status lives in a card floating over its
-                // bottom — the 320dp framed map left half the screen
-                // empty black (Mahmoud, build 33). The top bar stays
-                // as it is above the map; the attribution sits at the
-                // map's TOP (see SearchAreaMap) so the card can never
-                // cover it. Visual finish only: every state below is
-                // the same content as before, just re-laid-out.
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                locationFailed || mapCentre == null -> Box(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Map layer: user position + chosen radius,
-                    // full-bleed. The map has its own loading / error
-                    // states (see SearchAreaMap).
-                    val mapCentre = centre
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        when {
-                            locating -> {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                        Text(
-                                            stringResource(R.string.buddy_getting_location),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                            locationFailed || mapCentre == null -> {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_location_unavailable),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        OutlinedButton(onClick = { locationRetryNonce++ }) {
-                                            Text(
-                                                stringResource(R.string.retry),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            else -> {
-                                // mapCentre is non-null here (the branch
-                                // above covers null); the check keeps the
-                                // compiler from relying on the when's
-                                // disjunction to prove it.
-                                val c = mapCentre
-                                if (c != null) {
-                                    SearchAreaMap(
-                                        centerLat = c.first,
-                                        centerLng = c.second,
-                                        radiusKm = req.rangeKm,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    // Bottom card overlay: range + live status +
-                    // actions, floating over the map's bottom. The
-                    // card scrolls internally only if its content ever
-                    // outgrows the map area (very large fonts). Its
-                    // height is capped at 75% of the map area so the
-                    // attribution pill at the map's top (4–23dp band)
-                    // can never be covered, even when the card's
-                    // content is at its tallest.
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.75f)
-                            .padding(horizontal = 16.dp, vertical = 16.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        MashyCard {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.buddy_search_range,
-                                        formatNum(req.rangeKm, arabic)
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                when {
-                                    // BZ: OPEN on the server but past
-                                    // its expiry reads as expired here
-                                    // (the flip to EXPIRED is cleanup).
-                                    req.status == RequestStatus.OPEN.name &&
-                                        com.mashy.walkers.data.WalkRequestTiming.isExpired(
-                                            req.expiresAt, nowTickMs
-                                        ) -> {
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_expired),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    req.status == RequestStatus.OPEN.name -> {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                            Text(
-                                                text = stringResource(R.string.buddy_search_searching),
-                                                // Defect 8: status lines use the shared
-                                                // titleLarge scale.
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_leave_cancels),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (searchTimedOut) {
-                                            Text(
-                                                text = stringResource(R.string.buddy_search_no_one_yet),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                            )
-                                            // R50: stacked full-width buttons, not a
-                                            // Row — the labels crush at a large font.
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        searchTimedOut = false
-                                                        timeoutNonce++
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        stringResource(R.string.retry),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                OutlinedButton(
-                                                    onClick = { showCancelConfirm = true },
-                                                    enabled = !cancelling,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        stringResource(R.string.buddy_cancel_request),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        } else {
-                                            OutlinedButton(
-                                                onClick = { showCancelConfirm = true },
-                                                enabled = !cancelling,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Text(
-                                                    stringResource(R.string.buddy_cancel_request),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                    req.status == RequestStatus.ACCEPTED.name -> {
-                                        // The accepter's real name, straight from the
-                                        // cloud row — never a placeholder.
-                                        Text(
-                                            text = stringResource(
-                                                R.string.buddy_search_accepted,
-                                                req.otherDisplayName(myUid ?: "", walkerFallback)
-                                            ),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        // Defect 8: the primary action is a full-width
-                                        // 56dp button, like Home's.
-                                        Button(
-                                            onClick = { onOpenChat(requestId) },
-                                            modifier = Modifier.fillMaxWidth().height(56.dp)
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.buddy_search_open_chat),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    req.status == RequestStatus.CANCELLED.name -> {
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_cancelled),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    req.status == RequestStatus.EXPIRED.name -> {
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_expired),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    req.status == RequestStatus.COMPLETED.name -> {
-                                        Text(
-                                            text = stringResource(R.string.buddy_search_completed),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    else -> {
-                                        // An unknown status is not a searching state.
-                                        Text(
-                                            stringResource(R.string.buddy_search_gone),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        OutlinedButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.back),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                                if (cancelError) {
-                                    ErrorText(stringResource(R.string.dt2_buddy_cancel_error))
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = stringResource(
+                            R.string.buddy_search_location_unavailable
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
                 }
+                else -> SearchAreaMap(
+                    centerLat = mapCentre.first,
+                    centerLng = mapCentre.second,
+                    radiusKm = req?.rangeKm ?: 3,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
-    }
+    )
 
     // Cancel confirm sheet: names nothing (an OPEN request has no other
     // party yet) — the generic message, same as Buddy's cancel sheet.
@@ -736,4 +430,15 @@ fun WalkNowSearchScreen(
             onDismiss = { showCancelConfirm = false }
         )
     }
+}
+
+/** R3a: honest offline check for the Walk Now error state. */
+private fun isOnlineNow(context: Context): Boolean = try {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? ConnectivityManager
+    val network = manager?.activeNetwork
+    val caps = network?.let { manager.getNetworkCapabilities(it) }
+    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+} catch (_: Exception) {
+    true
 }

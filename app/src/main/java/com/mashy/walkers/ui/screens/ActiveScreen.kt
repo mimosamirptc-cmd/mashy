@@ -47,7 +47,6 @@ import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.theme.displayNumberStyle
 import kotlinx.coroutines.CancellationException
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -253,8 +252,10 @@ fun ActiveContent(
                                 value = day.minutes,
                                 goalMet = true,
                                 isToday = day.date == state.today,
-                                isFriday = day.date.dayOfWeek ==
-                                    DayOfWeek.FRIDAY
+                                narrowLabel = day.date.dayOfWeek
+                                    .getDisplayName(
+                                        TextStyle.NARROW, locale
+                                    )
                             )
                         },
                         goal = null,
@@ -301,8 +302,12 @@ private fun ActiveDaysCard(state: ActiveState, locale: Locale) {
                             day.minutes ?: 0,
                             formatNum(day.minutes ?: 0, arabic)
                         )
-                    } else {
+                    } else if (day.date == state.today) {
+                        // R4b.1: "لسه" is today only; a past
+                        // day with no walk says so plainly.
                         stringResource(R.string.health_none_yet)
+                    } else {
+                        stringResource(R.string.act_no_walk_past)
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = if ((day.minutes ?: 0) > 0) {

@@ -111,7 +111,7 @@ fun HealthHubScreen(
             val today = repository.today()
             // Last night's sleep: manual wins per night, Health
             // Connect fills gaps (same merge as Today).
-            val sleepFrom = Dates.format(todayLocal.minusDays(6))
+            val sleepFrom = Dates.format(todayLocal.minusDays(7))
             val manualByNight = repository
                 .sleepEntriesInRange(sleepFrom, todayStr)
                 .associateBy { it.nightDate }
@@ -119,7 +119,7 @@ fun HealthHubScreen(
                 if (HealthConnectManager.sleepPermissionProbe(context) ==
                     HealthConnectManager.PermissionProbe.Granted
                 ) {
-                    val from = todayLocal.minusDays(6)
+                    val from = todayLocal.minusDays(7)
                         .atStartOfDay(Dates.CAIRO).toInstant()
                     when (val result = HealthConnectManager
                         .readSleepSessions(context, from, Instant.now())
@@ -141,8 +141,8 @@ fun HealthHubScreen(
             } catch (_: Exception) {
                 emptyMap()
             }
-            // Most recent night first (back = 0 is tonight's key).
-            val sleepMinutes = (0..6).firstNotNullOfOrNull { back ->
+            // Last 7 nights: today-7..today-1, never tonight.
+            val sleepMinutes = (1..7).firstNotNullOfOrNull { back ->
                 val night = Dates.format(todayLocal.minusDays(back.toLong()))
                 val manual = manualByNight[night]
                 when {
@@ -318,10 +318,8 @@ fun HealthHubContent(
                             )
                             val change = state.weightChange30Kg
                             if (change != null) {
-                                base + " · " + stringResource(
-                                    R.string.health_weight_change_fmt,
-                                    formatSignedKg(change, arabic)
-                                )
+                                base + " · " +
+                                    weightChangeText(change, arabic)
                             } else {
                                 base
                             }
@@ -391,16 +389,29 @@ private fun HealthDivider() {
     HorizontalDivider(color = LocalMashyColors.current.outlineVariant)
 }
 
-/** "7h 20m" / "٧ س ٢٠ د" (same shape as Today). */
-internal fun formatSleepMinutes(totalMin: Int, arabic: Boolean): String {
-    val h = totalMin / 60
-    val m = totalMin % 60
-    return if (arabic) {
-        "${formatNum(h, true)} س ${formatNum(m, true)} د"
-    } else {
-        "${h}h ${m}m"
+/** R4b.1: zero parts dropped ("٨ س", "٢٥ د", "8h", "25m"). */
+internal fun formatSleepMinutes(totalMin: Int, arabic: Boolean): String =
+    formatHoursMinutes(totalMin, arabic)
+
+/**
+ * R4b.1: 30-day weight change in words ("نزلت ١٫٥ كجم في
+ * ٣٠ يوم" / "Down 1.5 kg in 30 days") — a signed number flips
+ * under bidi in Arabic. Shared by the hub and Weight screen.
+ */
+@Composable
+internal fun weightChangeText(deltaKg: Double, arabic: Boolean): String =
+    when (weightChangeKind(deltaKg)) {
+        WeightChangeKind.DOWN -> stringResource(
+            R.string.health_weight_down_fmt,
+            formatKg(kotlin.math.abs(deltaKg), arabic)
+        )
+        WeightChangeKind.UP -> stringResource(
+            R.string.health_weight_up_fmt,
+            formatKg(kotlin.math.abs(deltaKg), arabic)
+        )
+        WeightChangeKind.SAME ->
+            stringResource(R.string.health_weight_same_30)
     }
-}
 
 internal fun formatKg(kg: Double, arabic: Boolean): String {
     val rounded = (kg * 10).roundToInt() / 10.0
@@ -416,14 +427,6 @@ internal fun formatKg(kg: Double, arabic: Boolean): String {
     }
 }
 
-internal fun formatSignedKg(kg: Double, arabic: Boolean): String {
-    val sign = when {
-        kg > 0.05 -> "+"
-        kg < -0.05 -> "−"
-        else -> ""
-    }
-    return sign + formatKg(kotlin.math.abs(kg), arabic)
-}
 
 /** Screenshot sample state, clearly labelled مثال/Example. */
 internal fun healthHubSampleState(arabic: Boolean) = HealthHubState(

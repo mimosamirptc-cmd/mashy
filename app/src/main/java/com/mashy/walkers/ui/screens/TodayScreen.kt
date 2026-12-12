@@ -90,7 +90,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Instant
 import java.time.LocalDateTime
@@ -635,7 +634,8 @@ fun TodayContent(
                             ),
                             steps = day.steps,
                             isToday = day.date == state.date,
-                            isFriday = day.date.dayOfWeek == DayOfWeek.FRIDAY
+                            narrowLabel = day.date.dayOfWeek
+                                .getDisplayName(TextStyle.NARROW, locale)
                         )
                     },
                     goal = state.goal,
@@ -1241,18 +1241,9 @@ private fun QuickSetupCard(
     }
 }
 
-/** Sleep duration "7h 20m" / "٧ س ٢٠ د" (same shape as before). */
-private fun formatSleepDuration(totalMin: Int, arabic: Boolean): String {
-    val h = totalMin / 60
-    val m = totalMin % 60
-    val hText = formatNum(h, arabic)
-    return if (m == 0) {
-        if (arabic) "$hText س" else "$hText h"
-    } else {
-        val mText = formatNum(m, arabic)
-        if (arabic) "$hText س $mText د" else "$hText h $mText m"
-    }
-}
+/** Sleep duration, zero parts dropped (R4b.1). */
+private fun formatSleepDuration(totalMin: Int, arabic: Boolean): String =
+    formatHoursMinutes(totalMin, arabic)
 
 /** Weight with one decimal, locale digits + decimal separator. */
 private fun formatWeightKg(kg: Double, arabic: Boolean): String {
@@ -1490,7 +1481,7 @@ fun TodayScreen(
                 // sessions, manual only. Without this merge a
                 // Samsung Health sleeper saw "no sleep" here
                 // while the Sleep screen showed their night.
-                val sleepFrom = Dates.format(todayLocal.minusDays(6))
+                val sleepFrom = Dates.format(todayLocal.minusDays(7))
                 val manualByNight = repository
                     .sleepEntriesInRange(sleepFrom, todayStr)
                     .associateBy { it.nightDate }
@@ -1498,7 +1489,7 @@ fun TodayScreen(
                     if (HealthConnectManager.sleepPermissionProbe(context) ==
                         HealthConnectManager.PermissionProbe.Granted
                     ) {
-                        val from = todayLocal.minusDays(6)
+                        val from = todayLocal.minusDays(7)
                             .atStartOfDay(Dates.CAIRO).toInstant()
                         when (val result = HealthConnectManager
                             .readSleepSessions(context, from, Instant.now())
@@ -1520,8 +1511,8 @@ fun TodayScreen(
                 } catch (_: Exception) {
                     emptyMap()
                 }
-                // Most recent night first (back = 0 is tonight's key).
-                val lastNight = (0..6).firstNotNullOfOrNull { back ->
+                // Last 7 nights: today-7..today-1, never tonight.
+                val lastNight = (1..7).firstNotNullOfOrNull { back ->
                     val night = Dates.format(todayLocal.minusDays(back.toLong()))
                     val manual = manualByNight[night]
                     when {
