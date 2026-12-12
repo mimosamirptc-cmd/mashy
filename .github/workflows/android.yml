@@ -45,6 +45,11 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      # Lint gate (approved by Mahmoud 2026-12-12): fails the build on any
+      # lint error. Warnings are reported but do not fail.
+      - name: Lint (debug)
+        run: ./gradlew lintDebug --stacktrace
+
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
 
