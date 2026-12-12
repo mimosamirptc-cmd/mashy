@@ -82,6 +82,7 @@ import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashyRadius
 import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.toArabicDigits
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -830,6 +831,24 @@ private fun DetectedWorkoutCard(
     }
 }
 
+/**
+ * Pure route decode for the history card thumbnail, identical
+ * semantics to MashyRepository.decodePoints. Kept local so the
+ * card (and its R4a screenshot sample state) never touches
+ * AppContainer.repository, a lateinit that is uninitialised
+ * outside the real app process.
+ */
+private fun decodeRoutePoints(json: String?): List<Pair<Double, Double>> {
+    if (json.isNullOrBlank() || json == "[]") return emptyList()
+    return try {
+        Json.decodeFromString<List<List<Double>>>(json).mapNotNull {
+            if (it.size >= 2) it[0] to it[1] else null
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
 @Composable
 private fun WalkHistoryCard(
     walk: WalkEntity,
@@ -842,10 +861,9 @@ private fun WalkHistoryCard(
     onRetryDelete: () -> Unit = {}
 ) {
     val colors = LocalMashyColors.current
-    val repository = AppContainer.repository
     val context = LocalContext.current
     var shareError by remember { mutableStateOf(false) }
-    val points = remember(walk.routeJson) { repository.decodePoints(walk.routeJson) }
+    val points = remember(walk.routeJson) { decodeRoutePoints(walk.routeJson) }
     val timePart = remember(walk.startedAt, arabic) {
         val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
             timeZone = TimeZone.getTimeZone(Dates.CAIRO)
