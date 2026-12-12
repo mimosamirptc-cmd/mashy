@@ -8,6 +8,7 @@ import com.google.firebase.messaging.RemoteMessage
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
+import com.mashy.walkers.data.PushPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,22 +29,30 @@ import kotlinx.coroutines.launch
  *   future phase-2 push sending. No other user can read that
  *   subcollection (firestore.rules:35-36), and nothing in phase 1
  *   reads the token for push sending.
- * - [onMessageReceived]: handles DATA messages only. A "walk_now" (or
- *   "request") message shows a Walk Now notification opening Buddy; a
- *   "chat" message shows the sender's name + their message text and
- *   opens that request's chat. Both go through
- *   [Notifications.showAndStore], so the message is also stored in the
- *   in-app notifications table and the profile mute switches apply.
+ * - [onMessageReceived]: handles DATA messages only (BP Worker
+ *   payloads). "walk_now" shows a Walk Now notification opening
+ *   Buddy — but only when nearby alerts are opted in, a user is
+ *   signed in, and the approximate distance from my last known
+ *   cell to the request cell is within the request's rangeKm
+ *   (the Worker's topic fan-out is over-inclusive; out-of-range
+ *   pushes drop silently). "accepted" opens Buddy's accepted
+ *   panel. "message" carries the sender's first name only — never
+ *   the message text — and opens that request's chat, where the
+ *   text loads from Firestore. All go through
+ *   [Notifications.showAndStore], so the alert is also stored in
+ *   the in-app notifications table and the mute switches apply.
  *
  * Honest limits:
- * - Nothing is ever fabricated: the title/body come from the message's
- *   own data fields. A chat message with no text is SKIPPED (never
- *   shown with an invented body), and an unknown data type is ignored.
+ * - Nothing is ever fabricated: the title/body come from the
+ *   message's own data fields, with the generic "walking buddy"
+ *   label when no first name rode the payload. An unknown data
+ *   type is ignored, and a legacy payload without the BP fields
+ *   (geohash6/rangeKm) fails the distance filter and drops.
  * - Notification-only (non-data) FCM messages are NOT handled here:
  *   the system displays those itself when the app is in the
  *   background, and the server must send data messages for Mashy to
- *   route them. Sending pushes (who sends, Cloud Functions or another
- *   client) is phase 2 — this service only receives.
+ *   route them. Sending is the BP Cloudflare Worker
+ *   (push-worker/); this service only receives.
  * - Strings resolve in the PROFILE language (the "profile_language"
  *   SharedPreferences cache MainActivity writes), not the device
  *   locale — a background service has no activity locale.
@@ -120,9 +129,43 @@ class MashyMessagingService : FirebaseMessagingService() {
         val ctx = Notifications.localizedContext(this, language)
         when (data["type"]) {
             "walk_now", "request" -> {
-                val senderName = data["senderName"] ?: data["creatorName"]
+                // BP receive filter: opt-in + signed in + my last
+                // cell within the request's range. Anything else
+                // drops silently — an over-inclusive topic push
+                // must never become a wrong notification.
+                if (!PushTopics.isOptedIn(this)) return
+                val myUid = try {
+                    FirebaseAuth.getInstance().currentUser?.uid
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                val inRange = PushPolicy.shouldShowWalkNow(
+                    myGeohash6 = PushTopics.lastCell6(this),
+                    requestGeohash6 = data["geohash6"],
+                    rangeKm = data["rangeKm"]?.toIntOrNull(),
+                    creatorUid = data["creatorUid"],
+                    myUid = myUid,
+                    expiresAtMs = data["expiresAt"]?.toLongOrNull()
+                )
+                if (!inRange) return
+                // Topic fan-out cannot exclude people I blocked;
+                // the phone can. Fail closed if the block list
+                // cannot be read.
+                val creatorUid = data["creatorUid"]
+                if (!creatorUid.isNullOrBlank()) {
+                    val blocked = try {
+                        AppContainer.features.isBlocked(creatorUid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        true
+                    }
+                    if (blocked) return
+                }
+                val senderName = data["firstName"]?.takeIf { it.isNotBlank() }
+                    ?: data["senderName"] ?: data["creatorName"]
                     ?: ctx.getString(R.string.chat_walker_fallback)
-                val area = data["area"] ?: data["city"].orEmpty()
+                val area = data["district"] ?: data["area"] ?: data["city"].orEmpty()
                 val title = ctx.getString(R.string.notif_fcm_walk_now_title)
                 val body = if (area.isBlank()) {
                     ctx.getString(R.string.notif_fcm_walk_now_body_no_area, senderName)
@@ -134,10 +177,42 @@ class MashyMessagingService : FirebaseMessagingService() {
                     ?: Notifications.NOTIF_REQUEST_ID
                 Notifications.showAndStore(ctx, id, "walk_request", title, body, Notifications.DEST_BUDDY)
             }
-            "chat" -> {
+            "accepted" -> {
+                if (!isForCurrentUser(data)) return
+                val senderName = data["firstName"]?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.chat_walker_fallback)
+                val title = ctx.getString(R.string.notif_fcm_accepted_title)
+                val body = ctx.getString(R.string.notif_fcm_accepted_body, senderName)
+                val requestId = data["requestId"]
+                val id = requestId?.let { Notifications.requestNotifId(it.hashCode().toLong()) }
+                    ?: Notifications.NOTIF_REQUEST_ID
+                Notifications.showAndStore(ctx, id, "walk_request", title, body, Notifications.DEST_BUDDY)
+            }
+            "message" -> {
+                if (!isForCurrentUser(data)) return
+                // BP: first name only, never the message text —
+                // the chat screen loads the real text from
+                // Firestore when opened.
                 val requestId = data["requestId"] ?: return
-                // No text in the payload = nothing honest to show: skip
-                // rather than inventing a message body.
+                val senderName = data["firstName"]?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.chat_walker_fallback)
+                val title = ctx.getString(R.string.notif_fcm_message_title)
+                val body = ctx.getString(R.string.notif_fcm_message_body, senderName)
+                val destination = Notifications.chatDestination(requestId, false, senderName)
+                Notifications.showAndStore(
+                    ctx,
+                    Notifications.requestNotifId(requestId.hashCode().toLong()),
+                    "chat",
+                    title,
+                    body,
+                    destination
+                )
+            }
+            "chat" -> {
+                // Legacy payload (pre-BP senders): text rode the
+                // push. Kept readable; the BP Worker never sends
+                // this type. No text = nothing honest to show.
+                val requestId = data["requestId"] ?: return
                 val text = data["text"] ?: data["body"] ?: return
                 if (text.isBlank()) return
                 val senderName = data["senderName"]
@@ -156,6 +231,20 @@ class MashyMessagingService : FirebaseMessagingService() {
                 Log.w(TAG, "Ignoring FCM message with unknown type: ${data["type"]}")
             }
         }
+    }
+
+    /**
+     * BP: accept/message payloads name their recipient. Show only
+     * for the account signed in now — a stale FCM token can deliver
+     * the previous account's alert after sign-out/account switch.
+     */
+    private fun isForCurrentUser(data: Map<String, String>): Boolean {
+        val myUid = try {
+            FirebaseAuth.getInstance().currentUser?.uid
+        } catch (_: Exception) {
+            null
+        }
+        return PushPolicy.isForCurrentUser(data["recipientUid"], myUid)
     }
 
     companion object {

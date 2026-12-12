@@ -60,6 +60,7 @@ import com.mashy.walkers.data.FirestoreRepository.CloudMessage
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.data.WalkerEntity
+import com.mashy.walkers.service.PushNotifier
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.formatDisplayDate
@@ -1121,13 +1122,13 @@ fun ChatScreen(
                         scope.launch {
                             try {
                                 // Suspends until Firestore confirms the
-                                // write, and returns false (not a throw)
+                                // write, and returns "" (not a throw)
                                 // when it fails: the message is never
                                 // shown as sent before that — it appears
                                 // via the live observeMessages flow once
                                 // stored. No simulated reply follows, ever.
-                                val ok = firestore.sendMessage(chatId, uid, myName, text)
-                                if (!ok) {
+                                val messageId = firestore.sendMessage(chatId, uid, myName, text)
+                                if (messageId.isBlank()) {
                                     // The message was NOT stored: honest
                                     // failure, input restored so it can be
                                     // retried — but only into an empty
@@ -1140,6 +1141,10 @@ fun ChatScreen(
                                     if (input.isEmpty()) input = text
                                     sendError = "failed"
                                 } else {
+                                    // BP: alert the other participant
+                                    // via the Worker (first name only,
+                                    // never the text; fire-and-forget).
+                                    PushNotifier.messageSent(chatId, messageId, uid)
                                     pendingSendText = null
                                     // A late success after a grace restore
                                     // (the local 2.5 s / 8 s effects are

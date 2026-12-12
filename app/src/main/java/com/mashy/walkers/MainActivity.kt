@@ -58,6 +58,7 @@ import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.HealthSyncWorker
 import com.mashy.walkers.service.Notifications
+import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.ReminderScheduler
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.navigation.MashyNavHost
@@ -853,6 +854,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         permissionTick++
+        // BP: foreground — move the opt-in nearby-alerts topic to
+        // the current coarse cell if a fresh fix exists (no-op
+        // when opted out / no Worker configured; never prompts,
+        // never starts location updates).
+        PushTopics.refreshFromLastKnownFix(this)
         // M2: pick up a result the LiveWalk/Profile launchers
         // recorded while this activity was alive, before deciding
         // anything from the in-memory flags.

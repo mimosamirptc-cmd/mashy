@@ -122,4 +122,47 @@ class GeoHashTest {
         val cells = GeoHash.cellsCoveringRadius(GeoHash.encode(0.0, 179.999, 6), 5.0)
         assertTrue(cells.size <= 12)
     }
+
+    @Test
+    fun cellsCoveringRadiusParityVectors() {
+        // BP: exact literals asserted identically in the push
+        // Worker's test/geohash.test.ts — the wn_<gh5> topic
+        // fan-out must cover the same cells this app queries.
+        assertEquals("stq4yh", GeoHash.encode(30.038, 31.211, 6)) // Dokki
+        assertEquals(
+            listOf("stq4y", "stq4v"),
+            GeoHash.cellsCoveringRadius("stq4yh", 1.0)
+        )
+        assertEquals(
+            listOf("stq4y", "stq4v", "stq5n", "stq5j", "stq4w", "stq4t"),
+            GeoHash.cellsCoveringRadius("stq4yh", 3.0)
+        )
+        assertEquals(
+            listOf(
+                "stq4y", "stq4v", "stq5n", "stq5j", "stq4w",
+                "stq4t", "stq4z", "stq5p", "stq4x", "stq4u"
+            ),
+            GeoHash.cellsCoveringRadius("stq4yh", 5.0)
+        )
+        assertEquals("stq4s3", GeoHash.encode(29.979, 31.134, 6)) // Haram
+        assertEquals(
+            listOf("stq4s", "stq4k", "stq4e", "stq47", "stq4t", "stq4m"),
+            GeoHash.cellsCoveringRadius("stq4s3", 3.0)
+        )
+        assertEquals(
+            listOf(
+                "stq4s", "stq4k", "stq4e", "stq47", "stq4t",
+                "stq4m", "stq4u", "stq4g", "stq4v"
+            ),
+            GeoHash.cellsCoveringRadius("stq4s3", 5.0)
+        )
+        assertEquals("xbpbpb", GeoHash.encode(0.0, 179.999, 6))
+        assertEquals(
+            listOf(
+                "xbpbp", "rzzzz", "80000", "2pbpb",
+                "xbpbn", "rzzzy", "xbpbr", "80002"
+            ),
+            GeoHash.cellsCoveringRadius("xbpbpb", 5.0)
+        )
+    }
 }

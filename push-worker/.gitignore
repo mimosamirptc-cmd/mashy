@@ -1,0 +1,9 @@
+# Never commit dependencies, build output, local wrangler state,
+# or any secret file. The service-account JSON lives ONLY in
+# Cloudflare secrets (wrangler secret put GOOGLE_SA_JSON).
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+*.local.json
+service-account*.json

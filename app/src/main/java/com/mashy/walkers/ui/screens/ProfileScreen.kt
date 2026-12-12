@@ -88,6 +88,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.BmiCategory
@@ -98,12 +99,14 @@ import com.mashy.walkers.data.InvalidBackupException
 import com.mashy.walkers.data.Levels
 import com.mashy.walkers.data.NoAutoBackupException
 import com.mashy.walkers.data.ProfileEntity
+import com.mashy.walkers.data.PushPolicy
 import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.service.Notifications
+import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.MashyCard
@@ -953,6 +956,12 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
     // before re-posting, so the Switch never disagrees with it.
     var showStepNotification by remember {
         mutableStateOf(Notifications.isStepNotificationShown(context))
+    }
+    // BP: nearby Walk Now push opt-in (SharedPreferences, default
+    // OFF — explicit consent before the phone shares its coarse
+    // geohash5 cell with FCM as a topic subscription).
+    var pushNearbyOptIn by remember {
+        mutableStateOf(PushTopics.isOptedIn(context))
     }
     // B0 (QA #13): notifications permission state for the
     // notifications section below — its contextual home. Re-checked
@@ -3275,6 +3284,54 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             }
             Text(
                 stringResource(R.string.prof_show_step_notification_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // BP: nearby Walk Now alerts opt-in. The note below is
+            // the consent text: coarse ~5 km cell shared with the
+            // notification service, never exact location, never
+            // stored on the profile, force-stop honesty. The flip
+            // subscribes/unsubscribes the wn_<gh5> topic at once
+            // (PushTopics); with no Worker deployed yet the
+            // preference saves but nothing subscribes.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // D12: label shares the row with the Switch — one
+                // line, shrink/ellipsis instead of wrapping apart.
+                Text(
+                    stringResource(R.string.prof_push_nearby),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Switch(
+                    checked = pushNearbyOptIn,
+                    // BP honesty: until the Worker is deployed and
+                    // its URL configured, nearby alerts cannot
+                    // arrive — the switch is disabled and the note
+                    // below says so instead of promising alerts.
+                    // (Still enabled while ON, so a previous
+                    // opt-in can always be turned back off.)
+                    enabled = PushPolicy.isPushConfigured(BuildConfig.PUSH_WORKER_URL) ||
+                        pushNearbyOptIn,
+                    onCheckedChange = { checked ->
+                        pushNearbyOptIn = checked
+                        PushTopics.setOptedIn(context, checked)
+                    }
+                )
+            }
+            Text(
+                stringResource(
+                    if (PushPolicy.isPushConfigured(BuildConfig.PUSH_WORKER_URL)) {
+                        R.string.prof_push_nearby_note
+                    } else {
+                        R.string.prof_push_nearby_note_unavailable
+                    }
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

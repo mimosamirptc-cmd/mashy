@@ -6,6 +6,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.Timestamp
 import java.util.Date
@@ -19,6 +20,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Firestore data access: cloud profiles, walk requests and chat
@@ -427,9 +435,25 @@ class FirestoreRepository(context: Context) {
     )
 
     /**
+     * BP carry-over (REVIEW_BZ): create outcome. [ClockSkew] is the
+     * measured case — the rules refused the write
+     * (PERMISSION_DENIED) AND the phone clock differs from server
+     * time by more than 5 minutes, so the UI can say "check the
+     * phone time is set automatically" instead of a generic error.
+     */
+    sealed interface CreateRequestResult {
+        data class Success(val id: String) : CreateRequestResult
+        data object ClockSkew : CreateRequestResult
+        data object Failed : CreateRequestResult
+    }
+
+    /**
      * Create a walk request (BZ schemaVersion 2). The doc id is
-     * auto-generated and returned; "" means the write failed
-     * (logged) or the request was refused locally. The stored status
+     * auto-generated and returned in [CreateRequestResult.Success];
+     * [CreateRequestResult.Failed] means the write failed (logged)
+     * or the request was refused locally, and
+     * [CreateRequestResult.ClockSkew] is the measured clock case.
+     * The stored status
      * is always OPEN, whatever the caller passed.
      *
      * The caller supplies the coarse cell + district computed from a
@@ -442,7 +466,7 @@ class FirestoreRepository(context: Context) {
      * location-less request is exactly the phantom BZ removes.
      * `area` mirrors `district` for old readers.
      */
-    suspend fun createRequest(req: CloudWalkRequest): String {
+    suspend fun createRequest(req: CloudWalkRequest): CreateRequestResult {
         val geohash6 = req.geohash6.trim().lowercase()
         val district = req.district.trim().let {
             if (it.codePointCount(0, it.length) <= 60) it
@@ -450,7 +474,7 @@ class FirestoreRepository(context: Context) {
         }
         if (geohash6.length != 6 || !GeoHash.isValid(geohash6) || district.isBlank()) {
             Log.w(TAG, "createRequest refused locally: missing geohash6/district")
-            return ""
+            return CreateRequestResult.Failed
         }
         val createdAt = if (req.createdAt != 0L) req.createdAt else System.currentTimeMillis()
         val plannedAtMs = if (req.kind == RequestKind.PLANNED.name) {
@@ -460,12 +484,12 @@ class FirestoreRepository(context: Context) {
         }
         if (req.kind == RequestKind.PLANNED.name && plannedAtMs == null) {
             Log.w(TAG, "createRequest refused locally: unparseable planned slot")
-            return ""
+            return CreateRequestResult.Failed
         }
         val expiresAtMs = WalkRequestTiming.expiresAtMs(req.kind, createdAt, plannedAtMs, req.durationMin)
         if (expiresAtMs <= System.currentTimeMillis()) {
             Log.w(TAG, "createRequest refused locally: already expired")
-            return ""
+            return CreateRequestResult.Failed
         }
         return try {
             val fields = mapOf<String, Any?>(
@@ -491,12 +515,55 @@ class FirestoreRepository(context: Context) {
                 "schemaVersion" to 2,
                 "deleteAt" to Timestamp(Date(WalkRequestTiming.deleteAtMs(expiresAtMs)))
             )
-            db.collection(COLLECTION_REQUESTS).add(fields).awaitTask().id
+            CreateRequestResult.Success(db.collection(COLLECTION_REQUESTS).add(fields).awaitTask().id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "createRequest failed", e)
-            ""
+            // BP: a rules refusal plus a measured >5 min clock
+            // difference is the clock-skew case (the rules compare
+            // expiresAt/plannedAt against server time). Anything
+            // else stays the generic failure.
+            if (e is FirebaseFirestoreException &&
+                e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                isClockSkewedVsServer()
+            ) {
+                CreateRequestResult.ClockSkew
+            } else {
+                CreateRequestResult.Failed
+            }
+        }
+    }
+
+    /**
+     * BP: measure the phone clock against server time via the
+     * `Date` header of firestore.googleapis.com (1-second
+     * resolution — plenty against a 5-minute threshold). Only
+     * called after a PERMISSION_DENIED create. Any probe failure
+     * returns false: skew is claimed only when measured, never
+     * guessed.
+     */
+    private suspend fun isClockSkewedVsServer(): Boolean = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = URL("https://firestore.googleapis.com/")
+                .openConnection() as HttpURLConnection
+            connection.requestMethod = "HEAD"
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.responseCode // forces the request; status is irrelevant
+            val dateHeader = connection.getHeaderField("Date") ?: return@withContext false
+            val format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+            format.timeZone = TimeZone.getTimeZone("GMT")
+            val serverMs = format.parse(dateHeader)?.time ?: return@withContext false
+            PushPolicy.isClockSkewed(System.currentTimeMillis(), serverMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "clock-skew probe failed", e)
+            false
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -853,13 +920,14 @@ class FirestoreRepository(context: Context) {
 
     /**
      * Send a chat message. Blank text — or text over the BZ
-     * 1000-character cap the rules enforce — returns false and is
+     * 1000-character cap the rules enforce — returns "" and is
      * never stored (the chat UI caps input at the same limit, so
-     * this is a backstop, never a silent truncation). Returns true
-     * only when the server write succeeded.
+     * this is a backstop, never a silent truncation). Returns the
+     * new message doc id only when the server write succeeded
+     * (BP: the id is what the push Worker verifies), "" otherwise.
      */
-    suspend fun sendMessage(requestId: String, senderUid: String, senderName: String, text: String): Boolean {
-        if (requestId.isBlank() || text.isBlank() || text.codePointCount(0, text.length) > 1000) return false
+    suspend fun sendMessage(requestId: String, senderUid: String, senderName: String, text: String): String {
+        if (requestId.isBlank() || text.isBlank() || text.codePointCount(0, text.length) > 1000) return ""
         return try {
             val fields = mapOf(
                 "senderUid" to senderUid,
@@ -870,13 +938,12 @@ class FirestoreRepository(context: Context) {
             db.collection(COLLECTION_REQUESTS)
                 .document(requestId)
                 .collection(COLLECTION_MESSAGES)
-                .add(fields).awaitTask()
-            true
+                .add(fields).awaitTask().id
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "sendMessage failed (requestId=$requestId)", e)
-            false
+            ""
         }
     }
 

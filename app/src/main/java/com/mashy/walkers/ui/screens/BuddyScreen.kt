@@ -79,7 +79,10 @@ import com.mashy.walkers.data.FirestoreRepository.CloudProfile
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.BuildConfig
+import com.mashy.walkers.data.FirestoreRepository.CreateRequestResult
 import com.mashy.walkers.data.GeoHash
+import com.mashy.walkers.data.PushPolicy
 import com.mashy.walkers.data.WalkRequestTiming
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
@@ -88,6 +91,8 @@ import com.mashy.walkers.data.WalkRequestEntity
 import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.service.DistrictResolver
 import com.mashy.walkers.service.GpsTracker
+import com.mashy.walkers.service.PushNotifier
+import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
@@ -140,8 +145,9 @@ private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_starte
 //   (Result: a listener failure — e.g. a missing composite index — is
 //   emitted as Result.failure, never thrown and never an empty list;
 //   callers keep the last-good list and show the error banner.)
-//   firestoreRepository.createRequest(CloudWalkRequest): String
-//     (new doc id; "" means the write failed — always checked here)
+//   firestoreRepository.createRequest(CloudWalkRequest):
+//     CreateRequestResult (Success(id) / ClockSkew / Failed —
+//     always checked here, BP)
 //   firestoreRepository.acceptRequest(requestId, accepterUid, accepterName): Boolean
 //   firestoreRepository.cancelRequest(requestId, uid): Boolean
 //   authRepository.currentUser: StateFlow<FirebaseUser?> — collected
@@ -252,6 +258,18 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     // "Walking buddy" label, the same fallback the chat uses.
     val myName = profile?.name?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.chat_walker_fallback)
+    // BP carry-over (REVIEW_BZ): a loaded profile with a blank name
+    // can never create a request (rules: creatorName.size() > 0) —
+    // block the create with "اكتب اسمك الأول" instead of letting
+    // the fallback label above reach Firestore. Profile still
+    // loading (null) is unknown, not blank.
+    val profileNameBlank = profile != null && !PushPolicy.canCreateWithName(profile.name)
+    // BP: nearby-push opt-in, re-read on resume (the switch lives
+    // in Profile; returning here must flip the Buddy note copy).
+    var pushOptedIn by remember { mutableStateOf(PushTopics.isOptedIn(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        pushOptedIn = PushTopics.isOptedIn(context)
+    }
 
     val routes by features.routesFlow().collectAsState(initial = emptyList())
     // Legacy local requests: archive/history ONLY. They are never a source
@@ -296,7 +314,12 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
             null
         }
         if (fix != null) {
-            viewerGeohash6 = GeoHash.encode(fix.latitude, fix.longitude, 6)
+            val cell6 = GeoHash.encode(fix.latitude, fix.longitude, 6)
+            viewerGeohash6 = cell6
+            // BP: foreground fresh fix moves the opt-in topic
+            // subscription to this cell (no-op when opted out or
+            // no Worker is configured; cell stays on-device).
+            PushTopics.onFreshCell(context, cell6)
         } else {
             viewerGeohash6 = null
             viewerLocationUnavailable = true
@@ -875,11 +898,19 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 )
             }
         }
-        // B2: honest Buddy copy until push (batch BP) ships —
-        // requests/messages only appear while the app is open.
-        // Wraps (status text, not a label).
+        // B2/BP: honest Buddy copy. The push wording shows only
+        // when the Worker URL is configured AND nearby alerts are
+        // opted in; otherwise requests/messages only appear while
+        // the app is open, and the copy says so. Wraps (status
+        // text, not a label).
         Text(
-            text = stringResource(R.string.buddy_open_app_note),
+            text = stringResource(
+                if (PushPolicy.usePushBuddyCopy(BuildConfig.PUSH_WORKER_URL, pushOptedIn)) {
+                    R.string.buddy_push_note
+                } else {
+                    R.string.buddy_open_app_note
+                }
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = MashyScreenSidePadding, vertical = 8.dp)
@@ -894,6 +925,7 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 arabic = arabic,
                 myUid = myUid,
                 myName = myName,
+                profileNameBlank = profileNameBlank,
                 myCity = myCity,
                 walkers = visibleWalkers,
                 walkersLoaded = blockedLoaded && profilesLoaded,
@@ -923,6 +955,7 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                 arabic = arabic,
                 myUid = myUid,
                 myName = myName,
+                profileNameBlank = profileNameBlank,
                 area = myCity,
                 requests = myRequests.filter { it.kind == RequestKind.PLANNED.name },
                 legacyRequests = legacyRequests,
@@ -988,6 +1021,7 @@ private fun QuickTab(
     arabic: Boolean,
     myUid: String,
     myName: String,
+    profileNameBlank: Boolean,
     myCity: String,
     walkers: List<CloudProfile>,
     walkersLoaded: Boolean,
@@ -1292,6 +1326,11 @@ private fun QuickTab(
                 // else accepted it first — an honest "already taken",
                 // never a silent success and never a fake acceptance.
                 val ok = firestore.acceptRequest(req.id, myUid, myName)
+                if (ok) {
+                    // BP: fire-and-forget push to the creator via
+                    // the Worker (no-op until it is deployed).
+                    PushNotifier.requestAccepted(req.id, myUid)
+                }
                 if (!ok) {
                     acceptError = "taken"
                     touchBanners()
@@ -1336,6 +1375,13 @@ private fun QuickTab(
         // block with an honest error instead of
         // stacking a second "Waiting…" card.
         if (sending || sendInFlight || acquiringLocation) return@startSend
+        // BP carry-over: blank profile name blocks the create with
+        // a clear message, before any location work.
+        if (profileNameBlank) {
+            sendError = "name_first"
+            touchBanners()
+            return@startSend
+        }
         if (acceptedNow != null || openNow.isNotEmpty()) {
             sendError = "already_open"
             touchBanners()
@@ -1461,12 +1507,13 @@ private fun QuickTab(
                 // it, it expires after 30 minutes
                 // (BZ), or leaving the search screen
                 // auto-cancels it.
-                // createRequest returns "" (not a
-                // throw) when the write fails, so the
-                // id is always checked: a blank id is
-                // a failed send, never a success with
-                // a waiting card that will never fill.
-                val nowId = firestore.createRequest(
+                // createRequest returns a typed result
+                // (not a throw) when the write fails, so
+                // it is always checked: anything but
+                // Success is a failed send, never a
+                // success with a waiting card that will
+                // never fill.
+                val nowResult = firestore.createRequest(
                     CloudWalkRequest(
                         id = "",
                         creatorUid = myUid,
@@ -1488,10 +1535,21 @@ private fun QuickTab(
                         districtSource = sendDistrict.source
                     )
                 )
-                if (nowId.isBlank()) {
-                    sendError = "failed"
-                    return@launch
+                val nowId = when (nowResult) {
+                    is CreateRequestResult.Success -> nowResult.id
+                    CreateRequestResult.ClockSkew -> {
+                        sendError = "clock_skew"
+                        return@launch
+                    }
+                    CreateRequestResult.Failed -> {
+                        sendError = "failed"
+                        return@launch
+                    }
                 }
+                // BP: Walk Now landed — alert nearby opted-in
+                // walkers via the Worker (fire-and-forget).
+                PushNotifier.requestCreated(nowId, myUid)
+                PushTopics.onFreshCell(context, sendGeohash6)
                 // The backup write can fail while the
                 // NOW write landed: the error must
                 // survive the stale-clear reset below.
@@ -1511,7 +1569,7 @@ private fun QuickTab(
                     // waiting card shows below) — the
                     // error only says the backup did
                     // not save.
-                    val plannedId = firestore.createRequest(
+                    val plannedResult = firestore.createRequest(
                         CloudWalkRequest(
                             id = "",
                             creatorUid = myUid,
@@ -1534,9 +1592,13 @@ private fun QuickTab(
                             plannedAt = WalkRequestTiming.plannedAtMs(sendFallbackDate, sendFallbackTime)
                         )
                     )
-                    if (plannedId.isBlank()) {
+                    if (plannedResult !is CreateRequestResult.Success) {
                         fallbackFailed = true
-                        sendError = "failed"
+                        sendError = if (plannedResult is CreateRequestResult.ClockSkew) {
+                            "clock_skew"
+                        } else {
+                            "failed"
+                        }
                     } else {
                         sendResult = "scheduled"
                     }
@@ -1751,6 +1813,8 @@ private fun QuickTab(
                         sendError == "duplicate" -> ErrorText(stringResource(R.string.buddy_duplicate))
                         sendError == "already_open" -> ErrorText(stringResource(R.string.buddy_now_already_open))
                         sendError == "failed" -> ErrorText(stringResource(R.string.buddy_send_error))
+                        sendError == "clock_skew" -> ErrorText(stringResource(R.string.buddy_clock_skew_error))
+                        sendError == "name_first" -> ErrorText(stringResource(R.string.buddy_name_first_error))
                     }
             }
         }
@@ -2684,6 +2748,7 @@ private fun ScheduledTab(
     arabic: Boolean,
     myUid: String,
     myName: String,
+    profileNameBlank: Boolean,
     area: String,
     requests: List<CloudWalkRequest>,
     legacyRequests: List<WalkRequestEntity>,
@@ -2975,6 +3040,13 @@ private fun ScheduledTab(
                             // — is the real in-flight guard, same as
                             // QuickTab's sendInFlight.
                             if (publishing || publishInFlight) return@Button
+                            // BP carry-over: blank profile name
+                            // blocks the create, said plainly.
+                            if (profileNameBlank) {
+                                publishResult = "name_first"
+                                touchBanners()
+                                return@Button
+                            }
                             // Past slot / duplicate slot are refused
                             // before anything is created, like the old
                             // local PAST_DATE / DUPLICATE errors.
@@ -3043,11 +3115,12 @@ private fun ScheduledTab(
                                     val publishDistrict = DistrictResolver.resolve(
                                         context, publishFix.latitude, publishFix.longitude, area
                                     )
-                                    // createRequest returns "" (not a
-                                    // throw) when the write fails, so the
-                                    // id is always checked: a blank id is
-                                    // a failed publish, never a success.
-                                    val docId = firestore.createRequest(
+                                    // createRequest returns a typed
+                                    // result (not a throw) when the
+                                    // write fails, so it is always
+                                    // checked: anything but Success
+                                    // is a failed publish.
+                                    val createResult = firestore.createRequest(
                                         CloudWalkRequest(
                                             id = "",
                                             creatorUid = myUid,
@@ -3070,7 +3143,11 @@ private fun ScheduledTab(
                                             plannedAt = WalkRequestTiming.plannedAtMs(publishDate, publishTime)
                                         )
                                     )
-                                    publishResult = if (docId.isBlank()) "failed" else "ok"
+                                    publishResult = when (createResult) {
+                                        is CreateRequestResult.Success -> "ok"
+                                        CreateRequestResult.ClockSkew -> "clock_skew"
+                                        CreateRequestResult.Failed -> "failed"
+                                    }
                                     onRefresh()
                                 } catch (e: CancellationException) {
                                     throw e
@@ -3105,6 +3182,8 @@ private fun ScheduledTab(
                     if (publishResult == "past") ErrorText(stringResource(R.string.buddy_past_date))
                     if (publishResult == "duplicate") ErrorText(stringResource(R.string.buddy_duplicate))
                     if (publishResult == "failed") ErrorText(stringResource(R.string.buddy_publish_error))
+                    if (publishResult == "clock_skew") ErrorText(stringResource(R.string.buddy_clock_skew_error))
+                    if (publishResult == "name_first") ErrorText(stringResource(R.string.buddy_name_first_error))
                     if (publishResult == "location_permission") ErrorText(stringResource(R.string.buddy_location_permission_message))
                     if (publishResult == "location_off") ErrorText(stringResource(R.string.buddy_location_off_message))
                     if (publishResult == "location_no_fix") ErrorText(stringResource(R.string.buddy_location_no_fix_message))

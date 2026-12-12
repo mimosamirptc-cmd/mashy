@@ -6,6 +6,18 @@
     <string name="notif_fcm_walk_now_title">طلب «امشِ الآن»</string>
     <string name="notif_fcm_walk_now_body">%1$s عايز يتمشى في %2$s دلوقتي.</string>
     <string name="notif_fcm_walk_now_body_no_area">%1$s عايز يتمشى دلوقتي.</string>
+    <string name="notif_fcm_accepted_title">طلبك اتقبل</string>
+    <string name="notif_fcm_accepted_body">%1$s قبل طلب المشي بتاعك.</string>
+    <string name="notif_fcm_message_title">رسالة جديدة</string>
+    <string name="notif_fcm_message_body">رسالة جديدة من %1$s.</string>
+
+    <!-- BP: push opt-in (Profile notifications section) + Buddy copy -->
+    <string name="prof_push_nearby">نبّهني بطلبات المشي القريبة</string>
+    <string name="prof_push_nearby_note">لما تفعّلها، «ماشي» هينبّهك بطلبات «امشِ الآن» القريبة منك حتى والأبلكيشن مقفول. عشان كده موبايلك بيشارك منطقة تقريبية حوالي ٥ كم بس مع خدمة الإشعارات — عمره ما بيشارك مكانك بالظبط، ومش بتتخزن في البروفايل بتاعك. التنبيهات مش هتوصل لو الأبلكيشن اتعمله إيقاف إجباري (force-stop).</string>
+    <string name="prof_push_nearby_note_unavailable">تنبيهات الطلبات القريبة مش متاحة لسه — الطلبات والرسايل بتظهر طول ما الأبلكيشن مفتوح. السويتش ده هيشتغل أول ما التنبيهات تبقى جاهزة.</string>
+    <string name="buddy_push_note">طلبات «امشِ الآن» القريبة والقبول والرسايل هتنبّهك حتى و«ماشي» مقفول. التنبيهات مش هتوصل لو الأبلكيشن اتعمله إيقاف إجباري (force-stop).</string>
+    <string name="buddy_clock_skew_error">ما قدرناش نبعت الطلب — وقت الموبايل شكله مش مظبوط. اتأكد إن وقت الموبايل مضبوط تلقائيًا وحاول تاني.</string>
+    <string name="buddy_name_first_error">اكتب اسمك الأول — ضيفه في البروفايل بتاعك وبعدين ابعت الطلب.</string>
 
     <!-- Login screen -->
     <string name="login_title">تسجيل الدخول</string>

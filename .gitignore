@@ -27,3 +27,9 @@ Thumbs.db
 
 # --- Firestore rules tests (BZ): dependencies are never committed ---
 firestore-tests/node_modules/
+
+# --- Push worker (BP): dependencies/build output/secrets never committed ---
+push-worker/node_modules/
+push-worker/dist/
+push-worker/.wrangler/
+push-worker/.dev.vars

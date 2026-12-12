@@ -19,6 +19,15 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // BP: Cloudflare push Worker base URL, e.g.
+        // "https://mashy-push.<account>.workers.dev". EMPTY =
+        // push sending fully disabled (no notify calls, no topic
+        // subscription, honest open-app Buddy copy). Mahmoud fills
+        // this in after deploying push-worker/ himself (its README
+        // has the steps); no secret ever goes here — the URL is
+        // public and every call carries a Firebase ID token.
+        buildConfigField("String", "PUSH_WORKER_URL", "\"\"")
     }
 
     // Stable debug signing key (app/keystore/debug.keystore — see its
@@ -65,6 +74,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BP: BuildConfig.PUSH_WORKER_URL (below).
+        buildConfig = true
     }
 
     // B1: exportSchema = true (MashyDatabase) writes the Room schema

@@ -7,6 +7,18 @@
     <string name="notif_fcm_walk_now_title">Walk Now request</string>
     <string name="notif_fcm_walk_now_body">%1$s wants to walk in %2$s now.</string>
     <string name="notif_fcm_walk_now_body_no_area">%1$s wants to walk now.</string>
+    <string name="notif_fcm_accepted_title">Your walk was accepted</string>
+    <string name="notif_fcm_accepted_body">%1$s accepted your walk request.</string>
+    <string name="notif_fcm_message_title">New message</string>
+    <string name="notif_fcm_message_body">New message from %1$s.</string>
+
+    <!-- BP: push opt-in (Profile notifications section) + Buddy copy -->
+    <string name="prof_push_nearby">Alert me about nearby walk requests</string>
+    <string name="prof_push_nearby_note">When this is on, Mashy alerts you about Walk Now requests near you, even when the app is closed. To do that, your phone shares only a coarse area of about 5 km with the notification service — never your exact location, and it is not stored on your profile. Alerts cannot arrive if the app is force-stopped.</string>
+    <string name="prof_push_nearby_note_unavailable">Nearby alerts are not available yet — requests and messages appear while the app is open. This switch turns on once alerts are ready.</string>
+    <string name="buddy_push_note">Nearby Walk Now requests, acceptances and messages alert you even when Mashy is closed. Alerts cannot arrive if the app is force-stopped.</string>
+    <string name="buddy_clock_skew_error">Could not send the request — your phone clock looks wrong. Make sure the phone time is set automatically, then try again.</string>
+    <string name="buddy_name_first_error">Write your name first — add it in your profile, then send the request.</string>
 
     <!-- Login screen -->
     <string name="login_title">Sign in</string>

@@ -24,6 +24,10 @@ import com.mashy.walkers.data.MashyRepository
 
 /** Single container every layer (UI, services, workers) uses to reach data. */
 object AppContainer {
+    /** Application context, for layers without an Activity
+     * (auth-state listener clearing push opt-in on sign-out). */
+    lateinit var appContext: Context
+        private set
     lateinit var db: MashyDatabase
         private set
     lateinit var repository: MashyRepository
@@ -47,6 +51,7 @@ object AppContainer {
 
     fun init(context: Context) {
         if (::db.isInitialized) return
+        appContext = context.applicationContext
         // Proper migrations, never a destructive fallback: a v1 user's
         // database must survive the upgrade instead of being wiped.
         db = Room.databaseBuilder(

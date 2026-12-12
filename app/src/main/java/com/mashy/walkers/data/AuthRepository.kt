@@ -8,6 +8,8 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
+import com.mashy.walkers.AppContainer
+import com.mashy.walkers.service.PushTopics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +71,25 @@ class AuthRepository(
     private val _currentUser = MutableStateFlow<FirebaseUser?>(auth.currentUser)
     val currentUser: StateFlow<FirebaseUser?> = _currentUser.asStateFlow()
 
+    // BP: nearby-push opt-in consent belongs to an account. Any
+    // transition away from a signed-in uid (sign-out, session
+    // expiry, direct switch to a different account) clears the
+    // opt-in and unsubscribes the topic, so the next account on
+    // this phone never inherits the previous one's consent or
+    // cell subscription.
+    private var lastSeenUid: String? = auth.currentUser?.uid
+
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        val newUid = firebaseAuth.currentUser?.uid
+        val previousUid = lastSeenUid
+        lastSeenUid = newUid
+        if (previousUid != null && previousUid != newUid) {
+            try {
+                PushTopics.clearForAccountChange(AppContainer.appContext)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not clear push opt-in on account change", e)
+            }
+        }
         _currentUser.value = firebaseAuth.currentUser
     }
 

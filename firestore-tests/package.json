@@ -1,1 +1,14 @@
-{"description":"BZ Firestore security-rules tests (@firebase/rules-unit-testing + emulator). Code + docs only in the repo; node_modules is never committed.","devDependencies":{"@firebase/rules-unit-testing":"^3.0.0","firebase":"^11.0.0","firebase-tools":"^13.0.0"},"name":"mashy-firestore-tests","private":true,"scripts":{"test":"firebase emulators:exec --only firestore --project mashy-rules-test \"node --test rules.test.mjs\""},"version":"1.0.0"}
+{
+  "description": "BZ Firestore security-rules tests (@firebase/rules-unit-testing + emulator). Code + docs only in the repo; node_modules is never committed.",
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^13.0.0"
+  },
+  "name": "mashy-firestore-tests",
+  "private": true,
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project mashy-rules-test \"node --test rules.test.mjs\""
+  },
+  "version": "1.0.0"
+}

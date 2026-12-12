@@ -1,0 +1,16 @@
+# BP: Mashy push Worker. Mahmoud deploys this himself (README) —
+# no secret is ever written in this file. The service-account JSON
+# goes in with: wrangler secret put GOOGLE_SA_JSON
+name = "mashy-push"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Rate-limit + dedupe state. SQLite-backed Durable Object (free
+# plan) — NOT KV (only 1,000 writes/day free; plan 4-B).
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
