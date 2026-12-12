@@ -100,15 +100,19 @@ class TodayScreenshotTest {
         )
         val bitmap = BitmapFactory.decodeFile(outFile.absolutePath)
         assertTrue("screenshot undecodable", bitmap != null)
+        // Sample every 4px, not 16: the 411x200 bottom-nav captures
+        // are mostly background, so a 16px grid saw only 7-8 colours
+        // in a correctly rendered bar (run 48950632937) and tripped
+        // the >8 blank check. At 4px the same images sample 58-80.
         val colors = HashSet<Int>()
         var y = 0
         while (y < bitmap.height) {
             var x = 0
             while (x < bitmap.width) {
                 colors.add(bitmap.getPixel(x, y))
-                x += 16
+                x += 4
             }
-            y += 16
+            y += 4
         }
         assertTrue(
             "screenshot looks blank (${colors.size} sampled colours)",
