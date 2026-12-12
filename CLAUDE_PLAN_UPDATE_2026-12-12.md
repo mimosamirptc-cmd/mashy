@@ -62,6 +62,7 @@
 | 1′ | **R1: أساس الـ design system** (بالتوازي مع B0/B1) | واجهة | — | Tokens + IBM Plex + `FitText` + الـ 12 component + شاشة catalog في الـ debug. **ما يلمسش أي شاشة موجودة** |
 | 3 | **B2: الثقة والصدق** | بيانات + نصوص | B1 | QA #3: نشيل الـ seeds ونعمل cleanup migration. نخفي الـ leaderboard اللي فيه شخص واحد. ‏#18: أخطاء النوم المخفية. ‏#19: صيغ الجمع. ‏#20: الأخطاء المقصوصة. نص "مفيش push" (Spark) |
 | 4 | **BZ: فلترة Buddy الحقيقية + الـ expiry** | بيانات + rules | B2، ونشر الـ rules والـ index (محمود) | geohash6/5 والحي والمسافة التقريبية والـ expiry وحالة EXPIRED والـ block على السيرفر وحد لطول الرسالة و`stats` عامة (القسم ٤). وفيها كمان: الإلغاء التلقائي لما المستخدم يخرج من شاشة البحث |
+| 4′ | **BP: الـ Push عن طريق Cloudflare Worker** (قرار محمود 12/12) | backend + client | BZ، وحساب Cloudflare وservice account (محمود) | التفاصيل في القسم ٤-ب. والـ UI بيفضل يقول "طول ما الأبلكيشن مفتوح" لحد ما BP تنزل وتتجرب على موبايلين |
 | 5 | **S1: SOS بقناتين** | بيانات + واجهة بسيطة | B0 (الـ permissions) | SMS تلقائي أو WhatsApp رسالة جاهزة، والـ drill يفضل زي ما هو، والموقع GPS ثم network ومكتوب جنبه "تقريبي" (QA #14). الـ SMS permission بس مع قناة SMS |
 | 6 | **L1: منطق سلّم الـ 50 مستوى** | بيانات | B1 | `Levels.kt` + tests. الـ XP formula زي ما هي. **بدون واجهة** |
 | 7 | **R2: التنقل الجديد + Today** | واجهة | R1 + B0 + B2 | Today / Health / ▶ Walk / Buddy / Me. الإعدادات في شاشة لوحدها. Community يتشال من الـ nav |
@@ -301,6 +302,74 @@ match /profiles/{uid}/blocked/{blockedUid} {
 - **الـ rules مش بتفلتر النتايج.** فلترة "مش منتهي" بتحصل في الـ query. السيرفر بيمنع قبول الطلب المنتهي، لكن مش بيمنع قرايته.
 - **TTL (✅ متاح على Spark، اتأكد محمود من الـ console 12/12):** في دفعة BZ نضيف حقل `deleteAt` = `expiresAt` + 7 أيام، وبعد ما الكود ينزل محمود يعمل TTL policy على `walkRequests.deleteAt` (ولسه ما فيش policy معمولة). لازم نضيف `deleteAt` لقايمة الـ `hasOnly` في الـ rules، ونتأكد إن قيمته = `expiresAt + 7d` بالظبط. الحذف بالـ TTL بيتم في خلال حوالي 24 ساعة من الميعاد، فالـ query لازم تفضل بتفلتر على `expiresAt`.
 - **اختبار الـ rules من غير Blaze:** Firebase Emulator Suite + `@firebase/rules-unit-testing` على جهاز Milo أو في الـ CI. **تعديل الـ CI workflow محتاج موافقة محمود.**
+
+---
+
+## ٤-ب) دفعة BP: الـ Push عن طريق Cloudflare Workers (الخطة المجانية) — قرار محمود 12/12
+
+**الهدف:** إشعارات حقيقية لطلبات Walk Now القريبة، ولما حد يقبل طلبك، ولما توصلك رسالة. وده من غير Blaze: بنفضل على Spark، والـ Worker هو اللي بيبعت الإشعارات.
+
+### المعمارية
+```text
+الموبايل ── (Firebase ID token + eventType + docId) ──► Cloudflare Worker /notify
+                                                        │ 1) يتأكد من الـ ID token (RS256, aud=mashy1, iss=securetoken.google.com/mashy1, exp)
+                                                        │ 2) يقرا الحقيقة من Firestore REST بـ service account (ما بيصدّقش أي حاجة جاية من الموبايل)
+                                                        │ 3) rate-limit/dedupe في Durable Object (SQLite)
+                                                        └► FCM HTTP v1  messages:send  (token أو topic)
+```
+- **الـ Events:**
+  - `request_created`: الـ Worker يقرا `walkRequests/{id}` ويتأكد إن `creatorUid == uid`، وإن الطلب OPEN، وإن `expiresAt` في المستقبل.
+  - `request_accepted`: يتأكد إن `accepterUid == uid` وإن الحالة ACCEPTED. وبعدها يبعت لـ `creatorUid`.
+  - `message_sent`: يتأكد إن الرسالة موجودة وإن `senderUid == uid` وإن البعّات طرف في الطلب. وبعدها يبعت للطرف التاني.
+- **مين يوصله الإشعار:**
+  - القبول والرسايل: الـ token من `profiles/{uid}/private/token`. الـ service account بتقدر تقراه، لكن المستخدمين لأ.
+  - **Walk Now للناس القريبة:** الـ profile مفيهوش موقع (قرار 12/12). **اقتراحي:** FCM topic لكل خلية geohash5 (`wn_<gh5>`)، والموبايل يشترك فيها **بموافقة صريحة من المستخدم** ("نبّهني بطلبات قريبة"). الاشتراك بيتحدّث مع كل fix جديد والأبلكيشن مفتوح، والخلية القديمة بيتلغى الاشتراك فيها. الـ Worker بيبعت للـ topics اللي بتغطي الـ range. وأول ما الإشعار يوصل، الموبايل نفسه بيحسب المسافة التقريبية من خليته، ويخفي الإشعار لو الطلب برّه الـ range.
+  - ⚠ **قرار خصوصية مطلوب:** الاشتراك في topic معناه إن Google (FCM) هتعرف خلية تقريبية (حوالي 5 كم) للموبايل. البيانات دي **مش هتتخزن في Firestore**. محمود يوافق؟
+- **محتوى الإشعار:** data messages بس. Walk Now: الحي + المسافة التقريبية + الاسم الأول. الرسالة: "رسالة جديدة من <الاسم>" **من غير نص الرسالة**، والأبلكيشن بيجيب النص لما يتفتح.
+
+### حدود الخطة المجانية (اتأكدت منها من وثائق Cloudflare)
+- Workers Free: 100,000 طلب في اليوم، و10ms CPU لكل طلب، و50 subrequest لكل طلب. **انتظار الشبكة مش بيتحسب من وقت الـ CPU.**
+- **KV مش هينفع للـ rate limiting:** الخطة المجانية بتسمح بـ 1,000 كتابة بس في اليوم.
+- **Durable Objects (SQLite)** في الخطة المجانية: 100,000 طلب في اليوم، و100,000 كتابة صفوف في اليوم. **دي اللي هنستخدمها للـ rate limit والـ dedupe.**
+- **الـ CPU:** التحقق من RS256 بـ WebCrypto وتوقيع JWT الـ OAuth بياخدوا مللي ثواني قليلة، ولازم نعمل cache للـ Google JWKs وللـ access token (بيعيش ساعة). **خطر:** الـ isolate البارد ممكن يعدّي 10ms. لازم يتقاس بـ `wrangler tail`.
+- **Firestore Spark:** كل event بيعمل 1–2 قراية، وده جوه الـ 50 ألف قراية اليومية بسهولة.
+
+### حدود الحماية من الإساءة
+| الـ Event | الحد لكل uid |
+|---|---|
+| `request_created` (NOW) | 3 في الساعة، و10 في اليوم |
+| `request_accepted` | 20 في اليوم |
+| `message_sent` | 30 في الدقيقة لكل طلب، و500 في اليوم |
+| dedupe | `eventType + docId` يتبعت مرة واحدة بس (Durable Object) |
+
+الحدود دي في config، ومحمود يقدر يغيّرها.
+
+### الأمان
+- **مفتاح الـ service account** يتحط في Cloudflare secrets بس (`wrangler secret put`). **عمره ما يتحط في الريبو ولا في الـ APK.**
+- **أقل صلاحيات ممكنة:** service account لوحده عليه دورين بس: *Firebase Cloud Messaging API Admin* و*Cloud Datastore Viewer*. ممنوع Owner أو Editor.
+- حساب Cloudflare لازم عليه 2FA. والمفتاح يتغير لو حصل أي شك، وبشكل دوري.
+- الـ Worker URL عام، **فمفيش أي طلب بيتقبل من غير ID token صالح**، وكل البيانات بتتقري من Firestore، ومحدش بيصدّق اللي جاي من الموبايل.
+- **ممكن نضيفه بعدين:** Firebase App Check (Play Integrity).
+- **مفيش تغيير في `firestore.rules`**، لأن الـ service account مش محكومة بالـ rules.
+
+### المخاطر
+1. **لو المفتاح اتسرب:** اللي معاه يقدر يبعت إشعارات ويقرا Firestore. **التخفيف:** أقل صلاحيات + secrets + تغيير المفتاح.
+2. **الـ FCM tokens اللي بقت قديمة:** `UNREGISTERED` بيتعمله log، وما بيتحذفش، لأن الـ service account مش معاها صلاحية كتابة. التنضيف بيحصل من الموبايل لما الـ token يتغير.
+3. **الـ topics والخصوصية:** محتاجة موافقة محمود + opt-in.
+4. **الـ CPU في الخطة المجانية:** لازم يتقاس. البديل: نسيب Firestore REST ونعتمد على البيانات اللي في الـ ID token بس، أو Workers Paid بـ 5 دولار (قرار محمود).
+5. **مفيش إشعار لو الأبلكيشن اتعمله force-stop:** دي حدود Android/Samsung، والـ UI لازم يقولها بصراحة.
+
+### الشغل المطلوب
+- **محمود (console):** يعمل حساب Cloudflare + 2FA، ويعمل service account بالدورين بس ومفتاحه، ويحطه كـ secret، ويعمل deploy. **Milo مفيش معاه صلاحية deploy.**
+- **Milo:**
+  - Worker بـ TypeScript في فولدر `push-worker/` جوه الريبو.
+  - tests للتحقق من الـ token بـ test keys، وللـ rate limit.
+  - في الموبايل: بعد ما الكتابة في Firestore تنجح، `getIdToken(false)` + POST للـ Worker، fire-and-forget بمحاولة واحدة زيادة.
+  - في الـ Settings: switch "نبّهني بطلبات قريبة" (opt-in).
+- **القبول:**
+  - موبايلين بحسابين: الطلب والقبول والرسالة كلهم بيوصلوا والأبلكيشن مقفول (مش force-stop).
+  - طلب من غير token ← 401. token لحساب تاني ← 403. وتكرار الـ event ← ما يتبعتش تاني.
+  - مفيش أي مفتاح في الريبو (grep).
 
 ---
 
