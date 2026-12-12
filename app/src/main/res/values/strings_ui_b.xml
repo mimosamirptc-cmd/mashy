@@ -551,6 +551,14 @@
     <string name="perm_notifications_title">Notifications are off</string>
     <string name="perm_notifications_body">Mashy needs the Notifications permission to alert you about walk requests, reminders and SOS. Without it, you will only see these messages inside the app. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
+    <!-- B0 contextual permission explanations: shown one at a time,
+         after onboarding, before the single system dialog. -->
+    <string name="perm_activity_explain_title">Count your steps automatically</string>
+    <string name="perm_activity_explain_body">Mashy needs the Physical activity permission to count your steps in the background. Without it, automatic step counting stays off.</string>
+    <string name="perm_notifications_explain_title">Get walk alerts</string>
+    <string name="perm_notifications_explain_body">Allow notifications so Mashy can alert you about walk requests, reminders and SOS. Without it, these messages only appear inside the app.</string>
+    <string name="perm_allow_notifications">Allow notifications</string>
+
     <!-- Dead-tap fixes (Defect 2) -->
     <string name="dt2_ch_create_failed">Could not create the challenge. Try again.</string>
     <string name="dt2_ch_refresh_error">Could not refresh progress. Try again.</string>

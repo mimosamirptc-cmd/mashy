@@ -580,7 +580,9 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
                         .putLong(KEY_LIVE_CLOUD_REQUEST_STARTED_AT, session.startedAt)
                         .apply()
                 }
-                TrackingService.start(context)
+                // B0: a Buddy walk is a live walk — the location
+                // type is claimable when its prerequisites are met.
+                TrackingService.start(context, liveWalk = true)
                 startFailed = false
                 // Clear a stale wrong-walk banner: the correct walk just
                 // started, so popping back must not still show "Another
@@ -983,8 +985,8 @@ private fun QuickTab(
     }
     // D7: location permission request for the gate dialog's "Allow
     // location" button. A grant does not auto-send — the user taps Send
-    // again and the gate re-runs (permission is normally already
-    // granted at app launch by MainActivity).
+    // again and the gate re-runs. B0: this Walk Now gate is
+    // where location is asked — never at app launch.
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* result handled on the next Send tap (see above) */ }

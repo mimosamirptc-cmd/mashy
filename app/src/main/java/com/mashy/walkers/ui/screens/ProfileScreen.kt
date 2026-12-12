@@ -1,11 +1,15 @@
 package com.mashy.walkers.ui.screens
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -94,6 +99,7 @@ import com.mashy.walkers.data.NoAutoBackupException
 import com.mashy.walkers.data.ProfileEntity
 import com.mashy.walkers.data.TrustedContactEntity
 import com.mashy.walkers.data.WalkEntity
+import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
 import com.mashy.walkers.service.Notifications
@@ -946,6 +952,38 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
     // before re-posting, so the Switch never disagrees with it.
     var showStepNotification by remember {
         mutableStateOf(Notifications.isStepNotificationShown(context))
+    }
+    // B0 (QA #13): notifications permission state for the
+    // notifications section below — its contextual home. Re-checked
+    // on resume (a grant may have happened in system Settings) and
+    // after the in-app request. Below API 33 no runtime permission
+    // exists, so it always reads granted.
+    var notificationsGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var notificationsPermissionBusy by remember { mutableStateOf(false) }
+    val notificationsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsPermissionBusy = false
+        notificationsGranted = granted
+        // M2: record the result in the shared B0 prompt record —
+        // a denial here resolves the MainActivity notifications
+        // explanation prompt instead of Home re-asking it in the
+        // same session.
+        ContextualPromptPrefs.recordNotificationsResult(context, granted)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationsGranted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
     }
     LaunchedEffect(walkers) {
         try {
@@ -3309,6 +3347,70 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // B0: honest state when the notifications permission is
+            // denied — alerts then only appear inside the app, and
+            // this section (where notification preferences live) is
+            // where it is said and fixed, not a launch dialog.
+            if (!notificationsGranted) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.perm_notifications_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    stringResource(R.string.perm_notifications_body),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (notificationsPermissionBusy) return@Button
+                        notificationsPermissionBusy = true
+                        try {
+                            notificationsPermissionLauncher.launch(
+                                Manifest.permission.POST_NOTIFICATIONS
+                            )
+                        } catch (_: Exception) {
+                            notificationsPermissionBusy = false
+                        }
+                    },
+                    enabled = !notificationsPermissionBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        stringResource(R.string.perm_allow_notifications),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                            )
+                        } catch (_: Exception) {
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        stringResource(R.string.live_open_settings),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             if (notifError) {
                 Spacer(Modifier.height(4.dp))
                 Text(

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,6 +71,8 @@ import com.mashy.walkers.data.LiveWalkSessionEntity
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.service.ContextualPromptPrefs
+import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.SosHelper
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
@@ -92,10 +95,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 
-/** Send a control action to the tracking service (owned by the services agent). */
+/**
+ * Send a control action to the tracking service. B0: routed through
+ * TrackingService.sendAction, which guards every entry point — the
+ * old bare context.startService could throw from the background and
+ * could create an unpromoted service with no claimable
+ * foreground-service type on Android 14+.
+ */
 private fun sendServiceAction(context: Context, action: String) {
-    val intent = Intent(context, TrackingService::class.java).setAction(action)
-    context.startService(intent)
+    TrackingService.sendAction(context, action)
 }
 
 // M-AJOR-2: the pending cloud-request link BuddyScreen stores at walk
@@ -339,13 +347,23 @@ fun LiveWalkScreen(
     ) { granted ->
         activityPermissionBusy = false
         activityGranted = granted
-        if (granted) TrackingService.start(context)
+        // M2: record the result in the shared B0 prompt record —
+        // a denial here resolves the MainActivity explanation
+        // prompt (and marks activity denied, so the Home banner
+        // offers Settings after a permanent denial) instead of
+        // Home re-asking in the same session.
+        ContextualPromptPrefs.recordActivityResult(context, granted)
+        // B0: a grant during a live walk may claim health+location;
+        // with no session yet it is a background counting start.
+        if (granted) TrackingService.start(context, liveWalk = session != null)
     }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         locationPermissionBusy = false
-        if (granted) TrackingService.start(context)
+        // B0: location is asked here, at the live walk — never at
+        // app launch — and the start may claim the location type.
+        if (granted) TrackingService.start(context, liveWalk = true)
     }
 
     // H7: opening this screen does NOT auto-create a walk any more. When
@@ -361,9 +379,14 @@ fun LiveWalkScreen(
                 context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             stepSensorAvailable =
                 sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
-            activityGranted = ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
+            // L1: below API 29 the permission does not exist and
+            // counts as granted (shared policy helper).
+            activityGranted = ForegroundServicePolicy.isActivityRecognitionGranted(
+                Build.VERSION.SDK_INT,
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+            )
             val existing = repository.getLiveSession()
             if (existing == null) needsStartConfirm = true
             session = existing
@@ -460,15 +483,18 @@ fun LiveWalkScreen(
                 context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             stepSensorAvailable =
                 sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
-            val granted = ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
+            val granted = ForegroundServicePolicy.isActivityRecognitionGranted(
+                Build.VERSION.SDK_INT,
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+            )
             val wasGranted = activityGranted
             activityGranted = granted
             // Newly granted while a walk is live: restart the service so
             // the step listener registers now, instead of on next launch.
             if (granted && !wasGranted && session != null) {
-                TrackingService.start(context)
+                TrackingService.start(context, liveWalk = true)
             }
         } catch (_: Exception) {
         }
@@ -777,7 +803,12 @@ fun LiveWalkScreen(
                     needsStartConfirm = false
                 } else {
                     repository.startLiveWalk(WalkKind.SOLO, null, null)
-                    TrackingService.start(context)
+                    // B0: live-walk start — location type claimable
+                    // when granted + on; without it the walk still
+                    // counts steps and the GPS card explains why
+                    // there is no route (or, with neither permission,
+                    // the start is refused and both cards show).
+                    TrackingService.start(context, liveWalk = true)
                     session = repository.getLiveSession()
                     needsStartConfirm = false
                 }
@@ -1696,7 +1727,7 @@ fun LiveWalkScreen(
                                     // itself after 2 s (see the effect above).
                                     if (gpsRetryBusy) return@Button
                                     gpsRetryBusy = true
-                                    TrackingService.start(context)
+                                    TrackingService.start(context, liveWalk = true)
                                 },
                                 enabled = !gpsRetryBusy,
                                 modifier = Modifier.fillMaxWidth()

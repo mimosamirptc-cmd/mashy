@@ -628,6 +628,13 @@
     <string name="perm_notifications_title">الإشعارات متوقفة</string>
     <string name="perm_notifications_body">ماشي محتاج إذن الإشعارات عشان ينبّهك عن طلبات المشي والتذكيرات والطوارئ. من غيره، هتشوف الرسائل دي جوه التطبيق بس. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
+    <!-- شرح الأذونات في سياقها (B0): واحد واحد، بعد الإعداد الأولي، قبل حوار النظام. -->
+    <string name="perm_activity_explain_title">عدّ خطواتك تلقائيًا</string>
+    <string name="perm_activity_explain_body">ماشي محتاج إذن النشاط البدني عشان يعد خطواتك في الخلفية. من غيره، عدّ الخطوات التلقائي هيفضل متوقف.</string>
+    <string name="perm_notifications_explain_title">تنبيهات المشي</string>
+    <string name="perm_notifications_explain_body">اسمح بالإشعارات عشان ماشي ينبّهك عن طلبات المشي والتذكيرات والطوارئ. من غيرها، الرسائل دي هتظهر جوه التطبيق بس.</string>
+    <string name="perm_allow_notifications">السماح بالإشعارات</string>
+
     <!-- Dead-tap fixes (Defect 2) -->
     <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول مرة أخرى.</string>
     <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول مرة أخرى.</string>

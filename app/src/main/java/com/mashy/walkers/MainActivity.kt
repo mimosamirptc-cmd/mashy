@@ -8,8 +8,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,11 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mashy.walkers.service.ContextualPromptPrefs
+import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.HealthSyncWorker
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.ReminderScheduler
@@ -66,31 +73,86 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** SharedPreferences holding the cached profile language (for
          * attachBaseContext, which runs before any suspend Room read is
-         * possible) and the activity-recognition denial warning flag. */
+         * possible) and the B0 contextual-permission prompt flags. */
         private const val PREFS_NAME = "mashy_prefs"
         private const val KEY_PROFILE_LANGUAGE = "profile_language"
-        private const val KEY_ACTIVITY_DENIED_WARNED = "activity_recognition_denied_warned"
-        private const val KEY_LOCATION_DENIED_WARNED = "location_denied_warned"
-        private const val KEY_SMS_DENIED_WARNED = "sms_denied_warned"
-        private const val KEY_NOTIFICATIONS_DENIED_WARNED = "notifications_denied_warned"
-        private const val KEY_PENDING_DESTINATIONS = "pending_destinations"
 
-        /** Distinct system-notification ids, one per permission-denial
-         * warning (M1): all four used to share
-         * Notifications.NOTIF_PERMISSION_ID (1007), so
-         * NotificationManager.notify() overwrote the earlier warnings
-         * and only the last one survived in the shade. Activity keeps
-         * 1007; location / SMS / notifications take the next free ids
-         * (1008–1010 — no other id in Notifications uses them). */
-        private const val NOTIF_PERMISSION_ACTIVITY_ID = Notifications.NOTIF_PERMISSION_ID
-        private const val NOTIF_PERMISSION_LOCATION_ID = 1008
-        private const val NOTIF_PERMISSION_SMS_ID = 1009
-        private const val NOTIF_PERMISSION_NOTIFICATIONS_ID = 1010
+        /** B0 (QA #13): a contextual permission explanation is
+         * resolved once the user taps Allow (whatever the system
+         * dialog then decides) or Later. Resolved prompts are never
+         * shown again on cold start, rotation or language change;
+         * the honest "off" state lives in the Home banner / Profile
+         * instead of repeated dialogs. The resolved/denied flags
+         * themselves live in [ContextualPromptPrefs], shared with
+         * the LiveWalk/Profile launchers (M2). */
+        private const val KEY_CONTEXTUAL_RESOLVED_THIS_SESSION =
+            "b0_contextual_resolved_this_session"
+        /** L3: which permission the in-flight system dialog is for,
+         * saved across recreation/process death so its result is
+         * still recorded against the right prompt. */
+        private const val KEY_PENDING_CONTEXTUAL_PERMISSION =
+            "b0_pending_contextual_permission"
+        /** L2: Later on the activity card suppresses the Home
+         * banner for the rest of this session. */
+        private const val KEY_ACTIVITY_BANNER_SUPPRESSED_THIS_SESSION =
+            "b0_activity_banner_suppressed_this_session"
+        /** M3: B0 card/banner deferred this session because the
+         * one-time Health Connect offer owns first Home. */
+        private const val KEY_B0_DEFERRED_FOR_HC_THIS_SESSION =
+            "b0_deferred_for_hc_this_session"
+        private const val KEY_PENDING_DESTINATIONS = "pending_destinations"
     }
 
+    /** B0: one permission at a time, only from its explanation card
+     * (see ForegroundServicePolicy.nextContextualPermission). The
+     * old RequestMultiplePermissions barrage — activity, location,
+     * SMS and notifications on first open, repeated on every cold
+     * start — is gone: location is asked at the first live walk /
+     * Walk Now, SMS at the SOS action, each by the screen that owns
+     * the feature. */
+    private var pendingContextualPermission: String? = null
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results -> onPermissionResult(results) }
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> onContextualPermissionResult(granted) }
+
+    /** Contextual-prompt state, persisted in [PREFS_NAME] and mirrored
+     * here as observable state so the card/banner recompose when it
+     * changes. Loaded in onCreate. */
+    private var activityPromptResolved by mutableStateOf(false)
+    private var activityDenied by mutableStateOf(false)
+    private var notificationsPromptResolved by mutableStateOf(false)
+
+    /** True once a contextual prompt was resolved in this app
+     * session: at most one explanation per session, so activity and
+     * notifications never stack. Saved across recreation (rotation,
+     * language change, process death) so a recreate cannot re-ask;
+     * a genuine cold start starts a new session. */
+    private var contextualResolvedThisSession by mutableStateOf(false)
+
+    /** L2: true after Later on the activity explanation card —
+     * the Home "step counting is off" banner stays hidden for the
+     * rest of this session instead of replacing the card the user
+     * just dismissed. It returns next session; a denial is not
+     * suppressed (its Settings recovery shows at once). Saved
+     * across recreation like [contextualResolvedThisSession]. */
+    private var activityBannerSuppressedThisSession by mutableStateOf(false)
+
+    /** M3: null until first evaluated with onboarding done, then
+     * latched for the session: true when the one-time Health
+     * Connect offer is still pending (not shown yet, not already
+     * connected), so the B0 card/banner must not stack with it on
+     * first Home. The B0 prompt is NOT resolved by deferring — it
+     * appears next session, and counting is never claimed while
+     * the permission is missing. Saved across recreation. */
+    private var b0DeferredForHcThisSession by mutableStateOf<Boolean?>(null)
+
+    /** Bumped on every onResume so permission checks in composition
+     * re-run after a grant made in system Settings. */
+    private var permissionTick by mutableStateOf(0)
+
+    /** Last known ACTIVITY_RECOGNITION grant, to start counting when
+     * a Settings grant is first seen on resume. */
+    private var lastKnownActivityGranted = false
 
     /**
      * Apply the profile locale BEFORE the first composition: the profile
@@ -189,6 +251,33 @@ class MainActivity : ComponentActivity() {
         // intent: restore the queue from saved state instead of
         // re-enqueueing only the launch intent's single destination,
         // which used to drop any additional queued tap destinations.
+        contextualResolvedThisSession =
+            savedInstanceState?.getBoolean(KEY_CONTEXTUAL_RESOLVED_THIS_SESSION) == true
+        activityBannerSuppressedThisSession =
+            savedInstanceState?.getBoolean(
+                KEY_ACTIVITY_BANNER_SUPPRESSED_THIS_SESSION
+            ) == true
+        // L3: restore which permission an in-flight dialog is for,
+        // so a recreation/process death during the dialog still
+        // records its result against the right prompt.
+        pendingContextualPermission =
+            savedInstanceState?.getString(KEY_PENDING_CONTEXTUAL_PERMISSION)
+        b0DeferredForHcThisSession =
+            if (savedInstanceState?.containsKey(
+                    KEY_B0_DEFERRED_FOR_HC_THIS_SESSION
+                ) == true
+            ) {
+                savedInstanceState?.getBoolean(
+                    KEY_B0_DEFERRED_FOR_HC_THIS_SESSION
+                ) ?: false
+            } else {
+                null
+            }
+        val promptState = ContextualPromptPrefs.read(this)
+        activityPromptResolved = promptState.activityPromptResolved
+        activityDenied = promptState.activityDenied
+        notificationsPromptResolved = promptState.notificationsPromptResolved
+        lastKnownActivityGranted = isActivityGranted()
         val restoredDestinations = savedInstanceState?.getStringArrayList(KEY_PENDING_DESTINATIONS)
         if (restoredDestinations != null) {
             pendingDestinations = restoredDestinations
@@ -246,27 +335,20 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Request permissions on a fresh launch AND on a process-death
-        // restore — but not on rotation. savedInstanceState == null used
-        // to be the only guard, and it is also true when the system
-        // recreates the activity with saved state after process death,
-        // so a user who denied once and whose process later died had no
-        // in-app path to ever be prompted again (only via system
-        // Settings). isChangingConfigurations distinguishes the two:
-        // true only when the recreation is due to a configuration
-        // change (rotation), false on a fresh process.
-        if (savedInstanceState == null || !isChangingConfigurations) requestPermissions()
-
-        // Start the tracking service (step sensor / GPS owner) at app start
-        // — no manual walk start required. When no live walk is running it
-        // counts steps in the background into the day total; LiveWalkScreen
-        // drives its walk actions.
-        try {
-            TrackingService.start(this)
-        } catch (_: Exception) {
-            // Service class is owned by the services agent; if it is not
-            // present yet the app still launches and the walk screens retry.
-        }
+        // B0 (QA #13): NO permission request at launch. Permissions
+        // are explained and asked one at a time in context: activity
+        // recognition (then, in a later session, notifications) from
+        // the card below once onboarding is done, location at the
+        // first live walk / Walk Now, SMS at the SOS action.
+        //
+        // Start the tracking service (step sensor / GPS owner) at
+        // app start — no manual walk start required. The start is
+        // guarded inside TrackingService (B0/QA #2): with no
+        // claimable foreground-service type (fresh install, nothing
+        // granted yet) it does not start at all instead of crashing
+        // on Android 14+, and counting begins when the activity
+        // permission is granted from the explanation card.
+        TrackingService.start(this)
 
         // Arm the background work: daily end-of-day reminder and periodic
         // Health Connect sync. Both are idempotent (unique work), so calling
@@ -441,6 +523,241 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        // B0 (QA #13): contextual permission
+                        // explanation — at most one, only after
+                        // onboarding, never a first-open barrage and
+                        // never repeated on cold start / rotation /
+                        // language change (resolved flags persist;
+                        // one-per-session survives recreation via
+                        // saved state). Location and SMS are NOT
+                        // asked here: LiveWalk/Buddy own location,
+                        // the SOS card owns SMS.
+                        val onboardingDone = profile?.onboardingDone == true
+                        // L1: below API 29 activity recognition counts
+                        // as granted (shared policy helper) — no card,
+                        // no banner, counting runs.
+                        val activityGranted = remember(
+                            permissionTick, activityPromptResolved, activityDenied
+                        ) { isActivityGranted() }
+                        // M3: sequence with the one-time Health
+                        // Connect offer, which also owns first Home.
+                        // While that offer is still pending (never
+                        // shown, not already connected) the B0 card
+                        // and banner are deferred for this whole
+                        // session — computed synchronously here so
+                        // they never stack with the offer even on
+                        // the first frame, then latched by the effect
+                        // below so dismissing the offer does not pop
+                        // the B0 card up in the same session. Nothing
+                        // is marked resolved: the activity prompt
+                        // appears next session, and until it is
+                        // granted counting simply stays off (no
+                        // surface claims otherwise).
+                        val hcOfferPending = onboardingDone &&
+                            profile?.healthConnected != true &&
+                            !hcOfferAlreadyShown()
+                        val b0DeferredForHc =
+                            b0DeferredForHcThisSession ?: hcOfferPending
+                        LaunchedEffect(onboardingDone, hcOfferPending) {
+                            if (onboardingDone &&
+                                b0DeferredForHcThisSession == null
+                            ) {
+                                b0DeferredForHcThisSession = hcOfferPending
+                            }
+                        }
+                        val notificationsGranted = remember(
+                            permissionTick, notificationsPromptResolved
+                        ) {
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                isGranted(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        val nextPermission =
+                            ForegroundServicePolicy.nextContextualPermission(
+                                sdkInt = Build.VERSION.SDK_INT,
+                                onboardingDone = onboardingDone,
+                                activityRecognitionGranted = activityGranted,
+                                activityPromptResolved = activityPromptResolved,
+                                postNotificationsGranted = notificationsGranted,
+                                notificationsPromptResolved = notificationsPromptResolved,
+                                resolvedPromptThisSession = contextualResolvedThisSession
+                            )
+                        // Home only: onboarding/sign-in land there,
+                        // and the card must never overlay LiveWalk
+                        // controls or a chat.
+                        val navBackStackEntry by
+                            navController.currentBackStackEntryAsState()
+                        val onHome =
+                            navBackStackEntry?.destination?.route == Routes.HOME
+                        // M2: a denial/grant recorded by the
+                        // LiveWalk/Profile launchers while this
+                        // activity stayed alive must be honoured
+                        // when Home becomes current again — re-read
+                        // the shared record instead of re-asking
+                        // from the stale onCreate flags.
+                        LaunchedEffect(onHome) {
+                            if (onHome) reloadPromptFlags()
+                        }
+                        if (onHome && !b0DeferredForHc && nextPermission !=
+                            ForegroundServicePolicy.ContextualPermission.NONE
+                        ) {
+                            val isActivity = nextPermission ==
+                                ForegroundServicePolicy.ContextualPermission
+                                    .ACTIVITY_RECOGNITION
+                            Surface(
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                tonalElevation = 4.dp
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        stringResource(
+                                            if (isActivity) {
+                                                R.string.perm_activity_explain_title
+                                            } else {
+                                                R.string.perm_notifications_explain_title
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    // Explanation body may wrap: it is
+                                    // the reason for the request, not a
+                                    // label (D12 covers labels).
+                                    Text(
+                                        stringResource(
+                                            if (isActivity) {
+                                                R.string.perm_activity_explain_body
+                                            } else {
+                                                R.string.perm_notifications_explain_body
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(onClick = {
+                                            resolveContextualPrompt(
+                                                if (isActivity) {
+                                                    Manifest.permission.ACTIVITY_RECOGNITION
+                                                } else {
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                }
+                                            )
+                                        }) {
+                                            Text(
+                                                stringResource(R.string.later),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(onClick = {
+                                            launchContextualPermission(
+                                                if (isActivity) {
+                                                    Manifest.permission.ACTIVITY_RECOGNITION
+                                                } else {
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                }
+                                            )
+                                        }) {
+                                            Text(
+                                                stringResource(
+                                                    if (isActivity) {
+                                                        R.string.live_allow_steps
+                                                    } else {
+                                                        R.string.perm_allow_notifications
+                                                    }
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (onboardingDone && !activityGranted &&
+                            !b0DeferredForHc &&
+                            !activityBannerSuppressedThisSession
+                        ) {
+                            // Honest visible state after a denial
+                            // (and, from the next session, after
+                            // Later — L2 suppresses it for the rest
+                            // of the session Later was tapped in):
+                            // step counting is OFF, said on
+                            // Home (where the step total is), with
+                            // the recovery action. No dialog is
+                            // re-fired; Allow only launches on this
+                            // explicit tap, and after a system denial
+                            // the action is app Settings, where the
+                            // permission can actually be changed.
+                            if (onHome) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    tonalElevation = 4.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.perm_activity_title),
+                                            color = MaterialTheme.colorScheme
+                                                .onErrorContainer,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (activityDenied) {
+                                            OutlinedButton(onClick = {
+                                                openAppSettings()
+                                            }) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.live_open_settings
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        } else {
+                                            Button(onClick = {
+                                                launchContextualPermission(
+                                                    Manifest.permission
+                                                        .ACTIVITY_RECOGNITION
+                                                )
+                                            }) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.live_allow_steps
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     // Notification-tap destinations: navigate in queue
                     // order once the profile (and onboarding state) is
@@ -471,47 +788,172 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList(KEY_PENDING_DESTINATIONS, ArrayList(pendingDestinations))
+        // B0: one contextual explanation per session must survive
+        // rotation / language-change recreation and process death,
+        // or a recreate would re-ask in the same session.
+        outState.putBoolean(
+            KEY_CONTEXTUAL_RESOLVED_THIS_SESSION, contextualResolvedThisSession
+        )
+        // L3: an in-flight permission dialog's target permission
+        // survives recreation/process death with it.
+        outState.putString(
+            KEY_PENDING_CONTEXTUAL_PERMISSION, pendingContextualPermission
+        )
+        outState.putBoolean(
+            KEY_ACTIVITY_BANNER_SUPPRESSED_THIS_SESSION,
+            activityBannerSuppressedThisSession
+        )
+        b0DeferredForHcThisSession?.let {
+            outState.putBoolean(KEY_B0_DEFERRED_FOR_HC_THIS_SESSION, it)
+        }
     }
 
     /**
-     * A grant made in system Settings bypasses onPermissionResult, so the
-     * denial-warning flag is also re-checked here: returning from Settings
-     * with the permission granted clears the stale flag, so the next
-     * denial warns again instead of staying silent.
+     * B0: a grant made in system Settings bypasses the permission
+     * launcher, so grants are re-checked here: the card/banner
+     * recompose (permissionTick), a newly granted activity
+     * permission starts counting at once, and a revoked one is
+     * reflected honestly instead of the app claiming to count.
+     * Nothing is requested here — resume never fires a dialog.
      */
     override fun onResume() {
         super.onResume()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            try {
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    .edit().remove(KEY_ACTIVITY_DENIED_WARNED).apply()
-            } catch (_: Exception) {
-            }
+        permissionTick++
+        // M2: pick up a result the LiveWalk/Profile launchers
+        // recorded while this activity was alive, before deciding
+        // anything from the in-memory flags.
+        reloadPromptFlags()
+        val activityGranted = isActivityGranted()
+        if (activityGranted && !lastKnownActivityGranted) {
+            activityPromptResolved = true
+            activityDenied = false
+            ContextualPromptPrefs.recordActivityResult(this, granted = true)
+            TrackingService.start(this)
         }
-        // L-9: same Settings-grant reset for the other permissions —
-        // returning with one granted clears its stale warned flag, so
-        // the next denial warns again instead of staying silent.
-        // GPS needs FINE location (GpsTracker checks FINE only), so a
-        // coarse-only grant does not clear the location flag.
-        clearWarnedFlagIfGranted(Manifest.permission.ACCESS_FINE_LOCATION, KEY_LOCATION_DENIED_WARNED)
-        clearWarnedFlagIfGranted(Manifest.permission.SEND_SMS, KEY_SMS_DENIED_WARNED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            clearWarnedFlagIfGranted(Manifest.permission.POST_NOTIFICATIONS, KEY_NOTIFICATIONS_DENIED_WARNED)
+        lastKnownActivityGranted = activityGranted
+    }
+
+    private fun isGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** L1: the one activity-permission check for this activity —
+     * below API 29 it counts as granted (shared policy helper). */
+    private fun isActivityGranted(): Boolean =
+        ForegroundServicePolicy.isActivityRecognitionGranted(
+            Build.VERSION.SDK_INT,
+            isGranted(Manifest.permission.ACTIVITY_RECOGNITION)
+        )
+
+    /** M3: Home's one-time Health Connect offer flag ("mashy_home"
+     * prefs, written by HomeScreen when the offer is dismissed). */
+    private fun hcOfferAlreadyShown(): Boolean = try {
+        getSharedPreferences("mashy_home", MODE_PRIVATE)
+            .getBoolean("hc_offer_shown", false)
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * M2: re-read the shared prompt record ([ContextualPromptPrefs])
+     * into the observable flags. Called on resume and when the
+     * Home route becomes current, so a denial/grant in the
+     * LiveWalk or Profile launcher is honoured in the same
+     * session: no re-ask on Home, and the banner offers Settings
+     * after a denial instead of Allow. A prompt that transitions
+     * to resolved during this session also counts as this
+     * session's one explanation, so the other permission's card
+     * does not stack straight after it.
+     */
+    private fun reloadPromptFlags() {
+        val state = ContextualPromptPrefs.read(this)
+        if ((!activityPromptResolved && state.activityPromptResolved) ||
+            (!notificationsPromptResolved && state.notificationsPromptResolved)
+        ) {
+            contextualResolvedThisSession = true
+        }
+        activityPromptResolved = state.activityPromptResolved
+        // A live grant wins over a stale denied flag.
+        activityDenied = state.activityDenied && !isActivityGranted()
+        notificationsPromptResolved = state.notificationsPromptResolved
+    }
+
+    /** Later on an explanation card: resolved, never re-shown; the
+     * Home banner / Profile row carries the honest off state from
+     * the next session (L2: Later suppresses the activity banner
+     * for the rest of this session instead of swapping the card
+     * for the banner in the same spot). */
+    private fun resolveContextualPrompt(permission: String) {
+        contextualResolvedThisSession = true
+        when (permission) {
+            Manifest.permission.ACTIVITY_RECOGNITION -> {
+                activityPromptResolved = true
+                activityBannerSuppressedThisSession = true
+                ContextualPromptPrefs.recordActivityLater(this)
+            }
+            Manifest.permission.POST_NOTIFICATIONS -> {
+                notificationsPromptResolved = true
+                ContextualPromptPrefs.recordNotificationsLater(this)
+            }
         }
     }
 
-    /** Clear a once-per-denial warned flag when its permission is now granted. */
-    private fun clearWarnedFlagIfGranted(permission: String, warnedKey: String) {
-        if (ContextCompat.checkSelfPermission(this, permission) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            try {
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    .edit().remove(warnedKey).apply()
-            } catch (_: Exception) {
+    /** Allow on an explanation card (or the Home banner): the one
+     * system dialog for that one permission, in context. */
+    private fun launchContextualPermission(permission: String) {
+        pendingContextualPermission = permission
+        try {
+            permissionLauncher.launch(permission)
+        } catch (e: Exception) {
+            // A failed launch resolves nothing: the card/banner
+            // stays, so the state is visible and retryable.
+            pendingContextualPermission = null
+            Log.w("MainActivity", "Permission request failed to launch", e)
+        }
+    }
+
+    private fun onContextualPermissionResult(granted: Boolean) {
+        val permission = pendingContextualPermission
+        pendingContextualPermission = null
+        contextualResolvedThisSession = true
+        when (permission) {
+            Manifest.permission.ACTIVITY_RECOGNITION -> {
+                activityPromptResolved = true
+                activityDenied = !granted
+                // A denial's banner (Settings recovery) shows at
+                // once — L2 suppression is for Later only.
+                if (!granted) activityBannerSuppressedThisSession = false
+                ContextualPromptPrefs.recordActivityResult(this, granted)
+                lastKnownActivityGranted = granted
+                if (granted) {
+                    // Counting starts now that it lawfully can.
+                    TrackingService.start(this)
+                }
+                // Denied: no toast/notification spam — the Home
+                // banner states step counting is off, with the
+                // Settings recovery action.
             }
+            Manifest.permission.POST_NOTIFICATIONS -> {
+                notificationsPromptResolved = true
+                ContextualPromptPrefs.recordNotificationsResult(this, granted)
+                // Denied: the Profile notifications section states
+                // notifications are off, with its own recovery
+                // action. Nothing else changes.
+            }
+        }
+        permissionTick++
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Could not open app settings", e)
         }
     }
 
@@ -566,196 +1008,6 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) {
             // A bad destination must never crash the launch; Home stays.
-        }
-    }
-
-    private fun requestPermissions() {
-        val permissions = mutableListOf(
-            Manifest.permission.ACTIVITY_RECOGNITION,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.SEND_SMS
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions += Manifest.permission.POST_NOTIFICATIONS
-        }
-        val missing = permissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isNotEmpty()) {
-            permissionLauncher.launch(missing.toTypedArray())
-        }
-    }
-
-    /**
-     * ACTIVITY_RECOGNITION decides whether automatic counting works at all:
-     * without it the step sensor delivers nothing (Android 10+), and the
-     * service may already have started — and registered its listener —
-     * before the user answered the dialog, so a grant must re-start the
-     * service to register the listener now that it is allowed. A denial
-     * must be visible, never silent: otherwise the app shows "counting
-     * your steps" while counting nothing.
-     */
-    private fun onPermissionResult(results: Map<String, Boolean>) {
-        val granted = results[Manifest.permission.ACTIVITY_RECOGNITION] == true ||
-            ContextCompat.checkSelfPermission(
-                this, Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            // A later denial must warn again: clear the warned flag now
-            // that the permission is granted.
-            try {
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    .edit().remove(KEY_ACTIVITY_DENIED_WARNED).apply()
-            } catch (_: Exception) {
-            }
-            try {
-                TrackingService.start(this)
-            } catch (_: Exception) {
-            }
-        } else {
-            // Post/store the warning at most once per denial: without this
-            // every cold start re-fired the Toast plus a system
-            // notification AND a new in-app DB row, growing the
-            // notifications table on every launch while denied.
-            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            val alreadyWarned = try {
-                prefs.getBoolean(KEY_ACTIVITY_DENIED_WARNED, false)
-            } catch (_: Exception) {
-                false
-            }
-            if (!alreadyWarned) {
-                // The warned flag is set only AFTER the warning has been
-                // shown successfully: it used to be set first, so a throw
-                // in the Toast would mark the user warned without any
-                // warning shown. If showing throws, the flag stays clear
-                // and the next denial warns again.
-                try {
-                    showActivityRecognitionDenied()
-                    prefs.edit().putBoolean(KEY_ACTIVITY_DENIED_WARNED, true).apply()
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        // L-9: a denial of any other permission used to degrade its
-        // feature silently (no GPS route, no SOS SMS, no notifications).
-        // Surface each one, once per denial, like the activity warning.
-        // The check is the live permission state, not the results map
-        // (which only covers permissions actually requested this run).
-        warnIfDenied(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            KEY_LOCATION_DENIED_WARNED,
-            R.string.perm_location_toast,
-            R.string.perm_location_title,
-            R.string.perm_location_body,
-            NOTIF_PERMISSION_LOCATION_ID
-        )
-        warnIfDenied(
-            Manifest.permission.SEND_SMS,
-            KEY_SMS_DENIED_WARNED,
-            R.string.perm_sms_toast,
-            R.string.perm_sms_title,
-            R.string.perm_sms_body,
-            NOTIF_PERMISSION_SMS_ID
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            warnIfDenied(
-                Manifest.permission.POST_NOTIFICATIONS,
-                KEY_NOTIFICATIONS_DENIED_WARNED,
-                R.string.perm_notifications_toast,
-                R.string.perm_notifications_title,
-                R.string.perm_notifications_body,
-                NOTIF_PERMISSION_NOTIFICATIONS_ID
-            )
-        }
-    }
-
-    /**
-     * L-9: warn once per denial that [permission] is missing and name
-     * the feature it degrades (GPS route, SOS SMS, notifications).
-     * A grant clears the warned flag so a later denial warns again.
-     * POST_NOTIFICATIONS is special: with it denied the system post
-     * inside showAndStore is refused, but the Toast still shows and
-     * the in-app row is still stored, so the message is not lost.
-     * [notificationId] is distinct per permission (M1): sharing one
-     * id let NotificationManager overwrite the earlier warnings.
-     */
-    private fun warnIfDenied(
-        permission: String,
-        warnedKey: String,
-        toastRes: Int,
-        titleRes: Int,
-        bodyRes: Int,
-        notificationId: Int
-    ) {
-        if (ContextCompat.checkSelfPermission(this, permission) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            clearWarnedFlagIfGranted(permission, warnedKey)
-            return
-        }
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val alreadyWarned = try {
-            prefs.getBoolean(warnedKey, false)
-        } catch (_: Exception) {
-            false
-        }
-        if (!alreadyWarned) {
-            // Same ordering as the activity warning: the flag is set
-            // only after the warning has been shown successfully.
-            try {
-                showPermissionDenied(toastRes, titleRes, bodyRes, notificationId)
-                prefs.edit().putBoolean(warnedKey, true).apply()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    /** Visible warning for a denied permission: Toast + stored/system notification. */
-    private fun showPermissionDenied(
-        toastRes: Int,
-        titleRes: Int,
-        bodyRes: Int,
-        notificationId: Int
-    ) {
-        Toast.makeText(this, getString(toastRes), Toast.LENGTH_LONG).show()
-        lifecycleScope.launch {
-            try {
-                Notifications.showAndStore(
-                    this@MainActivity,
-                    notificationId,
-                    "permission",
-                    getString(titleRes),
-                    getString(bodyRes)
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    /** Visible bilingual warning that automatic step counting is off. */
-    private fun showActivityRecognitionDenied() {
-        Toast.makeText(this, getString(R.string.perm_activity_toast), Toast.LENGTH_LONG).show()
-        // Also post it as a system notification and store it in the
-        // in-app notifications table, so the message survives the toast.
-        // (There is no in-app bell/inbox yet — see the UX audit — so the
-        // system notification is the way the user sees it again.)
-        lifecycleScope.launch {
-            try {
-                Notifications.showAndStore(
-                    this@MainActivity,
-                    NOTIF_PERMISSION_ACTIVITY_ID,
-                    "permission",
-                    getString(R.string.perm_activity_title),
-                    getString(R.string.perm_activity_body)
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
         }
     }
 
