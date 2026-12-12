@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R1 design-system strings: SourceTag labels + debug catalog.
+     Catalog strings are debug-only UI but live here for AR/EN parity. -->
+<resources>
+    <string name="design_source_phone">Phone sensor</string>
+    <string name="design_source_health_connect">Health Connect</string>
+    <string name="design_source_manual">Manual</string>
+    <string name="design_weekly_average_fmt">Average %1$s</string>
+    <string name="design_catalog_title">Design catalog</string>
+    <string name="design_catalog_example">Example</string>
+    <string name="design_catalog_steps_today">Steps today</string>
+    <string name="design_catalog_of_goal_fmt">of %1$s goal</string>
+    <string name="design_catalog_distance">Distance</string>
+    <string name="design_catalog_calories">Calories</string>
+    <string name="design_catalog_sleep">Sleep</string>
+    <string name="design_catalog_water">Water</string>
+    <string name="design_catalog_start_walk">Start walk</string>
+    <string name="design_catalog_later">Later</string>
+    <string name="design_catalog_skip">Skip</string>
+    <string name="design_catalog_week">Week</string>
+    <string name="design_catalog_month">Month</string>
+    <string name="design_catalog_year">Year</string>
+    <string name="design_catalog_settings_row">Notifications</string>
+    <string name="design_catalog_settings_row_desc">Reminders and walk alerts</string>
+    <string name="design_catalog_empty_title">Nothing here yet</string>
+    <string name="design_catalog_empty_body">Your walks will appear here once you record one.</string>
+    <string name="design_catalog_error_title">Something went wrong</string>
+    <string name="design_catalog_error_body">We could not load this. Check your connection and try again.</string>
+    <string name="design_catalog_offline_title">You are offline</string>
+    <string name="design_catalog_offline_body">This needs internet. It will retry when you are back online.</string>
+    <string name="design_catalog_permission_title">Permission needed</string>
+    <string name="design_catalog_permission_body">Allow activity recognition so Mashy can count your steps.</string>
+    <string name="design_catalog_retry">Retry</string>
+    <string name="design_catalog_banner">Requests and messages appear while the app is open — keep Mashy open to see them as they arrive.</string>
+    <string name="design_catalog_confirm_title">Delete this walk?</string>
+    <string name="design_catalog_confirm_body">This cannot be undone.</string>
+    <string name="design_catalog_delete">Delete</string>
+    <string name="design_catalog_cancel">Cancel</string>
+    <string name="design_catalog_weekly_title">Steps, last 7 days</string>
+    <string name="design_catalog_map_attribution">© Esri, OpenStreetMap contributors</string>
+    <string name="design_catalog_map_card">Searching for walkers near you</string>
+    <string name="design_catalog_loading">Loading…</string>
+</resources>

@@ -26,7 +26,7 @@
     <plurals name="home_steps_of_goal">
         <item quantity="zero">من %1$s خطوة</item>
         <item quantity="one">من %1$s خطوة</item>
-        <item quantity="two">من %1$s خطوتين</item>
+        <item quantity="two">من خطوتين</item>
         <item quantity="few">من %1$s خطوات</item>
         <item quantity="many">من %1$s خطوة</item>
         <item quantity="other">من %1$s خطوة</item>
@@ -36,7 +36,7 @@
     <plurals name="home_day_streak">
         <item quantity="zero">سلسلة %1$s يومًا</item>
         <item quantity="one">سلسلة %1$s يوم</item>
-        <item quantity="two">سلسلة %1$s يومان</item>
+        <item quantity="two">سلسلة يومان</item>
         <item quantity="few">سلسلة %1$s أيام</item>
         <item quantity="many">سلسلة %1$s يومًا</item>
         <item quantity="other">سلسلة %1$s يومًا</item>
@@ -46,7 +46,7 @@
     <plurals name="home_freezes_left">
         <item quantity="zero">متبقٍّ %1$s تجميدًا للسلسلة</item>
         <item quantity="one">متبقٍّ %1$s تجميد للسلسلة</item>
-        <item quantity="two">متبقٍّ %1$s تجميدان للسلسلة</item>
+        <item quantity="two">متبقٍّ تجميدان للسلسلة</item>
         <item quantity="few">متبقٍّ %1$s تجميدات للسلسلة</item>
         <item quantity="many">متبقٍّ %1$s تجميدًا للسلسلة</item>
         <item quantity="other">متبقٍّ %1$s تجميد للسلسلة</item>
@@ -62,7 +62,7 @@
     <plurals name="home_active_min">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
-        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -78,7 +78,7 @@
     <plurals name="home_weekly_progress">
         <item quantity="zero">%1$s خطوة من أصل %2$s</item>
         <item quantity="one">%1$s خطوة من أصل %2$s</item>
-        <item quantity="two">%1$s خطوتان من أصل %2$s</item>
+        <item quantity="two">خطوتان من أصل %2$s</item>
         <item quantity="few">%1$s خطوات من أصل %2$s</item>
         <item quantity="many">%1$s خطوة من أصل %2$s</item>
         <item quantity="other">%1$s خطوة من أصل %2$s</item>
@@ -223,7 +223,7 @@
     <plurals name="live_share_text_fmt">
         <item quantity="zero">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
         <item quantity="one">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
-        <item quantity="two">مشيت %1$s خطوتين (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
+        <item quantity="two">مشيت خطوتين (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
         <item quantity="few">مشيت %1$s خطوات (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
         <item quantity="many">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
         <item quantity="other">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
@@ -267,7 +267,7 @@
     <plurals name="live_sos_location_fresh_fmt">
         <item quantity="zero">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
         <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
-        <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (±%2$s م)</item>
+        <item quantity="two">إشارة حديثة، منذ دقيقتين (±%2$s م)</item>
         <item quantity="few">إشارة حديثة، منذ %1$s دقائق (±%2$s م)</item>
         <item quantity="many">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
         <item quantity="other">إشارة حديثة، منذ %1$s دقيقة (±%2$s م)</item>
@@ -275,7 +275,7 @@
     <plurals name="live_sos_location_fresh_noacc_fmt">
         <item quantity="zero">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
         <item quantity="one">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
-        <item quantity="two">إشارة حديثة، منذ %1$s دقيقتين (الدقة غير معروفة)</item>
+        <item quantity="two">إشارة حديثة، منذ دقيقتين (الدقة غير معروفة)</item>
         <item quantity="few">إشارة حديثة، منذ %1$s دقائق (الدقة غير معروفة)</item>
         <item quantity="many">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
         <item quantity="other">إشارة حديثة، منذ %1$s دقيقة (الدقة غير معروفة)</item>
@@ -285,7 +285,7 @@
     <plurals name="sos_location_age_fmt">
         <item quantity="zero">منذ %1$s دقيقة</item>
         <item quantity="one">منذ %1$s دقيقة</item>
-        <item quantity="two">منذ %1$s دقيقتين</item>
+        <item quantity="two">منذ دقيقتين</item>
         <item quantity="few">منذ %1$s دقائق</item>
         <item quantity="many">منذ %1$s دقيقة</item>
         <item quantity="other">منذ %1$s دقيقة</item>
@@ -329,7 +329,7 @@
     <plurals name="home_walk_detail_fmt">
         <item quantity="zero">%1$s · %2$s · %3$s خطوة</item>
         <item quantity="one">%1$s · %2$s · %3$s خطوة</item>
-        <item quantity="two">%1$s · %2$s · %3$s خطوتان</item>
+        <item quantity="two">%1$s · %2$s · خطوتان</item>
         <item quantity="few">%1$s · %2$s · %3$s خطوات</item>
         <item quantity="many">%1$s · %2$s · %3$s خطوة</item>
         <item quantity="other">%1$s · %2$s · %3$s خطوة</item>
@@ -375,7 +375,7 @@
     <plurals name="buddy_duration_min">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
-        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -389,7 +389,7 @@
     <plurals name="buddy_archive_more">
         <item quantity="zero">يتم عرض أحدث %1$s طلبًا ملغيًا أو منتهيًا.</item>
         <item quantity="one">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>
-        <item quantity="two">يتم عرض أحدث %1$s طلبان ملغيان أو منتهيان.</item>
+        <item quantity="two">يتم عرض أحدث طلبان ملغيان أو منتهيان.</item>
         <item quantity="few">يتم عرض أحدث %1$s طلبات ملغاة أو منتهية.</item>
         <item quantity="many">يتم عرض أحدث %1$s طلبًا ملغيًا أو منتهيًا.</item>
         <item quantity="other">يتم عرض أحدث %1$s طلب ملغى أو منتهي.</item>

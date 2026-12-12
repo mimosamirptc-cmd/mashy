@@ -157,6 +157,14 @@ dependencies {
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    // R1: Roborazzi screenshot tests on the JVM (Robolectric NATIVE
+    // graphics, no emulator). Record-mode tolerant: captures assert
+    // non-blank and write under build/outputs/roborazzi; uploading
+    // them as a CI artifact needs a workflow change (Claude branch).
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.2")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     // B1: MigrationTestHelper for the v13 -> v14 migration test.
     androidTestImplementation("androidx.room:room-testing:2.6.1")

@@ -22,7 +22,7 @@
     <plurals name="common_steps_fmt">
         <item quantity="zero">%1$s خطوة</item>
         <item quantity="one">%1$s خطوة</item>
-        <item quantity="two">%1$s خطوتان</item>
+        <item quantity="two">خطوتان</item>
         <item quantity="few">%1$s خطوات</item>
         <item quantity="many">%1$s خطوة</item>
         <item quantity="other">%1$s خطوة</item>
@@ -66,7 +66,7 @@
     <plurals name="ch_preset_weekly_fmt">
         <item quantity="zero">%1$s خطوة هذا الأسبوع</item>
         <item quantity="one">%1$s خطوة هذا الأسبوع</item>
-        <item quantity="two">%1$s خطوتان هذا الأسبوع</item>
+        <item quantity="two">خطوتان هذا الأسبوع</item>
         <item quantity="few">%1$s خطوات هذا الأسبوع</item>
         <item quantity="many">%1$s خطوة هذا الأسبوع</item>
         <item quantity="other">%1$s خطوة هذا الأسبوع</item>
@@ -75,7 +75,7 @@
     <plurals name="ch_preset_monthly_fmt">
         <item quantity="zero">%1$s يوم هدف هذا الشهر</item>
         <item quantity="one">%1$s يوم هدف هذا الشهر</item>
-        <item quantity="two">%1$s يومان هدف هذا الشهر</item>
+        <item quantity="two">يومان هدف هذا الشهر</item>
         <item quantity="few">%1$s أيام هدف هذا الشهر</item>
         <item quantity="many">%1$s يوم هدف هذا الشهر</item>
         <item quantity="other">%1$s يوم هدف هذا الشهر</item>
@@ -98,7 +98,7 @@
     <plurals name="ch_create_too_many_days_fmt">
         <item quantity="zero">المتبقي من هذا الشهر %1$s يومًا فقط.</item>
         <item quantity="one">المتبقي من هذا الشهر %1$s يوم فقط.</item>
-        <item quantity="two">المتبقي من هذا الشهر %1$s يومان فقط.</item>
+        <item quantity="two">المتبقي من هذا الشهر يومان فقط.</item>
         <item quantity="few">المتبقي من هذا الشهر %1$s أيام فقط.</item>
         <item quantity="many">المتبقي من هذا الشهر %1$s يومًا فقط.</item>
         <item quantity="other">المتبقي من هذا الشهر %1$s يوم فقط.</item>
@@ -107,7 +107,7 @@
     <plurals name="ch_create_too_many_steps_fmt">
         <item quantity="zero">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوة أو أقل.</item>
         <item quantity="one">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوة أو أقل.</item>
-        <item quantity="two">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوتين أو أقل.</item>
+        <item quantity="two">هذا الهدف الأسبوعي مرتفع جداً — اكتب خطوتين أو أقل.</item>
         <item quantity="few">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوات أو أقل.</item>
         <item quantity="many">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوة أو أقل.</item>
         <item quantity="other">هذا الهدف الأسبوعي مرتفع جداً — اكتب %1$s خطوة أو أقل.</item>
@@ -124,7 +124,7 @@
     <plurals name="ch_progress_steps_fmt">
         <item quantity="zero">%1$s خطوة من %2$s</item>
         <item quantity="one">%1$s خطوة من %2$s</item>
-        <item quantity="two">%1$s خطوتان من %2$s</item>
+        <item quantity="two">خطوتان من %2$s</item>
         <item quantity="few">%1$s خطوات من %2$s</item>
         <item quantity="many">%1$s خطوة من %2$s</item>
         <item quantity="other">%1$s خطوة من %2$s</item>
@@ -132,7 +132,7 @@
     <plurals name="ch_progress_days_fmt">
         <item quantity="zero">%1$s يوم هدف من %2$s</item>
         <item quantity="one">%1$s يوم هدف من %2$s</item>
-        <item quantity="two">%1$s يومان هدف من %2$s</item>
+        <item quantity="two">يومان هدف من %2$s</item>
         <item quantity="few">%1$s أيام هدف من %2$s</item>
         <item quantity="many">%1$s يوم هدف من %2$s</item>
         <item quantity="other">%1$s يوم هدف من %2$s</item>
@@ -148,7 +148,7 @@
     <plurals name="ch_compare_more_fmt">
         <item quantity="zero">مشيت %1$s خطوة أكثر من الأسبوع الماضي.</item>
         <item quantity="one">مشيت %1$s خطوة أكثر من الأسبوع الماضي.</item>
-        <item quantity="two">مشيت %1$s خطوتين أكثر من الأسبوع الماضي.</item>
+        <item quantity="two">مشيت خطوتين أكثر من الأسبوع الماضي.</item>
         <item quantity="few">مشيت %1$s خطوات أكثر من الأسبوع الماضي.</item>
         <item quantity="many">مشيت %1$s خطوة أكثر من الأسبوع الماضي.</item>
         <item quantity="other">مشيت %1$s خطوة أكثر من الأسبوع الماضي.</item>
@@ -156,7 +156,7 @@
     <plurals name="ch_compare_less_fmt">
         <item quantity="zero">مشيت %1$s خطوة أقل من الأسبوع الماضي.</item>
         <item quantity="one">مشيت %1$s خطوة أقل من الأسبوع الماضي.</item>
-        <item quantity="two">مشيت %1$s خطوتين أقل من الأسبوع الماضي.</item>
+        <item quantity="two">مشيت خطوتين أقل من الأسبوع الماضي.</item>
         <item quantity="few">مشيت %1$s خطوات أقل من الأسبوع الماضي.</item>
         <item quantity="many">مشيت %1$s خطوة أقل من الأسبوع الماضي.</item>
         <item quantity="other">مشيت %1$s خطوة أقل من الأسبوع الماضي.</item>
@@ -178,7 +178,7 @@
     <plurals name="com_walk_stats_kcal_fmt">
         <item quantity="zero">%1$s سعرة حرارية</item>
         <item quantity="one">%1$s سعرة حرارية</item>
-        <item quantity="two">%1$s سعرتان حراريتان</item>
+        <item quantity="two">سعرتان حراريتان</item>
         <item quantity="few">%1$s سعرات حرارية</item>
         <item quantity="many">%1$s سعرة حرارية</item>
         <item quantity="other">%1$s سعرة حرارية</item>
@@ -201,7 +201,7 @@
     <plurals name="com_members_fmt">
         <item quantity="zero">%1$s عضو</item>
         <item quantity="one">%1$s عضو</item>
-        <item quantity="two">%1$s عضوان</item>
+        <item quantity="two">عضوان</item>
         <item quantity="few">%1$s أعضاء</item>
         <item quantity="many">%1$s عضو</item>
         <item quantity="other">%1$s عضو</item>
@@ -269,7 +269,7 @@
     <plurals name="prof_total_walks_fmt">
         <item quantity="zero">%1$d مشية</item>
         <item quantity="one">%1$d مشية</item>
-        <item quantity="two">%1$d مشيتان</item>
+        <item quantity="two">مشيتان</item>
         <item quantity="few">%1$d مشيات</item>
         <item quantity="many">%1$d مشية</item>
         <item quantity="other">%1$d مشية</item>
@@ -278,7 +278,7 @@
     <plurals name="prof_streak_fmt">
         <item quantity="zero">سلسلة %1$d يومًا</item>
         <item quantity="one">سلسلة %1$d يوم</item>
-        <item quantity="two">سلسلة %1$d يومان</item>
+        <item quantity="two">سلسلة يومان</item>
         <item quantity="few">سلسلة %1$d أيام</item>
         <item quantity="many">سلسلة %1$d يومًا</item>
         <item quantity="other">سلسلة %1$d يومًا</item>
@@ -289,7 +289,7 @@
     <plurals name="prof_badges_earned_fmt">
         <item quantity="zero">حصلت على %1$d شارة من أصل %2$d</item>
         <item quantity="one">حصلت على %1$d شارة من أصل %2$d</item>
-        <item quantity="two">حصلت على %1$d شارتين من أصل %2$d</item>
+        <item quantity="two">حصلت على شارتين من أصل %2$d</item>
         <item quantity="few">حصلت على %1$d شارات من أصل %2$d</item>
         <item quantity="many">حصلت على %1$d شارة من أصل %2$d</item>
         <item quantity="other">حصلت على %1$d شارة من أصل %2$d</item>
@@ -335,7 +335,7 @@
     <plurals name="prof_synced_fmt">
         <item quantity="zero">أضافت المزامنة %1$s خطوة.</item>
         <item quantity="one">أضافت المزامنة %1$s خطوة.</item>
-        <item quantity="two">أضافت المزامنة %1$s خطوتين.</item>
+        <item quantity="two">أضافت المزامنة خطوتين.</item>
         <item quantity="few">أضافت المزامنة %1$s خطوات.</item>
         <item quantity="many">أضافت المزامنة %1$s خطوة.</item>
         <item quantity="other">أضافت المزامنة %1$s خطوة.</item>
@@ -410,7 +410,7 @@
     <plurals name="lvl_badge_streak_fmt">
         <item quantity="zero">سلسلة %1$s يومًا</item>
         <item quantity="one">سلسلة %1$s يوم</item>
-        <item quantity="two">سلسلة %1$s يومين</item>
+        <item quantity="two">سلسلة يومين</item>
         <item quantity="few">سلسلة %1$s أيام</item>
         <item quantity="many">سلسلة %1$s يومًا</item>
         <item quantity="other">سلسلة %1$s يومًا</item>
@@ -418,7 +418,7 @@
     <plurals name="lvl_badge_streak_desc_fmt">
         <item quantity="zero">حقق سلسلة %1$s يومًا</item>
         <item quantity="one">حقق سلسلة %1$s يوم</item>
-        <item quantity="two">حقق سلسلة %1$s يومين</item>
+        <item quantity="two">حقق سلسلة يومين</item>
         <item quantity="few">حقق سلسلة %1$s أيام</item>
         <item quantity="many">حقق سلسلة %1$s يومًا</item>
         <item quantity="other">حقق سلسلة %1$s يومًا</item>
@@ -428,7 +428,7 @@
     <plurals name="lvl_badge_walks_fmt">
         <item quantity="zero">%1$s مشية</item>
         <item quantity="one">%1$s مشية</item>
-        <item quantity="two">%1$s مشيتان</item>
+        <item quantity="two">مشيتان</item>
         <item quantity="few">%1$s مشيات</item>
         <item quantity="many">%1$s مشية</item>
         <item quantity="other">%1$s مشية</item>
@@ -436,7 +436,7 @@
     <plurals name="lvl_badge_walks_desc_fmt">
         <item quantity="zero">أكمل %1$s مشية</item>
         <item quantity="one">أكمل %1$s مشية</item>
-        <item quantity="two">أكمل %1$s مشيتين</item>
+        <item quantity="two">أكمل مشيتين</item>
         <item quantity="few">أكمل %1$s مشيات</item>
         <item quantity="many">أكمل %1$s مشية</item>
         <item quantity="other">أكمل %1$s مشية</item>
@@ -480,7 +480,7 @@
     <plurals name="rep_goal_days_fmt">
         <item quantity="zero">%1$s يوم هدف من أصل %2$s</item>
         <item quantity="one">%1$s يوم هدف من أصل %2$s</item>
-        <item quantity="two">%1$s يومان هدف من أصل %2$s</item>
+        <item quantity="two">يومان هدف من أصل %2$s</item>
         <item quantity="few">%1$s أيام هدف من أصل %2$s</item>
         <item quantity="many">%1$s يوم هدف من أصل %2$s</item>
         <item quantity="other">%1$s يوم هدف من أصل %2$s</item>
@@ -488,7 +488,7 @@
     <plurals name="rep_active_min_fmt">
         <item quantity="zero">الدقائق النشطة: %1$s دقيقة</item>
         <item quantity="one">الدقائق النشطة: دقيقة واحدة</item>
-        <item quantity="two">الدقائق النشطة: %1$s دقيقتان</item>
+        <item quantity="two">الدقائق النشطة: دقيقتان</item>
         <item quantity="few">الدقائق النشطة: %1$s دقائق</item>
         <item quantity="many">الدقائق النشطة: %1$s دقيقة</item>
         <item quantity="other">الدقائق النشطة: %1$s دقيقة</item>
@@ -496,7 +496,7 @@
     <plurals name="rep_walks_fmt">
         <item quantity="zero">المشيات: %1$s مشية</item>
         <item quantity="one">المشيات: مشية واحدة</item>
-        <item quantity="two">المشيات: %1$s مشيتان</item>
+        <item quantity="two">المشيات: مشيتان</item>
         <item quantity="few">المشيات: %1$s مشيات</item>
         <item quantity="many">المشيات: %1$s مشية</item>
         <item quantity="other">المشيات: %1$s مشية</item>
@@ -506,7 +506,7 @@
     <plurals name="rep_streak_now_fmt">
         <item quantity="zero">السلسلة الحالية: %1$s يومًا</item>
         <item quantity="one">السلسلة الحالية: %1$s يوم</item>
-        <item quantity="two">السلسلة الحالية: %1$s يومان</item>
+        <item quantity="two">السلسلة الحالية: يومان</item>
         <item quantity="few">السلسلة الحالية: %1$s أيام</item>
         <item quantity="many">السلسلة الحالية: %1$s يومًا</item>
         <item quantity="other">السلسلة الحالية: %1$s يوم</item>
@@ -516,7 +516,7 @@
     <plurals name="rep_streak_period_end_fmt">
         <item quantity="zero">السلسلة في نهاية الفترة: %1$s يومًا</item>
         <item quantity="one">السلسلة في نهاية الفترة: %1$s يوم</item>
-        <item quantity="two">السلسلة في نهاية الفترة: %1$s يومان</item>
+        <item quantity="two">السلسلة في نهاية الفترة: يومان</item>
         <item quantity="few">السلسلة في نهاية الفترة: %1$s أيام</item>
         <item quantity="many">السلسلة في نهاية الفترة: %1$s يومًا</item>
         <item quantity="other">السلسلة في نهاية الفترة: %1$s يوم</item>
@@ -524,7 +524,7 @@
     <plurals name="rep_streak_longest_fmt">
         <item quantity="zero">أطول سلسلة: %1$s يومًا</item>
         <item quantity="one">أطول سلسلة: %1$s يوم</item>
-        <item quantity="two">أطول سلسلة: %1$s يومان</item>
+        <item quantity="two">أطول سلسلة: يومان</item>
         <item quantity="few">أطول سلسلة: %1$s أيام</item>
         <item quantity="many">أطول سلسلة: %1$s يومًا</item>
         <item quantity="other">أطول سلسلة: %1$s يوم</item>
@@ -550,7 +550,7 @@
     <plurals name="rep_max_fmt">
         <item quantity="zero">الأكثر في يوم واحد: %1$s خطوة</item>
         <item quantity="one">الأكثر في يوم واحد: %1$s خطوة</item>
-        <item quantity="two">الأكثر في يوم واحد: %1$s خطوتان</item>
+        <item quantity="two">الأكثر في يوم واحد: خطوتان</item>
         <item quantity="few">الأكثر في يوم واحد: %1$s خطوات</item>
         <item quantity="many">الأكثر في يوم واحد: %1$s خطوة</item>
         <item quantity="other">الأكثر في يوم واحد: %1$s خطوة</item>
@@ -587,7 +587,7 @@
     <plurals name="his_steps_fmt">
         <item quantity="zero">%1$s خطوة</item>
         <item quantity="one">%1$s خطوة</item>
-        <item quantity="two">%1$s خطوتان</item>
+        <item quantity="two">خطوتان</item>
         <item quantity="few">%1$s خطوات</item>
         <item quantity="many">%1$s خطوة</item>
         <item quantity="other">%1$s خطوة</item>
@@ -597,7 +597,7 @@
     <plurals name="his_kcal_fmt">
         <item quantity="zero">%1$s سعرة حرارية</item>
         <item quantity="one">%1$s سعرة حرارية</item>
-        <item quantity="two">%1$s سعرتان حراريتان</item>
+        <item quantity="two">سعرتان حراريتان</item>
         <item quantity="few">%1$s سعرات حرارية</item>
         <item quantity="many">%1$s سعرة حرارية</item>
         <item quantity="other">%1$s سعرة حرارية</item>
@@ -620,7 +620,7 @@
     <plurals name="his_duration_min_fmt">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
-        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -633,7 +633,7 @@
     <plurals name="notif_walk_body">
         <item quantity="zero">%1$d خطوة · %2$.1f كم</item>
         <item quantity="one">%1$d خطوة · %2$.1f كم</item>
-        <item quantity="two">%1$d خطوتان · %2$.1f كم</item>
+        <item quantity="two">خطوتان · %2$.1f كم</item>
         <item quantity="few">%1$d خطوات · %2$.1f كم</item>
         <item quantity="many">%1$d خطوة · %2$.1f كم</item>
         <item quantity="other">%1$d خطوة · %2$.1f كم</item>
@@ -643,7 +643,7 @@
     <plurals name="notif_idle_body">
         <item quantity="zero">%1$d خطوة النهاردة</item>
         <item quantity="one">%1$d خطوة النهاردة</item>
-        <item quantity="two">%1$d خطوتان النهاردة</item>
+        <item quantity="two">خطوتان النهاردة</item>
         <item quantity="few">%1$d خطوات النهاردة</item>
         <item quantity="many">%1$d خطوة النهاردة</item>
         <item quantity="other">%1$d خطوة النهاردة</item>
@@ -664,7 +664,6 @@
     <string name="perm_sms_toast">اسمح بإذن الرسائل عشان ماشي يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة</string>
     <string name="perm_sms_title">الطوارئ بالرسائل متوقفة</string>
     <string name="perm_sms_body">ماشي محتاج إذن الرسائل عشان يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة. من غيره، الطوارئ مش هتقدر تبعت رسالة. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
-    <string name="perm_notifications_toast">اسمح بإذن الإشعارات عشان ماشي ينبّهك عن المشيات والتذكيرات والطوارئ</string>
     <string name="perm_notifications_title">الإشعارات متوقفة</string>
     <string name="perm_notifications_body">«ماشي» محتاج إذن الإشعارات للتذكيرات والطوارئ وعدّ الخطوات. طلبات المشي والرسائل بتظهر والتطبيق مفتوح. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
@@ -708,7 +707,7 @@
     <plurals name="prof_manual_added_fmt">
         <item quantity="zero">تمت إضافة %1$s خطوة بتاريخ %2$s.</item>
         <item quantity="one">تمت إضافة %1$s خطوة بتاريخ %2$s.</item>
-        <item quantity="two">تمت إضافة %1$s خطوتين بتاريخ %2$s.</item>
+        <item quantity="two">تمت إضافة خطوتين بتاريخ %2$s.</item>
         <item quantity="few">تمت إضافة %1$s خطوات بتاريخ %2$s.</item>
         <item quantity="many">تمت إضافة %1$s خطوة بتاريخ %2$s.</item>
         <item quantity="other">تمت إضافة %1$s خطوة بتاريخ %2$s.</item>
@@ -748,7 +747,7 @@
     <plurals name="notif_reminder_title">
         <item quantity="zero">لسه فاضل %1$s خطوة</item>
         <item quantity="one">لسه فاضل %1$s خطوة</item>
-        <item quantity="two">لسه فاضل %1$s خطوتان</item>
+        <item quantity="two">لسه فاضل خطوتان</item>
         <item quantity="few">لسه فاضل %1$s خطوات</item>
         <item quantity="many">لسه فاضل %1$s خطوة</item>
         <item quantity="other">لسه فاضل %1$s خطوة</item>
@@ -758,7 +757,7 @@
     <plurals name="notif_reminder_body">
         <item quantity="zero">وصلت إلى %1$s خطوة من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
         <item quantity="one">وصلت إلى %1$s خطوة من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
-        <item quantity="two">وصلت إلى %1$s خطوتين من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
+        <item quantity="two">وصلت إلى خطوتين من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
         <item quantity="few">وصلت إلى %1$s خطوات من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
         <item quantity="many">وصلت إلى %1$s خطوة من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
         <item quantity="other">وصلت إلى %1$s خطوة من أصل %2$s النهاردة \u2014 تمشية قصيرة تكمل يومك.</item>
@@ -768,7 +767,7 @@
     <plurals name="notif_health_sync_body">
         <item quantity="zero">أضافت المزامنة %1$s خطوة من %2$s.</item>
         <item quantity="one">أضافت المزامنة %1$s خطوة من %2$s.</item>
-        <item quantity="two">أضافت المزامنة %1$s خطوتين من %2$s.</item>
+        <item quantity="two">أضافت المزامنة خطوتين من %2$s.</item>
         <item quantity="few">أضافت المزامنة %1$s خطوات من %2$s.</item>
         <item quantity="many">أضافت المزامنة %1$s خطوة من %2$s.</item>
         <item quantity="other">أضافت المزامنة %1$s خطوة من %2$s.</item>
@@ -780,7 +779,7 @@
     <plurals name="act_min_fmt">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">دقيقة واحدة</item>
-        <item quantity="two">%1$s دقيقتان</item>
+        <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -807,7 +806,7 @@
     <plurals name="steps_badge_streak_fmt">
         <item quantity="zero">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
         <item quantity="one">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
-        <item quantity="two">حققت هدفك %1$s يومين على التوالي. أحسنت!</item>
+        <item quantity="two">حققت هدفك يومين على التوالي. أحسنت!</item>
         <item quantity="few">حققت هدفك %1$s أيام على التوالي. أحسنت!</item>
         <item quantity="many">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
         <item quantity="other">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
@@ -815,7 +814,7 @@
     <plurals name="steps_longest_fmt">
         <item quantity="zero">أطول سلسلة: %1$s يومًا</item>
         <item quantity="one">أطول سلسلة: %1$s يوم</item>
-        <item quantity="two">أطول سلسلة: %1$s يومين</item>
+        <item quantity="two">أطول سلسلة: يومين</item>
         <item quantity="few">أطول سلسلة: %1$s أيام</item>
         <item quantity="many">أطول سلسلة: %1$s يومًا</item>
         <item quantity="other">أطول سلسلة: %1$s يوم</item>

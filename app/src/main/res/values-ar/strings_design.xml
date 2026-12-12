@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R1 design-system strings: SourceTag labels + debug catalog. -->
+<resources>
+    <string name="design_source_phone">حساس الموبايل</string>
+    <string name="design_source_health_connect">Health Connect</string>
+    <string name="design_source_manual">يدوي</string>
+    <string name="design_weekly_average_fmt">متوسط %1$s</string>
+    <string name="design_catalog_title">كتالوج التصميم</string>
+    <string name="design_catalog_example">مثال</string>
+    <string name="design_catalog_steps_today">خطوات النهاردة</string>
+    <string name="design_catalog_of_goal_fmt">من هدف %1$s</string>
+    <string name="design_catalog_distance">المسافة</string>
+    <string name="design_catalog_calories">السعرات</string>
+    <string name="design_catalog_sleep">النوم</string>
+    <string name="design_catalog_water">المياه</string>
+    <string name="design_catalog_start_walk">ابدأ المشي</string>
+    <string name="design_catalog_later">بعدين</string>
+    <string name="design_catalog_skip">تخطي</string>
+    <string name="design_catalog_week">أسبوع</string>
+    <string name="design_catalog_month">شهر</string>
+    <string name="design_catalog_year">سنة</string>
+    <string name="design_catalog_settings_row">الإشعارات</string>
+    <string name="design_catalog_settings_row_desc">التذكيرات وتنبيهات المشي</string>
+    <string name="design_catalog_empty_title">لسه مفيش حاجة هنا</string>
+    <string name="design_catalog_empty_body">مشياتك هتظهر هنا أول ما تسجل واحدة.</string>
+    <string name="design_catalog_error_title">حصلت مشكلة</string>
+    <string name="design_catalog_error_body">ما قدرناش نحمّل ده. اتأكد من الاتصال وحاول تاني.</string>
+    <string name="design_catalog_offline_title">انت مش متصل</string>
+    <string name="design_catalog_offline_body">ده محتاج إنترنت. هيحاول تاني أول ما الاتصال يرجع.</string>
+    <string name="design_catalog_permission_title">محتاجين إذن</string>
+    <string name="design_catalog_permission_body">اسمح بالتعرف على النشاط عشان «ماشي» يعدّ خطواتك.</string>
+    <string name="design_catalog_retry">حاول تاني</string>
+    <string name="design_catalog_banner">الطلبات والرسائل بتظهر والتطبيق مفتوح — خلي «ماشي» مفتوح عشان تشوفها أول ما توصل.</string>
+    <string name="design_catalog_confirm_title">تمسح المشية دي؟</string>
+    <string name="design_catalog_confirm_body">ده مش هينفع يترجع فيه.</string>
+    <string name="design_catalog_delete">امسح</string>
+    <string name="design_catalog_cancel">إلغاء</string>
+    <string name="design_catalog_weekly_title">خطواتك آخر ٧ أيام</string>
+    <string name="design_catalog_map_attribution">© Esri, OpenStreetMap contributors</string>
+    <string name="design_catalog_map_card">بندور على ناس تمشي معاك قريب منك</string>
+    <string name="design_catalog_loading">بيحمّل…</string>
+</resources>

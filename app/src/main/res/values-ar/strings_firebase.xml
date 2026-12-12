@@ -89,7 +89,7 @@
     <plurals name="buddy_cloud_goal">
         <item quantity="zero">الهدف اليومي: %1$s خطوة</item>
         <item quantity="one">الهدف اليومي: %1$s خطوة</item>
-        <item quantity="two">الهدف اليومي: %1$s خطوتان</item>
+        <item quantity="two">الهدف اليومي: خطوتان</item>
         <item quantity="few">الهدف اليومي: %1$s خطوات</item>
         <item quantity="many">الهدف اليومي: %1$s خطوة</item>
         <item quantity="other">الهدف اليومي: %1$s خطوة</item>

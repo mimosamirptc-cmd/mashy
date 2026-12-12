@@ -1,0 +1,379 @@
+package com.mashy.walkers.ui.design
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashyRadius
+import com.mashy.walkers.ui.theme.MashySpacing
+import kotlin.math.max
+
+/** Progress ring: tonal track, metric-colour arc, centre content. */
+@Composable
+fun ProgressRing(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    size: Dp = 160.dp,
+    strokeWidth: Dp = 14.dp,
+    contentDescription: String? = null,
+    content: @Composable (() -> Unit)? = null
+) {
+    val colors = LocalMashyColors.current
+    val accent = if (color == Color.Unspecified) colors.primary else color
+    val track = colors.surfaceContainer
+    Box(
+        modifier.size(size).then(
+            if (contentDescription != null) Modifier.semantics {
+                this.contentDescription = contentDescription
+            } else Modifier
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = strokeWidth.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            val sweep = 360f * progress.coerceIn(0f, 1f)
+            if (sweep > 0f) {
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        if (content != null) content()
+    }
+}
+
+/** One day in the weekly goal chart. steps == null = no data. */
+data class WeeklyDay(
+    val label: String,
+    val steps: Int?,
+    val isToday: Boolean = false,
+    val isFriday: Boolean = false
+)
+
+/**
+ * Weekly goal chart (plan update section 2): 7 pill bars, goal-met
+ * full primary + small check dot, not-met primary at 35% alpha,
+ * missing day outline only, today partial with dashed outline,
+ * dotted average line ending in an average pill, Friday label
+ * tinted. Pass days oldest-first; Row mirrors in RTL so today
+ * sits on the left in Arabic.
+ */
+@Composable
+fun WeeklyGoalChart(
+    days: List<WeeklyDay>,
+    goal: Int,
+    modifier: Modifier = Modifier,
+    averageText: String? = null
+) {
+    val colors = LocalMashyColors.current
+    val maxSteps = max(goal, days.mapNotNull { it.steps }.maxOrNull() ?: 0)
+        .coerceAtLeast(1)
+    val present = days.mapNotNull { it.steps }
+    val average = if (present.isEmpty()) null
+    else present.sum().toFloat() / present.size
+    val chartHeight = 140.dp
+    Box(modifier.fillMaxWidth()) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(chartHeight)) {
+                // Dotted average line across the plot area.
+                if (average != null) {
+                    val avgFraction = (average / maxSteps).coerceIn(0f, 1f)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val reserve = 22.dp.toPx()
+                        val y = reserve +
+                            (size.height - reserve) * (1f - avgFraction)
+                        drawLine(
+                            color = colors.onSurfaceVariant,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(6f, 6f)
+                            )
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    days.forEach { day ->
+                        WeeklyBar(
+                            day = day,
+                            goal = goal,
+                            maxSteps = maxSteps,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(MashySpacing.s))
+            Row(Modifier.fillMaxWidth()) {
+                days.forEach { day ->
+                    FitText(
+                        text = day.label,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (day.isToday) FontWeight.Bold
+                            else FontWeight.Normal
+                        ),
+                        color = when {
+                            day.isFriday -> colors.error
+                            day.isToday -> colors.onSurface
+                            else -> colors.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        if (averageText != null && average != null) {
+            val avgFraction = (average / maxSteps).coerceIn(0f, 1f)
+            Surface(
+                shape = CircleShape,
+                color = colors.primaryContainer,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(
+                        y = (22f + 118f * (1f - avgFraction) - 10f)
+                            .coerceAtLeast(0f).dp
+                    )
+            ) {
+                Text(
+                    text = averageText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onPrimaryContainer,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        horizontal = 8.dp, vertical = 2.dp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyBar(
+    day: WeeklyDay,
+    goal: Int,
+    maxSteps: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalMashyColors.current
+    val plotHeight = 140.dp
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val met = day.steps != null && goal > 0 && day.steps >= goal
+        Box(
+            modifier = Modifier.size(18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (met) {
+                Box(
+                    modifier = Modifier.size(16.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = colors.onPrimary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        val barWidth = 26.dp
+        Canvas(
+            Modifier.size(width = barWidth, height = plotHeight - 22.dp)
+        ) {
+            val radius = CornerRadius(size.width / 2f, size.width / 2f)
+            val steps = day.steps
+            if (steps == null) {
+                // Missing data: outline only, never a zero bar.
+                drawRoundRect(
+                    color = colors.outlineVariant,
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            } else {
+                val fraction = (steps.toFloat() / maxSteps).coerceIn(0f, 1f)
+                val barHeight = max(size.height * fraction, size.width)
+                val top = size.height - barHeight
+                drawRoundRect(
+                    color = if (met) colors.primary
+                    else colors.primary.copy(alpha = 0.35f),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, barHeight),
+                    cornerRadius = radius
+                )
+                if (day.isToday) {
+                    drawRoundRect(
+                        color = colors.primary,
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, barHeight),
+                        cornerRadius = radius,
+                        style = Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(6f, 6f)
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Simple line chart for weight/sleep trends. Empty-safe. */
+@Composable
+fun LineChart(
+    points: List<Float>,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    contentDescription: String? = null
+) {
+    val colors = LocalMashyColors.current
+    val accent = if (color == Color.Unspecified) colors.primary else color
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Canvas(
+        modifier.fillMaxWidth().height(120.dp)
+            .then(
+                if (contentDescription != null) Modifier.semantics {
+                    this.contentDescription = contentDescription
+                } else Modifier
+            )
+    ) {
+        if (points.isEmpty()) return@Canvas
+        val minV = points.min()
+        val maxV = points.max()
+        val range = max(maxV - minV, 0.0001f)
+        val padX = 8.dp.toPx()
+        val padY = 12.dp.toPx()
+        val stepX = if (points.size > 1) {
+            (size.width - padX * 2) / (points.size - 1)
+        } else 0f
+        fun pointAt(index: Int): Offset {
+            // Time axis mirrors in RTL: oldest on the right.
+            val order = if (rtl) points.size - 1 - index else index
+            val x = if (points.size > 1) padX + stepX * order
+            else size.width / 2f
+            val y = padY + (1f - (points[index] - minV) / range) *
+                (size.height - padY * 2)
+            return Offset(x, y)
+        }
+        if (points.size > 1) {
+            val path = Path()
+            points.indices.forEach { i ->
+                val p = pointAt(i)
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            drawPath(
+                path = path,
+                color = accent,
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        points.indices.forEach { i ->
+            drawCircle(color = accent, radius = 3.5.dp.toPx(), center = pointAt(i))
+        }
+    }
+}
+
+/**
+ * Card overlaid on a map (Walk Now search). The attribution strip
+ * is separate, always fully readable and never truncated.
+ */
+@Composable
+fun MapOverlayCard(
+    attribution: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalMashyColors.current
+    Column(modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(MashyRadius.button),
+            color = colors.surface.copy(alpha = 0.88f),
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Text(
+                text = attribution,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(
+                    horizontal = MashySpacing.s, vertical = 2.dp
+                )
+            )
+        }
+        Spacer(Modifier.height(MashySpacing.s))
+        Surface(
+            shape = RoundedCornerShape(MashyRadius.card),
+            color = colors.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(MashySpacing.l)) { content() }
+        }
+    }
+}

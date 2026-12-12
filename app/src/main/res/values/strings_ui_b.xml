@@ -550,7 +550,6 @@
     <string name="perm_sms_toast">Allow the SMS permission so Mashy can send your SOS alert to your trusted contacts</string>
     <string name="perm_sms_title">SOS by SMS is off</string>
     <string name="perm_sms_body">Mashy needs the SMS permission to send your SOS alert to your trusted contacts. Without it, SOS cannot send a text. Turn it on in Settings → Apps → Mashy → Permissions.</string>
-    <string name="perm_notifications_toast">Allow the Notifications permission so Mashy can alert you about walks, reminders and SOS</string>
     <string name="perm_notifications_title">Notifications are off</string>
     <string name="perm_notifications_body">Mashy needs the Notifications permission for reminders, SOS and step counting. Walk requests and messages appear while the app is open. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
