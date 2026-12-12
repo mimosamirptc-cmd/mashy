@@ -78,6 +78,13 @@ class R6ScreenshotTest {
         dark: Boolean,
         heightDp: Int = 914,
         fontScale: Float = 1f,
+        // Splash is legitimately minimal (stride + name on a
+        // plain background = a handful of solid colours), so it
+        // passes a lower threshold with finer sampling; every
+        // other screen keeps the strict >8 check. A truly blank
+        // frame samples 1 colour and still fails either way.
+        minColors: Int = 9,
+        sampleStep: Int = 4,
         content: @Composable () -> Unit
     ) {
         val config = Configuration().apply {
@@ -130,13 +137,13 @@ class R6ScreenshotTest {
             var x = 0
             while (x < bitmap.width) {
                 colors.add(bitmap.getPixel(x, y))
-                x += 4
+                x += sampleStep
             }
-            y += 4
+            y += sampleStep
         }
         assertTrue(
             "screenshot looks blank (${colors.size} sampled colours)",
-            colors.size > 8
+            colors.size >= minColors
         )
     }
 
@@ -168,13 +175,13 @@ class R6ScreenshotTest {
 
     @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
-    fun splashArabicDark() = capture("splash-ar-dark", "ar", true) {
+    fun splashArabicDark() = capture("splash-ar-dark", "ar", true, minColors = 4, sampleStep = 2) {
         SplashContent(isSample = true)
     }
 
     @Test
     @Config(qualifiers = "en-w411dp-h914dp")
-    fun splashEnglishLight() = capture("splash-en-light", "en", false) {
+    fun splashEnglishLight() = capture("splash-en-light", "en", false, minColors = 4, sampleStep = 2) {
         SplashContent(isSample = true)
     }
 

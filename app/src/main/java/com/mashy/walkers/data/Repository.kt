@@ -54,6 +54,7 @@ class MashyRepository(
     private val waterDao = db.waterEntryDao()
     private val sleepDao = db.sleepEntryDao()
     private val detectedDao = db.detectedWorkoutDao()
+    private val foodDao = db.foodEntryDao()
 
     // Serialises EVERY read-modify-write on the single-row live-walk
     // session table (id = 1, upsert REPLACE), the single-row profile
@@ -463,6 +464,128 @@ class MashyRepository(
     /** Discard a pending suggestion. Deletes the suggestion row
      * only — walk history is never touched. */
     suspend fun discardDetectedWorkout(id: Long) = detectedDao.deleteById(id)
+
+    // ------------------------------------------------------------------ P3 food diary + calories
+    /**
+     * Save the birth year + sex the calories estimate needs.
+     * Both null clears them (the age/sex card comes back);
+     * a set year must be a plausible birth year and a set sex
+     * MALE/FEMALE — anything else is a caller bug, so it throws
+     * instead of storing a nonsense profile (mirroring
+     * [logWeight] / [logWater]). Birth YEAR only, never a date.
+     */
+    suspend fun updateBirthYearSex(birthYear: Int?, sex: String?) {
+        val currentYear = Dates.todayLocalDate().year
+        require(
+            birthYear == null ||
+                Calories.isValidBirthYear(birthYear, currentYear)
+        ) { "birthYear must be a plausible birth year" }
+        require(sex == null || Calories.isValidSex(sex)) {
+            "sex must be MALE or FEMALE"
+        }
+        updateProfileAtomically {
+            it.copy(birthYear = birthYear, sex = sex)
+        }
+    }
+
+    /**
+     * Log one food entry. [meal] must be a [FoodMeal] name,
+     * [source] a [FoodSource] name, [name] non-blank and
+     * [kcal] 1..5000 (the manual-entry cap, applied to list
+     * entries too) — anything else is a caller bug, so it
+     * throws instead of storing a nonsense row. [date] must be
+     * a real yyyy-MM-dd day. Entries for a past day are stamped
+     * at that day's noon by the caller via [timeMs].
+     */
+    suspend fun addFoodEntry(
+        date: String,
+        meal: String,
+        name: String,
+        kcal: Int,
+        portionLabel: String,
+        source: String,
+        timeMs: Long = System.currentTimeMillis()
+    ): FoodEntryEntity {
+        require(isValidBackupDate(date)) { "date must be yyyy-MM-dd" }
+        require(FoodMeal.entries.any { it.name == meal }) {
+            "meal must be BREAKFAST/LUNCH/DINNER/SNACK"
+        }
+        require(FoodSource.entries.any { it.name == source }) {
+            "source must be LIST or MANUAL"
+        }
+        require(name.isNotBlank()) { "name must not be blank" }
+        require(kcal in FoodCatalog.MANUAL_KCAL_MIN..FoodCatalog.MANUAL_KCAL_MAX) {
+            "kcal must be 1..5000"
+        }
+        val entry = FoodEntryEntity(
+            date = date,
+            meal = meal,
+            name = name.trim(),
+            kcal = kcal,
+            portionLabel = portionLabel.trim(),
+            time = timeMs.coerceAtLeast(0L),
+            source = source
+        )
+        val id = foodDao.insert(entry)
+        return entry.copy(id = id)
+    }
+
+    /** One day's food entries in log order. */
+    suspend fun foodEntriesForDate(date: String): List<FoodEntryEntity> =
+        foodDao.entriesForDate(date)
+
+    /** Live one-day food list — the أكلي screen collects this. */
+    fun foodEntriesFlow(date: String): Flow<List<FoodEntryEntity>> =
+        foodDao.observeEntriesForDate(date)
+
+    /** Total kcal logged on one day. */
+    suspend fun foodKcalForDate(date: String): Int =
+        foodDao.totalKcalForDate(date)
+
+    /** Live day kcal total — the Today / Health tiles collect this. */
+    fun foodKcalFlow(date: String): Flow<Int> =
+        foodDao.observeTotalKcalForDate(date)
+
+    suspend fun deleteFoodEntry(id: Long) = foodDao.deleteById(id)
+
+    /**
+     * «كرّر وجبة امبارح»: copy every entry of [meal] from
+     * [fromDate] into [toDate] (the viewed day; its previous
+     * day is the source). Returns how many entries were copied
+     * (0 when the source meal was empty — the UI hides the
+     * button then, this is the data-layer guard). The read +
+     * inserts run under [pauseMutex] in one transaction, so a
+     * double tap cannot copy the meal twice from a stale read
+     * interleaved with another writer. Copied rows keep name /
+     * kcal / portion / source; their time is now for today,
+     * the target day's noon for a past day.
+     */
+    suspend fun repeatMeal(
+        fromDate: String,
+        toDate: String,
+        meal: String
+    ): Int {
+        require(FoodMeal.entries.any { it.name == meal }) {
+            "meal must be BREAKFAST/LUNCH/DINNER/SNACK"
+        }
+        return pauseMutex.withLock {
+            db.withTransaction {
+                val source = foodDao.entriesForMeal(fromDate, meal)
+                if (source.isEmpty()) return@withTransaction 0
+                val timeMs = if (toDate == Dates.today()) {
+                    System.currentTimeMillis()
+                } else {
+                    Dates.noonMs(toDate)
+                }
+                for (entry in source) {
+                    foodDao.insert(
+                        entry.copy(id = 0, date = toDate, time = timeMs)
+                    )
+                }
+                source.size
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ daily steps
     /** Profile goal clamped to the live-path range (3000..20000), mirroring
@@ -1134,13 +1257,15 @@ class MashyRepository(
         if (profile.name.isNotBlank() || profile.city.isNotBlank() || profile.onboardingDone ||
             !profile.avatarUri.isNullOrBlank() || profile.avatarIndex != -1 ||
             profile.heightCm != null || profile.weightKg != Constants.DEFAULT_WEIGHT_KG ||
+            profile.birthYear != null || profile.sex != null ||
             profile.healthConnected
         ) {
             return true
         }
         return dayDao.count() > 0 || walkDao.countAll() > 0 ||
             sleepDao.count() > 0 || weightDao.count() > 0 ||
-            waterDao.count() > 0 || contactDao.count() > 0 ||
+            waterDao.count() > 0 || foodDao.count() > 0 ||
+            contactDao.count() > 0 ||
             requestDao.count() > 0 || detectedDao.count() > 0 ||
             blockDao.count() > 0 || sessionDao.count() > 0 ||
             healthDao.count() > 0 || msgDao.countAll() > 0 ||
@@ -1216,6 +1341,7 @@ class MashyRepository(
                 weightDao.clearAll()
                 waterDao.clearAll()
                 sleepDao.clearAll()
+                foodDao.clearAll()
                 detectedDao.clearAll()
                 blockDao.clearAll()
                 sessionDao.clear()
@@ -1397,7 +1523,10 @@ class MashyRepository(
                 authMethod = AuthMethod.NONE.name, authId = "", avatarUri = profile.avatarUri,
                 avatarIndex = profile.avatarIndex,
                 heightCm = profile.heightCm, waterGoalMl = profile.waterGoalMl,
-                sleepGoalMin = profile.sleepGoalMin
+                sleepGoalMin = profile.sleepGoalMin,
+                // P3 (v15): birth year + sex for the calories
+                // estimate (year only, never a full date).
+                birthYear = profile.birthYear, sex = profile.sex
             ),
             dailySteps = dayDao.range("2000-01-01", "2100-01-01").map {
                 Backup.DailyStepJson(it.date, it.steps, it.goal, it.liveWalkSteps, it.healthSteps, it.manualSteps, it.backgroundSteps)
@@ -1444,6 +1573,10 @@ class MashyRepository(
             // Phase 2 health (v13): all manual sleep logs.
             sleepEntries = sleepDao.all().map {
                 Backup.SleepEntryJson(it.nightDate, it.bedtimeMs, it.wakeMs, it.source, it.time)
+            },
+            // P3 (v15): all food-diary entries.
+            foodEntries = foodDao.all().map {
+                Backup.FoodEntryJson(it.date, it.meal, it.name, it.kcal, it.portionLabel, it.time, it.source)
             }
         )
         // Messages and comments need their own queries (no chat filter here).
@@ -1611,6 +1744,7 @@ class MashyRepository(
         weightDao.clearAll()
         waterDao.clearAll()
         sleepDao.clearAll()
+        foodDao.clearAll()
         // Phase 2 health (v13): pending detected-workout suggestions
         // are transient, like the live-walk session below — a restore
         // replaces the DB state, so stale suggestions from before the
@@ -1687,6 +1821,22 @@ class MashyRepository(
             // setSleepGoalMin. Old backups (no field) restore 480
             // via the BackupData default.
             sleepGoalMin = profile.sleepGoalMin.coerceIn(240, 720),
+            // P3 (v15): birth year + sex restore as a pair, only
+            // when BOTH are valid (plausible year, MALE/FEMALE) —
+            // a hand-edited half-pair restores as unset (null /
+            // null) so the calories card asks instead of computing
+            // from a guessed half. Old backups (no fields) restore
+            // null / null via the BackupData defaults.
+            birthYear = profile.birthYear?.takeIf {
+                Calories.isValidBirthYear(it, Dates.todayLocalDate().year) &&
+                    Calories.isValidSex(profile.sex)
+            },
+            sex = profile.sex?.takeIf {
+                Calories.isValidSex(it) &&
+                    Calories.isValidBirthYear(
+                        profile.birthYear, Dates.todayLocalDate().year
+                    )
+            },
             onboardingDone = true
         )
         profileDao.upsert(restoredProfile)
@@ -2000,6 +2150,25 @@ class MashyRepository(
         }
         for (entry in sleepByNight.values.sortedBy { it.bedtimeMs }) {
             sleepDao.insert(entry)
+        }
+        // P3 (v15): food-diary entries restore like the other
+        // dated tables — bad dates and rows with no live meaning
+        // are skipped (unknown meal/source, blank name, kcal
+        // outside the live 1..5000 range addFoodEntry enforces).
+        // Old backups carry no foodEntries and restore none.
+        for (f in parsed.foodEntries) {
+            if (!isValidBackupDate(f.date)) continue
+            if (FoodMeal.entries.none { it.name == f.meal }) continue
+            if (FoodSource.entries.none { it.name == f.source }) continue
+            if (f.name.isBlank()) continue
+            if (f.kcal !in FoodCatalog.MANUAL_KCAL_MIN..FoodCatalog.MANUAL_KCAL_MAX) continue
+            foodDao.insert(
+                FoodEntryEntity(
+                    date = f.date, meal = f.meal, name = f.name.trim(),
+                    kcal = f.kcal, portionLabel = f.portionLabel.trim(),
+                    time = f.time.coerceAtLeast(0L), source = f.source
+                )
+            )
         }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
         // L1: best-ever level restores from the backup (0 for old

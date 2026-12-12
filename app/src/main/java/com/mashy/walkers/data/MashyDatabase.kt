@@ -61,6 +61,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * every existing sleep row). Recompute only — no row is deleted,
  * even when two rows land on the same night (reads take the newest
  * log time). See MIGRATION_13_14.
+ * v14 -> v15 (P3 food diary + calories): new table
+ * [FoodEntryEntity], plus [ProfileEntity.birthYear] (birth YEAR
+ * only, nullable) and [ProfileEntity.sex] (nullable). The table
+ * is created with CREATE TABLE IF NOT EXISTS and the profile
+ * columns only ADD; existing profiles keep everything, with
+ * birth year / sex unset (null) — the calories card asks for
+ * them, nothing is guessed. See MIGRATION_14_15.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -339,6 +346,32 @@ val MIGRATION_13_14: Migration = object : Migration(13, 14) {
     }
 }
 
+val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // P3 food diary + calories: one new table + two profile
+        // columns. Defensive like the rest: CREATE TABLE IF NOT
+        // EXISTS is a no-op when the table already exists (re-run /
+        // partial upgrade path), and the profile columns only ADD
+        // when missing. The new table's DDL mirrors Room's
+        // generated DDL for the v15 entity exactly (same backticked
+        // names, column order, types, NOT NULL, defaults and PK)
+        // so Room's schema validation passes. A pre-v15 profile
+        // keeps everything: birthYear and sex are NULL (unset,
+        // never invented) until the user gives them.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `food_entries` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`date` TEXT NOT NULL, `meal` TEXT NOT NULL, " +
+                "`name` TEXT NOT NULL, `kcal` INTEGER NOT NULL, " +
+                "`portionLabel` TEXT NOT NULL, " +
+                "`time` INTEGER NOT NULL, " +
+                "`source` TEXT NOT NULL)"
+        )
+        db.addColumnIfMissing("profile", "birthYear", "INTEGER")
+        db.addColumnIfMissing("profile", "sex", "TEXT")
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -366,9 +399,10 @@ val MIGRATION_13_14: Migration = object : Migration(13, 14) {
         WeightEntryEntity::class,
         WaterEntryEntity::class,
         SleepEntryEntity::class,
-        DetectedWorkoutEntity::class
+        DetectedWorkoutEntity::class,
+        FoodEntryEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class MashyDatabase : RoomDatabase() {
@@ -393,4 +427,5 @@ abstract class MashyDatabase : RoomDatabase() {
     abstract fun waterEntryDao(): WaterEntryDao
     abstract fun sleepEntryDao(): SleepEntryDao
     abstract fun detectedWorkoutDao(): DetectedWorkoutDao
+    abstract fun foodEntryDao(): FoodEntryDao
 }

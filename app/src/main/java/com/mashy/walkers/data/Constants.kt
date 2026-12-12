@@ -76,3 +76,14 @@ enum class RequestStatus { OPEN, ACCEPTED, CANCELLED, COMPLETED, EXPIRED }
 enum class WalkKind { SOLO, BUDDY }
 enum class WalkStatus { RUNNING, FINISHED }
 enum class ChallengeType { WEEKLY, MONTHLY, CUSTOM }
+
+/** P3: which meal a food entry belongs to (stored as the name). */
+enum class FoodMeal { BREAKFAST, LUNCH, DINNER, SNACK }
+
+/** P3: where a food entry came from — the bundled list or typed
+ * in by hand (stored as the name). */
+enum class FoodSource { LIST, MANUAL }
+
+/** P3: profile sex for the BMR estimate only (stored as the
+ * name on [ProfileEntity.sex]; null = not given, never guessed). */
+enum class ProfileSex { MALE, FEMALE }

@@ -463,6 +463,8 @@ private fun ProfileHost(
     var heightText by rememberSaveable { mutableStateOf("") }
     var heightStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var heightError by rememberSaveable { mutableStateOf(false) }
+    // P3: birth year + sex save status on Me.
+    var ageSexStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Defect 5: a saved height / weight shows as a display row with a
     // pencil; these flags open the inline editor for that row only.
     // An unset value never opens the editor by itself — it shows a
@@ -499,6 +501,7 @@ private fun ProfileHost(
         nameCityStatus = null
         weightStatus = null
         heightStatus = null
+        ageSexStatus = null
         // R6.1: the Me preset-grid status too — otherwise a
         // "saved" under the grid outlives every later save.
         meAvatarStatus = null
@@ -1602,6 +1605,35 @@ private fun ProfileHost(
         }
     }
 
+    // P3: save birth year + sex from Me. Both required; an
+    // implausible year or missing sex is an honest error, never
+    // a guessed default.
+    fun saveAgeSex(birthYearText: String, sex: String?) {
+        val year = normaliseDigits(birthYearText.trim()).toIntOrNull()
+        if (!com.mashy.walkers.data.Calories.isValidBirthYear(
+                year, com.mashy.walkers.data.Dates.todayLocalDate().year
+            ) || !com.mashy.walkers.data.Calories.isValidSex(sex)
+        ) {
+            ageSexStatus = "error"
+            return
+        }
+        // Clear a previous "saved" first so MeContent's
+        // close-editor effect fires again on this save.
+        ageSexStatus = null
+        scope.launch {
+            try {
+                repository.updateBirthYearSex(year, sex)
+                clearSaveStatuses()
+                ageSexStatus = "saved"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                clearSaveStatuses()
+                ageSexStatus = "error"
+            }
+        }
+    }
+
     // Log weight through the R4b sheet (same save as WeightScreen).
     fun saveLogWeight(weightText: String) {
         if (logWeightSaving) return
@@ -1665,6 +1697,9 @@ private fun ProfileHost(
                     ?.toDouble(),
                 heightStatus = heightStatus,
                 heightError = heightError,
+                birthYear = profile?.birthYear,
+                sex = profile?.sex,
+                ageSexStatus = ageSexStatus,
                 avatarStatus = meAvatarStatus,
                 weightSaveStatus = logWeightStatus
             ),
@@ -1682,6 +1717,10 @@ private fun ProfileHost(
                     heightError = false
                     heightStatus = null
                 },
+                onSaveAgeSex = { yearText, sex ->
+                    saveAgeSex(yearText, sex)
+                },
+                onClearAgeSexFeedback = { ageSexStatus = null },
                 onOpenWeight = { navController.navigate(Routes.WEIGHT) },
                 onRetry = { retryStats() },
                 onSignIn = {

@@ -93,6 +93,7 @@ import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
 import com.mashy.walkers.ui.screens.ActiveScreen
 import com.mashy.walkers.ui.screens.SleepScreen
+import com.mashy.walkers.ui.screens.FoodScreen
 import com.mashy.walkers.ui.screens.WaterScreen
 import com.mashy.walkers.ui.screens.WeightScreen
 
@@ -206,6 +207,8 @@ object Routes {
     const val WEIGHT = "weight"
     const val WATER = "water"
     const val SLEEP = "sleep"
+    /** P3 food diary «أكلي»: detail inside صحتي, not a tab. */
+    const val FOOD = "food"
     const val ACTIVE = "active"
     const val LOGIN = "login"
 
@@ -587,6 +590,7 @@ fun MashyNavHost(
                     },
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
                     onOpenWater = { navController.navigate(Routes.WATER) },
+                    onOpenFood = { navController.navigate(Routes.FOOD) },
                     onOpenSleep = { navController.navigate(Routes.SLEEP) },
                     onOpenWeight = { navController.navigate(Routes.WEIGHT) },
                     onOpenChallenges = {
@@ -611,7 +615,8 @@ fun MashyNavHost(
                     onOpenReports = {
                         navController.navigate(Routes.report("week"))
                     },
-                    onOpenActive = { navController.navigate(Routes.ACTIVE) }
+                    onOpenActive = { navController.navigate(Routes.ACTIVE) },
+                    onOpenFood = { navController.navigate(Routes.FOOD) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -936,6 +941,10 @@ fun MashyNavHost(
             // same as Steps/History — Back returns to Profile).
             composable(Routes.WEIGHT) { WeightScreen(navController) }
             composable(Routes.ACTIVE) { ActiveScreen(navController) }
+            // P3 food diary «أكلي» (inside صحتي, not a bottom
+            // tab: no bottom bar here — Back returns to the tab
+            // it was opened from, Health hub or Today).
+            composable(Routes.FOOD) { FoodScreen(navController) }
             // Levels screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             // Reached ONLY from the Profile level header tap.

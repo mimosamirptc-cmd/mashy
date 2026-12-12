@@ -5,6 +5,9 @@ package com.mashy.walkers.ui.navigation
  * policy and the notification deep-link parsing are unit-tested
  * without a NavController (RoutePolicyTest).
  *
+ * P3 adds «أكلي» (food) as a detail screen inside the Health
+ * hub — not a new bottom tab; Back pops to Health or Today.
+ *
  * Bottom navigation (Mahmoud 2026-12-12, design section 3):
  * Today / Health / Walk (centre action, not a destination) /
  * Buddy / Me. Community and Challenges leave the nav; their
@@ -114,6 +117,7 @@ object RoutePolicy {
         Routes.WATER,
         Routes.SLEEP,
         Routes.ACTIVE,
+        Routes.FOOD,
         Routes.LEVELS,
         Routes.LOGIN_ROUTE,
         Routes.SETTINGS,

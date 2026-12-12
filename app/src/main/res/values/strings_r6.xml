@@ -6,8 +6,8 @@
     <string name="r6_login_offline_signup">You need internet to create an account</string>
     <string name="r6_login_offline_signin">You need internet to sign in</string>
     <string name="r6_login_offline_body">Check your connection, then try again.</string>
-    <string name="r6_ob_body_title">Your height, weight and goal</string>
-    <string name="r6_ob_optional_note">You can leave this empty and finish it later.</string>
+    <string name="r6_ob_body_title">Your age, height, weight and goal</string>
+    <string name="r6_ob_optional_note">Height and weight are optional — you can leave them empty and finish them later.</string>
     <string name="r6_ob_height_label">Your height (cm)</string>
     <string name="r6_ob_height_hint">e.g. 175</string>
     <string name="r6_ob_height_invalid">Enter a whole number between 100 and 250 cm, or leave it empty.</string>

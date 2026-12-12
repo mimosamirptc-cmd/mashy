@@ -192,7 +192,7 @@ class RoutePolicyTest {
     fun everyRegisteredRouteIsKnown() {
         // Guards Nav.kt/policy drift: the policy set is the
         // checklist a new destination must be added to.
-        assertEquals(24, RoutePolicy.registeredRoutes.size)
+        assertEquals(25, RoutePolicy.registeredRoutes.size)
         assertTrue(Routes.ACTIVE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.HEALTH in RoutePolicy.registeredRoutes)
         assertTrue(Routes.BUDDY_ROUTE in RoutePolicy.registeredRoutes)
@@ -229,6 +229,25 @@ class RoutePolicyTest {
         assertEquals(
             BackAction.POP,
             RoutePolicy.backAction(Routes.BADGES, Routes.PROGRESS)
+        )
+    }
+
+    @Test
+    fun p3FoodRouteIsDetailInsideHealthNotATab() {
+        // «أكلي» lives inside صحتي: registered, not a tab root,
+        // no bottom bar, Back pops to Health hub or Today.
+        assertEquals("food", Routes.FOOD)
+        assertTrue(Routes.FOOD in RoutePolicy.registeredRoutes)
+        assertNull(RoutePolicy.tabForRoute(Routes.FOOD))
+        assertFalse(RoutePolicy.isTabRoot(Routes.FOOD))
+        assertFalse(RoutePolicy.showBottomBar(Routes.FOOD))
+        assertEquals(
+            BackAction.POP,
+            RoutePolicy.backAction(Routes.FOOD, Routes.HEALTH)
+        )
+        assertEquals(
+            BackAction.POP,
+            RoutePolicy.backAction(Routes.FOOD, Routes.HOME)
         )
     }
 

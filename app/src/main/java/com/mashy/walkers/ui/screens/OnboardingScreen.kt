@@ -64,7 +64,9 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.Calories
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.StepSource
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.ui.formatNum
@@ -82,8 +84,10 @@ import kotlinx.coroutines.withContext
 
 /**
  * Welcome / onboarding (R6, design section 1): three steps —
- * (1) name + city + optional photo row, (2) height / weight /
- * goal, which may be left empty, (3) a one-line step counting
+ * (1) name + city + optional photo row, (2) birth year + sex
+ * (P3, required for calories: «محتاجينهم عشان نحسب السعرات
+ * بس») plus height / weight / goal, height and weight may be
+ * left empty, (3) a one-line step counting
  * explainer, after which ONLY the Activity permission is
  * asked. Then Today. No step-source choice (D15/D17):
  * Built-in is the default and always on, so Finish saves
@@ -131,6 +135,9 @@ fun OnboardingScreen(navController: NavController) {
     var goal by rememberSaveable { mutableStateOf(Constants.DEFAULT_GOAL) }
     var heightText by rememberSaveable { mutableStateOf("") }
     var weightText by rememberSaveable { mutableStateOf("") }
+    // P3: birth year + sex, required on step 2 for calories.
+    var birthYearText by rememberSaveable { mutableStateOf("") }
+    var sex by rememberSaveable { mutableStateOf<String?>(null) }
     var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
     var seeded by rememberSaveable { mutableStateOf(false) }
@@ -197,6 +204,10 @@ fun OnboardingScreen(navController: NavController) {
             if (weightText.isEmpty() && existing.weightKg != Constants.DEFAULT_WEIGHT_KG) {
                 weightText = existing.weightKg.toString()
             }
+            if (birthYearText.isEmpty() && existing.birthYear != null) {
+                birthYearText = existing.birthYear.toString()
+            }
+            if (sex == null) sex = existing.sex
         }
     }
 
@@ -293,6 +304,18 @@ fun OnboardingScreen(navController: NavController) {
     // or at once when counting needs no prompt (below API 29, or
     // already granted).
     fun finishOnboarding() {
+        // P3 guard: a restored step-3 draft (process death on the
+        // counting step) must not finish without the required
+        // birth year + sex — send the user back to step 2.
+        val finishBirthYear = normaliseDigits(birthYearText).toIntOrNull()
+        if (!Calories.isValidBirthYear(
+                finishBirthYear, Dates.todayLocalDate().year
+            ) || !Calories.isValidSex(sex)
+        ) {
+            step = 1
+            errorRes = R.string.p3_age_sex_required
+            return
+        }
         // A stale failure from a previous Finish attempt must not
         // sit next to the saving spinner during the retry: clear
         // it when the attempt starts.
@@ -327,7 +350,14 @@ fun OnboardingScreen(navController: NavController) {
                 val saveLanguage = if (language == "en" || language == "ar") language else "en"
                 val parsedHeight = normaliseDigits(heightText)
                     .toIntOrNull()?.takeIf { it in 100..250 }
-                val parsedWeight = normaliseDigits(weightText).toIntOrNull()
+                // Range-checked here too, not only on step 2: a
+                // restored step-3 draft (process death) reaches
+                // Finish without re-running the step-2 validation,
+                // and an out-of-range weight must not be saved.
+                val parsedWeight = normaliseDigits(weightText)
+                    .toIntOrNull()?.takeIf { it in 30..300 }
+                val parsedBirthYear = finishBirthYear
+                val parsedSex = sex
                 repository.updateProfileAtomically { p ->
                     p.copy(
                         name = trimmedName,
@@ -335,6 +365,8 @@ fun OnboardingScreen(navController: NavController) {
                         goal = goal,
                         heightCm = parsedHeight ?: p.heightCm,
                         weightKg = parsedWeight ?: p.weightKg,
+                        birthYear = parsedBirthYear,
+                        sex = parsedSex,
                         language = saveLanguage,
                         avatarUri = avatarUri,
                         avatarIndex = avatarIndex,
@@ -413,7 +445,13 @@ fun OnboardingScreen(navController: NavController) {
             1 -> {
                 val height = normaliseDigits(heightText).toIntOrNull()
                 val weight = normaliseDigits(weightText).toIntOrNull()
+                val birthYear = normaliseDigits(birthYearText).toIntOrNull()
                 when {
+                    birthYear == null || sex == null ->
+                        errorRes = R.string.p3_age_sex_required
+                    !Calories.isValidBirthYear(
+                        birthYear, Dates.todayLocalDate().year
+                    ) -> errorRes = R.string.p3_birth_year_invalid
                     heightText.isNotBlank() &&
                         (height == null || height !in 100..250) ->
                         errorRes = R.string.r6_ob_height_invalid
@@ -463,6 +501,8 @@ fun OnboardingScreen(navController: NavController) {
             goal = goal,
             heightText = heightText,
             weightText = weightText,
+            birthYearText = birthYearText,
+            sex = sex,
             errorRes = errorRes,
             saving = saving
         ),
@@ -480,6 +520,11 @@ fun OnboardingScreen(navController: NavController) {
                 }
                 errorRes = null
             },
+            onBirthYearChange = {
+                birthYearText = it
+                errorRes = null
+            },
+            onSexChange = { sex = it; errorRes = null },
             onBack = { step -= 1; errorRes = null },
             onPrimary = ::onPrimary,
             onLaterCounting = {
@@ -515,6 +560,9 @@ data class OnboardingState(
     val goal: Int = Constants.DEFAULT_GOAL,
     val heightText: String = "",
     val weightText: String = "",
+    /** P3: required on step 2 (birth YEAR only). */
+    val birthYearText: String = "",
+    val sex: String? = null,
     val errorRes: Int? = null,
     val saving: Boolean = false,
     val isSample: Boolean = false
@@ -528,6 +576,8 @@ data class OnboardingCallbacks(
     val onGoalChange: (Int) -> Unit = {},
     val onHeightChange: (String) -> Unit = {},
     val onWeightChange: (String) -> Unit = {},
+    val onBirthYearChange: (String) -> Unit = {},
+    val onSexChange: (String) -> Unit = {},
     val onBack: () -> Unit = {},
     val onPrimary: () -> Unit = {},
     val onLaterCounting: () -> Unit = {}
@@ -535,7 +585,8 @@ data class OnboardingCallbacks(
 
 /**
  * Stateless onboarding rendering (R6): step 1 name + city,
- * step 2 height / weight / goal (may be left empty), step 3
+ * step 2 birth year + sex (P3, required) and height / weight /
+ * goal (height and weight may be left empty), step 3
  * the one-line step-counting explainer before the Activity
  * prompt. Labels shrink to one line (D12); sentences wrap.
  */
@@ -646,6 +697,21 @@ fun OnboardingContent(
                     color = colors.onSurface
                 )
                 Spacer(Modifier.height(8.dp))
+                // P3: why birth year + sex are required, in one
+                // line. Sentence: wraps (D12 label exception).
+                Text(
+                    text = stringResource(R.string.p3_age_sex_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(16.dp))
+                AgeSexFormContent(
+                    birthYearText = state.birthYearText,
+                    sex = state.sex,
+                    onBirthYearChange = callbacks.onBirthYearChange,
+                    onSexChange = callbacks.onSexChange
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     text = stringResource(R.string.r6_ob_optional_note),
                     style = MaterialTheme.typography.bodyMedium,
@@ -833,6 +899,8 @@ internal fun onboardingSampleState(
     goal = 8_000,
     heightText = if (arabic) "١٧٥" else "175",
     weightText = if (arabic) "٧٠" else "70",
+    birthYearText = if (arabic) "١٩٩٥" else "1995",
+    sex = "FEMALE",
     isSample = true
 )
 

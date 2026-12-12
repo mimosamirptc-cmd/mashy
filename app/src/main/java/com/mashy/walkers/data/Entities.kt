@@ -79,7 +79,19 @@ data class ProfileEntity(
      * new UID. "" = never linked (or data cleared for a fresh
      * account, which then sets it to that account).
      */
-    val lastLinkedUid: String = ""
+    val lastLinkedUid: String = "",
+    /**
+     * P3 (v15): birth YEAR only — never a full birth date. Null =
+     * not given yet; calories-out then shows the age/sex card
+     * instead of numbers and never guesses an age. Asked in
+     * onboarding step 2, editable from Me.
+     */
+    val birthYear: Int? = null,
+    /**
+     * P3 (v15): "MALE" or "FEMALE" (see [ProfileSex]), null = not
+     * given yet. Only used for the Mifflin-St Jeor BMR estimate.
+     */
+    val sex: String? = null
 )
 
 /** One row per calendar day. THE single source of truth for steps/km/kcal. */
@@ -415,4 +427,31 @@ data class DetectedWorkoutEntity(
     val steps: Int,
     /** "WALK" or "RUN" */
     val kind: String
+)
+
+/**
+ * One food-diary entry (P3, v15). [meal] is a [FoodMeal] name,
+ * [source] a [FoodSource] name. [name] and [portionLabel] are
+ * stored in the language the user was using when they logged
+ * the entry (the catalog name/unit, or exactly what they typed
+ * for a manual entry) — switching language later does not
+ * rewrite history. [kcal] is the entry total, 1..5000
+ * (enforced in Repository).
+ */
+@Entity(tableName = "food_entries")
+data class FoodEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** yyyy-MM-dd (Africa/Cairo) */
+    val date: String,
+    /** FoodMeal name: BREAKFAST / LUNCH / DINNER / SNACK */
+    val meal: String,
+    val name: String,
+    /** entry total in kcal, 1..5000 */
+    val kcal: Int,
+    /** e.g. "2 × قرص (١٧ جم)" / "2 × patty (17 g)"; "" for manual */
+    val portionLabel: String = "",
+    /** epoch ms of the log, 0 = unset */
+    val time: Long = 0L,
+    /** FoodSource name: LIST / MANUAL */
+    val source: String = FoodSource.LIST.name
 )

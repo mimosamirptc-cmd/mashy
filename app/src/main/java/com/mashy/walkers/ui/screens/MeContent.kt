@@ -116,6 +116,11 @@ data class MeState(
     val weightKg: Double? = null,
     val heightStatus: String? = null,
     val heightError: Boolean = false,
+    /** P3: birth year + sex for calories (editable here). */
+    val birthYear: Int? = null,
+    val sex: String? = null,
+    /** "saved" / "error" after an age/sex save. */
+    val ageSexStatus: String? = null,
     /** "saved" / "error" after a preset-avatar pick on Me. */
     val avatarStatus: String? = null,
     val weightSaveStatus: String? = null,
@@ -130,6 +135,9 @@ data class MeCallbacks(
     val onSaveHeight: (String) -> Unit = {},
     /** Clear a stale height error/status when the editor opens/closes. */
     val onClearHeightFeedback: () -> Unit = {},
+    /** P3: save birth year (raw text) + sex from the editor. */
+    val onSaveAgeSex: (String, String?) -> Unit = { _, _ -> },
+    val onClearAgeSexFeedback: () -> Unit = {},
     val onOpenWeight: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onSignIn: () -> Unit = {},
@@ -737,6 +745,118 @@ private fun HeightWeightCardContent(
                 color = colors.onSurfaceVariant
             )
         }
+        // P3: birth year + sex row with inline editor. Both are
+        // required for calories; until given أكلي/Today show
+        // the age/sex card instead of numbers.
+        var editingAgeSex by rememberSaveable { mutableStateOf(false) }
+        var birthYearDraft by rememberSaveable { mutableStateOf("") }
+        var sexDraft by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(state.ageSexStatus) {
+            if (state.ageSexStatus == "saved") editingAgeSex = false
+        }
+        Spacer(Modifier.height(MashySpacing.m))
+        if (editingAgeSex) {
+            AgeSexFormContent(
+                birthYearText = birthYearDraft,
+                sex = sexDraft,
+                onBirthYearChange = { birthYearDraft = it },
+                onSexChange = { sexDraft = it },
+                errorRes = if (state.ageSexStatus == "error") {
+                    R.string.p3_age_sex_save_error
+                } else {
+                    null
+                }
+            )
+            Spacer(Modifier.height(MashySpacing.s))
+            Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+                Box(Modifier.weight(1f)) {
+                    PrimaryButton(
+                        text = stringResource(R.string.common_save),
+                        onClick = {
+                            callbacks.onSaveAgeSex(
+                                birthYearDraft, sexDraft
+                            )
+                        }
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    SecondaryButton(
+                        text = stringResource(R.string.common_cancel),
+                        onClick = {
+                            editingAgeSex = false
+                            callbacks.onClearAgeSexFeedback()
+                        }
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FitText(
+                    text = stringResource(R.string.p3_age_sex_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                FitText(
+                    text = if (state.birthYear != null &&
+                        state.sex != null
+                    ) {
+                        stringResource(
+                            R.string.p3_age_sex_value_fmt,
+                            formatNum(state.birthYear, state.arabic),
+                            stringResource(
+                                if (state.sex == "MALE") {
+                                    R.string.p3_sex_male
+                                } else {
+                                    R.string.p3_sex_female
+                                }
+                            )
+                        )
+                    } else {
+                        stringResource(R.string.prof_not_set)
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (state.birthYear != null) {
+                        colors.onSurface
+                    } else {
+                        colors.onSurfaceVariant
+                    }
+                )
+                IconButton(onClick = {
+                    birthYearDraft = state.birthYear?.toString() ?: ""
+                    sexDraft = state.sex
+                    callbacks.onClearAgeSexFeedback()
+                    editingAgeSex = true
+                }) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(
+                            R.string.p3_edit_age_sex
+                        ),
+                        tint = colors.onSurfaceVariant
+                    )
+                }
+            }
+            if (state.ageSexStatus == "saved") {
+                FitText(
+                    text = stringResource(R.string.p3_age_sex_saved),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            if (state.ageSexStatus == "error") {
+                Text(
+                    text = stringResource(
+                        R.string.p3_age_sex_save_error
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error
+                )
+            }
+        }
         Spacer(Modifier.height(MashySpacing.m))
         SecondaryButton(
             text = stringResource(R.string.wgt_open),
@@ -907,5 +1027,7 @@ internal fun meSampleState(arabic: Boolean): MeState = MeState(
     totalWalks = SAMPLE_TOTAL_WALKS,
     heightCm = 175,
     weightKg = 75.0,
+    birthYear = 1995,
+    sex = "MALE",
     isSample = true
 )

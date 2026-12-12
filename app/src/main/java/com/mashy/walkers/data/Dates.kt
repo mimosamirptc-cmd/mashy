@@ -59,6 +59,12 @@ object Dates {
     fun nightDateOf(bedtimeMs: Long): String =
         dateOf(bedtimeMs - 12L * 60 * 60 * 1000)
 
+    /** Epoch ms of noon (Cairo) on a yyyy-MM-dd date. P3: entries
+     * logged for a past day in أكلي are stamped at that day's
+     * noon, never with today's clock time. */
+    fun noonMs(date: String): Long =
+        parse(date).atTime(12, 0).atZone(CAIRO).toInstant().toEpochMilli()
+
     fun timeOfDay(epochMs: Long): String {
         val cal = Calendar.getInstance(TimeZone.getTimeZone(CAIRO))
         cal.timeInMillis = epochMs

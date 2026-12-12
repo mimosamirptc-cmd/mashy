@@ -6,8 +6,8 @@
     <string name="r6_login_offline_signup">محتاج إنترنت عشان تعمل حساب</string>
     <string name="r6_login_offline_signin">محتاج إنترنت عشان تسجّل دخول</string>
     <string name="r6_login_offline_body">اتأكد إن النت شغال، وحاول تاني.</string>
-    <string name="r6_ob_body_title">طولك ووزنك وهدفك</string>
-    <string name="r6_ob_optional_note">تقدر تسيبه فاضي وتكمّله بعدين.</string>
+    <string name="r6_ob_body_title">سنك وطولك ووزنك وهدفك</string>
+    <string name="r6_ob_optional_note">الطول والوزن اختياريين — تقدر تسيبهم فاضيين وتكمّلهم بعدين.</string>
     <string name="r6_ob_height_label">طولك (سم)</string>
     <string name="r6_ob_height_hint">مثال: ١٧٥</string>
     <string name="r6_ob_height_invalid">اكتب رقم صحيح بين ١٠٠ و٢٥٠ سم، أو سيبه فاضي.</string>
