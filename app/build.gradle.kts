@@ -27,7 +27,7 @@ android {
         // this in after deploying push-worker/ himself (its README
         // has the steps); no secret ever goes here — the URL is
         // public and every call carries a Firebase ID token.
-        buildConfigField("String", "PUSH_WORKER_URL", "\"\"")
+        buildConfigField("String", "PUSH_WORKER_URL", "\"https://mashy-push.mimosamirptc.workers.dev\"")
     }
 
     // Stable debug signing key (app/keystore/debug.keystore — see its
