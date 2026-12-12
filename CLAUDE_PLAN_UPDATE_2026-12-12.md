@@ -253,6 +253,7 @@ function validRequestV2(d) {
       && d.district is string && d.district.size() > 0 && d.district.size() <= 60
       && d.districtSource in ['geocoder','city']
       && d.expiresAt is timestamp && d.expiresAt > request.time
+      && d.deleteAt == d.expiresAt + duration.value(7, 'd')
       && ((d.kind == 'NOW' && d.expiresAt <= request.time + duration.value(35, 'm') && d.plannedAt == null)
        || (d.kind == 'PLANNED' && d.plannedAt is timestamp
            && d.expiresAt <= request.time + duration.value(15, 'd')));
