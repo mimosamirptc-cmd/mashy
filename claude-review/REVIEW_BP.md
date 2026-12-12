@@ -24,3 +24,19 @@
 1. يصلّح `BuddyScreen.kt:266`.
 2. يصلّح الـ 2 errors بتوع tsc (`constructor(ctx: DurableObjectState, env: Env)` وtype صح في الـ test).
 3. ✅ **عملتها أنا:** الـ branch `ci/worker-tests` (فوق `4e9893e`) فيه job جديد `push-worker` في الـ CI (`npm ci` ← typecheck ← tests)، ومعاه `push-worker/package-lock.json`. Milo يبني BP.1 فوقه. الـ job ده **هيفشل لحد ما الـ tsc errors تتصلح**، وده مقصود.
+
+---
+
+## إعادة المراجعة: BP.1 @ `9357f69` (2026-12-12)
+
+**الحكم: ✅ مقبولة.** ومعاها commit تصحيح مني: `ci/worker-lockfix` @ `3166d2b`.
+
+| الفحص | النتيجة |
+|---|---|
+| Android: `testDebugUnitTest` | 118: ‏117 نجحوا + BUG_15 skip |
+| `assembleDebug` / `lintDebug` | ✅ / صفر errors |
+| الإصلاحات التلاتة | مطابقة للمطلوب بالظبط (سطر في كل ملف) |
+| `push-worker`: `npm ci` | ❌ **بسبب غلطة مني:** الـ `package-lock.json` اللي رفعته على `ci/worker-tests` مش متزامن، بسبب peer اختياري هو `@types/node` (`npm ci` بيرفض: 18.19 مش 26.x). ومن غيره الـ CI job هيفشل |
+| **التصحيح (`3166d2b`)** | ثبّتّ `@types/node ^22` في devDependencies، وولّدت الـ lock من جديد بـ npm 10 (نفس النسخة اللي في Node 20 على الـ CI). جرّبت `npm ci` ← `tsc --noEmit` (exit 0) ← `vitest` **29/29**. واتأكدت إن `npm ci` بينجح بـ npm 10 |
+
+**المطلوب من Milo:** يعمل fast-forward لـ `batch/bp` على `origin/ci/worker-lockfix`، أو يبني S1 فوقه على طول.
