@@ -82,7 +82,7 @@ class DesignCatalogScreenshotTest {
                 }
             }
         }
-        composeRule.mainClock.advanceBy(1_000)
+        composeRule.mainClock.advanceTimeBy(1_000)
         val outDir = File("build/outputs/roborazzi").apply { mkdirs() }
         val outFile = File(outDir, "design-catalog-$name.png")
         outFile.delete() // no stale-file false pass
