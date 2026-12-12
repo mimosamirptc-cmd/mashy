@@ -53,3 +53,20 @@
    - API 34: reboot في نص live walk.
    - API 33: نفس الحالات.
 3. يشغّل `testDebugUnitTest` و`assembleDebug` من غير أي فشل جديد.
+
+---
+
+## إعادة المراجعة: B0.1 @ `2cb9510` (2026-12-12)
+
+**الحكم: ✅ مقبولة.** في حدود الكود والتستات، ومعاها ملاحظة إن التحقق على الجهاز لسه ناقص.
+
+| الفحص | النتيجة |
+|---|---|
+| `testDebugUnitTest` | **64/64** نجحوا (8 جداد) |
+| `assembleDebug` | نجح |
+| تطابق الـ strings بين AR وEN | متطابقة، والـ strings الجديدة للـ GPS paused متضافة في اللغتين |
+
+- **B0-1 ✅:** ‏`retryTypesAfterLocationRefusal` بيشيل الـ `location` بس. لو مفيش نوع تاني يتطلب، بيرجّع null فالخدمة بتقف (وده صح لمشية GPS بس من غير إذن النشاط). على API 29–33 بيرجع للطريقة القديمة. المحاولة التانية بتمسك `RuntimeException`، فكده `ForegroundServiceStartNotAllowedException` متغطية. بعد المحاولة التانية: `GPS_PAUSED_BACKGROUND` + `stopGpsTracker`، و`MainActivity.onResume` بيعيد طلب الـ location عن طريق `refreshNotification`، وبعدها `startTracking` بيشغّل الـ GPS. والـ walking hint القديم بيتمسح بعد ما يتأكد من الـ DB (B0-4).
+- **B0-2 ✅:** الـ latch اتشال. عرض HC بيظهر بس بعد ما يتحسم إذن النشاط (`canShowHealthConnectOffer`). الـ notifications card مش بتتعرض فوق عرض HC. والـ banner "العدّ متوقف" مش مربوط بعرض HC.
+
+**اللي لسه مش متأكد منه (مفيش emulator عندي ولا عند Milo):** المسارات الخاصة بـ Android 14 (المحاولة التانية في الخلفية، والـ reboot في نص walk). الـ M51 عليه Android 13، فمش هيختبرهم. **قبل ما الأبلكيشن يتجرب على نطاق أوسع**، محتاجين تجربة على جهاز أو emulator بـ Android 14، ممكن على لاب محمود بـ Android Studio وcomputer use. ده مش مانع إن الـ APK يتبعت لمحمود يجرّبه على الـ M51.
