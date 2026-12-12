@@ -1,6 +1,5 @@
 package com.mashy.walkers.ui
 
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.mashy.walkers.data.AcceptErrorMapping
 import com.mashy.walkers.data.FirestoreRepository.AcceptRequestResult
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
@@ -564,30 +563,21 @@ class BuddyViewModelTest {
         // BZ2.1/M2: PERMISSION_DENIED may mean accepted,
         // cancelled, blocked, or stale rules — UNAVAILABLE
         // ("الطلب ده مبقاش متاح"), never a proven lost race.
+        // By code name: constructing a
+        // FirebaseFirestoreException initializes Firebase
+        // classes, which fails on the plain JVM (no
+        // FirebaseApp) with ExceptionInInitializerError.
         assertEquals(
             AcceptRequestResult.UNAVAILABLE,
-            AcceptErrorMapping.resultFor(
-                FirebaseFirestoreException(
-                    "denied",
-                    FirebaseFirestoreException.Code
-                        .PERMISSION_DENIED
-                )
-            )
+            AcceptErrorMapping.resultForCode("PERMISSION_DENIED")
         )
         assertEquals(
             AcceptRequestResult.FAILED,
-            AcceptErrorMapping.resultFor(
-                FirebaseFirestoreException(
-                    "offline",
-                    FirebaseFirestoreException.Code.UNAVAILABLE
-                )
-            )
+            AcceptErrorMapping.resultForCode("UNAVAILABLE")
         )
         assertEquals(
             AcceptRequestResult.FAILED,
-            AcceptErrorMapping.resultFor(
-                IllegalStateException("boom")
-            )
+            AcceptErrorMapping.resultForCode(null)
         )
     }
 

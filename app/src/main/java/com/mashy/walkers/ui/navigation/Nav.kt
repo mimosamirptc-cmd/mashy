@@ -84,6 +84,9 @@ import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.screens.ProfileScreen
+import com.mashy.walkers.ui.screens.ProgressScreen
+import com.mashy.walkers.ui.screens.SettingsDetailScreen
+import com.mashy.walkers.ui.screens.SettingsScreen
 import com.mashy.walkers.ui.screens.ReportScreen
 import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
@@ -134,12 +137,54 @@ object Routes {
      */
     const val PROFILE_ROUTE = "profile?section={section}"
 
-    /** Section key for Profile's Health Connect section (Defect 3). */
+    /** Section key for Profile's Health Connect section (Defect 3).
+     * R5: the section now lives on its own Settings detail
+     * screen; profile?section=health_connect redirects there
+     * (RoutePolicy.profileSectionRedirect), so every existing
+     * deep link keeps working. */
     const val SECTION_HEALTH_CONNECT = "health_connect"
 
     /** Profile route, optionally deep-linked to a section. */
     fun profile(section: String? = null): String =
         if (section == null) PROFILE else "profile?section=$section"
+
+    /** R5 Settings list (own screen, reached from Me's gear). */
+    const val SETTINGS = "settings"
+
+    /** R5 Progress ("تقدّمي", reached from Me). */
+    const val PROGRESS = "progress"
+
+    /** R5 Settings detail screen for one large section. */
+    const val SETTINGS_DETAIL = "settings/{section}"
+
+    fun settingsDetail(section: String): String = "settings/$section"
+
+    // R5 Settings section keys (detail route argument values).
+    // health_connect above is the pre-R5 deep-link value; the
+    // rest are new in R5 and redirect the same way.
+    const val SECTION_STEP_SOURCE = "step_source"
+    const val SECTION_GOALS = "goals"
+    const val SECTION_ACCOUNT = "account"
+    const val SECTION_CONTACTS = "contacts"
+    const val SECTION_NOTIFICATIONS = "notifications"
+    const val SECTION_PRIVACY_BLOCKED = "privacy_blocked"
+    const val SECTION_BACKUP = "backup"
+    const val SECTION_LANGUAGE_THEME = "language_theme"
+    const val SECTION_ABOUT = "about"
+
+    /** Every known Settings section key, in Mahmoud's order. */
+    val ALL_SECTIONS: List<String> = listOf(
+        SECTION_HEALTH_CONNECT,
+        SECTION_STEP_SOURCE,
+        SECTION_GOALS,
+        SECTION_ACCOUNT,
+        SECTION_CONTACTS,
+        SECTION_NOTIFICATIONS,
+        SECTION_PRIVACY_BLOCKED,
+        SECTION_BACKUP,
+        SECTION_LANGUAGE_THEME,
+        SECTION_ABOUT
+    )
 
     /** Walk Now searching screen (Buddy agent's screen, Defect 7). */
     const val WALK_NOW_SEARCH = "walk_now_search/{requestId}"
@@ -707,10 +752,9 @@ fun MashyNavHost(
             // Defect 3: Profile takes an optional section argument
             // (Routes.PROFILE_ROUTE). The bare "profile" route still
             // matches — the query argument defaults to null — so the
-            // bottom tab and WeightScreen keep landing on Profile's
-            // top unchanged. The section is passed
-            // straight through to ProfileScreen's initialSection (the
-            // Profile agent owns the scrolling).
+            // bottom tab and WeightScreen keep landing on Me
+            // unchanged. R5: a section value redirects to that
+            // section's Settings detail screen (below).
             composable(
                 route = Routes.PROFILE_ROUTE,
                 arguments = listOf(
@@ -721,9 +765,42 @@ fun MashyNavHost(
                     }
                 )
             ) { backStackEntry ->
-                ProfileScreen(
+                // R5: profile?section=… deep links redirect to the
+                // section's own Settings detail screen, replacing
+                // this Me entry so Back returns to where the link
+                // came from. Unknown sections stay on Me.
+                val section =
+                    backStackEntry.arguments?.getString("section")
+                val redirect = RoutePolicy.profileSectionRedirect(section)
+                if (redirect != null) {
+                    LaunchedEffect(redirect) {
+                        navController.navigate(redirect) {
+                            popUpTo(Routes.PROFILE_ROUTE) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    ProfileScreen(navController)
+                }
+            }
+            // R5: Settings list + Progress + Settings detail
+            // screens (not bottom tabs: no bottom bar, Back
+            // returns to Me / Settings).
+            composable(Routes.SETTINGS) { SettingsScreen(navController) }
+            composable(Routes.PROGRESS) { ProgressScreen(navController) }
+            composable(
+                route = Routes.SETTINGS_DETAIL,
+                arguments = listOf(
+                    navArgument("section") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                SettingsDetailScreen(
                     navController,
-                    initialSection = backStackEntry.arguments?.getString("section")
+                    section = backStackEntry.arguments
+                        ?.getString("section")
+                        ?: Routes.SECTION_ABOUT
                 )
             }
             // Walk Now searching screen (Defect 7, Buddy agent's

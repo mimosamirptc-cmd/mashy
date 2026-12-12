@@ -1,11 +1,11 @@
 package com.mashy.walkers.ui.screens
 
 import android.Manifest
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -17,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,33 +30,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -79,7 +70,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -91,12 +81,11 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
-import com.mashy.walkers.data.BmiCategory
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
-import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.InvalidBackupException
 import com.mashy.walkers.data.Levels
+import com.mashy.walkers.data.MonthlyGoal
 import com.mashy.walkers.data.NoAutoBackupException
 import com.mashy.walkers.data.ProfileEntity
 import com.mashy.walkers.data.PushPolicy
@@ -122,7 +111,6 @@ import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.parseStrictIsoDate
 import com.mashy.walkers.ui.navigation.Routes
-import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -149,17 +137,47 @@ private const val SIGN_OUT_TIMEOUT_MS = 30_000L
 private const val HEALTH_APP_KEY = "Health Connect"
 
 /**
- * Profile, in this order (Defect 6): header (avatar, level + progress from
- * lifetime km), height / weight (saved-value rows with pencil edit, Defect 5)
- * + Weight & BMI entry, Health Connect (deep-link target, Defect 3), walk
- * history (paginated, delete with confirm sheet), settings (language, goal
- * presets + slider + goals (D19)), Step source, account, trusted contacts,
- * notification preferences, block list, backup (export / import / undo), app
- * version, badges grid at the end.
+ * R5 (design sections 8 + 14): the old 4,512-line Profile
+ * scroll is split into stateless MeContent / ProgressContent /
+ * SettingsContent (MeContent.kt / ProgressContent.kt /
+ * SettingsContent.kt) with thin wrappers below. This file keeps
+ * the shared stateful host: every read/write, launcher and
+ * confirm sheet from the pre-R5 Profile, unchanged, plus the
+ * Settings detail screens whose section bodies moved here
+ * verbatim (Health Connect, step source, goals, account +
+ * name/city/avatar, contacts, notifications, blocked, backup,
+ * language/appearance, about). profile?section=… deep links
+ * redirect to the detail screens in Nav.kt.
  */
+@Composable
+fun ProfileScreen(navController: NavController) {
+    ProfileHost(navController, ProfileDestination.ME)
+}
+
+@Composable
+fun ProgressScreen(navController: NavController) {
+    ProfileHost(navController, ProfileDestination.PROGRESS)
+}
+
+@Composable
+fun SettingsScreen(navController: NavController) {
+    ProfileHost(navController, ProfileDestination.SETTINGS)
+}
+
+@Composable
+fun SettingsDetailScreen(navController: NavController, section: String) {
+    ProfileHost(navController, ProfileDestination.DETAIL, section)
+}
+
+private enum class ProfileDestination { ME, PROGRESS, SETTINGS, DETAIL }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(navController: NavController, initialSection: String? = null) {
+private fun ProfileHost(
+    navController: NavController,
+    destination: ProfileDestination,
+    detailSection: String? = null
+) {
     val context = LocalContext.current
     val repository = AppContainer.repository
     val features = AppContainer.features
@@ -210,6 +228,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
     var streakLongest by remember { mutableIntStateOf(0) }
     var statsLoaded by remember { mutableStateOf(false) }
     var statsVersion by remember { mutableIntStateOf(0) }
+    // R5: honest load error (with retry) instead of empty stats,
+    // and goal days hit this month for the monthly-goal ring.
+    var statsError by remember { mutableStateOf(false) }
+    var monthlyGoalDone by remember { mutableIntStateOf(0) }
 
     // Round 31 residual (item 4): key on todayDate as well — the
     // ticker / ON_RESUME date change above already switches the
@@ -234,6 +256,12 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             val streak = repository.computeStreak(rows)
             streakNow = streak.currentStreak
             streakLongest = streak.longestStreak
+            val monthPrefix = Dates.today().substring(0, 7)
+            monthlyGoalDone = rows.count {
+                it.date.startsWith(monthPrefix) &&
+                    it.goal > 0 && it.steps >= it.goal
+            }
+            statsError = false
             statsLoaded = true
         } catch (e: CancellationException) {
             throw e
@@ -247,6 +275,7 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             totalWalks = 0
             streakNow = 0
             streakLongest = 0
+            statsError = true
             statsLoaded = true
         }
     }
@@ -1133,874 +1162,401 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
     } else emptyList()
     val earnedIds = earnedBadges.map { it.id }.toSet()
     val allBadges = Levels.allFixedBadges(arabic)
-    // badgesFor also returns endless generated tiers whose ids are NOT in
-    // the fixed list: count only earned badges that are in it, so the
-    // header can never read "42 of 40".
-    val fixedBadgeIds = allBadges.map { it.id }.toSet()
-    val earnedFixedCount = earnedBadges.count { it.id in fixedBadgeIds }
+    // badgesFor also returns endless generated tiers whose ids are
+    // NOT in the fixed list; ProgressContent counts earned badges
+    // against the fixed list only, so the counter never reads
+    // "42 of 40".
 
-    // Defect 3 (deep link): the Health Connect section's scroll index
-    // is computed from this list — never a hardcoded magic number — so
-    // it stays correct when sections move (defect 6 reorder). The
-    // LazyColumn below has exactly one item per key, in this order.
-    val profileSectionKeys = listOf(
-        "title_header", "height_weight", "health_connect", "history",
-        "settings", "step_source", "account", "contacts",
-        "notifications", "block_list", "backup", "version", "badges"
-    )
-    val profileListState = rememberLazyListState()
-    // Defect 3 (deep link): scroll to Health Connect on first
-    // composition with section=health_connect. LaunchedEffect
-    // (initialSection) fires once per composition with that value; a
-    // repeat deep-link with the same section value does NOT re-fire
-    // it, and a re-scroll on plain back-navigation to a Profile HC
-    // entry is accepted behaviour (round 3, C-L2: the earlier
-    // destination-changed listener / nonce mechanism claimed to
-    // exclude back-nav, but that claim was false — the listener
-    // fires on (re)mount and plain back-nav happens while Profile
-    // is not composed, so the stack shrink was never observed — and
-    // it has been removed). Residual edge, still open: whether
-    // navigation-compose 2.7.7 dispatches on an identical-args
-    // launchSingleTop re-nav, and whether NavHost recomposes
-    // ProfileScreen with refreshed args on entry reuse.
-    LaunchedEffect(initialSection) {
-        if (initialSection == "health_connect") {
-            // C-L1: indexOf returns -1 if the key is ever removed from
-            // profileSectionKeys — scrollToItem(-1) throws, so degrade
-            // safely (stay at the top) instead.
-            val index = profileSectionKeys.indexOf("health_connect")
-            if (index >= 0) {
-                profileListState.scrollToItem(index)
+    // ---- R5 host state: monthly goal, log-weight sheet, states ----
+    var monthlyGoalDays by remember {
+        mutableIntStateOf(MonthlyGoal.read(context))
+    }
+    var showMonthlyGoalSheet by remember { mutableStateOf(false) }
+    var showLogWeightSheet by remember { mutableStateOf(false) }
+    var logWeightSaving by remember { mutableStateOf(false) }
+    var logWeightError by remember { mutableStateOf(false) }
+    var logWeightStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    val hostAuthUser by AppContainer.authRepository.currentUser
+        .collectAsState()
+    var offline by remember { mutableStateOf(!isOnlineR5(context)) }
+    // Re-probe on resume: connectivity may have changed while the
+    // app was backgrounded (the banner must not go stale).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        offline = !isOnlineR5(context)
+    }
+    val challengesOrNull by features.challengesFlow()
+        .collectAsState(initial = null)
+
+    fun retryStats() {
+        offline = !isOnlineR5(context)
+        statsError = false
+        statsLoaded = false
+        statsVersion++
+    }
+
+    // Height save (same validation as the pre-R5 inline editor):
+    // blank = unset, non-blank must parse and be 100..250.
+    fun saveHeight(heightText: String) {
+        val normalised = normaliseDigits(heightText.trim())
+        val height = if (normalised.isBlank()) {
+            null
+        } else {
+            normalised.toIntOrNull()
+        }
+        if (normalised.isNotBlank() && height == null) {
+            heightError = true
+            heightStatus = null
+        } else if (height == null || height in 100..250) {
+            // Clear a previous "saved" first: MeContent closes the
+            // editor when the status BECOMES "saved", so a second
+            // save with the status already "saved" would leave the
+            // editor open with no feedback.
+            heightStatus = null
+            scope.launch {
+                try {
+                    repository.updateHeight(height)
+                    clearSaveStatuses()
+                    heightStatus = "saved"
+                    heightError = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    clearSaveStatuses()
+                    heightStatus = "error"
+                }
+            }
+        } else {
+            heightError = true
+            heightStatus = null
+        }
+    }
+
+    // Log weight through the R4b sheet (same save as WeightScreen).
+    fun saveLogWeight(weightText: String) {
+        if (logWeightSaving) return
+        val normalised = normaliseDigits(weightText).replace('٫', '.')
+        val weight = normalised.toDoubleOrNull()
+            ?.let { kotlin.math.round(it * 10) / 10.0 }
+        if (weight == null || weight !in 30.0..300.0) {
+            logWeightError = true
+        } else {
+            logWeightError = false
+            logWeightStatus = null
+            logWeightSaving = true
+            scope.launch {
+                try {
+                    val saved = withTimeoutOrNull(30_000L) {
+                        repository.logWeight(weight)
+                    }
+                    if (saved == null) {
+                        logWeightStatus = "error"
+                    } else {
+                        logWeightStatus = "saved"
+                        showLogWeightSheet = false
+                        statsVersion++
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logWeightStatus = "error"
+                } finally {
+                    logWeightSaving = false
+                }
             }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = profileListState,
-        // Defect 8: the shared 20dp side padding.
-        contentPadding = PaddingValues(horizontal = MashyScreenSidePadding, vertical = 16.dp)
-    ) {
-        item(key = "title_header") {
-            // Defect 8: the screen title is bold, one line (D12).
-            Text(
-                text = stringResource(R.string.prof_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(16.dp))
-
-            // ---- header ------------------------------------------------------------------
-            val p = profile
-            if (p == null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.common_loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+    val signedOut = hostAuthUser == null
+    when (destination) {
+        ProfileDestination.ME -> MeContent(
+            state = MeState(
+                arabic = arabic,
+                loaded = profile != null,
+                statsLoaded = statsLoaded,
+                loadError = statsError,
+                offline = offline,
+                signedOut = signedOut,
+                name = profile?.name ?: "",
+                city = profile?.city ?: "",
+                avatarUri = profile?.avatarUri,
+                avatarIndex = profile?.avatarIndex ?: -1,
+                xp = xp,
+                levelIndex = level.index,
+                levelFraction = levelFraction,
+                xpToNext = nextLevel.thresholdXp - xp,
+                streakNow = streakNow,
+                streakLongest = streakLongest,
+                lifetimeKm = lifetimeKm,
+                totalWalks = totalWalks,
+                heightCm = profile?.heightCm,
+                weightKg = profile?.weightKg
+                    ?.takeIf { it != Constants.DEFAULT_WEIGHT_KG }
+                    ?.toDouble(),
+                heightStatus = heightStatus,
+                heightError = heightError,
+                weightSaveStatus = logWeightStatus
+            ),
+            callbacks = MeCallbacks(
+                onOpenSettings = {
+                    navController.navigate(Routes.SETTINGS)
+                },
+                onOpenProgress = {
+                    navController.navigate(Routes.PROGRESS)
+                },
+                onOpenLevels = { navController.navigate(Routes.LEVELS) },
+                onLogWeight = { showLogWeightSheet = true },
+                onSaveHeight = { saveHeight(it) },
+                onClearHeightFeedback = {
+                    heightError = false
+                    heightStatus = null
+                },
+                onOpenWeight = { navController.navigate(Routes.WEIGHT) },
+                onRetry = { retryStats() },
+                onSignIn = {
+                    navController.navigate(
+                        Routes.login(Routes.LOGIN_MODE_SIGNIN)
                     )
                 }
-            } else {
-                AvatarView(
-                    uri = p.avatarUri,
-                    index = p.avatarIndex,
-                    name = p.name,
-                    size = 72.dp
-                )
-                Spacer(Modifier.height(8.dp))
-                // R51/D6: blank name (fresh install / restored blank-name
-                // backup) shows the neutral "You" label — the same placeholder
-                // the leaderboard and group members use — never an empty title
-                // line. A blank city line is omitted entirely.
-                // Defect 8: the profile name is bold, one line (D12).
+            )
+        )
+        ProfileDestination.PROGRESS -> ProgressContent(
+            state = ProgressState(
+                arabic = arabic,
+                loaded = statsLoaded,
+                loadError = statsError,
+                offline = offline,
+                signedOut = signedOut,
+                xp = xp,
+                levelIndex = level.index,
+                levelFraction = levelFraction,
+                xpToNext = nextLevel.thresholdXp - xp,
+                streakNow = streakNow,
+                streakLongest = streakLongest,
+                challenges = challengesOrNull?.filter { it.joined },
+                earnedBadgeIds = earnedIds,
+                monthlyGoalDays = monthlyGoalDays,
+                monthlyGoalDone = monthlyGoalDone
+            ),
+            callbacks = ProgressCallbacks(
+                onBack = { navController.popBackStack() },
+                onOpenLevels = { navController.navigate(Routes.LEVELS) },
+                onOpenChallenges = {
+                    navController.navigate(Routes.CHALLENGES)
+                },
+                onOpenHistory = {
+                    navController.navigate(Routes.HISTORY)
+                },
+                onOpenReports = {
+                    navController.navigate(Routes.report("week"))
+                },
+                onEditMonthlyGoal = { showMonthlyGoalSheet = true },
+                onRetry = { retryStats() },
+                onSignIn = {
+                    navController.navigate(
+                        Routes.login(Routes.LOGIN_MODE_SIGNIN)
+                    )
+                }
+            ),
+            historyContent = {
+            // ---- walk history -------------------------------------------------------------
+            Spacer(Modifier.height(24.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_history))
+            historyStatus?.let {
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    p.name.takeIf { it.isNotBlank() } ?: stringResource(R.string.common_you),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    stringResource(it),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (p.city.isNotBlank()) {
+            }
+            if (historyLoadError) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_his_load_error),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            if (history.isEmpty() && !historyLoading) {
+                Text(
+                    stringResource(R.string.prof_no_walks),
+                )
+            }
+            for (walk in history) {
+                HistoryRow(
+                    walk = walk,
+                    arabic = arabic,
+                    weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+                    deleteEnabled = !deleteWalkBusy,
+                    onDelete = { deleteWalk = walk }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (historyHasMore) {
+                OutlinedButton(
+                    enabled = !historyLoading,
+                    onClick = { loadHistory(reset = false) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    // D12: one line, no wrap, Ellipsis.
                     Text(
-                        p.city,
-                        style = MaterialTheme.typography.bodyMedium,
+                        stringResource(R.string.common_load_more),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                // Build 35: XP-driven level header. The whole header
-                // is tappable and opens the Levels screen (the user's
-                // choice — no auto-navigation anywhere).
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable { navController.navigate(Routes.LEVELS) }
+            }
+            // Full History and Report screens exist but had no entry point
+            // anywhere in the app — these buttons open them.
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { navController.navigate(Routes.HISTORY) },
+                    modifier = Modifier.weight(1f)
                 ) {
-                    // Level line + group chip on one row. The level
-                    // text shrinks to fit (D12) so the chip is never
-                    // pushed off-screen.
-                    val levelLine = stringResource(
-                        R.string.prof_level_fmt,
-                        formatNum(level.index + 1, arabic),
-                        levelName(level.index, arabic)
-                    ) + " · " + stringResource(
-                        R.string.lvl_xp_fmt,
-                        formatNum(xp, arabic)
+                    // D12: each label shares a half-width button — one
+                    // line, no wrap, Ellipsis.
+                    Text(
+                        stringResource(R.string.prof_view_history),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    var levelFontSize by remember(levelLine) { mutableStateOf(16.sp) }
+                }
+                OutlinedButton(
+                    onClick = { navController.navigate(Routes.report("week")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        stringResource(R.string.prof_view_reports),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            }
+        )
+        ProfileDestination.SETTINGS -> SettingsContent(
+            state = SettingsState(
+                arabic = arabic,
+                loaded = profile != null,
+                // Settings sections do not read lifetime stats, so a
+                // stats load failure must not block them (pre-R5
+                // behaviour).
+                loadError = false,
+                offline = offline,
+                signedOut = signedOut,
+                healthConnected = profile?.healthConnected == true,
+                monthlyGoalDays = monthlyGoalDays,
+                dailyGoalSteps = profile?.goal?.coerceIn(3000, 20000) ?: 0,
+                contactsCount = contacts.size,
+                language = language ?: "en"
+            ),
+            callbacks = SettingsCallbacks(
+                onBack = { navController.popBackStack() },
+                onOpenSection = { section ->
+                    navController.navigate(Routes.settingsDetail(section))
+                },
+                onEditMonthlyGoal = { showMonthlyGoalSheet = true },
+                onRetry = { retryStats() },
+                onSignIn = {
+                    navController.navigate(
+                        Routes.login(Routes.LOGIN_MODE_SIGNIN)
+                    )
+                }
+            )
+        )
+        ProfileDestination.DETAIL -> {
+            val section = detailSection ?: Routes.SECTION_ABOUT
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    horizontal = MashyScreenSidePadding,
+                    vertical = 16.dp
+                )
+            ) {
+                item(key = "detail_header") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = levelLine,
-                            fontSize = levelFontSize,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { result ->
-                                if (result.hasVisualOverflow) {
-                                    levelFontSize = maxOf(levelFontSize.value * 0.9f, 10f).sp
-                                }
-                            },
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        // Group chip: group of 10 by displayed level
-                        // number (Levels.groupNameResId) — human
-                        // titles, e.g. displayed Level 2 is Amateur.
-                        PillChip(text = stringResource(Levels.groupNameResId(level.index + 1)))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { levelFraction },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(
-                            R.string.lvl_xp_progress_fmt,
-                            formatNum(xp, arabic),
-                            formatNum(nextLevel.thresholdXp, arabic)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // Prominent "how much is left" line.
-                    Text(
-                        stringResource(
-                            R.string.lvl_xp_to_next_fmt,
-                            formatNum(nextLevel.thresholdXp - xp, arabic),
-                            levelName(nextLevel.index, arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                // Explainer caption: how XP is calculated + how many
-                // levels (50 in 5 groups, then Legend +N). Informational text
-                // only — it sits OUTSIDE the tappable header above,
-                // so tapping it does nothing. Two lines, not one: the
-                // delivered string measures 490 dp at 12sp (M51 header
-                // width is 371 dp), so one line would need ~9sp on the
-                // M51 and ~7.8sp at 360 dp, or truncate at a 10sp
-                // floor — a truncated explainer explains nothing.
-                // Two short lines at full bodySmall stay compact and
-                // legible in both locales; the shrink loop below is
-                // only a backstop.
-                val xpCaption = stringResource(R.string.lvl_xp_caption)
-                var captionFontSize by remember(xpCaption) { mutableStateOf(12.sp) }
-                Text(
-                    text = xpCaption,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = captionFontSize,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (result.hasVisualOverflow) {
-                            captionFontSize = maxOf(captionFontSize.value * 0.9f, 10f).sp
+                        IconButton(
+                            onClick = { navController.popBackStack() }
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(
+                                    R.string.back
+                                )
+                            )
                         }
-                    }
-                )
-                Text(
-                    text = stringResource(
-                        R.string.prof_total_km_fmt,
-                        formatKm(lifetimeKm, arabic)
-                    ) + " · " + pluralStringResource(
-                        // R15 sweep: the walk count governs.
-                        R.plurals.prof_total_walks_fmt, totalWalks, totalWalks
-                    ) + " · " + pluralStringResource(
-                        // R15 sweep: the streak count governs.
-                        R.plurals.prof_streak_fmt, streakNow, streakNow
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                // Build 35: live streak metal rank (metal = streaks
-                // only). Driven by the CURRENT streak (streakNow) —
-                // the rank can drop if the streak breaks. Under 3
-                // days there is no rank yet: say so honestly, never
-                // invent one.
-                val streakRankResId = Levels.streakMetalRankResId(streakNow)
-                Spacer(Modifier.height(4.dp))
-                if (streakRankResId != 0) {
-                    PillChip(text = stringResource(streakRankResId))
-                } else {
-                    Text(
-                        text = stringResource(R.string.lvl_metal_none),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        item(key = "height_weight") {
-            // Defect 6: height / weight / info sit right under the
-            // header, in their own card (Google Fit / Samsung Health
-            // style: one card, one row per measurement, small muted
-            // sub-lines). The Weight & BMI screen entry sits under
-            // the card, where it was.
-            // Defect 5: a saved height / weight shows as a value with
-            // a pencil; tapping it opens the inline editor (field +
-            // Save/Cancel). An unset value shows "Not set" with an Add
-            // button instead of a display row. The BMI value + category
-            // also show directly under the rows in this card (build-30
-            // finding, Mahmoud 2026-12-07); the full BMI card, log
-            // form, history and chart stay in the Weight screen.
-            val heightCm = profile?.heightCm
-            val weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_hw_title))
-            Spacer(Modifier.height(8.dp))
-            // Defect 8: 24dp soft card.
-            MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    // ---- height -------------------------------------------------
-                    if (editingHeight) {
                         Text(
-                            text = stringResource(R.string.prof_height),
-                            style = MaterialTheme.typography.labelLarge,
+                            text = stringResource(
+                                when (section) {
+                                    Routes.SECTION_HEALTH_CONNECT ->
+                                        R.string.prof_health_app
+                                    Routes.SECTION_STEP_SOURCE ->
+                                        R.string.prof_step_source
+                                    Routes.SECTION_GOALS ->
+                                        R.string.prof_goal_title
+                                    Routes.SECTION_ACCOUNT ->
+                                        R.string.login_account_title
+                                    Routes.SECTION_CONTACTS ->
+                                        R.string.prof_contacts
+                                    Routes.SECTION_NOTIFICATIONS ->
+                                        R.string.prof_notifications
+                                    Routes.SECTION_PRIVACY_BLOCKED ->
+                                        R.string.r5_privacy_blocked
+                                    Routes.SECTION_BACKUP ->
+                                        R.string.prof_backup
+                                    Routes.SECTION_LANGUAGE_THEME ->
+                                        R.string.r5_language_theme
+                                    else -> R.string.r5_about
+                                }
+                            ),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedTextField(
-                            value = heightText,
-                            onValueChange = {
-                                // C-L3/C-L4: no silent stripping — letters,
-                                // "-", "." and anything else stay in the
-                                // field so Save can reject them with an
-                                // error instead of silently collapsing them
-                                // to a blank (which would clear the stored
-                                // height and still report "Height saved")
-                                // or to a positive number ("-175" -> 175).
-                                heightText = it
-                                heightError = false
-                                heightStatus = null
-                            },
-                            label = { Text(stringResource(R.string.prof_height)) },
-                            placeholder = { Text(stringResource(R.string.prof_height_hint)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                // D-L7: 56dp high like the other primary
-                                // actions.
-                                modifier = Modifier.height(56.dp),
-                                onClick = {
-                                    // This Save reports only about height
-                                    // (heightStatus). The banners are
-                                    // cleared INSIDE the coroutine, just
-                                    // before this save's own banner is set
-                                    // — see the name/city Save for why a
-                                    // synchronous clear shows two "Saved"
-                                    // banners at once.
-                                    // A blank field means "unset" (null):
-                                    // the height is cleared. Only a
-                                    // non-blank value is validated — a
-                                    // non-numeric or out-of-range entry
-                                    // still errors and saves nothing. A
-                                    // non-blank value that fails to parse
-                                    // (e.g. 10+ digits overflowing Int)
-                                    // is an error too, never a silent
-                                    // "unset". The field is NOT stripped
-                                    // at typing (C-L3/C-L4), so "abc",
-                                    // "-175" and "175.5" all reach this
-                                    // validation and error here instead of
-                                    // collapsing to a blank or a positive.
-                                    // On success the editor closes, so the
-                                    // display row returns with the updated
-                                    // value.
-                                    val normalised = normaliseDigits(heightText.trim())
-                                    val height = if (normalised.isBlank()) null else normalised.toIntOrNull()
-                                    if (normalised.isNotBlank() && height == null) {
-                                        heightError = true
-                                    } else if (height == null || height in 100..250) {
-                                        // Snapshot the field text at tap
-                                        // time — the save below suspends
-                                        // on the DB write, and the resumed
-                                        // coroutine must only re-display
-                                        // the saved height if the user has
-                                        // not typed since the tap.
-                                        val textAtTap = heightText
-                                        scope.launch {
-                                            try {
-                                                repository.updateHeight(height)
-                                                clearSaveStatuses()
-                                                heightStatus = "saved"
-                                                heightError = false
-                                                // Re-display the saved
-                                                // height — a blank save
-                                                // clears it, so the field
-                                                // must show blank (never a
-                                                // stale value). A typed
-                                                // value is unchanged by
-                                                // this (same string back).
-                                                // Only if the field is
-                                                // unchanged since the tap —
-                                                // text typed during the
-                                                // save must survive, never
-                                                // be overwritten.
-                                                if (heightText == textAtTap) heightText = height?.toString() ?: ""
-                                                editingHeight = false
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                clearSaveStatuses()
-                                                heightStatus = "error"
-                                            }
-                                        }
-                                    } else {
-                                        // Was a silent dead tap: invalid
-                                        // height did nothing.
-                                        heightError = true
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_save),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    // Cancel drops the draft and restores
-                                    // the stored value in the field, so a
-                                    // half-typed edit never lingers.
-                                    editingHeight = false
-                                    heightText = heightCm?.toString() ?: ""
-                                    heightError = false
-                                }
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_cancel),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (heightError) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(R.string.prof_height_error),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        if (heightStatus == "error") {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(R.string.dt2_prof_save_error),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    } else if (heightCm != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // D12: the label shares the row with the
-                            // value and the pencil — one line, no wrap,
-                            // Ellipsis instead of wrapping/breaking apart.
-                            Text(
-                                text = stringResource(R.string.prof_height),
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.prof_height_value_fmt,
-                                    formatNum(heightCm.toLong(), arabic)
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(onClick = { editingHeight = true }) {
-                                Icon(
-                                    Icons.Filled.Edit,
-                                    contentDescription = stringResource(R.string.prof_edit_height)
-                                )
-                            }
-                        }
-                        if (heightStatus == "saved") {
-                            Text(
-                                stringResource(R.string.prof_height_saved),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.prof_height),
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.prof_not_set),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            TextButton(onClick = { editingHeight = true }) {
-                                Text(
-                                    stringResource(R.string.prof_add),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (heightStatus == "saved") {
-                            Text(
-                                stringResource(R.string.prof_height_saved),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    // ---- weight -------------------------------------------------
-                    // Mirrors the height row exactly: saved value +
-                    // pencil, "Not set" + Add when unset (D6: 0 = no
-                    // weight set, DEFAULT_WEIGHT_KG), inline editor on
-                    // tap. Same validation as before: 30..300 kg, blank
-                    // = keep the stored weight, non-blank unparseable =
-                    // error, never a silent clear.
-                    if (editingWeight) {
+                    if (offline) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = stringResource(R.string.prof_weight),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            text = stringResource(
+                                R.string.r5_offline_title
+                            ) + " — " + stringResource(
+                                R.string.r5_offline_body
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant
                         )
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedTextField(
-                            value = weightText,
-                            onValueChange = {
-                                // C-L3/C-L4: no silent stripping — the old
-                                // filter dropped letters and "-", so "abc"
-                                // collapsed to a blank (kept the weight yet
-                                // still reported "Weight saved") and "-80"
-                                // collapsed to 80 and saved. Invalid input
-                                // now stays in the field so Save can reject
-                                // it with an error. "." and "٫" stay
-                                // admittable because decimals are accepted
-                                // on Save (C-L6).
-                                weightText = it
-                                weightError = false
-                                weightStatus = null
-                            },
-                            label = { Text(stringResource(R.string.prof_weight)) },
-                            placeholder = { Text(stringResource(R.string.prof_weight_hint)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                // C-L7: disabled until the profile flow has
-                                // first emitted — a blank Save before that
-                                // would read weight = null and show a
-                                // spurious weight error.
-                                // D-L7: 56dp high like the other primary
-                                // actions.
-                                enabled = profile != null,
-                                modifier = Modifier.height(56.dp),
-                                onClick = {
-                                    // This Save reports only about weight
-                                    // (weightStatus). The banners are
-                                    // cleared INSIDE the coroutine, just
-                                    // before this save's own banner is set
-                                    // — see the name/city Save for why a
-                                    // synchronous clear shows two "Saved"
-                                    // banners at once.
-                                    // Round 42: a blank field means "keep
-                                    // the stored weight", as the error
-                                    // string promises ("or leave it
-                                    // empty") and as Onboarding's Finish
-                                    // does (`?: p.weightKg`). Only a
-                                    // non-blank value is validated.
-                                    // C-L6: decimals are accepted like
-                                    // WeightScreen — the Arabic decimal
-                                    // separator '٫' is normalised to '.',
-                                    // the value parses as a Double and is
-                                    // rounded to the nearest whole kilogram
-                                    // for storage (profile weight is an
-                                    // Int), so "75.5" saves as 76 instead
-                                    // of always erroring.
-                                    // C-L3/C-L4/C-L5: a typed value must
-                                    // parse AND round into 30..300 — "abc"
-                                    // (unparseable), "-80" (negative) and
-                                    // "0" (neither blank nor in range) all
-                                    // error and save nothing; nothing is
-                                    // silently stripped or flipped at
-                                    // typing any more. On success the
-                                    // editor closes, so the display row
-                                    // returns with the updated value.
-                                    val normalised = normaliseDigits(weightText.trim()).replace('٫', '.')
-                                    val weight: Int? = if (normalised.isBlank()) {
-                                        profile?.weightKg
-                                    } else {
-                                        normalised.toDoubleOrNull()?.roundToInt()?.takeIf { it in 30..300 }
-                                    }
-                                    if (normalised.isNotBlank() && weight == null) {
-                                        // Typed but unparseable or out of
-                                        // range (including 0 and negatives):
-                                        // error, save nothing.
-                                        weightError = true
-                                    } else if (weight != null) {
-                                        // Round 44: snapshot the field text
-                                        // at tap time — the save below
-                                        // suspends on the DB write, and the
-                                        // resumed coroutine must only
-                                        // re-display the kept weight if the
-                                        // user has not typed since the tap.
-                                        val textAtTap = weightText
-                                        scope.launch {
-                                            try {
-                                                repository.updateProfileAtomically { it.copy(weightKg = weight) }
-                                                clearSaveStatuses()
-                                                weightStatus = "saved"
-                                                weightError = false
-                                                // Round 43: re-display the
-                                                // kept weight — a blank save
-                                                // keeps the stored value, so
-                                                // the field must show it
-                                                // (e.g. "75"), not stay
-                                                // empty under "Saved". A
-                                                // typed value is unchanged
-                                                // by this (same string back).
-                                                // Round 44: only if the
-                                                // field is unchanged since
-                                                // the tap — text typed
-                                                // during the save must
-                                                // survive, never be
-                                                // overwritten.
-                                                // D6 (round 51): an unset
-                                                // weight (0) shows blank,
-                                                // never "0".
-                                                if (weightText == textAtTap) weightText = if (weight == Constants.DEFAULT_WEIGHT_KG) "" else weight.toString()
-                                                editingWeight = false
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                clearSaveStatuses()
-                                                weightStatus = "error"
-                                            }
-                                        }
-                                    } else {
-                                        // Blank field while the profile has
-                                        // not emitted yet (C-L7): the Save
-                                        // button is disabled until it does,
-                                        // so this is unreachable in practice
-                                        // — ignore the tap, never show a
-                                        // spurious weight error for it.
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_save),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    // Cancel drops the draft and restores
-                                    // the stored value in the field, so a
-                                    // half-typed edit never lingers. D6: an
-                                    // unset weight shows blank, never "0".
-                                    editingWeight = false
-                                    weightText = if (weightKg == Constants.DEFAULT_WEIGHT_KG) "" else weightKg.toString()
-                                    weightError = false
-                                }
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_cancel),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (weightError) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(R.string.dt2_prof_weight_error),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        if (weightStatus == "error") {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(R.string.dt2_prof_save_error),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    } else if (weightKg != Constants.DEFAULT_WEIGHT_KG) {
+                    }
+                }
+                // Honest loading: section bodies read the profile
+                // (name/city drafts, HC link, mute switch), so they
+                // must not render default values before it arrives.
+                if (profile == null) {
+                    item(key = "detail_loading") {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = stringResource(R.string.prof_weight),
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp)
                             )
-                            Text(
-                                text = stringResource(
-                                    R.string.prof_weight_value_fmt,
-                                    formatNum(weightKg.toLong(), arabic)
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(onClick = { editingWeight = true }) {
-                                Icon(
-                                    Icons.Filled.Edit,
-                                    contentDescription = stringResource(R.string.prof_edit_weight)
-                                )
-                            }
-                        }
-                        if (weightStatus == "saved") {
-                            Text(
-                                stringResource(R.string.prof_weight_saved),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.prof_weight),
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.prof_not_set),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            TextButton(onClick = { editingWeight = true }) {
-                                Text(
-                                    stringResource(R.string.prof_add),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (weightStatus == "saved") {
-                            Text(
-                                stringResource(R.string.prof_weight_saved),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.common_loading))
                         }
                     }
-                    // BMI under the height / weight rows (build-30
-                    // finding, Mahmoud 2026-12-07): the BMI must be
-                    // visible here with no button press. Same
-                    // HealthMath computation, value and category as
-                    // the Weight screen's BMI card; shown only when
-                    // weight AND height both exist, otherwise nothing
-                    // (the rows above already show "Not set").
-                    // Hidden while either editor is open: the BMI
-                    // below must not show the stored weight's value
-                    // while the row above it is a draft field.
-                    if (weightKg != Constants.DEFAULT_WEIGHT_KG && heightCm != null && !editingHeight && !editingWeight) {
-                        val bmi = HealthMath.bmi(weightKg.toDouble(), heightCm)
-                        if (bmi != null) {
-                            Spacer(Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.wgt_bmi),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = formatOneDecimal(bmi, arabic),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            // bmiCategory is null for a non-finite BMI:
-                            // no category line is shown rather than an
-                            // invented one (same guard as WeightScreen).
-                            val category = HealthMath.bmiCategory(bmi)
-                            if (category != null) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(bmiCategoryRes(category)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            // BMI ranges line (Mahmoud 2026-12-07 ~02:35):
-                            // same line as the Weight screen, under the
-                            // BMI here too. Same style as WeightScreen
-                            // (bodySmall + onSurfaceVariant, one line).
-                            Spacer(Modifier.height(4.dp))
-                            // BMI ranges line (D12 shrink-to-fit, same
-                            // loop as RouteMap's attribution): the full
-                            // line must fit on one line, never wrap or
-                            // truncate. Measured (Liberation metrics,
-                            // conservative vs Roboto): 381 dp at 12sp,
-                            // 318 dp at 10sp, 254 dp at 8sp, against
-                            // 331 dp (M51 card inner) / 280 dp (360 dp
-                            // card inner) — so the loop settles ~9.7sp
-                            // on the M51 and ~8.7sp at 360 dp. Floor
-                            // 8sp: a 10sp floor would still truncate
-                            // on 360 dp-wide phones (318 dp needed vs
-                            // 280 dp available), and cutting ~12% of
-                            // the label text to fit 10sp there would
-                            // harm the medical labels' clarity, so the
-                            // strings stay untouched (both locales).
-                            val bmiRangesText = stringResource(R.string.wgt_bmi_ranges)
-                            var bmiRangesFontSize by remember(bmiRangesText) { mutableStateOf(12.sp) }
-                            Text(
-                                text = bmiRangesText,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = bmiRangesFontSize,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { result ->
-                                    if (result.hasVisualOverflow) {
-                                        bmiRangesFontSize = maxOf(bmiRangesFontSize.value * 0.9f, 8f).sp
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-            }
-            // Weight & BMI screen entry, in the same section as the
-            // weight / height rows (it was in settings with the fields).
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { navController.navigate(Routes.WEIGHT) },
-                modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) {
-                // D12: one line, no wrap, Ellipsis.
-                Text(
-                    stringResource(R.string.wgt_open),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        item(key = "health_connect") {
-            // D13/D14: ONE merged Health Connect option — Samsung Health
-            // and Health Connect are not two options (picking one must not
-            // cancel the other; it is the same thing). The section is
-            // labelled "Samsung Health (Health Connect)" with a clarifying
-            // sub-line, and holds the Connect flow, the sync status, and
-            // the "Open Samsung Health" helper (which only opens the app so
-            // the user can enable step sharing in Settings → Health
-            // Connect — Samsung Health has no direct link API, D11).
-            // The ONLY "Connected" shown anywhere is the Health Connect
-            // link state + last sync below: the old per-card Samsung
-            // "Connected" badge was unverifiable and is gone.
-            // D12: the label gets its own full-width line — it never shares
-            // a row with the Connect button again (that squeeze broke it
-            // word-by-word, D12). Buttons sit in a FlowRow and wrap instead
-            // of squeezing each other; every button label is one line,
-            // no-wrap, Ellipsis.
-            // Defect 6: 24 dp, like every other section lead on this screen.
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_health_app))
-            Spacer(Modifier.height(8.dp))
+                } else when (section) {
+                    Routes.SECTION_HEALTH_CONNECT -> {
+                item(key = "health_connect") {
             // Defect 8: 24dp soft card.
             MashyCard(modifier = Modifier.fillMaxWidth()) {
                     // D12 shrink-to-fit (same loop as RouteMap's
@@ -2117,8 +1673,8 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
             syncStatus?.let { status ->
                 // D11 silent fix: "denied" is NOT an error display —
                 // it renders no status text and no error colour (see
-                // the syncText when below); the Connect / Retry button
-                // is the only affordance on that path.
+                // the syncText when below); the Connect button above
+                // is the only affordance on that path (D11).
                 val isError = status == "failed" ||
                     status == "hc_not_installed" || status == "hc_unavailable" ||
                     status == "hc_update_required" || status == "hc_unsupported" ||
@@ -2143,9 +1699,8 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                         status == "failed" -> stringResource(R.string.prof_sync_failed)
                         // D11 silent fix: "denied" has no branch here —
                         // it falls through to else -> null, so no status
-                        // text (and no Spacer / Text) is emitted at all.
-                        // The internal "denied" token is unchanged, and
-                        // the Retry button branch below still matches it.
+                        // text (and no Spacer / Text) is emitted at all,
+                        // and no Retry button either (D11 silent).
                         // D4 (round 51): same legacy alias as Onboarding —
                         // "hc_unavailable" is only ever a pre-round-51 saved
                         // value now; it renders as not-installed + Install.
@@ -2213,12 +1768,15 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                             )
                         }
                     }
-                } else if (status == "denied" || status == "failed" || status == "hc_unreachable") {
+                } else if (status == "failed" || status == "hc_unreachable") {
+                    // D11 silent: "denied" gets NO Retry button either —
+                    // returning without granting shows no denied state
+                    // at all, only the Connect button above remains.
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         // D-L7 (round 4): 56dp high like the other primary
                         // actions — this Retry is the SOLE action of its
-                        // denied/failed/unreachable state, not a side-by-side
+                        // failed/unreachable state, not a side-by-side
                         // pair member like the Install/Retry one above.
                         modifier = Modifier.height(56.dp),
                         enabled = lastAttemptKey != null && !syncBusy,
@@ -2241,511 +1799,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-
-        item(key = "history") {
-            // ---- walk history -------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_history))
-            historyStatus?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(it),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (historyLoadError) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.dt2_his_load_error),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            if (history.isEmpty() && !historyLoading) {
-                Text(
-                    stringResource(R.string.prof_no_walks),
-                )
-            }
-            for (walk in history) {
-                HistoryRow(
-                    walk = walk,
-                    arabic = arabic,
-                    weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
-                    deleteEnabled = !deleteWalkBusy,
-                    onDelete = { deleteWalk = walk }
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            if (historyHasMore) {
-                OutlinedButton(
-                    enabled = !historyLoading,
-                    onClick = { loadHistory(reset = false) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    // D12: one line, no wrap, Ellipsis.
-                    Text(
-                        stringResource(R.string.common_load_more),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-            }
-            // Full History and Report screens exist but had no entry point
-            // anywhere in the app — these buttons open them.
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { navController.navigate(Routes.HISTORY) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    // D12: each label shares a half-width button — one
-                    // line, no wrap, Ellipsis.
-                    Text(
-                        stringResource(R.string.prof_view_history),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                OutlinedButton(
-                    onClick = { navController.navigate(Routes.report("week")) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        stringResource(R.string.prof_view_reports),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        item(key = "settings") {
-            // ---- settings -------------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_settings))
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = nameText,
-                onValueChange = { nameText = it; nameCityError = null; nameCityStatus = null },
-                label = { Text(stringResource(R.string.ob_name_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = cityText,
-                onValueChange = { cityText = it; nameCityError = null; nameCityStatus = null },
-                label = { Text(stringResource(R.string.ob_city_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(
-                // D-L7 (round 4): 56dp high like the other primary actions.
-                modifier = Modifier.height(56.dp),
-                onClick = {
-                    // This Save reports only about name/city (nameCityStatus).
-                    // The banners are cleared INSIDE the coroutine, just
-                    // before this save's own banner is set (as the avatar /
-                    // goal / language saves do): clearing them synchronously
-                    // here let a goal/avatar/language save completing in
-                    // the window set its "Saved" first, and this save then
-                    // set its own — two "Saved" banners at once.
-                    when {
-                        nameText.isBlank() -> nameCityError = R.string.ob_name_required
-                        cityText.isBlank() -> nameCityError = R.string.ob_city_required
-                        else -> {
-                            nameCityError = null
-                            scope.launch {
-                                try {
-                                    repository.updateProfileAtomically {
-                                        it.copy(
-                                            name = nameText.trim(),
-                                            city = cityText.trim()
-                                        )
-                                    }
-                                    clearSaveStatuses()
-                                    nameCityStatus = "saved"
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    clearSaveStatuses()
-                                    nameCityStatus = "error"
-                                }
-                            }
-                        }
                     }
-                }
-            ) {
-                Text(
-                    stringResource(R.string.common_save),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            nameCityError?.let {
-                Spacer(Modifier.height(4.dp))
-                // B2 (QA #20): error text wraps, never truncates.
-                Text(
-                    stringResource(it),
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (nameCityStatus == "saved") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.prof_saved),
-                )
-            }
-            if (nameCityStatus == "error") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.dt2_prof_save_error),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            AvatarPicker(
-                avatarUri = profile?.avatarUri,
-                avatarIndex = profile?.avatarIndex ?: -1,
-                name = profile?.name ?: "",
-                onPickPhoto = { photoPickerLauncher.launch("image/*") },
-                onRemovePhoto = {
-                    // Invalidate any photo copy still in flight: the
-                    // removal must not be undone when that copy lands.
-                    avatarPickGen += 1
-                    scope.launch {
-                        try {
-                            // Keep avatarIndex: removing the photo only drops
-                            // the photo; the illustrated avatar is the fallback.
-                            val previous = repository.getProfile()
-                            // The removed photo is about to become
-                            // unreferenced: delete its private file BEFORE
-                            // the save (L-28) instead of orphaning it — a
-                            // crash after the save would leave it behind.
-                            // File I/O off Main (canonicalPath + delete).
-                            withContext(Dispatchers.IO) {
-                                deletePrivateAvatarFile(context, previous.avatarUri)
-                            }
-                            repository.updateProfileAtomically { it.copy(avatarUri = null) }
-                            clearSaveStatuses()
-                            settingsStatus = "saved"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            clearSaveStatuses()
-                            settingsStatus = "error"
-                        }
-                    }
-                },
-                onPickIllustrated = { pickIllustratedAvatar(it) }
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                stringResource(R.string.prof_language),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = language == "en",
-                    enabled = !languageSaving,
-                    onClick = {
-                        // P-4: synchronous check-and-set — enabled alone
-                        // does not stop a second tap landing before
-                        // recomposition. A failed persist needs no revert
-                        // here (unlike Onboarding): the language comes
-                        // from the profile flow, so the chip shows the
-                        // stored language — except for a legacy unknown
-                        // value, which the normalised `language` val
-                        // above displays as "en" (display only; the DB
-                        // still holds the unknown value until a chip
-                        // is tapped).
-                        if (languageSaving) return@FilterChip
-                        languageSaving = true
-                        scope.launch {
-                            try {
-                                repository.updateProfileAtomically { it.copy(language = "en") }
-                                clearSaveStatuses()
-                                settingsStatus = "saved"
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                clearSaveStatuses()
-                                settingsStatus = "error"
-                            } finally {
-                                languageSaving = false
-                            }
-                        }
-                    },
-                    label = { Text(stringResource(R.string.ob_lang_en)) }
-                )
-                FilterChip(
-                    selected = language == "ar",
-                    enabled = !languageSaving,
-                    onClick = {
-                        if (languageSaving) return@FilterChip
-                        languageSaving = true
-                        scope.launch {
-                            try {
-                                repository.updateProfileAtomically { it.copy(language = "ar") }
-                                clearSaveStatuses()
-                                settingsStatus = "saved"
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                clearSaveStatuses()
-                                settingsStatus = "error"
-                            } finally {
-                                languageSaving = false
-                            }
-                        }
-                    },
-                    label = { Text(stringResource(R.string.ob_lang_ar)) }
-                )
-            }
-            Text(
-                stringResource(R.string.prof_lang_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.prof_goal) + ": " +
-                    formatNum(goalState.toLong(), arabic),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            // Goal presets wrap like the Onboarding chips (FlowRow):
-            // five chips in one Row overflowed on narrow screens.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (preset in Constants.GOAL_PRESETS) {
-                    FilterChip(
-                        selected = goalState == preset,
-                        onClick = { saveGoal(preset) },
-                        label = { Text(formatNum(preset.toLong(), arabic)) }
-                    )
-                }
-            }
-            Slider(
-                value = goalSlider,
-                onValueChange = {
-                    goalSlider = it
-                    goalState = (it / 1000).toInt() * 1000
-                },
-                onValueChangeFinished = { saveGoal(goalState) },
-                valueRange = 3000f..20000f,
-                steps = 16,
-                modifier = Modifier.fillMaxWidth()
-            )
-            // ---- D19: goals -------------------------------------------------------
-            // The old challenge presets (weekly 56,000 / monthly 20 days)
-            // live here now as GOALS, not as challenges the user never
-            // joined. Daily is the user's own goal setting (goalState,
-            // live — change the presets/slider above and this row follows);
-            // weekly is that goal x 7; monthly goal days has NO stored
-            // setting in ProfileEntity, so 20 is the example value (the
-            // middle of the old 15/20/25 presets and the old seed value)
-            // — the note above says so, honestly. Each goal row carries
-            // the badge tied to it, reusing the badge grid's own data and
-            // rendering (Levels.badgesFor / allFixedBadges, same resId +
-            // qty plural path as the grid at the end of this screen, no new
-            // badge art): the
-            // highest badge of that kind earned so far, or the next one to
-            // unlock, shown with prof_locked. Streak badges track hitting
-            // the daily goal day after day; km badges track the weekly
-            // distance; walks badges track finishing walks across the
-            // month. D12: every label row here is shrink-to-fit
-            // (maxLines = 1, softWrap = false, Ellipsis), never wrapped
-            // into a narrow column.
-            val weeklyGoal = goalState * 7
-            val monthlyGoalDays = 20
-            // Badge name through the grid's own R16 path (plurals for
-            // streak/walks badges, plain string for the km badge).
-            val goalBadgeName: @Composable (Levels.Badge) -> String = { badge ->
-                if (badge.nameResId != 0) {
-                    if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
-                    else stringResource(badge.nameResId, badge.arg)
-                } else badge.name
-            }
-            // Highest earned badge of this kind, or the next one to unlock.
-            fun goalBadge(prefix: String): Pair<Levels.Badge, Boolean> {
-                val topEarned = earnedBadges.filter { it.id.startsWith(prefix) }.lastOrNull()
-                if (topEarned != null) return topEarned to true
-                val next = allBadges.firstOrNull { it.id.startsWith(prefix) && it.id !in earnedIds }
-                return (next ?: allBadges.first { it.id.startsWith(prefix) }) to false
-            }
-            Spacer(Modifier.height(16.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_goal_title))
-            Text(
-                text = stringResource(R.string.prof_goal_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            // Daily goal (the user's own setting) + its streak badge.
-            // Defect 8: 24dp soft card, 20dp inner padding.
-            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.prof_goal_daily),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.common_steps_fmt,
-                                goalState,
-                                formatNum(goalState.toLong(), arabic)
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    val (dailyBadge, dailyBadgeEarned) = goalBadge("streak-")
-                    Text(
-                        text = goalBadgeName(dailyBadge) +
-                            if (dailyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (dailyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-            }
-            // Weekly goal (daily goal x 7) + its distance badge.
-            // Defect 8: 24dp soft card, 20dp inner padding.
-            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.prof_goal_weekly),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.ch_preset_weekly_fmt,
-                                weeklyGoal,
-                                formatNum(weeklyGoal.toLong(), arabic)
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    val (weeklyBadge, weeklyBadgeEarned) = goalBadge("km-")
-                    Text(
-                        text = goalBadgeName(weeklyBadge) +
-                            if (weeklyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (weeklyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-            }
-            // Monthly goal days (example: 20) + its walks badge.
-            // Defect 8: 24dp soft card, 20dp inner padding.
-            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.prof_goal_monthly),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.ch_preset_monthly_fmt,
-                                monthlyGoalDays,
-                                formatNum(monthlyGoalDays.toLong(), arabic)
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    val (monthlyBadge, monthlyBadgeEarned) = goalBadge("walks-")
-                    Text(
-                        text = goalBadgeName(monthlyBadge) +
-                            if (monthlyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (monthlyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-            }
-
-            // Shared status for the avatar / goal / language saves only —
-            // the name/city Save above reports through its own state, and
-            // the height / weight Saves live in the height-weight card
-            // above settings with their own states too.
-            if (settingsStatus == "saved") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.prof_saved),
-                )
-            }
-            if (settingsStatus == "error") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.dt2_prof_save_error),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-
-        item(key = "step_source") {
-            // ---- step source ------------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_step_source))
-            Spacer(Modifier.height(8.dp))
+                    Routes.SECTION_STEP_SOURCE -> {
+                item(key = "step_source") {
             // Today's per-source breakdown: live walks, background sensor steps,
             // Health Connect imports and manual entries are separate buckets (H11).
             todayRow?.let { row ->
@@ -2942,9 +1999,381 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     else MaterialTheme.colorScheme.onSurface,
                 )
             }
-        }
+                }
+                    }
+                    Routes.SECTION_GOALS -> {
+                item(key = "goals") {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.prof_goal) + ": " +
+                    formatNum(goalState.toLong(), arabic),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Goal presets wrap like the Onboarding chips (FlowRow):
+            // five chips in one Row overflowed on narrow screens.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (preset in Constants.GOAL_PRESETS) {
+                    FilterChip(
+                        selected = goalState == preset,
+                        onClick = { saveGoal(preset) },
+                        label = { Text(formatNum(preset.toLong(), arabic)) }
+                    )
+                }
+            }
+            Slider(
+                value = goalSlider,
+                onValueChange = {
+                    goalSlider = it
+                    goalState = (it / 1000).toInt() * 1000
+                },
+                onValueChangeFinished = { saveGoal(goalState) },
+                valueRange = 3000f..20000f,
+                steps = 16,
+                modifier = Modifier.fillMaxWidth()
+            )
+            // ---- D19: goals -------------------------------------------------------
+            // The old challenge presets (weekly 56,000 / monthly 20 days)
+            // live here now as GOALS, not as challenges the user never
+            // joined. Daily is the user's own goal setting (goalState,
+            // live — change the presets/slider above and this row follows);
+            // weekly is that goal x 7; monthly goal days is the R5
+            // editable setting (10..31, default 20, preferences —
+            // monthlyGoalDays host state, edited by the button
+            // below). Each goal row carries
+            // the badge tied to it, reusing the badge grid's own data and
+            // rendering (Levels.badgesFor / allFixedBadges, same resId +
+            // qty plural path as the grid at the end of this screen, no new
+            // badge art): the
+            // highest badge of that kind earned so far, or the next one to
+            // unlock, shown with prof_locked. Streak badges track hitting
+            // the daily goal day after day; km badges track the weekly
+            // distance; walks badges track finishing walks across the
+            // month. D12: every label row here is shrink-to-fit
+            // (maxLines = 1, softWrap = false, Ellipsis), never wrapped
+            // into a narrow column.
+            val weeklyGoal = goalState * 7
+            // Badge name through the grid's own R16 path (plurals for
+            // streak/walks badges, plain string for the km badge).
+            val goalBadgeName: @Composable (Levels.Badge) -> String = { badge ->
+                if (badge.nameResId != 0) {
+                    if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
+                    else stringResource(badge.nameResId, badge.arg)
+                } else badge.name
+            }
+            // Highest earned badge of this kind, or the next one to unlock.
+            fun goalBadge(prefix: String): Pair<Levels.Badge, Boolean> {
+                val topEarned = earnedBadges.filter { it.id.startsWith(prefix) }.lastOrNull()
+                if (topEarned != null) return topEarned to true
+                val next = allBadges.firstOrNull { it.id.startsWith(prefix) && it.id !in earnedIds }
+                return (next ?: allBadges.first { it.id.startsWith(prefix) }) to false
+            }
+            Spacer(Modifier.height(16.dp))
+            // Defect 8: the shared section header.
+            SectionTitle(text = stringResource(R.string.prof_goal_title))
+            Text(
+                text = stringResource(R.string.prof_goal_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            // Daily goal (the user's own setting) + its streak badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_daily),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.common_steps_fmt,
+                                goalState,
+                                formatNum(goalState.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (dailyBadge, dailyBadgeEarned) = goalBadge("streak-")
+                    Text(
+                        text = goalBadgeName(dailyBadge) +
+                            if (dailyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (dailyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
+            // Weekly goal (daily goal x 7) + its distance badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_weekly),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.ch_preset_weekly_fmt,
+                                weeklyGoal,
+                                formatNum(weeklyGoal.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (weeklyBadge, weeklyBadgeEarned) = goalBadge("km-")
+                    Text(
+                        text = goalBadgeName(weeklyBadge) +
+                            if (weeklyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (weeklyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
+            // Monthly goal days (R5: editable 10..31, default 20,
+            // stored in preferences — monthlyGoalDays host state)
+            // + its walks badge.
+            // Defect 8: 24dp soft card, 20dp inner padding.
+            MashyCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.prof_goal_monthly),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.ch_preset_monthly_fmt,
+                                monthlyGoalDays,
+                                formatNum(monthlyGoalDays.toLong(), arabic)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val (monthlyBadge, monthlyBadgeEarned) = goalBadge("walks-")
+                    Text(
+                        text = goalBadgeName(monthlyBadge) +
+                            if (monthlyBadgeEarned) "" else " · " + stringResource(R.string.prof_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (monthlyBadgeEarned) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+            }
 
-        item(key = "account") {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { showMonthlyGoalSheet = true },
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) {
+                Text(
+                    stringResource(R.string.r5_monthly_goal_edit),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Shared status for the avatar / goal / language saves only —
+            // the name/city Save above reports through its own state, and
+            // the height / weight Saves live in the height-weight card
+            // above settings with their own states too.
+            if (settingsStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                )
+            }
+            if (settingsStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+                }
+                    }
+                    Routes.SECTION_ACCOUNT -> {
+                item(key = "account") {
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it; nameCityError = null; nameCityStatus = null },
+                label = { Text(stringResource(R.string.ob_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = cityText,
+                onValueChange = { cityText = it; nameCityError = null; nameCityStatus = null },
+                label = { Text(stringResource(R.string.ob_city_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                // D-L7 (round 4): 56dp high like the other primary actions.
+                modifier = Modifier.height(56.dp),
+                onClick = {
+                    // This Save reports only about name/city (nameCityStatus).
+                    // The banners are cleared INSIDE the coroutine, just
+                    // before this save's own banner is set (as the avatar /
+                    // goal / language saves do): clearing them synchronously
+                    // here let a goal/avatar/language save completing in
+                    // the window set its "Saved" first, and this save then
+                    // set its own — two "Saved" banners at once.
+                    when {
+                        nameText.isBlank() -> nameCityError = R.string.ob_name_required
+                        cityText.isBlank() -> nameCityError = R.string.ob_city_required
+                        else -> {
+                            nameCityError = null
+                            scope.launch {
+                                try {
+                                    repository.updateProfileAtomically {
+                                        it.copy(
+                                            name = nameText.trim(),
+                                            city = cityText.trim()
+                                        )
+                                    }
+                                    clearSaveStatuses()
+                                    nameCityStatus = "saved"
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    clearSaveStatuses()
+                                    nameCityStatus = "error"
+                                }
+                            }
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    stringResource(R.string.common_save),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            nameCityError?.let {
+                Spacer(Modifier.height(4.dp))
+                // B2 (QA #20): error text wraps, never truncates.
+                Text(
+                    stringResource(it),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (nameCityStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                )
+            }
+            if (nameCityStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            AvatarPicker(
+                avatarUri = profile?.avatarUri,
+                avatarIndex = profile?.avatarIndex ?: -1,
+                name = profile?.name ?: "",
+                onPickPhoto = { photoPickerLauncher.launch("image/*") },
+                onRemovePhoto = {
+                    // Invalidate any photo copy still in flight: the
+                    // removal must not be undone when that copy lands.
+                    avatarPickGen += 1
+                    scope.launch {
+                        try {
+                            // Keep avatarIndex: removing the photo only drops
+                            // the photo; the illustrated avatar is the fallback.
+                            val previous = repository.getProfile()
+                            // The removed photo is about to become
+                            // unreferenced: delete its private file BEFORE
+                            // the save (L-28) instead of orphaning it — a
+                            // crash after the save would leave it behind.
+                            // File I/O off Main (canonicalPath + delete).
+                            withContext(Dispatchers.IO) {
+                                deletePrivateAvatarFile(context, previous.avatarUri)
+                            }
+                            repository.updateProfileAtomically { it.copy(avatarUri = null) }
+                            clearSaveStatuses()
+                            settingsStatus = "saved"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            clearSaveStatuses()
+                            settingsStatus = "error"
+                        }
+                    }
+                },
+                onPickIllustrated = { pickIllustratedAvatar(it) }
+            )
+            // Shared status for the avatar / goal / language saves only —
+            // the name/city Save above reports through its own state, and
+            // the height / weight Saves live in the height-weight card
+            // above settings with their own states too.
+            if (settingsStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                )
+            }
+            if (settingsStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             // ---- account (Firebase login) -------------------------------------------
             // Signed-in state comes from the LIVE Firebase user flow
             // (AuthRepository.currentUser, kept in sync by an
@@ -3131,13 +2560,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-        }
-
-        item(key = "contacts") {
-            // ---- trusted contacts ---------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_contacts))
+                }
+                    }
+                    Routes.SECTION_CONTACTS -> {
+                item(key = "contacts") {
             // S1 channel choice (default unset).
             Text(
                 stringResource(R.string.sos_channel_title),
@@ -3280,13 +2706,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     stringResource(R.string.prof_contact_added),
                 )
             }
-        }
-
-        item(key = "notifications") {
-            // ---- notification preferences ------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_notifications))
+                }
+                    }
+                    Routes.SECTION_NOTIFICATIONS -> {
+                item(key = "notifications") {
             // (No "mute friend notifications" switch: the profile field exists
             // and is backed up, but no friend/chat notification type exists
             // anywhere, so the switch was a placebo. Removed, not wired to an
@@ -3480,13 +2903,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-        }
-
-        item(key = "block_list") {
-            // ---- block list ------------------------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_block_list))
+                }
+                    }
+                    Routes.SECTION_PRIVACY_BLOCKED -> {
+                item(key = "privacy_blocked") {
             if (blockedIds.isEmpty()) {
                 Text(
                     stringResource(R.string.prof_no_blocks),
@@ -3572,14 +2992,10 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     }
                 }
             }
-        }
-
-        item(key = "backup") {
-            // ---- backup --------------------------------------------------------------------------------------
-            Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_backup))
-            Spacer(Modifier.height(8.dp))
+                }
+                    }
+                    Routes.SECTION_BACKUP -> {
+                item(key = "backup") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     // Disabled while an import, an undo or a walk delete
@@ -3807,9 +3223,109 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     )
                 }
             }
-        }
+                }
+                    }
+                    Routes.SECTION_LANGUAGE_THEME -> {
+                item(key = "language_theme") {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.prof_language),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = language == "en",
+                    enabled = !languageSaving,
+                    onClick = {
+                        // P-4: synchronous check-and-set — enabled alone
+                        // does not stop a second tap landing before
+                        // recomposition. A failed persist needs no revert
+                        // here (unlike Onboarding): the language comes
+                        // from the profile flow, so the chip shows the
+                        // stored language — except for a legacy unknown
+                        // value, which the normalised `language` val
+                        // above displays as "en" (display only; the DB
+                        // still holds the unknown value until a chip
+                        // is tapped).
+                        if (languageSaving) return@FilterChip
+                        languageSaving = true
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically { it.copy(language = "en") }
+                                clearSaveStatuses()
+                                settingsStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                clearSaveStatuses()
+                                settingsStatus = "error"
+                            } finally {
+                                languageSaving = false
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(R.string.ob_lang_en)) }
+                )
+                FilterChip(
+                    selected = language == "ar",
+                    enabled = !languageSaving,
+                    onClick = {
+                        if (languageSaving) return@FilterChip
+                        languageSaving = true
+                        scope.launch {
+                            try {
+                                repository.updateProfileAtomically { it.copy(language = "ar") }
+                                clearSaveStatuses()
+                                settingsStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                clearSaveStatuses()
+                                settingsStatus = "error"
+                            } finally {
+                                languageSaving = false
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(R.string.ob_lang_ar)) }
+                )
+            }
+            Text(
+                stringResource(R.string.prof_lang_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // Shared status for the avatar / goal / language saves only —
+            // the name/city Save above reports through its own state, and
+            // the height / weight Saves live in the height-weight card
+            // above settings with their own states too.
+            if (settingsStatus == "saved") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.prof_saved),
+                )
+            }
+            if (settingsStatus == "error") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.dt2_prof_save_error),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
 
-        item(key = "version") {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.r5_theme_system_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+                }
+                    }
+                    Routes.SECTION_ABOUT -> {
+                item(key = "about") {
             Spacer(Modifier.height(24.dp))
             Text(
                 text = stringResource(R.string.prof_version),
@@ -3820,118 +3336,50 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(16.dp))
-        }
-
-        item(key = "badges") {
-            // ---- badges ------------------------------------------------------------------
+                }
+                    }
+                    else -> {
+                item(key = "about_fallback") {
             Spacer(Modifier.height(24.dp))
-            // Defect 8: the shared section header.
-            SectionTitle(text = stringResource(R.string.prof_badges))
             Text(
-                // R15 sweep: plurals — the earned-badge count governs
-                // (the total is the second arg).
-                pluralStringResource(
-                    R.plurals.prof_badges_earned_fmt,
-                    earnedFixedCount,
-                    earnedFixedCount,
-                    allBadges.size
-                ),
+                text = stringResource(R.string.prof_version),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(8.dp))
-            for (row in allBadges.chunked(3)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    for (badge in row) {
-                        val earned = badge.id in earnedIds
-                        Card(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-                                Text(
-                                    // R16: streak/walks badges are <plurals>
-                                    // (qty != 0 selects the form, arg is the
-                                    // locale-formatted number); the km badge
-                                    // is a plain string (qty == 0) — a
-                                    // pluralStringResource call on it would
-                                    // crash, so the two paths stay distinct.
-                                    if (badge.nameResId != 0) {
-                                        if (badge.qty != 0) pluralStringResource(badge.nameResId, badge.qty, badge.arg)
-                                        else stringResource(badge.nameResId, badge.arg)
-                                    } else badge.name,
-                                    // Defect 6: the label is one line in a
-                                    // ~1/3-width card — "25,000 km walked"
-                                    // truncated to "10,000 km wal…" at
-                                    // labelMedium (12sp), so every badge
-                                    // label renders one step smaller
-                                    // (10sp) with 2 dp more text width.
-                                    // The D12 triple below stays as the
-                                    // backstop for the endless generated
-                                    // tiers (e.g. "56,250 km walked").
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-                                    // LOW: a long badge name must not wrap
-                                    // onto a second line inside the ~1/3-width
-                                    // card — one line, truncated (standing
-                                    // shrink rule).
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (earned) MaterialTheme.colorScheme.onSurface
-                                    else Color.Gray
-                                )
-                                Text(
-                                    if (earned) {
-                                        // R16: see the badge-name Text above —
-                                        // plurals for streak/walks (qty != 0),
-                                        // plain string for the km badge.
-                                        if (badge.descResId != 0) {
-                                            if (badge.qty != 0) pluralStringResource(badge.descResId, badge.qty, badge.arg)
-                                            else stringResource(badge.descResId, badge.arg)
-                                        } else badge.description
-                                    } else stringResource(R.string.prof_locked),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    // LOW: same shrink rule as the name — the
-                                    // description gets at most two lines, then
-                                    // truncates instead of growing the card.
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = Color.Gray
-                                )
-                                // Build 35: streak badges carry their
-                                // metal rank as a subtitle (metal =
-                                // streaks only; human titles are level
-                                // groups). qty is the tier days;
-                                // streakMetalRankResId is 0 below 3
-                                // days — no streak tier is that low,
-                                // but guard anyway. Km/walks badges
-                                // get no subtitle.
-                                if (badge.id.startsWith("streak-")) {
-                                    val rankResId = Levels.streakMetalRankResId(badge.qty)
-                                    if (rankResId != 0) {
-                                        Text(
-                                            text = stringResource(rankResId),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = Color.Gray
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            Spacer(Modifier.height(16.dp))
+                }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
+    }
+
+    if (showMonthlyGoalSheet) {
+        MonthlyGoalSheet(
+            arabic = arabic,
+            currentDays = monthlyGoalDays,
+            onDismiss = { showMonthlyGoalSheet = false },
+            onSave = { days ->
+                monthlyGoalDays = MonthlyGoal.write(context, days)
+                showMonthlyGoalSheet = false
+            }
+        )
+    }
+    if (showLogWeightSheet) {
+        LogWeightSheet(
+            state = WeightState(
+                arabic = arabic,
+                loaded = true,
+                saving = logWeightSaving,
+                weightError = logWeightError,
+                saveStatus = logWeightStatus
+            ),
+            onDismiss = { showLogWeightSheet = false },
+            onSave = { saveLogWeight(it) }
+        )
     }
 
     // ---- confirm sheets (only after an explicit tap) ------------------------------------------------------
@@ -4200,21 +3648,7 @@ private fun normaliseDigits(text: String): String {
     return sb.toString()
 }
 
-/** BMI category → its localised label. Never the raw enum name. Mirrors
- * WeightScreen.kt's bmiCategoryRes exactly (same strings). */
-private fun bmiCategoryRes(category: BmiCategory): Int = when (category) {
-    BmiCategory.UNDERWEIGHT -> R.string.wgt_bmi_underweight
-    BmiCategory.NORMAL -> R.string.wgt_bmi_normal
-    BmiCategory.OVERWEIGHT -> R.string.wgt_bmi_overweight
-    BmiCategory.OBESE -> R.string.wgt_bmi_obese
-}
 
-/** One decimal, locale digits (Arabic-Indic + ٫ separator in AR). Mirrors
- * WeightScreen.kt's formatOneDecimal exactly (same rounding). */
-private fun formatOneDecimal(value: Double, arabic: Boolean): String {
-    val text = "%.1f".format(Locale.US, value)
-    return if (arabic) toArabicDigits(text.replace('.', '٫')) else text
-}
 
 /** Epoch ms -> "30 Nov 2026, 14:05" in the profile locale, digits run through
  * formatNum/formatDisplayTime so Arabic UI gets Arabic-Indic digits (L7). */
@@ -4232,55 +3666,6 @@ private fun formatDateTimeLocal(epochMs: Long, arabic: Boolean): String {
             formatDisplayTime("%02d:%02d".format(Locale.US, dt.hour, dt.minute), arabic)
     } catch (_: Exception) {
         ""
-    }
-}
-
-/** The 6 illustrated avatars (res/drawable/avatar_1..6.xml). */
-private val AVATAR_DRAWABLES = listOf(
-    R.drawable.avatar_1,
-    R.drawable.avatar_2,
-    R.drawable.avatar_3,
-    R.drawable.avatar_4,
-    R.drawable.avatar_5,
-    R.drawable.avatar_6
-)
-
-/** Photo (wins when set) / illustrated avatar / first-letter fallback. */
-@Composable
-private fun AvatarView(uri: String?, index: Int, name: String, size: Dp) {
-    val context = LocalContext.current
-    // Decoded off the main thread and downsampled: a full-resolution
-    // camera photo must never be decoded on the UI thread.
-    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
-        value = withContext(Dispatchers.Default) { decodeAvatarBitmap(context, uri) }
-    }
-    // R17: `bitmap` is a delegated property (produceState), so it cannot
-    // be smart-cast after the null check — copy it to a local first.
-    val bmp = bitmap
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            index in AVATAR_DRAWABLES.indices -> Image(
-                painter = painterResource(AVATAR_DRAWABLES[index]),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize()
-            )
-            else -> Text(
-                text = name.firstOrNull()?.toString() ?: "?",
-                style = MaterialTheme.typography.titleLarge
-            )
-        }
     }
 }
 
@@ -4362,37 +3747,6 @@ private fun AvatarPicker(
     }
 }
 
-/**
- * Small pill chip for a group/rank name (level group in the header,
- * live streak metal rank under the totals line). Group/rank name
- * only, one line (D12).
- */
-@Composable
-private fun PillChip(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Level name from the single Levels.kt source of truth (no local
- * copy): group + tier within the group, "أسطورة +N" past level 50.
- */
-private fun levelName(index: Int, arabic: Boolean): String =
-    Levels.levelName(index, arabic)
-
 /** Copy a picked image into app-private storage and return its absolute
  * path, or null on failure. The stored path — not the provider URI — is
  * what gets saved, so the photo survives app restarts (GetContent grants
@@ -4456,39 +3810,6 @@ private fun deletePrivateAvatarFile(context: Context, path: String?) {
     }
 }
 
-/** Decode an avatar bitmap downsampled to at most [maxSize] px on its
- * longest side. Accepts app-private file paths, file:// URIs and
- * content:// URIs (photos stored before the private-copy fix). */
-private fun decodeAvatarBitmap(context: Context, uriString: String?, maxSize: Int = 512): Bitmap? {
-    if (uriString.isNullOrBlank()) return null
-    return try {
-        val filePath = when {
-            uriString.startsWith("/") -> uriString
-            uriString.startsWith("file://") -> Uri.parse(uriString).path
-            else -> null
-        }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        if (filePath != null) {
-            BitmapFactory.decodeFile(filePath, bounds)
-        } else {
-            context.contentResolver.openInputStream(Uri.parse(uriString))
-                ?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        }
-        var sample = 1
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        while (longest / sample > maxSize) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        if (filePath != null) {
-            BitmapFactory.decodeFile(filePath, opts)
-        } else {
-            context.contentResolver.openInputStream(Uri.parse(uriString))
-                ?.use { BitmapFactory.decodeStream(it, null, opts) }
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
 /** Date picker (same shape as BuddyScreen's): picks a yyyy-MM-dd date. */
 private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
     val normalised = normaliseDigits(current.trim())
@@ -4509,4 +3830,14 @@ private fun showDatePicker(context: Context, current: String, onPicked: (String)
     DatePickerDialog(context, { _, year, month, day ->
         onPicked("%04d-%02d-%02d".format(Locale.US, year, month + 1, day))
     }, y, m, d).show()
+}
+
+/** R5 connectivity for the offline banner (no VALIDATED claim). */
+private fun isOnlineR5(context: Context): Boolean = try {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? ConnectivityManager
+    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+} catch (_: Exception) {
+    true
 }

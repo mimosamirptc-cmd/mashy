@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- R5: Me + Settings + Progress. Egyptian dialect in values-ar. -->
+    <string name="r5_progress_title">My progress</string>
+    <string name="r5_progress_entry_sub">Levels, streak, challenges and badges</string>
+    <string name="r5_level_title">Level</string>
+    <string name="r5_xp_to_next_fmt">%1$s XP to the next level</string>
+    <string name="r5_streak_title">Streak</string>
+    <plurals name="r5_best_streak_fmt">
+        <item quantity="one">Longest streak: %1$s day</item>
+        <item quantity="other">Longest streak: %1$s days</item>
+    </plurals>
+    <string name="r5_no_rank_note">Bronze rank starts at a 3-day streak</string>
+    <string name="r5_challenges_title">My challenges</string>
+    <string name="r5_challenges_empty">You have not joined any challenges yet.</string>
+    <string name="r5_challenges_open">Open challenges</string>
+    <plurals name="r5_badges_counter_fmt">
+        <item quantity="one">%1$s of %2$s badge earned</item>
+        <item quantity="other">%1$s of %2$s badges earned</item>
+    </plurals>
+    <string name="r5_monthly_goal_title">Monthly goal</string>
+    <plurals name="r5_monthly_goal_days_fmt">
+        <item quantity="one">%1$s day a month</item>
+        <item quantity="other">%1$s days a month</item>
+    </plurals>
+    <string name="r5_monthly_goal_note">Days you hit your daily goal this month</string>
+    <string name="r5_monthly_done_fmt">%1$s of %2$s days</string>
+    <string name="r5_monthly_goal_edit">Edit monthly goal</string>
+    <string name="r5_monthly_goal_sheet_title">Monthly goal days</string>
+    <string name="r5_monthly_goal_range_fmt">Between %1$s and %2$s days</string>
+    <string name="r5_monthly_goal_decrease">Fewer days</string>
+    <string name="r5_monthly_goal_increase">More days</string>
+    <string name="r5_group_health">Health</string>
+    <string name="r5_group_privacy">Privacy &amp; safety</string>
+    <string name="r5_group_app">App</string>
+    <string name="r5_hc_connected">Connected</string>
+    <string name="r5_hc_not_connected">Not connected</string>
+    <string name="r5_step_source_sub">Phone sensor, Health Connect and manual steps</string>
+    <string name="r5_signed_in">Signed in</string>
+    <string name="r5_signed_out">Not signed in</string>
+    <string name="r5_account_sub">Name, city, photo and sign-in</string>
+    <plurals name="r5_contacts_count_fmt">
+        <item quantity="one">%1$s trusted contact</item>
+        <item quantity="other">%1$s trusted contacts</item>
+    </plurals>
+    <string name="r5_no_contacts_sub">Add someone SOS can reach</string>
+    <string name="r5_notifications_sub">Reminders, walk requests and step counting</string>
+    <string name="r5_privacy_blocked">Privacy &amp; blocked walkers</string>
+    <string name="r5_blocked_sub">People you blocked cannot message you</string>
+    <string name="r5_backup_sub">Export, import or undo</string>
+    <string name="r5_language_theme">Language &amp; appearance</string>
+    <string name="r5_theme_system_note">Appearance follows your phone\'s light/dark setting.</string>
+    <string name="r5_about">About</string>
+    <string name="r5_about_sub">Version and app info</string>
+    <string name="r5_offline_title">You are offline</string>
+    <string name="r5_offline_body">Your progress on this phone still shows. Account and backup actions may need a connection.</string>
+    <string name="r5_load_error_title">We could not load your progress</string>
+    <string name="r5_load_error_body">Try again in a moment.</string>
+    <string name="r5_signed_out_title">You are not signed in</string>
+    <string name="r5_signed_out_body">Your walks and progress stay on this phone. Sign in to use Buddy and cloud features.</string>
+    <string name="r5_current_level">Current level</string>
+    <string name="r5_open_settings">Settings</string>
+    <string name="r5_history_entry">Walk history</string>
+    <string name="r5_reports_entry">Reports</string>
+</resources>

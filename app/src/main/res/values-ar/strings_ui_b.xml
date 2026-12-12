@@ -266,21 +266,21 @@
     <string name="prof_total_km_fmt">%1$s كم إجمالاً</string>
     <!-- R15 sweep: صيغ الجمع — عدد المشيات يحدد الصيغة. -->
     <plurals name="prof_total_walks_fmt">
-        <item quantity="zero">%1$d مشية</item>
-        <item quantity="one">%1$d مشية</item>
+        <item quantity="zero">%1$s مشية</item>
+        <item quantity="one">%1$s مشية</item>
         <item quantity="two">مشيتان</item>
-        <item quantity="few">%1$d مشيات</item>
-        <item quantity="many">%1$d مشية</item>
-        <item quantity="other">%1$d مشية</item>
+        <item quantity="few">%1$s مشيات</item>
+        <item quantity="many">%1$s مشية</item>
+        <item quantity="other">%1$s مشية</item>
     </plurals>
     <!-- R15 sweep: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
     <plurals name="prof_streak_fmt">
-        <item quantity="zero">سلسلة %1$d يومًا</item>
-        <item quantity="one">سلسلة %1$d يوم</item>
+        <item quantity="zero">سلسلة %1$s يومًا</item>
+        <item quantity="one">سلسلة %1$s يوم</item>
         <item quantity="two">سلسلة يومان</item>
-        <item quantity="few">سلسلة %1$d أيام</item>
-        <item quantity="many">سلسلة %1$d يومًا</item>
-        <item quantity="other">سلسلة %1$d يومًا</item>
+        <item quantity="few">سلسلة %1$s أيام</item>
+        <item quantity="many">سلسلة %1$s يومًا</item>
+        <item quantity="other">سلسلة %1$s يومًا</item>
     </plurals>
     <string name="prof_badges">الشارات</string>
     <!-- R15 sweep: صيغ الجمع — العدد الحاكم هو الشارات المحصلة (%1$d)،
@@ -306,7 +306,7 @@
     <!-- D19: التحديات الجاهزة القديمة أصبحت أهدافاً هنا، لا تحديات لم
          يشترك فيها المستخدم. -->
     <string name="prof_goal_title">أهدافي</string>
-    <string name="prof_goal_note">الهدف الأسبوعي يتبع هدفك اليومي. وأيام الهدف الشهرية مثال.</string>
+    <string name="prof_goal_note">الهدف الأسبوعي بيتبع هدفك اليومي. والهدف الشهري هو عدد الأيام اللي عايز تحققه فيها كل شهر.</string>
     <string name="prof_goal_daily">يومي</string>
     <string name="prof_goal_weekly">أسبوعي</string>
     <string name="prof_goal_monthly">شهري</string>

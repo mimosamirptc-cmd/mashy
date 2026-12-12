@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- R5: أنا + الإعدادات + تقدّمي. Egyptian dialect. -->
+    <string name="r5_progress_title">تقدّمي</string>
+    <string name="r5_progress_entry_sub">المستويات والسلسلة والتحديات والشارات</string>
+    <string name="r5_level_title">المستوى</string>
+    <string name="r5_xp_to_next_fmt">%1$s XP للمستوى الجاي</string>
+    <string name="r5_streak_title">السلسلة</string>
+    <plurals name="r5_best_streak_fmt">
+        <item quantity="zero">أطول سلسلة: %1$s يوم</item>
+        <item quantity="one">أطول سلسلة: يوم واحد</item>
+        <item quantity="two">أطول سلسلة: يومين</item>
+        <item quantity="few">أطول سلسلة: %1$s أيام</item>
+        <item quantity="many">أطول سلسلة: %1$s يوم</item>
+        <item quantity="other">أطول سلسلة: %1$s يوم</item>
+    </plurals>
+    <string name="r5_no_rank_note">الرتبة البرونزية بتيجي مع سلسلة ٣ أيام</string>
+    <string name="r5_challenges_title">تحدياتي</string>
+    <string name="r5_challenges_empty">لسه ما دخلتش أي تحديات.</string>
+    <string name="r5_challenges_open">افتح التحديات</string>
+    <plurals name="r5_badges_counter_fmt">
+        <item quantity="zero">%1$s من %2$s شارة</item>
+        <item quantity="one">شارة واحدة من %2$s</item>
+        <item quantity="two">شارتين من %2$s</item>
+        <item quantity="few">%1$s شارات من %2$s</item>
+        <item quantity="many">%1$s شارة من %2$s</item>
+        <item quantity="other">%1$s من %2$s شارة</item>
+    </plurals>
+    <string name="r5_monthly_goal_title">الهدف الشهري</string>
+    <plurals name="r5_monthly_goal_days_fmt">
+        <item quantity="zero">%1$s يوم في الشهر</item>
+        <item quantity="one">يوم واحد في الشهر</item>
+        <item quantity="two">يومين في الشهر</item>
+        <item quantity="few">%1$s أيام في الشهر</item>
+        <item quantity="many">%1$s يوم في الشهر</item>
+        <item quantity="other">%1$s يوم في الشهر</item>
+    </plurals>
+    <string name="r5_monthly_goal_note">أيام تحقيق هدفك اليومي في الشهر ده</string>
+    <string name="r5_monthly_done_fmt">%1$s من %2$s يوم</string>
+    <string name="r5_monthly_goal_edit">عدّل الهدف الشهري</string>
+    <string name="r5_monthly_goal_sheet_title">أيام الهدف الشهري</string>
+    <string name="r5_monthly_goal_range_fmt">من %1$s لـ %2$s يوم</string>
+    <string name="r5_monthly_goal_decrease">أيام أقل</string>
+    <string name="r5_monthly_goal_increase">أيام أكتر</string>
+    <string name="r5_group_health">الصحة</string>
+    <string name="r5_group_privacy">الخصوصية والأمان</string>
+    <string name="r5_group_app">التطبيق</string>
+    <string name="r5_hc_connected">مربوط</string>
+    <string name="r5_hc_not_connected">مش مربوط</string>
+    <string name="r5_step_source_sub">حساس الموبايل وHealth Connect والخطوات اليدوية</string>
+    <string name="r5_signed_in">مسجّل دخول</string>
+    <string name="r5_signed_out">مش مسجّل دخول</string>
+    <string name="r5_account_sub">الاسم والمدينة والصورة وتسجيل الدخول</string>
+    <plurals name="r5_contacts_count_fmt">
+        <item quantity="zero">مفيش جهات اتصال موثوقة</item>
+        <item quantity="one">جهة اتصال موثوقة واحدة</item>
+        <item quantity="two">جهتين اتصال موثوقتين</item>
+        <item quantity="few">%1$s جهات اتصال موثوقة</item>
+        <item quantity="many">%1$s جهة اتصال موثوقة</item>
+        <item quantity="other">%1$s جهة اتصال موثوقة</item>
+    </plurals>
+    <string name="r5_no_contacts_sub">ضيف حد الـ SOS يقدر يوصله</string>
+    <string name="r5_notifications_sub">التذكيرات وطلبات المشي وعدّ الخطوات</string>
+    <string name="r5_privacy_blocked">الخصوصية والمحظورين</string>
+    <string name="r5_blocked_sub">اللي حظرتهم ما يقدروش يبعتولك</string>
+    <string name="r5_backup_sub">تصدير أو استيراد أو تراجع</string>
+    <string name="r5_language_theme">اللغة والمظهر</string>
+    <string name="r5_theme_system_note">المظهر بيتبع وضع الموبايل الفاتح/الداكن.</string>
+    <string name="r5_about">عن التطبيق</string>
+    <string name="r5_about_sub">الإصدار ومعلومات التطبيق</string>
+    <string name="r5_offline_title">إنت أوفلاين</string>
+    <string name="r5_offline_body">تقدّمك على الموبايل ده لسه باين. حاجات الحساب والنسخ الاحتياطي ممكن تحتاج نت.</string>
+    <string name="r5_load_error_title">ما قدرناش نحمّل تقدّمك</string>
+    <string name="r5_load_error_body">جرّب تاني بعد شوية.</string>
+    <string name="r5_signed_out_title">إنت مش مسجّل دخول</string>
+    <string name="r5_signed_out_body">مشياتك وتقدّمك على الموبايل ده. سجّل دخول عشان تستخدم الرفقاء وحاجات السحابة.</string>
+    <string name="r5_current_level">مستواك الحالي</string>
+    <string name="r5_open_settings">الإعدادات</string>
+    <string name="r5_history_entry">سجل المشيات</string>
+    <string name="r5_reports_entry">التقارير</string>
+</resources>

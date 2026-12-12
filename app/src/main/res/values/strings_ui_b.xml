@@ -222,15 +222,15 @@
     <string name="prof_total_km_fmt">%1$s km in total</string>
     <!-- R15 sweep: plurals — the walk count governs. -->
     <plurals name="prof_total_walks_fmt">
-        <item quantity="one">%1$d walk</item>
-        <item quantity="other">%1$d walks</item>
+        <item quantity="one">%1$s walk</item>
+        <item quantity="other">%1$s walks</item>
     </plurals>
     <!-- R15 sweep: plurals — the streak count governs; the wording is
          identical in both EN items, the plural form is required so the
          call site can use pluralStringResource (AR needs it). -->
     <plurals name="prof_streak_fmt">
-        <item quantity="one">%1$d-day streak</item>
-        <item quantity="other">%1$d-day streak</item>
+        <item quantity="one">%1$s-day streak</item>
+        <item quantity="other">%1$s-day streak</item>
     </plurals>
     <string name="prof_badges">Badges</string>
     <!-- R15 sweep: plurals — the earned-badge count (%1$d) governs, so
@@ -253,7 +253,7 @@
     <!-- D19: the old challenge presets live here as goals, not as
          challenges the user never joined. -->
     <string name="prof_goal_title">My goals</string>
-    <string name="prof_goal_note">The weekly goal follows your daily goal. The monthly goal days are an example.</string>
+    <string name="prof_goal_note">The weekly goal follows your daily goal. The monthly goal is the days you want to hit it each month.</string>
     <string name="prof_goal_daily">Daily</string>
     <string name="prof_goal_weekly">Weekly</string>
     <string name="prof_goal_monthly">Monthly</string>

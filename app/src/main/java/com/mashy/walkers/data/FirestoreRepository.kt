@@ -1172,9 +1172,22 @@ internal suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { 
  */
 internal object AcceptErrorMapping {
     fun resultFor(error: Throwable): FirestoreRepository.AcceptRequestResult =
-        if (error is FirebaseFirestoreException &&
-            error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-        ) {
+        resultForCode(
+            (error as? FirebaseFirestoreException)?.code?.name
+        )
+
+    /**
+     * Same mapping by Firestore error-code name, so unit
+     * tests can cover it without constructing (and thereby
+     * initializing) Firebase classes on the JVM.
+     */
+    fun resultForCode(
+        codeName: String?
+    ): FirestoreRepository.AcceptRequestResult =
+        // Literal, not Code.PERMISSION_DENIED.name: touching
+        // the enum would initialize Firebase classes, which
+        // is exactly what this seam exists to avoid in tests.
+        if (codeName == "PERMISSION_DENIED") {
             FirestoreRepository.AcceptRequestResult.UNAVAILABLE
         } else {
             FirestoreRepository.AcceptRequestResult.FAILED

@@ -701,9 +701,10 @@ private fun WeightHistoryRow(
     }
 }
 
-/** Log-weight sheet: numeric field, kg 1 decimal, 30..300. */
+/** Log-weight sheet: numeric field, kg 1 decimal, 30..300.
+ * Internal since R5: Me reuses this exact sheet beside the weight. */
 @Composable
-private fun LogWeightSheet(
+internal fun LogWeightSheet(
     state: WeightState,
     onDismiss: () -> Unit,
     onSave: (weightText: String) -> Unit

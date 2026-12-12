@@ -115,8 +115,26 @@ object RoutePolicy {
         Routes.SLEEP,
         Routes.ACTIVE,
         Routes.LEVELS,
-        Routes.LOGIN_ROUTE
+        Routes.LOGIN_ROUTE,
+        Routes.SETTINGS,
+        Routes.PROGRESS,
+        Routes.SETTINGS_DETAIL
     )
+
+    /**
+     * R5 deep-link redirect: a profile?section=… value naming a
+     * known Settings section resolves to that section's own
+     * detail screen; null / unknown values stay on Me (null).
+     * The only pre-R5 value in the wild is health_connect; the
+     * other section keys redirect identically so future links
+     * behave the same way.
+     */
+    fun profileSectionRedirect(section: String?): String? =
+        if (section != null && section in Routes.ALL_SECTIONS) {
+            Routes.settingsDetail(section)
+        } else {
+            null
+        }
 
     /**
      * Notification / FCM destination string -> route to navigate

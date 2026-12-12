@@ -192,10 +192,74 @@ class RoutePolicyTest {
     fun everyRegisteredRouteIsKnown() {
         // Guards Nav.kt/policy drift: the policy set is the
         // checklist a new destination must be added to.
-        assertEquals(20, RoutePolicy.registeredRoutes.size)
+        assertEquals(23, RoutePolicy.registeredRoutes.size)
         assertTrue(Routes.ACTIVE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.HEALTH in RoutePolicy.registeredRoutes)
         assertTrue(Routes.BUDDY_ROUTE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.PROFILE_ROUTE in RoutePolicy.registeredRoutes)
+    }
+
+    @Test
+    fun r5RoutesAreRegisteredAndStable() {
+        assertEquals("settings", Routes.SETTINGS)
+        assertEquals("progress", Routes.PROGRESS)
+        assertEquals("settings/{section}", Routes.SETTINGS_DETAIL)
+        assertEquals(
+            "settings/health_connect",
+            Routes.settingsDetail(Routes.SECTION_HEALTH_CONNECT)
+        )
+        assertTrue(Routes.SETTINGS in RoutePolicy.registeredRoutes)
+        assertTrue(Routes.PROGRESS in RoutePolicy.registeredRoutes)
+        assertTrue(Routes.SETTINGS_DETAIL in RoutePolicy.registeredRoutes)
+        // Detail screens are not tab roots: no bottom bar, Back pops.
+        assertFalse(RoutePolicy.showBottomBar(Routes.SETTINGS))
+        assertFalse(RoutePolicy.showBottomBar(Routes.PROGRESS))
+        assertFalse(RoutePolicy.showBottomBar(Routes.SETTINGS_DETAIL))
+        assertEquals(
+            BackAction.POP,
+            RoutePolicy.backAction(Routes.SETTINGS_DETAIL, Routes.SETTINGS)
+        )
+        assertEquals(
+            BackAction.POP,
+            RoutePolicy.backAction(Routes.PROGRESS, Routes.PROFILE_ROUTE)
+        )
+    }
+
+    @Test
+    fun profileSectionHealthConnectRedirectsToDetail() {
+        // The one pre-R5 deep-link value in the wild.
+        assertEquals(
+            "settings/health_connect",
+            RoutePolicy.profileSectionRedirect(
+                Routes.SECTION_HEALTH_CONNECT
+            )
+        )
+        assertEquals(
+            "profile?section=health_connect",
+            Routes.profile(Routes.SECTION_HEALTH_CONNECT)
+        )
+    }
+
+    @Test
+    fun everyKnownSectionRedirectsToItsDetail() {
+        for (section in Routes.ALL_SECTIONS) {
+            assertEquals(
+                "settings/$section",
+                RoutePolicy.profileSectionRedirect(section)
+            )
+        }
+        assertEquals(10, Routes.ALL_SECTIONS.size)
+        assertEquals(
+            Routes.ALL_SECTIONS.size,
+            Routes.ALL_SECTIONS.toSet().size
+        )
+    }
+
+    @Test
+    fun unknownOrMissingSectionStaysOnMe() {
+        assertNull(RoutePolicy.profileSectionRedirect(null))
+        assertNull(RoutePolicy.profileSectionRedirect(""))
+        assertNull(RoutePolicy.profileSectionRedirect("nope"))
+        assertNull(RoutePolicy.profileSectionRedirect("HEALTH_CONNECT"))
     }
 }

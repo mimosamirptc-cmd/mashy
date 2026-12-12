@@ -798,7 +798,7 @@ fun ChallengesScreen(navController: NavController) {
  * change already carry a localised title in the DB and display as stored.
  */
 @Composable
-private fun challengeDisplayTitle(ch: ChallengeEntity, arabic: Boolean): String {
+internal fun challengeDisplayTitle(ch: ChallengeEntity, arabic: Boolean): String {
     return when {
         ch.title.startsWith("preset:weekly:") -> pluralStringResource(
             R.plurals.ch_preset_weekly_fmt,
