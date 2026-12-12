@@ -5,6 +5,7 @@
     <string name="design_source_phone">Phone sensor</string>
     <string name="design_source_health_connect">Health Connect</string>
     <string name="design_source_manual">Manual</string>
+    <string name="design_source_mixed">Mixed sources</string>
     <string name="design_weekly_average_fmt">Average %1$s</string>
     <string name="design_catalog_title">Design catalog</string>
     <string name="design_catalog_example">Example</string>
@@ -40,4 +41,38 @@
     <string name="design_catalog_map_attribution">© Esri, OpenStreetMap contributors</string>
     <string name="design_catalog_map_card">Searching for walkers near you</string>
     <string name="design_catalog_loading">Loading…</string>
+
+    <!-- R2: new navigation + Today screen -->
+    <string name="nav_health">My health</string>
+    <string name="nav_walk">Walk</string>
+    <string name="nav_me">Me</string>
+    <string name="nav_walk_now_action">Open Walk Now</string>
+    <string name="nav_walk_start_action">Start a walk</string>
+    <string name="today_step_unit">steps</string>
+    <plurals name="today_steps_remaining">
+        <item quantity="one">%1$s step to go</item>
+        <item quantity="other">%1$s steps to go</item>
+    </plurals>
+    <string name="today_goal_met">Goal reached today</string>
+    <string name="today_week_title">Steps, last 7 days</string>
+    <string name="today_sleep_last_night">Last night\'s sleep</string>
+    <string name="today_water">Water</string>
+    <string name="today_water_fmt">%1$s / %2$s ml</string>
+    <string name="today_water_add_fmt">+%1$s ml</string>
+    <string name="today_water_added_fmt">Added %1$s ml</string>
+    <string name="today_water_error">Could not update water. Try again.</string>
+    <string name="today_undo">Undo</string>
+    <string name="today_weight">Weight</string>
+    <string name="today_weight_kg_fmt">%1$s kg</string>
+    <string name="today_no_weight">No weight logged</string>
+    <string name="today_expand_setup">Expand quick setup</string>
+    <string name="today_collapse_setup">Collapse quick setup</string>
+    <string name="health_hub_title">My health</string>
+    <string name="health_steps_desc">Today\'s steps and active minutes</string>
+    <string name="health_history_desc">Your recorded walks</string>
+    <string name="health_sleep_desc">Last night and your sleep goal</string>
+    <string name="health_weight_desc">Weight log and BMI</string>
+    <string name="health_water_desc">Water intake and daily goal</string>
+    <string name="health_reports">Reports</string>
+    <string name="health_reports_desc">Weekly, monthly and yearly progress</string>
 </resources>

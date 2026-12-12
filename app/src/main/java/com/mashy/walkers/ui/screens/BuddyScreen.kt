@@ -196,7 +196,18 @@ private fun CloudWalkRequest.otherName(myUid: String, fallback: String): String 
  * hook order stays stable across the signed-out / signed-in branch.
  */
 @Composable
-fun BuddyScreen(navController: NavController) {
+fun BuddyScreen(
+    navController: NavController,
+    // R2: "quick" (centre Walk long-press / Walk Now) forces the
+    // Quick tab; null keeps the remembered tab (notification and
+    // bottom-tab entries are unchanged).
+    initialTab: String? = null,
+    // Called once the Quick-tab force has been applied, so Nav
+    // can mark this entry consumed: a later tab-restore of the
+    // same entry must keep the user's chosen tab instead of
+    // forcing Quick again.
+    onInitialTabConsumed: () -> Unit = {}
+) {
     // Live Firebase user (ProfileScreen does the same): a snapshot
     // taken once per composition would keep the signed-in tree after
     // a sign-out while Buddy sits on the back stack.
@@ -238,12 +249,22 @@ fun BuddyScreen(navController: NavController) {
             SignInGateBox(onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) })
         }
     } else {
-        BuddySignedIn(navController = navController, myUid = myUid)
+        BuddySignedIn(
+            navController = navController,
+            myUid = myUid,
+            initialTab = initialTab,
+            onInitialTabConsumed = onInitialTabConsumed
+        )
     }
 }
 
 @Composable
-private fun BuddySignedIn(navController: NavController, myUid: String) {
+private fun BuddySignedIn(
+    navController: NavController,
+    myUid: String,
+    initialTab: String? = null,
+    onInitialTabConsumed: () -> Unit = {}
+) {
     val repository = AppContainer.repository
     val features = AppContainer.features
     val firestore = AppContainer.firestoreRepository
@@ -859,6 +880,12 @@ private fun BuddySignedIn(navController: NavController, myUid: String) {
     }
 
     var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
+    LaunchedEffect(initialTab) {
+        if (initialTab == "quick") {
+            tab = 0
+            onInitialTabConsumed()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(

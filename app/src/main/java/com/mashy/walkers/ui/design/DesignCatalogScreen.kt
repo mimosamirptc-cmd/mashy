@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -28,13 +27,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
+import com.mashy.walkers.ui.formatDisplayTime
+import com.mashy.walkers.ui.formatKm
+import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.theme.MashyTheme
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
  * R1 debug-only design catalog: every component in all states with
@@ -46,6 +51,15 @@ import com.mashy.walkers.ui.theme.MashyTheme
 fun DesignCatalogScreen(modifier: Modifier = Modifier) {
     if (!BuildConfig.DEBUG) return
     val colors = LocalMashyColors.current
+    // R2 (R1 note a): sample data goes through the app's real
+    // formatters with the app language (the activity locale,
+    // which MainActivity sets from the profile language), so EN
+    // screenshots show Latin digits, km and English day names
+    // instead of hardcoded Arabic sample text.
+    val arabic = LocalConfiguration.current.locales[0].language == "ar"
+    val locale = if (arabic) Locale("ar", "EG") else Locale.US
+    fun dayName(day: DayOfWeek): String =
+        day.getDisplayName(TextStyle.SHORT, locale)
     var tab by remember { mutableIntStateOf(0) }
     var chipSelected by remember { mutableStateOf(true) }
     var showSheet by remember { mutableStateOf(false) }
@@ -74,20 +88,23 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
         }
 
         MetricHero(
-            value = "٨٬٤٢٠",
-            unit = stringResource(R.string.design_catalog_steps_today),
+            value = formatNum(8420, arabic),
+            // R2 (R1 note c): the unit is "خطوة"/"steps", never a
+            // repeat of the title.
+            unit = stringResource(R.string.today_step_unit),
             label = stringResource(R.string.design_catalog_steps_today),
             source = MetricSource.PHONE_SENSOR,
             progress = 0.84f,
             progressCaption = stringResource(
-                R.string.design_catalog_of_goal_fmt, "١٠٬٠٠٠"
+                R.string.design_catalog_of_goal_fmt,
+                formatNum(10000, arabic)
             )
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.m)) {
             MetricTile(
                 icon = Icons.Outlined.Place,
-                value = "٦٫٢ كم",
+                value = formatKm(6.2, arabic) + " " + stringResource(R.string.common_km),
                 label = stringResource(R.string.design_catalog_distance),
                 color = colors.metricDistance,
                 onClick = {},
@@ -95,7 +112,7 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
             )
             MetricTile(
                 icon = Icons.Outlined.LocalFireDepartment,
-                value = "٣١٠",
+                value = formatNum(310, arabic),
                 label = stringResource(R.string.design_catalog_calories),
                 color = colors.metricCalories,
                 onClick = {},
@@ -105,14 +122,14 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.m)) {
             MetricTile(
                 icon = Icons.Outlined.Bedtime,
-                value = "٧:٣٠",
+                value = formatDisplayTime("07:30", arabic),
                 label = stringResource(R.string.design_catalog_sleep),
                 color = colors.metricSleep,
                 modifier = Modifier.weight(1f)
             )
             MetricTile(
                 icon = Icons.Outlined.WaterDrop,
-                value = "٥ / ٨",
+                value = formatNum(5, arabic) + " / " + formatNum(8, arabic),
                 label = stringResource(R.string.design_catalog_water),
                 color = colors.metricWater,
                 modifier = Modifier.weight(1f)
@@ -122,7 +139,7 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
         ProgressRing(progress = 0.84f) {
             Column {
                 Text(
-                    text = "٨٤٪",
+                    text = formatNum(84, arabic) + if (arabic) "٪" else "%",
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.onSurface
                 )
@@ -199,17 +216,21 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
         )
         WeeklyGoalChart(
             days = listOf(
-                WeeklyDay("السبت", 8200),
-                WeeklyDay("الأحد", 10400),
-                WeeklyDay("الاتنين", null),
-                WeeklyDay("التلات", 6100),
-                WeeklyDay("الأربع", 11200),
-                WeeklyDay("الخميس", 9300),
-                WeeklyDay("الجمعة", 4200, isToday = true, isFriday = true)
+                WeeklyDay(dayName(DayOfWeek.SATURDAY), 8200),
+                WeeklyDay(dayName(DayOfWeek.SUNDAY), 10400),
+                WeeklyDay(dayName(DayOfWeek.MONDAY), null),
+                WeeklyDay(dayName(DayOfWeek.TUESDAY), 6100),
+                WeeklyDay(dayName(DayOfWeek.WEDNESDAY), 11200),
+                WeeklyDay(dayName(DayOfWeek.THURSDAY), 9300),
+                WeeklyDay(
+                    dayName(DayOfWeek.FRIDAY), 4200,
+                    isToday = true, isFriday = true
+                )
             ),
             goal = 10000,
             averageText = stringResource(
-                R.string.design_weekly_average_fmt, "٨٬٤٠٠"
+                R.string.design_weekly_average_fmt,
+                formatNum(8233, arabic)
             )
         )
 
@@ -244,6 +265,9 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
             SourceTag(MetricSource.PHONE_SENSOR)
             SourceTag(MetricSource.HEALTH_CONNECT)
             SourceTag(MetricSource.MANUAL)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+            SourceTag(MetricSource.MIXED)
         }
 
         SecondaryButton(

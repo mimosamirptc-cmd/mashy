@@ -14,8 +14,8 @@
          system font (13 chars do not fit a 1/5 tab; "Challenges" at 10
          chars does). The tab label is now the short form; the screen
          title keeps the full "Walking Buddy" (buddy_title). -->
-    <string name="nav_today">Home</string>
-    <string name="nav_buddy">Buddy</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_buddy">Buddies</string>
     <string name="nav_challenges">Challenges</string>
     <string name="nav_community">Community</string>
     <string name="nav_profile">Profile</string>

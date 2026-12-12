@@ -4,6 +4,7 @@
     <string name="design_source_phone">حساس الموبايل</string>
     <string name="design_source_health_connect">Health Connect</string>
     <string name="design_source_manual">يدوي</string>
+    <string name="design_source_mixed">مصادر متعددة</string>
     <string name="design_weekly_average_fmt">متوسط %1$s</string>
     <string name="design_catalog_title">كتالوج التصميم</string>
     <string name="design_catalog_example">مثال</string>
@@ -39,4 +40,42 @@
     <string name="design_catalog_map_attribution">© Esri, OpenStreetMap contributors</string>
     <string name="design_catalog_map_card">بندور على ناس تمشي معاك قريب منك</string>
     <string name="design_catalog_loading">بيحمّل…</string>
+
+    <!-- R2: new navigation + Today screen -->
+    <string name="nav_health">صحتي</string>
+    <string name="nav_walk">مشي</string>
+    <string name="nav_me">أنا</string>
+    <string name="nav_walk_now_action">افتح المشي الفوري</string>
+    <string name="nav_walk_start_action">ابدأ المشي</string>
+    <string name="today_step_unit">خطوة</string>
+    <plurals name="today_steps_remaining">
+        <item quantity="zero">باقي %1$s خطوة</item>
+        <item quantity="one">باقي خطوة واحدة</item>
+        <item quantity="two">باقي خطوتين</item>
+        <item quantity="few">باقي %1$s خطوات</item>
+        <item quantity="many">باقي %1$s خطوة</item>
+        <item quantity="other">باقي %1$s خطوة</item>
+    </plurals>
+    <string name="today_goal_met">حققت هدفك النهاردة</string>
+    <string name="today_week_title">خطواتك آخر ٧ أيام</string>
+    <string name="today_sleep_last_night">نوم امبارح</string>
+    <string name="today_water">المياه</string>
+    <string name="today_water_fmt">%1$s / %2$s مل</string>
+    <string name="today_water_add_fmt">+%1$s مل</string>
+    <string name="today_water_added_fmt">اتضاف %1$s مل</string>
+    <string name="today_water_error">ما قدرناش نحدّث المياه. حاول تاني.</string>
+    <string name="today_undo">تراجع</string>
+    <string name="today_weight">الوزن</string>
+    <string name="today_weight_kg_fmt">%1$s كجم</string>
+    <string name="today_no_weight">مفيش وزن متسجل</string>
+    <string name="today_expand_setup">افتح الإعداد السريع</string>
+    <string name="today_collapse_setup">اقفل الإعداد السريع</string>
+    <string name="health_hub_title">صحتي</string>
+    <string name="health_steps_desc">خطوات النهاردة ودقائق النشاط</string>
+    <string name="health_history_desc">مشياتك المتسجلة</string>
+    <string name="health_sleep_desc">نوم امبارح وهدف النوم</string>
+    <string name="health_weight_desc">تسجيل الوزن ومؤشر كتلة الجسم</string>
+    <string name="health_water_desc">شرب المياه والهدف اليومي</string>
+    <string name="health_reports">التقارير</string>
+    <string name="health_reports_desc">تقدمك الأسبوعي والشهري والسنوي</string>
 </resources>

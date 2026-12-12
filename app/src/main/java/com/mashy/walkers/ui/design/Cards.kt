@@ -6,6 +6,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +40,7 @@ import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.theme.displayNumberStyle
 
 /** Where a number came from — always shown next to hero metrics. */
-enum class MetricSource { PHONE_SENSOR, HEALTH_CONNECT, MANUAL }
+enum class MetricSource { PHONE_SENSOR, HEALTH_CONNECT, MANUAL, MIXED }
 
 @Composable
 fun SourceTag(source: MetricSource, modifier: Modifier = Modifier) {
@@ -49,6 +50,7 @@ fun SourceTag(source: MetricSource, modifier: Modifier = Modifier) {
             MetricSource.PHONE_SENSOR -> R.string.design_source_phone
             MetricSource.HEALTH_CONNECT -> R.string.design_source_health_connect
             MetricSource.MANUAL -> R.string.design_source_manual
+            MetricSource.MIXED -> R.string.design_source_mixed
         }
     )
     Surface(
@@ -69,6 +71,12 @@ fun SourceTag(source: MetricSource, modifier: Modifier = Modifier) {
 /**
  * Hero metric: one big tabular number + unit + source + optional
  * progress toward a goal (section 4: one hero number per screen).
+ *
+ * R2 ring variant ([ringProgress] != null, design 5.2 Today): a
+ * [ProgressRing] carries the value + unit in its centre, with the
+ * label, [progressCaption] (e.g. steps remaining), the optional
+ * [secondaryCaption] (e.g. "of 10,000 steps") and the [SourceTag]
+ * beside it. [progress] (the linear bar) is ignored in ring mode.
  */
 @Composable
 fun MetricHero(
@@ -79,7 +87,9 @@ fun MetricHero(
     source: MetricSource? = null,
     progress: Float? = null,
     progressCaption: String? = null,
-    color: Color = Color.Unspecified
+    color: Color = Color.Unspecified,
+    ringProgress: Float? = null,
+    secondaryCaption: String? = null
 ) {
     val colors = LocalMashyColors.current
     val accent = if (color == Color.Unspecified) colors.primary else color
@@ -89,6 +99,64 @@ fun MetricHero(
         shape = RoundedCornerShape(MashyRadius.card),
         color = colors.surface
     ) {
+        if (ringProgress != null) {
+            Row(
+                modifier = Modifier.padding(MashySpacing.l),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProgressRing(
+                    progress = ringProgress,
+                    color = accent,
+                    size = 168.dp,
+                    contentDescription = "$label: $value $unit"
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        FitText(
+                            text = value,
+                            style = displayNumberStyle(arabic),
+                            color = accent,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = MashySpacing.m)
+                        )
+                        FitText(
+                            text = unit,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+                Spacer(Modifier.width(MashySpacing.l))
+                Column(Modifier.weight(1f)) {
+                    FitText(
+                        text = label,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface
+                    )
+                    if (progressCaption != null) {
+                        Spacer(Modifier.height(MashySpacing.s))
+                        FitText(
+                            text = progressCaption,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent
+                        )
+                    }
+                    if (secondaryCaption != null) {
+                        Spacer(Modifier.height(MashySpacing.xs))
+                        FitText(
+                            text = secondaryCaption,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    if (source != null) {
+                        Spacer(Modifier.height(MashySpacing.m))
+                        SourceTag(source)
+                    }
+                }
+            }
+            return@Surface
+        }
         Column(Modifier.padding(MashySpacing.l)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FitText(
@@ -321,4 +389,69 @@ fun SegmentedTabs(
             }
         }
     }
+}
+
+/**
+ * R2 generic design card: the one card surface screens compose
+ * from (20dp radius, surface colour, 16dp padding). Optional tap
+ * makes the whole card the target with a Button role.
+ */
+@Composable
+fun DesignCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    containerColor: Color = Color.Unspecified,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = LocalMashyColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth().then(
+            if (onClick != null) Modifier.clickable(
+                role = Role.Button, onClick = onClick
+            ) else Modifier
+        ),
+        shape = RoundedCornerShape(MashyRadius.card),
+        color = if (containerColor == Color.Unspecified) {
+            colors.surface
+        } else {
+            containerColor
+        }
+    ) {
+        Column(Modifier.padding(MashySpacing.l), content = content)
+    }
+}
+
+/** Non-interactive label chip (streak metal rank, badges). */
+@Composable
+fun LabelChip(text: String, modifier: Modifier = Modifier) {
+    val colors = LocalMashyColors.current
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = colors.primaryContainer
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onPrimaryContainer,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+/** Token-coloured progress bar (challenge / goal progress). */
+@Composable
+fun DesignProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
+) {
+    val colors = LocalMashyColors.current
+    LinearProgressIndicator(
+        progress = { progress.coerceIn(0f, 1f) },
+        modifier = modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+        color = if (color == Color.Unspecified) colors.primary else color,
+        trackColor = colors.surfaceContainer
+    )
 }

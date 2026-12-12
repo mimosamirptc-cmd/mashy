@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -64,7 +63,9 @@ import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.navigation.MashyNavHost
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
+import com.mashy.walkers.ui.navigation.RoutePolicy
 import com.mashy.walkers.ui.navigation.navigateToTab
+import com.mashy.walkers.ui.screens.TodayPermissionState
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -467,10 +468,81 @@ class MainActivity : ComponentActivity() {
                             activityRecognitionGranted = activityGranted,
                             activityPromptResolved = activityPromptResolved
                         )
+                    // R2: hoisted above the NavHost (pure reads, same
+                    // values as the old overlay computation) so the
+                    // B0 activity state can be handed to Today,
+                    // which now renders the card / counting-off
+                    // banner in-flow. Conditions are exactly the
+                    // pre-R2 overlay branches: activity card when
+                    // it is the next contextual permission; else
+                    // the counting-off banner when onboarding is
+                    // done, activity is not granted and the banner
+                    // is not suppressed this session (Settings
+                    // action after a denial, Allow otherwise).
+                    // Today only composes on the HOME route, which
+                    // preserves the old onHome gating.
+                    val hcOfferPending = remember(
+                        hcOfferShownTick,
+                        onboardingDone,
+                        profile?.healthConnected
+                    ) {
+                        onboardingDone &&
+                            profile?.healthConnected != true &&
+                            !hcOfferAlreadyShown()
+                    }
+                    val notificationsGranted = remember(
+                        permissionTick, notificationsPromptResolved
+                    ) {
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            isGranted(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    val nextPermission =
+                        ForegroundServicePolicy.nextContextualPermission(
+                            sdkInt = Build.VERSION.SDK_INT,
+                            onboardingDone = onboardingDone,
+                            activityRecognitionGranted = activityGranted,
+                            activityPromptResolved = activityPromptResolved,
+                            postNotificationsGranted = notificationsGranted,
+                            notificationsPromptResolved = notificationsPromptResolved,
+                            resolvedPromptThisSession = contextualResolvedThisSession
+                        )
+                    val todayPermissionState = when {
+                        nextPermission ==
+                            ForegroundServicePolicy.ContextualPermission
+                                .ACTIVITY_RECOGNITION ->
+                            TodayPermissionState.CARD
+                        // Not while the notifications card overlay
+                        // is up: pre-R2 the banner was the else-if
+                        // of that card, so the two never stacked.
+                        onboardingDone && !activityGranted &&
+                            !activityBannerSuppressedThisSession &&
+                            !(nextPermission ==
+                                ForegroundServicePolicy.ContextualPermission
+                                    .POST_NOTIFICATIONS &&
+                                !hcOfferPending) ->
+                            if (activityDenied) {
+                                TodayPermissionState.BANNER_SETTINGS
+                            } else {
+                                TodayPermissionState.BANNER_ALLOW
+                            }
+                        else -> TodayPermissionState.NONE
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         MashyNavHost(
                             navController = navController,
                             activityPromptSettled = activityPromptSettled,
+                            todayPermissionState = todayPermissionState,
+                            onAllowActivity = {
+                                launchContextualPermission(
+                                    Manifest.permission.ACTIVITY_RECOGNITION
+                                )
+                            },
+                            onLaterActivity = {
+                                resolveContextualPrompt(
+                                    Manifest.permission.ACTIVITY_RECOGNITION
+                                )
+                            },
+                            onOpenAppSettings = { openAppSettings() },
                             // First-run order (Mahmoud 2026-12-03): the
                             // sign-in / sign-up choice comes FIRST, before
                             // the name/weight onboarding. A fresh install
@@ -580,31 +652,6 @@ class MainActivity : ComponentActivity() {
                         // dismissal of the offer recomposes this
                         // immediately (the prefs flag alone is not
                         // observable state).
-                        val hcOfferPending = remember(
-                            hcOfferShownTick,
-                            onboardingDone,
-                            profile?.healthConnected
-                        ) {
-                            onboardingDone &&
-                                profile?.healthConnected != true &&
-                                !hcOfferAlreadyShown()
-                        }
-                        val notificationsGranted = remember(
-                            permissionTick, notificationsPromptResolved
-                        ) {
-                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                                isGranted(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        val nextPermission =
-                            ForegroundServicePolicy.nextContextualPermission(
-                                sdkInt = Build.VERSION.SDK_INT,
-                                onboardingDone = onboardingDone,
-                                activityRecognitionGranted = activityGranted,
-                                activityPromptResolved = activityPromptResolved,
-                                postNotificationsGranted = notificationsGranted,
-                                notificationsPromptResolved = notificationsPromptResolved,
-                                resolvedPromptThisSession = contextualResolvedThisSession
-                            )
                         // Home only: onboarding/sign-in land there,
                         // and the card must never overlay LiveWalk
                         // controls or a chat.
@@ -621,18 +668,17 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(onHome) {
                             if (onHome) reloadPromptFlags()
                         }
-                        if (onHome && nextPermission !=
-                            ForegroundServicePolicy.ContextualPermission.NONE &&
-                            // B0.1: only the notifications card
-                            // waits for the Health Connect offer;
-                            // the activity card never does.
-                            !(hcOfferPending && nextPermission ==
-                                ForegroundServicePolicy.ContextualPermission
-                                    .POST_NOTIFICATIONS)
+                        // R2: only the notifications explanation
+                        // remains an overlay; the activity card /
+                        // counting-off banner render in-flow on
+                        // Today (todayPermissionState above). The
+                        // notifications card still waits for the
+                        // Health Connect offer (B0.1).
+                        if (onHome && nextPermission ==
+                            ForegroundServicePolicy.ContextualPermission
+                                .POST_NOTIFICATIONS &&
+                            !hcOfferPending
                         ) {
-                            val isActivity = nextPermission ==
-                                ForegroundServicePolicy.ContextualPermission
-                                    .ACTIVITY_RECOGNITION
                             Surface(
                                 modifier = Modifier.align(Alignment.BottomCenter)
                                     .fillMaxWidth()
@@ -642,13 +688,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
-                                        stringResource(
-                                            if (isActivity) {
-                                                R.string.perm_activity_explain_title
-                                            } else {
-                                                R.string.perm_notifications_explain_title
-                                            }
-                                        ),
+                                        stringResource(R.string.perm_notifications_explain_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
                                         softWrap = false,
@@ -659,13 +699,7 @@ class MainActivity : ComponentActivity() {
                                     // the reason for the request, not a
                                     // label (D12 covers labels).
                                     Text(
-                                        stringResource(
-                                            if (isActivity) {
-                                                R.string.perm_activity_explain_body
-                                            } else {
-                                                R.string.perm_notifications_explain_body
-                                            }
-                                        ),
+                                        stringResource(R.string.perm_notifications_explain_body),
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Spacer(Modifier.height(12.dp))
@@ -676,11 +710,7 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         TextButton(onClick = {
                                             resolveContextualPrompt(
-                                                if (isActivity) {
-                                                    Manifest.permission.ACTIVITY_RECOGNITION
-                                                } else {
-                                                    Manifest.permission.POST_NOTIFICATIONS
-                                                }
+                                                Manifest.permission.POST_NOTIFICATIONS
                                             )
                                         }) {
                                             Text(
@@ -693,95 +723,15 @@ class MainActivity : ComponentActivity() {
                                         Spacer(Modifier.width(8.dp))
                                         Button(onClick = {
                                             launchContextualPermission(
-                                                if (isActivity) {
-                                                    Manifest.permission.ACTIVITY_RECOGNITION
-                                                } else {
-                                                    Manifest.permission.POST_NOTIFICATIONS
-                                                }
+                                                Manifest.permission.POST_NOTIFICATIONS
                                             )
                                         }) {
                                             Text(
-                                                stringResource(
-                                                    if (isActivity) {
-                                                        R.string.live_allow_steps
-                                                    } else {
-                                                        R.string.perm_allow_notifications
-                                                    }
-                                                ),
+                                                stringResource(R.string.perm_allow_notifications),
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (onboardingDone && !activityGranted &&
-                            !activityBannerSuppressedThisSession
-                        ) {
-                            // Honest visible state after a denial
-                            // (and, from the next session, after
-                            // Later — L2 suppresses it for the rest
-                            // of the session Later was tapped in):
-                            // step counting is OFF, said on
-                            // Home (where the step total is), with
-                            // the recovery action. No dialog is
-                            // re-fired; Allow only launches on this
-                            // explicit tap, and after a system denial
-                            // the action is app Settings, where the
-                            // permission can actually be changed.
-                            if (onHome) {
-                                Surface(
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    tonalElevation = 4.dp
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        horizontalArrangement =
-                                            Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.perm_activity_title),
-                                            color = MaterialTheme.colorScheme
-                                                .onErrorContainer,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (activityDenied) {
-                                            OutlinedButton(onClick = {
-                                                openAppSettings()
-                                            }) {
-                                                Text(
-                                                    stringResource(
-                                                        R.string.live_open_settings
-                                                    ),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        } else {
-                                            Button(onClick = {
-                                                launchContextualPermission(
-                                                    Manifest.permission
-                                                        .ACTIVITY_RECOGNITION
-                                                )
-                                            }) {
-                                                Text(
-                                                    stringResource(
-                                                        R.string.live_allow_steps
-                                                    ),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -1030,39 +980,35 @@ class MainActivity : ComponentActivity() {
      */
     private fun navigateToDestination(navController: NavController, destination: String) {
         try {
+            // R2: parsing lives in RoutePolicy (unit-tested route
+            // map); destination strings are unchanged, so already-
+            // posted notifications and FCM opens resolve as before.
+            val route = RoutePolicy.notificationRoute(destination)
+            val chat = RoutePolicy.parseChatDestination(destination)
             when {
-                destination == Notifications.DEST_BUDDY -> {
-                    // B-L4 (round 2): the notification path goes through
-                    // navigateToTab — the same tab navigation as the
-                    // bottom bar — instead of duplicating its NavOptions
-                    // inline. The old inline copy bypassed the helper
-                    // and could restore a stale Buddy stack from a
-                    // notification tap; the shared helper is the one
-                    // place the save/restore flags live.
+                route == Routes.BUDDY -> {
+                    // Through navigateToTab — the same tab
+                    // navigation as the bottom bar (B-L4).
                     navController.navigateToTab(Routes.BUDDY)
                 }
-                destination == Notifications.DEST_LIVE_WALK -> {
-                    navController.navigate(Routes.LIVE_WALK) { launchSingleTop = true }
+                route == Routes.LIVE_WALK -> {
+                    navController.navigate(Routes.LIVE_WALK) {
+                        launchSingleTop = true
+                    }
                 }
-                destination.startsWith("chat/") -> {
-                    val parts = destination.split("/")
-                    if (parts.size == 4) {
-                        // chatId is Uri-encoded by Notifications
-                        // .chatDestination (a "/" in an id must not break
-                        // this split), so decode it back here. The title
-                        // travels via SavedStateHandle (see navigateToChat),
-                        // not in the route.
-                        val chatId = Uri.decode(parts[1])
-                        val isGroup = parts[2].toBooleanStrictOrNull() ?: return
-                        val title = Uri.decode(parts[3])
-                        if (chatId.isNotEmpty()) {
-                            navController.navigateToChat(chatId, isGroup, title)
-                        }
+                chat != null -> {
+                    // chatId/title are Uri-encoded by Notifications
+                    // .chatDestination; decode after the split. The
+                    // title travels via SavedStateHandle.
+                    val chatId = Uri.decode(chat.chatIdEncoded)
+                    val title = Uri.decode(chat.titleEncoded)
+                    if (chatId.isNotEmpty()) {
+                        navController.navigateToChat(chatId, chat.isGroup, title)
                     }
                 }
             }
         } catch (_: Exception) {
-            // A bad destination must never crash the launch; Home stays.
+            // A bad destination must never crash the launch; Today stays.
         }
     }
 

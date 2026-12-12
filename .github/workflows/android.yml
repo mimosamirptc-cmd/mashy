@@ -47,6 +47,15 @@ jobs:
 
       # Lint gate (approved by Mahmoud 2026-12-12): fails the build on any
       # lint error. Warnings are reported but do not fail.
+      - name: Upload design screenshots (Roborazzi)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-screenshots
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Lint (debug)
         run: ./gradlew lintDebug --stacktrace
 

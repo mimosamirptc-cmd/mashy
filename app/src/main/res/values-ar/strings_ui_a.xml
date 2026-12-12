@@ -11,8 +11,8 @@
 
     <!-- شريط التنقل السفلي -->
     <!-- R50: مثل الإنجليزية — "رفيق المشي" لا تتسع في تبويب واحد عند تكبير الخط. -->
-    <string name="nav_today">الرئيسية</string>
-    <string name="nav_buddy">رفيق</string>
+    <string name="nav_today">النهاردة</string>
+    <string name="nav_buddy">رفقاء</string>
     <string name="nav_challenges">التحديات</string>
     <string name="nav_community">المجتمع</string>
     <string name="nav_profile">الملف الشخصي</string>

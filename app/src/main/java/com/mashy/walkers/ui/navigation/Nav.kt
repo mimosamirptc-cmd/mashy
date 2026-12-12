@@ -2,6 +2,11 @@ package com.mashy.walkers.ui.navigation
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +14,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,12 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -64,7 +70,11 @@ import com.mashy.walkers.ui.screens.ChallengesScreen
 import com.mashy.walkers.ui.screens.ChatScreen
 import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
-import com.mashy.walkers.ui.screens.HomeScreen
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.screens.HealthHubScreen
+import com.mashy.walkers.ui.screens.TodayPermissionState
+import com.mashy.walkers.ui.screens.TodayScreen
+import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.screens.LevelsScreen
 import com.mashy.walkers.ui.screens.WalkDetailScreen
 import com.mashy.walkers.ui.screens.WalkNowSearchScreen
@@ -82,9 +92,28 @@ import com.mashy.walkers.ui.screens.WeightScreen
 /** All routes in the app. */
 object Routes {
     const val ONBOARDING = "onboarding"
+
+    /** Today tab. The route string stays "home" (pre-R2) so every
+     * existing deep link, notification destination and saved
+     * back stack keeps resolving; only the label/screen changed. */
     const val HOME = "home"
+
+    /** R2 Health hub tab. */
+    const val HEALTH = "health"
     const val LIVE_WALK = "livewalk"
     const val BUDDY = "buddy"
+
+    /**
+     * Buddy destination pattern with the optional tab argument.
+     * The bare "buddy" route still matches (null default), so the
+     * notification destination and every existing navigate call
+     * keep working. tab=quick (the centre Walk button's
+     * long-press) forces the Walk Now / Quick tab.
+     */
+    const val BUDDY_ROUTE = "buddy?tab={tab}"
+    const val BUDDY_TAB_QUICK = "quick"
+
+    fun buddyQuick(): String = "buddy?tab=$BUDDY_TAB_QUICK"
     const val CHAT = "chat/{chatId}/{isGroup}"
     const val CHALLENGES = "challenges"
     const val COMMUNITY = "community"
@@ -139,6 +168,10 @@ object Routes {
 
     /** Login route for the given mode. */
     fun login(mode: String = LOGIN_MODE_SIGNUP): String = "login?mode=$mode"
+
+    /** SavedStateHandle key: this Buddy entry's tab=quick force
+     * has already been applied (see the Buddy destination). */
+    const val BUDDY_TAB_CONSUMED_KEY = "buddy_tab_consumed"
 
     /** SavedStateHandle key for a chat's title (see [navigateToChat]). */
     const val CHAT_TITLE_KEY = "chat_title"
@@ -266,9 +299,25 @@ internal fun NavController.navigateToTab(tabRoute: String) {
         // section=health_connect argument, and restoring it on a
         // bottom-tab tap lands on the Health Connect section instead
         // of the tab's top. A tab tap must land on the tab's top.
-        // Buddy / Challenges / Community keep restoreState: they
-        // carry no arguments, so a restored entry is their top.
-        if (tabRoute != Routes.HOME && tabRoute != Routes.PROFILE) restoreState = true
+        // Health / Buddy keep restoreState (RoutePolicy): their
+        // restored entry is their saved stack.
+        if (RoutePolicy.restoreState(tabRoute)) restoreState = true
+    }
+}
+
+/**
+ * Centre Walk button long-press: open Walk Now — the Buddy Quick
+ * tab, where Walk Now requests are created (there is no
+ * standalone create destination; the searching screen needs a
+ * request id). No restoreState: a saved Buddy stack could carry
+ * the Scheduled tab, and this action must land on Quick.
+ */
+internal fun NavController.navigateToWalkNow() {
+    navigate(Routes.buddyQuick()) {
+        popUpTo(Routes.HOME) {
+            saveState = true
+        }
+        launchSingleTop = true
     }
 }
 
@@ -288,13 +337,16 @@ private data class BottomTab(
 
 private val BOTTOM_TABS = listOf(
     BottomTab(Routes.HOME, R.string.nav_today, Icons.Filled.Home),
-    BottomTab(Routes.BUDDY, R.string.nav_buddy, Icons.Filled.People),
-    BottomTab(Routes.CHALLENGES, R.string.nav_challenges, Icons.Filled.EmojiEvents),
-    BottomTab(Routes.COMMUNITY, R.string.nav_community, Icons.Filled.Group),
-    BottomTab(Routes.PROFILE, R.string.nav_profile, Icons.Filled.Person, matchRoute = Routes.PROFILE_ROUTE)
+    BottomTab(Routes.HEALTH, R.string.nav_health, Icons.Filled.Favorite),
+    // Centre Walk is an action, not a tab destination; it is
+    // rendered between Health and Buddy by MashyBottomBar.
+    BottomTab(
+        Routes.BUDDY, R.string.nav_buddy, Icons.Filled.People,
+        matchRoute = Routes.BUDDY_ROUTE
+    ),
+    BottomTab(Routes.PROFILE, R.string.nav_me, Icons.Filled.Person, matchRoute = Routes.PROFILE_ROUTE)
 )
 
-private val BOTTOM_ROUTES = BOTTOM_TABS.map { it.matchRoute }.toSet()
 
 /**
  * Screens owned by other agents (onboarding, challenges, community,
@@ -302,53 +354,138 @@ private val BOTTOM_ROUTES = BOTTOM_TABS.map { it.matchRoute }.toSet()
  * composable names; the routes and bottom-bar wiring live in this file.
  */
 
+
+/**
+ * R2 bottom navigation: Today / Health / Walk (centre action) /
+ * Buddy / Me. A tap on Walk opens Live walk; a long-press opens
+ * Walk Now (Buddy Quick tab), also exposed as a TalkBack custom
+ * action so the long-press is not the only way in.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun MashyBottomBar(
+    currentRoute: String?,
+    onTab: (String) -> Unit,
+    onWalk: () -> Unit,
+    onWalkNow: () -> Unit
+) {
+    val colors = LocalMashyColors.current
+    NavigationBar(containerColor = colors.surface) {
+        BOTTOM_TABS.forEachIndexed { index, tab ->
+            if (index == 2) {
+                // Centre Walk action, between Health and Buddy.
+                val walkNowLabel = stringResource(R.string.nav_walk_now_action)
+                val walkStartLabel =
+                    stringResource(R.string.nav_walk_start_action)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        // Labels on the clickable itself, so TalkBack
+                        // exposes tap = start walk and the long-press
+                        // action = Walk Now on the SAME node as the
+                        // button (a separate semantics modifier would
+                        // create a second, disconnected node).
+                        .combinedClickable(
+                            onClickLabel = walkStartLabel,
+                            role = Role.Button,
+                            onLongClickLabel = walkNowLabel,
+                            onLongClick = onWalkNow,
+                            onClick = onWalk
+                        )
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(colors.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    FitText(
+                        text = stringResource(R.string.nav_walk),
+                        style = androidx.compose.material3.MaterialTheme
+                            .typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            NavigationBarItem(
+                selected = currentRoute == tab.matchRoute,
+                onClick = { onTab(tab.route) },
+                icon = { Icon(tab.icon, contentDescription = null) },
+                // D12: labels shrink to one line (FitText),
+                // never wrap or split.
+                label = {
+                    FitText(
+                        text = stringResource(tab.labelRes),
+                        style = androidx.compose.material3.MaterialTheme
+                            .typography.labelSmall,
+                        textAlign = TextAlign.Center
+                    )
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
 @Composable
 fun MashyNavHost(
     navController: NavHostController = rememberNavController(),
     startDestination: String = Routes.HOME,
     // B0.1 (review B0-2): MainActivity owns the contextual
-    // permission state; Home needs to know when the activity
+    // permission state; Today needs to know when the activity
     // prompt is settled so its one-time Health Connect offer
     // follows the activity card instead of preceding it.
-    activityPromptSettled: Boolean = false
+    activityPromptSettled: Boolean = false,
+    // R2: MainActivity computes the B0 activity state with the
+    // exact pre-R2 overlay conditions; Today renders the card /
+    // counting-off banner in-flow and these callbacks run the
+    // same permission launchers as the old overlay.
+    todayPermissionState: TodayPermissionState = TodayPermissionState.NONE,
+    onAllowActivity: () -> Unit = {},
+    onLaterActivity: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {}
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = currentDestination?.hierarchy?.any { it.route in BOTTOM_ROUTES } == true
+    val currentRoute = currentDestination?.route
+    val showBottomBar = RoutePolicy.showBottomBar(currentRoute)
+
+    // R2 back policy (design section 3, RoutePolicy.backAction):
+    // back from a tab root goes to Today; back on Today exits
+    // (no handler); detail screens pop to their tab.
+    val previousRoute = navController.previousBackStackEntry
+        ?.destination?.route
+    BackHandler(
+        enabled = RoutePolicy.backAction(currentRoute, previousRoute) ==
+            BackAction.TO_TODAY
+    ) {
+        navController.navigateToTab(Routes.HOME)
+    }
 
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    BOTTOM_TABS.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == tab.matchRoute } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            // Defect 4: all tab taps go through
-                            // navigateToTab — see its note for why the
-                            // old inline popUpTo+saveState+restoreState
-                            // made the Home tab a no-op.
-                            onClick = { navController.navigateToTab(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            // Single line, never split: long labels (Challenges,
-                            // Community, Walking Buddy, الملف الشخصي) wrapped
-                            // mid-word at the default 12sp label size. 10sp
-                            // fits all 5 labels in EN and AR on one line;
-                            // Ellipsis is the last-resort guard if the user
-                            // enlarges the system font.
-                            label = {
-                                Text(
-                                    text = stringResource(tab.labelRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 10.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        )
-                    }
-                }
+                MashyBottomBar(
+                    currentRoute = currentRoute,
+                    onTab = { route -> navController.navigateToTab(route) },
+                    onWalk = {
+                        navController.navigate(Routes.LIVE_WALK) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onWalkNow = { navController.navigateToWalkNow() }
+                )
             }
         }
     ) { innerPadding ->
@@ -359,19 +496,11 @@ fun MashyNavHost(
         ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(navController) }
             composable(Routes.HOME) {
-                HomeScreen(
+                TodayScreen(
                     onStartWalk = { navController.navigate(Routes.LIVE_WALK) },
-                    onOpenBuddy = { navController.navigate(Routes.BUDDY) },
                     // Defect 3: deep-link to Profile's Health Connect
-                    // section. Deliberately NO restoreState: a saved
-                    // Profile stack would be pushed with its OLD
-                    // arguments, swallowing the section arg. launchSingleTop
-                    // so a double-tap (or a re-tap while already on
-                    // Profile) replaces the args on the existing entry
-                    // instead of stacking a duplicate Profile; otherwise
-                    // a fresh entry is pushed and ProfileScreen reads the
-                    // section on first composition (its LaunchedEffect
-                    // (initialSection) scrolls to it).
+                    // section, deliberately NO restoreState (a saved
+                    // Profile stack would swallow the section arg).
                     onOpenHealthConnectSection = {
                         navController.navigate(
                             Routes.profile(Routes.SECTION_HEALTH_CONNECT)
@@ -380,7 +509,29 @@ fun MashyNavHost(
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
                     onOpenWater = { navController.navigate(Routes.WATER) },
                     onOpenSleep = { navController.navigate(Routes.SLEEP) },
-                    activityPromptSettled = activityPromptSettled
+                    onOpenWeight = { navController.navigate(Routes.WEIGHT) },
+                    onOpenChallenges = {
+                        navController.navigate(Routes.CHALLENGES)
+                    },
+                    activityPromptSettled = activityPromptSettled,
+                    permissionState = todayPermissionState,
+                    onAllowActivity = onAllowActivity,
+                    onLaterActivity = onLaterActivity,
+                    onOpenAppSettings = onOpenAppSettings
+                )
+            }
+            // R2 Health hub: ListRows to the existing screens
+            // (redesigned in R4). Detail screens pop back here.
+            composable(Routes.HEALTH) {
+                HealthHubScreen(
+                    onOpenSteps = { navController.navigate(Routes.STEPS) },
+                    onOpenHistory = { navController.navigate(Routes.HISTORY) },
+                    onOpenSleep = { navController.navigate(Routes.SLEEP) },
+                    onOpenWeight = { navController.navigate(Routes.WEIGHT) },
+                    onOpenWater = { navController.navigate(Routes.WATER) },
+                    onOpenReports = {
+                        navController.navigate(Routes.report("week"))
+                    }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -405,8 +556,36 @@ fun MashyNavHost(
                     }
                 )
             }
-            composable(Routes.BUDDY) {
-                BuddyScreen(navController = navController)
+            composable(
+                route = Routes.BUDDY_ROUTE,
+                arguments = listOf(
+                    navArgument("tab") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { backStackEntry ->
+                // tab=quick is consumed once per entry: the flag
+                // lives in the entry's SavedStateHandle, so a
+                // tab-restore of this same entry (Buddy tap after
+                // switching away) keeps the user's chosen tab
+                // instead of forcing Quick again. A fresh Walk Now
+                // navigation creates a fresh entry with no flag.
+                val tabConsumed = backStackEntry.savedStateHandle
+                    .get<Boolean>(Routes.BUDDY_TAB_CONSUMED_KEY) == true
+                BuddyScreen(
+                    navController = navController,
+                    initialTab = if (tabConsumed) {
+                        null
+                    } else {
+                        backStackEntry.arguments?.getString("tab")
+                    },
+                    onInitialTabConsumed = {
+                        backStackEntry.savedStateHandle[Routes.BUDDY_TAB_CONSUMED_KEY] =
+                            true
+                    }
+                )
             }
             composable(
                 route = Routes.CHAT,
@@ -486,6 +665,11 @@ fun MashyNavHost(
                     }
                 }
             }
+            // R2: Challenges and Community leave the bottom nav.
+            // Both routes stay registered so existing deep links
+            // keep working; Challenges is reached from Today's
+            // weekly-challenge card (under Me in R5), and nothing
+            // new links to Community until Phase 4.
             composable(Routes.CHALLENGES) { ChallengesScreen(navController) }
             composable(Routes.COMMUNITY) { CommunityScreen(navController) }
             // Defect 3: Profile takes an optional section argument

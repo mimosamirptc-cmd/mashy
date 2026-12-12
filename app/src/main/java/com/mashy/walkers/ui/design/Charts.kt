@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -127,8 +128,13 @@ fun WeeklyGoalChart(
     val average = if (present.isEmpty()) null
     else present.sum().toFloat() / present.size
     val chartHeight = 140.dp
-    Box(modifier.fillMaxWidth()) {
-        Column {
+    // R2 (R1 note b): the average pill lives in a reserved end
+    // gutter OUTSIDE the bar area, so it can never cover a bar
+    // head at either end (in RTL the gutter mirrors to the left).
+    // The dotted line spans the plot area only and ends at the
+    // gutter edge, level with the pill.
+    Row(modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(chartHeight)) {
                 // Dotted average line across the plot area.
                 if (average != null) {
@@ -165,6 +171,9 @@ fun WeeklyGoalChart(
             Spacer(Modifier.height(MashySpacing.s))
             Row(Modifier.fillMaxWidth()) {
                 days.forEach { day ->
+                    // R2 (R1 note d): FitText day labels — shrink
+                    // to one line instead of touching neighbours
+                    // at fontScale 1.3 (D12).
                     FitText(
                         text = day.label,
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -184,30 +193,36 @@ fun WeeklyGoalChart(
         }
         if (averageText != null && average != null) {
             val avgFraction = (average / maxSteps).coerceIn(0f, 1f)
-            Surface(
-                shape = CircleShape,
-                color = colors.primaryContainer,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(
-                        y = (22f + 118f * (1f - avgFraction) - 10f)
-                            .coerceAtLeast(0f).dp
-                    )
+            Box(
+                Modifier.width(84.dp).height(chartHeight)
             ) {
-                Text(
-                    text = averageText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onPrimaryContainer,
-                    maxLines = 1,
-                    modifier = Modifier.padding(
-                        horizontal = 8.dp, vertical = 2.dp
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = MashySpacing.s,
+                            // Clamped so a very low average cannot
+                            // push the pill over the day labels
+                            // below the plot (pill height ~24dp).
+                            y = (22f + 118f * (1f - avgFraction) - 10f)
+                                .coerceIn(0f, 116f).dp
+                        )
+                ) {
+                    FitText(
+                        text = averageText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 2.dp
+                        )
                     )
-                )
+                }
             }
         }
     }
 }
-
 @Composable
 private fun WeeklyBar(
     day: WeeklyDay,
