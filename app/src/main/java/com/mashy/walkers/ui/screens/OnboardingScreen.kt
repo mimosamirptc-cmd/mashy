@@ -11,8 +11,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,18 +82,16 @@ import kotlinx.coroutines.withContext
 
 /**
  * Welcome / onboarding (R6, design section 1): three steps —
- * (1) name + city (language chips and avatar stay on this step,
- * so the first screen is usable in Arabic at once), (2) height /
- * weight / goal, which may be left empty, (3) a one-line step
- * counting explainer, after which ONLY the Activity permission
- * is asked. Then Today. No step-source choice (D15/D17):
+ * (1) name + city + optional photo row, (2) height / weight /
+ * goal, which may be left empty, (3) a one-line step counting
+ * explainer, after which ONLY the Activity permission is
+ * asked. Then Today. No step-source choice (D15/D17):
  * Built-in is the default and always on, so Finish saves
- * stepSource = BUILTIN and Health Connect linking lives only in
- * its Settings screen. Nothing is persisted until the user
- * finishes — EXCEPT the language choice, which is the user's
- * explicit choice and is saved (and applied at once, via
- * MainActivity watching the profile language) the moment a chip
- * is tapped, so the onboarding UI itself switches language.
+ * stepSource = BUILTIN and Health Connect linking lives only
+ * in its Settings screen. Nothing is persisted until the
+ * user finishes. R6.1: the language toggle lives at the top
+ * of the create-account screen (and in Settings), and the
+ * preset avatar grid lives on Me — neither is on step 1.
  *
  * The Activity result (grant, denial or Later) is recorded in
  * [ContextualPromptPrefs], so Today never re-asks in a loop:
@@ -136,14 +132,6 @@ fun OnboardingScreen(navController: NavController) {
     var heightText by rememberSaveable { mutableStateOf("") }
     var weightText by rememberSaveable { mutableStateOf("") }
     var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
-    // Interleave guard for the language chips (A4-23): rapid ar->en taps
-    // used to launch two concurrent updateProfileAtomically calls, and the
-    // second chip's `previous` captured the first tap's un-persisted value,
-    // so a failed second persist reverted the UI to a language the DB does
-    // not hold. Set synchronously on tap, checked synchronously, cleared
-    // in finally. Plain remember — a save in flight is transient, never
-    // restored state.
-    var languageSaving by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var seeded by rememberSaveable { mutableStateOf(false) }
     // Avatar (H7, step 0): local only until finish.
@@ -296,33 +284,9 @@ fun OnboardingScreen(navController: NavController) {
         }
     }
 
-    fun pickLanguage(picked: String) {
-        // The language is the user's explicit choice: it is
-        // persisted immediately, and MainActivity applies it at
-        // once (profile flow + recreate), so this screen itself
-        // switches language now. Everything else stays local
-        // until Finish. A persist failure must not leave the chip
-        // showing the new language while the DB keeps the old one
-        // (A4-N3): revert the local choice and surface the error
-        // via errorRes, so the user can retry instead of the
-        // screen silently reverting on recreation.
-        if (languageSaving) return
-        languageSaving = true
-        val previous = language
-        language = picked; errorRes = null
-        scope.launch {
-            try {
-                repository.updateProfileAtomically { it.copy(language = picked) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                language = previous
-                errorRes = R.string.dt2_ob_save_error
-            } finally {
-                languageSaving = false
-            }
-        }
-    }
+    // R6.1: no language picker here — it lives at the top of
+    // the create-account screen (and in Settings). The seeded
+    // language is still saved at Finish, unchanged.
 
     // Finish: save the profile once and go to Today. Reached from
     // the counting step after the Activity result, after Later,
@@ -494,7 +458,6 @@ fun OnboardingScreen(navController: NavController) {
         state = OnboardingState(
             step = step.coerceIn(0, 2),
             language = language,
-            languageSaving = languageSaving,
             name = name,
             city = city,
             goal = goal,
@@ -504,7 +467,6 @@ fun OnboardingScreen(navController: NavController) {
             saving = saving
         ),
         callbacks = OnboardingCallbacks(
-            onLanguage = ::pickLanguage,
             onNameChange = { name = it; errorRes = null },
             onCityChange = { city = it; errorRes = null },
             onGoalChange = { goal = it },
@@ -538,32 +500,8 @@ fun OnboardingScreen(navController: NavController) {
                 onPickPhoto = { photoPickerLauncher.launch("image/*") },
                 // Keep avatarIndex: removing the photo only drops
                 // the photo; the illustrated avatar is the fallback.
-                onRemovePhoto = { removeObPhoto() },
-                onPickIllustrated = {
-                    // Invalidate any photo copy still in flight: the
-                    // illustrated choice must not be overwritten
-                    // when that copy lands.
-                    obAvatarPickGen += 1
-                    // The previous photo file is about to become
-                    // unreferenced: delete it BEFORE clearing the
-                    // state (L-28, round 10) — the old
-                    // fire-and-forget launch left a process-death
-                    // gap where the photo was already dropped while
-                    // its file still sat orphaned under
-                    // filesDir/avatars/. The seeded photo is NOT
-                    // deleted here — Finish deletes it once the
-                    // removal has been saved.
-                    val previous = avatarUri
-                    val pickedIndex = it
-                    scope.launch {
-                        if (previous != null && previous != seededAvatarUri) {
-                            withContext(Dispatchers.IO) {
-                                deletePrivateAvatarFile(context, previous)
-                            }
-                        }
-                        avatarIndex = pickedIndex; avatarUri = null
-                    }
-                }
+                // R6.1: the preset grid lives on Me now, not here.
+                onRemovePhoto = { removeObPhoto() }
             )
         }
     )
@@ -572,7 +510,6 @@ fun OnboardingScreen(navController: NavController) {
 data class OnboardingState(
     val step: Int = 0,
     val language: String = "en",
-    val languageSaving: Boolean = false,
     val name: String = "",
     val city: String = "",
     val goal: Int = Constants.DEFAULT_GOAL,
@@ -586,7 +523,6 @@ data class OnboardingState(
 }
 
 data class OnboardingCallbacks(
-    val onLanguage: (String) -> Unit = {},
     val onNameChange: (String) -> Unit = {},
     val onCityChange: (String) -> Unit = {},
     val onGoalChange: (Int) -> Unit = {},
@@ -620,7 +556,7 @@ fun OnboardingContent(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FitText(
-                text = stringResource(R.string.ob_app_name),
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold
                 ),
@@ -654,29 +590,6 @@ fun OnboardingContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant
                 )
-                Spacer(Modifier.height(16.dp))
-                FitText(
-                    text = stringResource(R.string.ob_lang_title),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = colors.onSurface
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilterChip(
-                        selected = state.language == "ar",
-                        enabled = !state.languageSaving,
-                        onClick = { callbacks.onLanguage("ar") },
-                        label = { Text(stringResource(R.string.ob_lang_ar)) }
-                    )
-                    FilterChip(
-                        selected = state.language == "en",
-                        enabled = !state.languageSaving,
-                        onClick = { callbacks.onLanguage("en") },
-                        label = { Text(stringResource(R.string.ob_lang_en)) }
-                    )
-                }
                 Spacer(Modifier.height(24.dp))
                 FitText(
                     text = stringResource(R.string.ob_profile_title),
@@ -710,13 +623,17 @@ fun OnboardingContent(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(24.dp))
-                FitText(
-                    text = stringResource(R.string.ob_avatar_title),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = colors.onSurface
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FitText(
+                        text = stringResource(R.string.ob_avatar_title),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LabelChip(stringResource(R.string.common_optional))
+                }
                 Spacer(Modifier.height(12.dp))
                 avatarContent()
             }
@@ -990,56 +907,46 @@ private fun ObAvatarView(uri: String?, index: Int, name: String, size: Dp) {
     }
 }
 
-/** Photo upload + 6 illustrated avatars for onboarding (H7). Picks are kept
- * in local state and only persisted when onboarding finishes. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * R6.1 compact optional photo row for onboarding step 1:
+ * avatar + «ارفع صورة» + «تقدر تغيّرها بعدين من أنا». The
+ * preset illustrated grid moved to the Me screen. Picks are
+ * kept in local state and only persisted at Finish.
+ */
 @Composable
 internal fun ObAvatarPicker(
     avatarUri: String?,
     avatarIndex: Int,
     name: String,
     onPickPhoto: () -> Unit,
-    onRemovePhoto: () -> Unit,
-    onPickIllustrated: (Int) -> Unit
+    onRemovePhoto: () -> Unit
 ) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ObAvatarView(uri = avatarUri, index = avatarIndex, name = name, size = 56.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                OutlinedButton(onClick = onPickPhoto) {
-                    Text(stringResource(R.string.prof_avatar_upload))
-                }
-                if (!avatarUri.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onRemovePhoto) {
-                        Text(stringResource(R.string.prof_avatar_remove_photo))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.prof_avatar_illustrated),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (i in OB_AVATAR_DRAWABLES.indices) {
-                Image(
-                    painter = painterResource(OB_AVATAR_DRAWABLES[i]),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (avatarIndex == i && avatarUri.isNullOrBlank()) 3.dp else 0.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape
-                        )
-                        .clickable { onPickIllustrated(i) }
+    val colors = LocalMashyColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ObAvatarView(uri = avatarUri, index = avatarIndex, name = name, size = 56.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onPickPhoto) {
+                FitText(
+                    text = stringResource(R.string.prof_avatar_upload),
+                    style = MaterialTheme.typography.labelLarge
                 )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.r6_ob_photo_later_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            if (!avatarUri.isNullOrBlank()) {
+                TextButton(onClick = onRemovePhoto) {
+                    FitText(
+                        text = stringResource(
+                            R.string.prof_avatar_remove_photo
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }

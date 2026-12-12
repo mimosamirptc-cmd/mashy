@@ -77,6 +77,28 @@ fun hcLinkStatus(
         else HcLinkStatus.NOT_CONNECTED
 }
 
+/**
+ * R6.1: the sleep switch can only be used when Health Connect
+ * is present and current. Missing / needs-update disables it
+ * (with a reason line in the card) instead of offering a tap
+ * that can only fail. Not-connected stays enabled: tapping it
+ * is how the user connects.
+ */
+fun hcSleepSwitchEnabled(status: HcLinkStatus): Boolean =
+    status == HcLinkStatus.CONNECTED ||
+        status == HcLinkStatus.NOT_CONNECTED
+
+/**
+ * R6.1: the live SOS card's SMS banner shows only when the
+ * chosen channel is SMS and SEND_SMS is missing. WhatsApp and
+ * unset channels never show it, and it never appears inside
+ * the long-press flow — the card banner is its only home.
+ */
+fun sosSmsBannerVisible(
+    channel: SosChannel?,
+    smsGranted: Boolean
+): Boolean = channel == SosChannel.SMS && !smsGranted
+
 /** The exact word the import confirm asks the user to type. */
 fun backupConfirmWord(arabic: Boolean): String =
     if (arabic) "استبدال" else "REPLACE"

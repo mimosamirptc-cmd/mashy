@@ -1,6 +1,5 @@
 package com.mashy.walkers.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Contacts
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -43,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
 import com.mashy.walkers.service.SosChannel
 import com.mashy.walkers.ui.design.AppBottomSheet
+import com.mashy.walkers.ui.design.BannerTone
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.InlineBanner
 import com.mashy.walkers.ui.design.LabelChip
 import com.mashy.walkers.ui.design.ListRow
 import com.mashy.walkers.ui.design.PrimaryButton
@@ -74,14 +79,18 @@ fun SplashContent(isSample: Boolean = false) {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
+            // R6.1: transparent stride foreground only — the
+            // launcher PNG bakes in a black square, so it must
+            // never sit on the splash background.
+            Icon(
+                painter = painterResource(R.drawable.ic_notification),
                 contentDescription = null,
+                tint = colors.primary,
                 modifier = Modifier.size(128.dp)
             )
             Spacer(Modifier.height(MashySpacing.l))
             FitText(
-                text = stringResource(R.string.ob_app_name),
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold
                 ),
@@ -348,6 +357,72 @@ internal fun permissionsSampleState(): PermissionsState = PermissionsState(
     isSample = true
 )
 
+/** Detail-screen top bar: back, title, sample chip (R6.1). */
+@Composable
+private fun DetailTopBar(
+    titleRes: Int,
+    isSample: Boolean,
+    onBack: () -> Unit
+) {
+    val colors = LocalMashyColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.back),
+                tint = colors.onSurface
+            )
+        }
+        FitText(
+            text = stringResource(titleRes),
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontWeight = FontWeight.Bold
+            ),
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        if (isSample) {
+            LabelChip(stringResource(R.string.design_catalog_example))
+        }
+    }
+}
+
+/**
+ * Full-screen Permissions (R6.1 screenshots): top bar, the
+ * real [PermissionsContent] card and its Open settings action,
+ * on the Surface background the caller provides.
+ */
+@Composable
+fun PermissionsScreenContent(
+    state: PermissionsState,
+    callbacks: PermissionsCallbacks = PermissionsCallbacks(),
+    onBack: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MashySpacing.screenMargin)
+            .padding(vertical = MashySpacing.l),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.l)
+    ) {
+        DetailTopBar(
+            titleRes = R.string.r6_permissions_title,
+            isSample = state.isSample,
+            onBack = onBack
+        )
+        // Top bar carries the sample chip; the card must not
+        // repeat it.
+        PermissionsContent(
+            state = state.copy(isSample = false),
+            callbacks = callbacks
+        )
+    }
+}
+
 // ---- Health Connect status card ---------------------------------------------
 
 data class HcStatusState(
@@ -445,7 +520,25 @@ fun HcStatusContent(
             }
             Switch(
                 checked = state.sleepOn,
-                onCheckedChange = onSleepToggle
+                onCheckedChange = onSleepToggle,
+                // R6.1: missing / needs-update Health Connect
+                // cannot read sleep — disabled, with the reason
+                // line below, never a tap that only fails.
+                enabled = hcSleepSwitchEnabled(state.status)
+            )
+        }
+        if (!hcSleepSwitchEnabled(state.status)) {
+            Spacer(Modifier.height(MashySpacing.s))
+            Text(
+                text = stringResource(
+                    if (state.status == HcLinkStatus.NEEDS_UPDATE) {
+                        R.string.r6_hc_sleep_unavailable_update
+                    } else {
+                        R.string.r6_hc_sleep_unavailable_missing
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
             )
         }
         if (state.sleepRevokeNoteVisible) {
@@ -472,6 +565,127 @@ internal fun hcStatusSampleState(
     sleepOn = status == HcLinkStatus.CONNECTED,
     isSample = true
 )
+
+data class HcScreenCallbacks(
+    val onBack: () -> Unit = {},
+    val onSleepToggle: (Boolean) -> Unit = {},
+    val onConnect: () -> Unit = {},
+    val onSyncNow: () -> Unit = {},
+    val onDisconnect: () -> Unit = {},
+    val onOpenSamsungHealth: () -> Unit = {},
+    val onUpdateHealthConnect: () -> Unit = {},
+    val onInstallHealthConnect: () -> Unit = {}
+)
+
+/**
+ * Full-screen Health Connect (R6.1 screenshots): top bar, the
+ * real [HcStatusContent] card, then the actions that match
+ * the status — Sync now / Disconnect / Open Samsung Health
+ * when connected, Connect when not, Update / Install Health
+ * Connect when the provider needs it. D11: no denied state.
+ */
+@Composable
+fun HcScreenContent(
+    state: HcStatusState,
+    callbacks: HcScreenCallbacks = HcScreenCallbacks()
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MashySpacing.screenMargin)
+            .padding(vertical = MashySpacing.l),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.l)
+    ) {
+        DetailTopBar(
+            titleRes = R.string.prof_health_app,
+            isSample = state.isSample,
+            onBack = callbacks.onBack
+        )
+        HcStatusContent(
+            state = state.copy(isSample = false),
+            onSleepToggle = callbacks.onSleepToggle
+        )
+        when (state.status) {
+            HcLinkStatus.CONNECTED -> {
+                PrimaryButton(
+                    text = stringResource(R.string.prof_sync_now),
+                    onClick = callbacks.onSyncNow
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.prof_disconnect),
+                    onClick = callbacks.onDisconnect
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.prof_samsung_open),
+                    onClick = callbacks.onOpenSamsungHealth
+                )
+            }
+            HcLinkStatus.NOT_CONNECTED -> {
+                PrimaryButton(
+                    text = stringResource(R.string.prof_connect_short),
+                    onClick = callbacks.onConnect
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.prof_samsung_open),
+                    onClick = callbacks.onOpenSamsungHealth
+                )
+            }
+            HcLinkStatus.NEEDS_UPDATE -> {
+                PrimaryButton(
+                    text = stringResource(R.string.prof_hc_update),
+                    onClick = callbacks.onUpdateHealthConnect
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.prof_connect_short),
+                    onClick = callbacks.onConnect
+                )
+            }
+            HcLinkStatus.UNAVAILABLE -> {
+                PrimaryButton(
+                    text = stringResource(R.string.prof_hc_install),
+                    onClick = callbacks.onInstallHealthConnect
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.prof_connect_short),
+                    onClick = callbacks.onConnect
+                )
+            }
+        }
+    }
+}
+
+/**
+ * R6.1 live SOS card banner: shown only for the SMS channel
+ * with SEND_SMS missing ([sosSmsBannerVisible] at the call
+ * site). Allow requests the permission (entry only — never
+ * inside the long-press, never a send); Open settings is the
+ * fallback when the system prompt no longer appears. No
+ * dialog: the S1 card flow is unchanged.
+ */
+@Composable
+fun SosSmsBannerContent(
+    allowBusy: Boolean = false,
+    onAllow: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+        InlineBanner(
+            text = stringResource(R.string.r6_sos_sms_banner),
+            tone = BannerTone.WARNING
+        )
+        PrimaryButton(
+            text = stringResource(R.string.r6_perm_allow),
+            onClick = onAllow,
+            enabled = !allowBusy,
+            loading = allowBusy
+        )
+        SecondaryButton(
+            text = stringResource(R.string.r6_perm_open_settings),
+            onClick = onOpenSettings
+        )
+    }
+}
 
 // ---- SOS trusted contacts -----------------------------------------------------
 
@@ -1001,15 +1215,12 @@ fun ImportConfirmContent(
             }
         }
         Spacer(Modifier.height(MashySpacing.s))
-        Text(
-            text = stringResource(R.string.r6_import_warning),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurfaceVariant
-        )
-        Spacer(Modifier.height(MashySpacing.s))
+        // R6.1: one line only — the duplicated warning above
+        // this message is gone; this line carries both the
+        // replacement and the undo copy.
         Text(
             text = stringResource(R.string.prof_import_confirm_msg),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = colors.onSurfaceVariant
         )
         Spacer(Modifier.height(MashySpacing.m))

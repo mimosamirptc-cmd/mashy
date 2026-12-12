@@ -15,8 +15,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -441,6 +439,10 @@ private fun ProfileHost(
     // with the stored profile values.
     var settingsSeeded by rememberSaveable { mutableStateOf(false) }
     var settingsStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    // R6.1: preset-avatar feedback on Me, kept apart from the
+    // Settings status so a goal/language save never shows as
+    // an avatar save under the Me grid.
+    var meAvatarStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Double-tap guard for the language chips (P-4): same shape as
     // Onboarding's languageSaving (A4-23) — set synchronously on tap,
     // checked synchronously, cleared in finally. Two rapid taps used to
@@ -497,6 +499,9 @@ private fun ProfileHost(
         nameCityStatus = null
         weightStatus = null
         heightStatus = null
+        // R6.1: the Me preset-grid status too — otherwise a
+        // "saved" under the grid outlives every later save.
+        meAvatarStatus = null
     }
     // Seeding runs in an effect keyed on the profile flow, not during
     // composition: mutating five state vars mid-composition only worked
@@ -609,6 +614,7 @@ private fun ProfileHost(
         // Invalidate any photo copy still in flight: the illustrated
         // choice must not be overwritten when that copy lands.
         avatarPickGen += 1
+        meAvatarStatus = null
         scope.launch {
             try {
                 // The previous photo file is about to become
@@ -621,13 +627,16 @@ private fun ProfileHost(
                     deletePrivateAvatarFile(context, previous.avatarUri)
                 }
                 repository.updateProfileAtomically { it.copy(avatarIndex = index, avatarUri = null) }
+                // R6.1: the grid lives on Me now — feedback goes
+                // under the grid only, never as a stale Settings
+                // "saved" under the photo picker.
                 clearSaveStatuses()
-                settingsStatus = "saved"
+                meAvatarStatus = "saved"
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 clearSaveStatuses()
-                settingsStatus = "error"
+                meAvatarStatus = "error"
             }
         }
     }
@@ -1656,6 +1665,7 @@ private fun ProfileHost(
                     ?.toDouble(),
                 heightStatus = heightStatus,
                 heightError = heightError,
+                avatarStatus = meAvatarStatus,
                 weightSaveStatus = logWeightStatus
             ),
             callbacks = MeCallbacks(
@@ -1678,7 +1688,8 @@ private fun ProfileHost(
                     navController.navigate(
                         Routes.login(Routes.LOGIN_MODE_SIGNIN)
                     )
-                }
+                },
+                onPickIllustratedAvatar = { pickIllustratedAvatar(it) }
             )
         )
         ProfileDestination.PROGRESS -> ProgressContent(
@@ -2822,8 +2833,7 @@ private fun ProfileHost(
                             settingsStatus = "error"
                         }
                     }
-                },
-                onPickIllustrated = { pickIllustratedAvatar(it) }
+                }
             )
             // Shared status for the avatar / goal / language saves only —
             // the name/city Save above reports through its own state, and
@@ -4006,25 +4016,23 @@ private fun formatDateTimeLocal(epochMs: Long, arabic: Boolean): String {
     }
 }
 
-/** Photo upload + 6 illustrated avatars (H7). Saving is the caller's job:
- * [onPickPhoto] launches the picker, [onPickIllustrated] persists the pick. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Photo upload in Settings (H7). R6.1: the preset illustrated
+ * grid moved to the Me screen; Settings keeps upload/remove.
+ * Saving is the caller's job.
+ */
 @Composable
 private fun AvatarPicker(
     avatarUri: String?,
     avatarIndex: Int,
     name: String,
     onPickPhoto: () -> Unit,
-    onRemovePhoto: () -> Unit,
-    onPickIllustrated: (Int) -> Unit
+    onRemovePhoto: () -> Unit
 ) {
     Column {
-        Text(
-            stringResource(R.string.prof_avatar_title),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+        FitText(
+            text = stringResource(R.string.prof_avatar_title),
+            style = MaterialTheme.typography.labelLarge
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4037,48 +4045,22 @@ private fun AvatarPicker(
             Spacer(Modifier.width(12.dp))
             Column {
                 OutlinedButton(onClick = onPickPhoto) {
-                    Text(
-                        stringResource(R.string.prof_avatar_upload),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.prof_avatar_upload),
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
                 if (!avatarUri.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onRemovePhoto) {
-                        Text(
-                            stringResource(R.string.prof_avatar_remove_photo),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(
+                                R.string.prof_avatar_remove_photo
+                            ),
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.prof_avatar_illustrated),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (i in AVATAR_DRAWABLES.indices) {
-                Image(
-                    painter = painterResource(AVATAR_DRAWABLES[i]),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (avatarIndex == i && avatarUri.isNullOrBlank()) 3.dp else 0.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape
-                        )
-                        .clickable { onPickIllustrated(i) }
-                )
             }
         }
     }

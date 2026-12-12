@@ -2,7 +2,7 @@
 <resources>
     <!-- عام -->
     <!-- أداة الشاشة الرئيسية (المرحلة 1): التسمية الظاهرة في منتقي الأدوات. -->
-    <string name="wdg_label">خطوات Mashy</string>
+    <string name="wdg_label">خطوات ماشي</string>
     <string name="common_back">رجوع</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_confirm">تأكيد</string>
@@ -13,9 +13,9 @@
     <string name="common_load_more">عرض المزيد</string>
     <string name="common_retry">حاول تاني</string>
     <string name="common_error">حصل خطأ. حاول تاني.</string>
-    <string name="main_seed_error">تعذّر إعداد Mashy. حاول تاني.</string>
-    <string name="main_seed_partial_error">قد تكون بعض بيانات الإعداد ناقصة. حاول تاني لاستكمال الإعداد.</string>
-    <string name="main_seed_warning_chip">تحذير الإعداد — انقر للعرض</string>
+    <string name="main_seed_error">ما قدرناش نجهّز ماشي. حاول تاني.</string>
+    <string name="main_seed_partial_error">ممكن تكون بعض بيانات الإعداد ناقصة. حاول تاني عشان تكمّل الإعداد.</string>
+    <string name="main_seed_warning_chip">تحذير الإعداد — دوس للعرض</string>
     <string name="common_steps">خطوة</string>
     <!-- R16: صيغ الجمع — عدد خطوات مجرد («‏N خطوة») بأي قيمة، بما فيها
          ٠/١/٢، فيتغير الاسم مع العدد. -->
@@ -34,28 +34,30 @@
     <string name="common_end_of_list">وصلت إلى النهاية.</string>
 
     <!-- التهيئة -->
-    <string name="ob_app_name">مشي – Keep Fit Walkers</string>
-    <string name="ob_welcome_title">أهلاً بك في Mashy</string>
-    <string name="ob_welcome_sub">امشِ أكثر، وحافظ على الاستمرارية، وتعرّف على ناس تمشي معاك.</string>
-    <string name="ob_lang_title">اختر لغتك</string>
+    <!-- R6.1: the one app-name resource (ماشي / Mashy) — manifest
+         label, splash and headers all read this; one-line revert. -->
+    <string name="app_name">ماشي</string>
+    <string name="ob_welcome_title">أهلاً بيك في ماشي</string>
+    <string name="ob_welcome_sub">امشِ أكتر، وكمّل على طول، واتعرّف على ناس تمشي معاك.</string>
+    <string name="ob_lang_title">اختار لغتك</string>
     <string name="ob_lang_ar">العربية</string>
     <string name="ob_lang_en">English</string>
-    <string name="ob_continue">متابعة</string>
-    <string name="ob_step_of">الخطوة %1$d من %2$d</string>
-    <string name="ob_profile_title">جهّز ملفك الشخصي</string>
-    <string name="ob_city_only_note">نطلب المدينة فقط — وليس موقعك الدقيق أبداً.</string>
+    <string name="ob_continue">كمّل</string>
+    <string name="ob_step_of">خطوة %1$d من %2$d</string>
+    <string name="ob_profile_title">جهّز البروفايل بتاعك</string>
+    <string name="ob_city_only_note">بنطلب المدينة بس — عمرنا ما بنطلب مكانك بالظبط.</string>
     <string name="ob_name_label">اسمك</string>
     <string name="ob_name_hint">مثال: أحمد</string>
     <string name="ob_city_label">المدينة</string>
     <string name="ob_city_hint">مثال: القاهرة</string>
-    <string name="ob_goal_title">هدفك اليومي من الخطوات</string>
+    <string name="ob_goal_title">هدف خطواتك اليومي</string>
     <string name="ob_weight_label">وزنك (كجم)</string>
-    <string name="ob_weight_hint">مثال: 70</string>
+    <string name="ob_weight_hint">مثال: ٧٠</string>
     <string name="ob_finish">ابدأ المشي</string>
-    <string name="ob_saving">جارٍ الحفظ…</string>
-    <string name="ob_name_required">من فضلك اكتب اسمك.</string>
-    <string name="ob_city_required">من فضلك اكتب مدينتك.</string>
-    <string name="ob_weight_invalid">من فضلك اكتب عدداً صحيحاً للوزن بين ٣٠ و٣٠٠ كجم، أو اتركه فارغاً.</string>
+    <string name="ob_saving">بنحفظ…</string>
+    <string name="ob_name_required">اكتب اسمك.</string>
+    <string name="ob_city_required">اكتب مدينتك.</string>
+    <string name="ob_weight_invalid">اكتب رقم صحيح للوزن بين ٣٠ و٣٠٠ كجم، أو سيبه فاضي.</string>
 
 
     <!-- التحديات -->
@@ -312,7 +314,7 @@
     <string name="prof_goal_monthly">شهري</string>
     <string name="prof_weight">الوزن</string>
     <string name="prof_weight_hint">مثال: 70</string>
-    <string name="prof_saved">تم الحفظ.</string>
+    <string name="prof_saved">اتحفظ.</string>
     <string name="prof_weight_value_fmt">%1$s كجم</string>
     <string name="prof_edit_weight">تعديل الوزن</string>
     <string name="prof_weight_saved">تم حفظ الوزن</string>
@@ -343,7 +345,7 @@
     <string name="prof_sync_failed">فشلت المزامنة. حاول تاني.</string>
     <string name="prof_disconnect">قطع الاتصال</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
-    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
+    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع ماشي قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
     <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
     <string name="prof_hc_update_required">تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.</string>
@@ -373,14 +375,14 @@
     <string name="prof_backup">النسخة الاحتياطية</string>
     <string name="prof_export">تصدير نسخة احتياطية</string>
     <string name="prof_exporting">جارٍ تجهيز النسخة الاحتياطية…</string>
-    <string name="prof_export_share_title">مشاركة نسخة Mashy الاحتياطية</string>
+    <string name="prof_export_share_title">مشاركة نسخة ماشي الاحتياطية</string>
     <string name="prof_import">استيراد نسخة احتياطية</string>
     <string name="prof_importing">جارٍ الاستيراد…</string>
     <string name="prof_import_done">تم استيراد النسخة الاحتياطية.</string>
-    <string name="prof_import_error">هذا الملف ليس نسخة Mashy احتياطية صالحة.</string>
+    <string name="prof_import_error">الملف ده مش نسخة ماشي احتياطية سليمة.</string>
     <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول تاني.</string>
     <string name="prof_import_confirm_title">استيراد النسخة الاحتياطية؟</string>
-    <string name="prof_import_confirm_msg">سيتم استبدال بياناتك الحالية بالنسخة الاحتياطية. تُحفَظ نسخة من بياناتك الحالية أولاً لتتمكن من التراجع.</string>
+    <string name="prof_import_confirm_msg">بياناتك الحالية هتتستبدل بالنسخة دي، وهنحتفظ بنسخة منها الأول عشان تقدر ترجع.</string>
     <string name="prof_undo_import">التراجع عن آخر استيراد</string>
     <string name="prof_undoing">جارٍ التراجع…</string>
     <string name="prof_undo_done">تم التراجع عن آخر استيراد.</string>
@@ -725,8 +727,8 @@
     <string name="dt2_com_comments_load_error">تعذّر تحميل التعليقات. حاول تاني.</string>
     <string name="dt2_com_comment_delete_error">تعذّر حذف التعليق. حاول تاني.</string>
     <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول تاني.</string>
-    <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول تاني.</string>
-    <string name="dt2_prof_save_error">تعذّر الحفظ. حاول تاني.</string>
+    <string name="dt2_ob_save_error">ما قدرناش نحفظ البروفايل بتاعك. حاول تاني.</string>
+    <string name="dt2_prof_save_error">ما قدرناش نحفظ. حاول تاني.</string>
     <string name="dt2_prof_weight_error">اكتب وزناً بين ٣٠ و٣٠٠ كجم (تُقرَّب الكسور العشرية)، أو اتركه فارغاً.</string>
     <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول تاني.</string>
     <string name="dt2_prof_delete_error">تعذّر الحذف. حاول تاني.</string>
@@ -734,10 +736,10 @@
     <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول تاني.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
-    <string name="prof_avatar_title">صورتك الرمزية</string>
+    <string name="prof_avatar_title">صورتك</string>
     <string name="prof_avatar_upload">ارفع صورة</string>
-    <string name="prof_avatar_remove_photo">إزالة الصورة</string>
-    <string name="prof_avatar_illustrated">أو اختر صورة رمزية مرسومة</string>
+    <string name="prof_avatar_remove_photo">شيل الصورة</string>
+    <string name="prof_avatar_illustrated">اختار صورة مرسومة</string>
     <string name="prof_manual_title">إضافة خطوات يدوياً</string>
     <string name="prof_manual_date">التاريخ (yyyy-MM-dd)</string>
     <string name="prof_manual_pick_date">اختر التاريخ</string>
@@ -761,11 +763,11 @@
     <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
     <string name="prof_no_linked_app">لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.</string>
     <string name="prof_hc_unsupported">لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.</string>
-    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول تاني.</string>
+    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن ماشي لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول تاني.</string>
     <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
     <string name="prof_samsung_open">فتح Samsung Health</string>
-    <string name="ob_avatar_title">اختر صورتك الرمزية</string>
-    <string name="ob_avatar_photo_error">تعذّر حفظ هذه الصورة. حاول اختيارها مرة أخرى.</string>
+    <string name="ob_avatar_title">اختار صورتك</string>
+    <string name="ob_avatar_photo_error">ما قدرناش نحفظ الصورة دي. جرّب تختارها تاني.</string>
     <!-- أسماء قنوات الإشعارات وأوصافها (لغة الملف الشخصي، وليست لغة الجهاز) -->
     <string name="notif_channel_walk_name">المشي</string>
     <string name="notif_channel_walk_desc">حالة تتبع المشي المباشر</string>

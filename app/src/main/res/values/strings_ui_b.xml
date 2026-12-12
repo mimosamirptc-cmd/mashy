@@ -30,7 +30,9 @@
     <string name="common_end_of_list">You have reached the end.</string>
 
     <!-- Onboarding -->
-    <string name="ob_app_name">Mashy – Keep Fit Walkers</string>
+    <!-- R6.1: the one app-name resource (Mashy / ماشي) — manifest
+         label, splash and headers all read this; one-line revert. -->
+    <string name="app_name">Mashy</string>
     <string name="ob_welcome_title">Welcome to Mashy</string>
     <string name="ob_welcome_sub">Walk more, stay consistent, and find people to walk with.</string>
     <string name="ob_lang_title">Choose your language</string>
@@ -601,10 +603,10 @@
     <string name="dt2_prof_walk_delete_error">Could not delete the walk. Try again.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
-    <string name="prof_avatar_title">Your avatar</string>
+    <string name="prof_avatar_title">Your photo</string>
     <string name="prof_avatar_upload">Upload a photo</string>
     <string name="prof_avatar_remove_photo">Remove photo</string>
-    <string name="prof_avatar_illustrated">Or choose an illustrated avatar</string>
+    <string name="prof_avatar_illustrated">Choose an illustrated avatar</string>
     <string name="prof_manual_title">Add steps manually</string>
     <string name="prof_manual_date">Date (yyyy-MM-dd)</string>
     <string name="prof_manual_pick_date">Choose date</string>
@@ -627,7 +629,7 @@
     <string name="prof_hc_unreachable">"Health Connect by Android" is installed, but Mashy could not reach it. Open the app once, then tap Connect again. If it still does not link, restart the phone and try again.</string>
     <string name="prof_export_ready">Backup file ready — choose where to send it.</string>
     <string name="prof_samsung_open">Open Samsung Health</string>
-    <string name="ob_avatar_title">Choose your avatar</string>
+    <string name="ob_avatar_title">Choose your photo</string>
     <string name="ob_avatar_photo_error">Could not save that photo. Try picking it again.</string>
     <!-- Notification channel names/descriptions (profile language, not device locale) -->
     <string name="notif_channel_walk_name">Walking</string>

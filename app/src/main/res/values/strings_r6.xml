@@ -15,7 +15,9 @@
     <string name="r6_ob_counting_body">Mashy counts your steps from the phone sensor while you walk.</string>
     <string name="r6_ob_allow_counting">Allow step counting</string>
     <string name="r6_permissions_title">Permissions</string>
-    <string name="r6_permissions_sub">The real state of each permission</string>
+    <string name="r6_permissions_sub">The state of each permission</string>
+    <string name="r6_ob_photo_later_note">You can change it later from Me</string>
+    <string name="r6_sos_sms_banner">SMS is off — allow it so SOS can send on its own</string>
     <string name="r6_perm_activity">Step counting</string>
     <string name="r6_perm_location">Location</string>
     <string name="r6_perm_notifications">Notifications</string>
@@ -44,6 +46,8 @@
     <string name="r6_hc_sleep_title">Sleep</string>
     <string name="r6_hc_sleep_sub">Read your sleep from Health Connect</string>
     <string name="r6_hc_sleep_revoke_note">To stop sleep reading, open Health Connect and remove Mashy\'s sleep permission there.</string>
+    <string name="r6_hc_sleep_unavailable_update">Sleep cannot be read until Health Connect is updated.</string>
+    <string name="r6_hc_sleep_unavailable_missing">Sleep cannot be read because Health Connect is not on this phone.</string>
     <string name="r6_contacts_add">Add a trusted contact</string>
     <string name="r6_contacts_pick">Pick from your phone contacts</string>
     <string name="r6_contacts_manual_title">Or add it yourself</string>
@@ -60,7 +64,6 @@
     <string name="r6_backup_note">The backup holds your walks, steps and trusted contacts.</string>
     <string name="r6_backup_export">Export</string>
     <string name="r6_backup_import">Import</string>
-    <string name="r6_import_warning">Importing will replace all your current data with what is in this backup.</string>
     <string name="r6_import_type_word_fmt">Type \"%1$s\" to confirm</string>
     <string name="r6_import_confirm_word">REPLACE</string>
     <string name="r6_import_summary_title">What came back from the backup</string>

@@ -23,14 +23,14 @@ import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mashy.walkers.ui.screens.BackupContent
 import com.mashy.walkers.ui.screens.HcLinkStatus
-import com.mashy.walkers.ui.screens.HcStatusContent
+import com.mashy.walkers.ui.screens.HcScreenContent
 import com.mashy.walkers.ui.screens.ImportConfirmContent
 import com.mashy.walkers.ui.screens.LoginContent
 import com.mashy.walkers.ui.screens.MashyPermission
 import com.mashy.walkers.ui.screens.ObAvatarPicker
 import com.mashy.walkers.ui.screens.OnboardingContent
 import com.mashy.walkers.ui.screens.PermissionExplainerContent
-import com.mashy.walkers.ui.screens.PermissionsContent
+import com.mashy.walkers.ui.screens.PermissionsScreenContent
 import com.mashy.walkers.ui.screens.SosContactsContent
 import com.mashy.walkers.ui.screens.SplashContent
 import com.mashy.walkers.ui.screens.backupSampleState
@@ -54,7 +54,9 @@ import java.util.Locale
 /**
  * R6 Part B screenshots (Roborazzi, JVM): splash, create
  * account, sign in, the 3 onboarding steps, offline sign-up,
- * permission explainer, Permissions, Health Connect statuses,
+ * permission explainer, full-screen Permissions and Health
+ * Connect (connected / needs update / missing) with top bar,
+ * card and actions,
  * SOS contacts empty / with contacts, SOS preview + drill,
  * Backup none / last, import confirm / summary / corrupt.
  * AR dark + EN light; full screens h914dp, scrolling screens
@@ -158,8 +160,7 @@ class R6ScreenshotTest {
                         avatarIndex = 0,
                         name = if (arabic) "سارة" else "Sara",
                         onPickPhoto = {},
-                        onRemovePhoto = {},
-                        onPickIllustrated = {}
+                        onRemovePhoto = {}
                     )
                 }
             )
@@ -180,7 +181,7 @@ class R6ScreenshotTest {
     @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
     fun createArabicDark() = capture("create-ar-dark", "ar", true) {
-        LoginContent(loginSampleState("create"))
+        LoginContent(loginSampleState("create", arabic = true))
     }
 
     @Test
@@ -194,13 +195,13 @@ class R6ScreenshotTest {
     fun createArabicDarkFontScale13() = capture(
         "create-ar-dark-13", "ar", true, fontScale = 1.3f
     ) {
-        LoginContent(loginSampleState("create"))
+        LoginContent(loginSampleState("create", arabic = true))
     }
 
     @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
     fun signInArabicDark() = capture("signin-ar-dark", "ar", true) {
-        LoginContent(loginSampleState("signin"))
+        LoginContent(loginSampleState("signin", arabic = true))
     }
 
     @Test
@@ -251,7 +252,7 @@ class R6ScreenshotTest {
     @Config(qualifiers = "ar-w411dp-h914dp")
     fun offlineSignupArabicDark() =
         capture("offline-signup-ar-dark", "ar", true) {
-            LoginContent(loginSampleState("offline"))
+            LoginContent(loginSampleState("offline", arabic = true))
         }
 
     @Test
@@ -284,27 +285,29 @@ class R6ScreenshotTest {
             }
         }
 
+    // R6.1: full-screen Permissions — top bar + card + actions
+    // on the Surface background, not a floating card.
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun permissionsArabicDark() = capture(
-        "permissions-ar-dark", "ar", true, heightDp = 2400
+        "permissions-ar-dark", "ar", true
     ) {
-        DetailPadding { PermissionsContent(permissionsSampleState()) }
+        PermissionsScreenContent(permissionsSampleState())
     }
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun permissionsEnglishLight() = capture(
-        "permissions-en-light", "en", false, heightDp = 2400
+        "permissions-en-light", "en", false
     ) {
-        DetailPadding { PermissionsContent(permissionsSampleState()) }
+        PermissionsScreenContent(permissionsSampleState())
     }
 
+    // R6.1: full-screen Health Connect — top bar + card +
+    // status actions.
     private fun hc(name: String, arabic: Boolean, status: HcLinkStatus) =
         capture(name, if (arabic) "ar" else "en", arabic) {
-            DetailPadding {
-                HcStatusContent(hcStatusSampleState(status, arabic))
-            }
+            HcScreenContent(hcStatusSampleState(status, arabic))
         }
 
     @Test
@@ -323,14 +326,29 @@ class R6ScreenshotTest {
         hc("hc-not-connected-ar-dark", true, HcLinkStatus.NOT_CONNECTED)
 
     @Test
+    @Config(qualifiers = "en-w411dp-h914dp")
+    fun hcNotConnectedEnglishLight() =
+        hc("hc-not-connected-en-light", false, HcLinkStatus.NOT_CONNECTED)
+
+    @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
     fun hcNeedsUpdateArabicDark() =
         hc("hc-needs-update-ar-dark", true, HcLinkStatus.NEEDS_UPDATE)
 
     @Test
+    @Config(qualifiers = "en-w411dp-h914dp")
+    fun hcNeedsUpdateEnglishLight() =
+        hc("hc-needs-update-en-light", false, HcLinkStatus.NEEDS_UPDATE)
+
+    @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
     fun hcUnavailableArabicDark() =
         hc("hc-unavailable-ar-dark", true, HcLinkStatus.UNAVAILABLE)
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp")
+    fun hcUnavailableEnglishLight() =
+        hc("hc-unavailable-en-light", false, HcLinkStatus.UNAVAILABLE)
 
     private fun contacts(
         name: String,

@@ -8,8 +8,10 @@ import com.mashy.walkers.ui.screens.PermissionMoment
 import com.mashy.walkers.ui.screens.backupConfirmMatches
 import com.mashy.walkers.ui.screens.backupConfirmWord
 import com.mashy.walkers.ui.screens.hcLinkStatus
+import com.mashy.walkers.ui.screens.hcSleepSwitchEnabled
 import com.mashy.walkers.ui.screens.permissionForMoment
 import com.mashy.walkers.ui.screens.sosButtonEnabled
+import com.mashy.walkers.ui.screens.sosSmsBannerVisible
 import com.mashy.walkers.ui.screens.sosDrillPreview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -145,5 +147,23 @@ class R6PolicyTest {
         assertFalse(sosButtonEnabled(0))
         assertTrue(sosButtonEnabled(1))
         assertTrue(sosButtonEnabled(3))
+    }
+
+    @Test
+    fun hcSleepSwitchDisabledWhenMissingOrNeedsUpdate() {
+        assertTrue(hcSleepSwitchEnabled(HcLinkStatus.CONNECTED))
+        assertTrue(hcSleepSwitchEnabled(HcLinkStatus.NOT_CONNECTED))
+        assertFalse(hcSleepSwitchEnabled(HcLinkStatus.NEEDS_UPDATE))
+        assertFalse(hcSleepSwitchEnabled(HcLinkStatus.UNAVAILABLE))
+    }
+
+    @Test
+    fun sosSmsBannerOnlyForSmsChannelWithoutPermission() {
+        assertTrue(sosSmsBannerVisible(SosChannel.SMS, smsGranted = false))
+        assertFalse(sosSmsBannerVisible(SosChannel.SMS, smsGranted = true))
+        assertFalse(
+            sosSmsBannerVisible(SosChannel.WHATSAPP, smsGranted = false)
+        )
+        assertFalse(sosSmsBannerVisible(null, smsGranted = false))
     }
 }

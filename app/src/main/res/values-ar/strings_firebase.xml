@@ -20,40 +20,40 @@
     <string name="buddy_name_first_error">اكتب اسمك الأول — ضيفه في البروفايل بتاعك وبعدين ابعت الطلب.</string>
 
     <!-- Login screen -->
-    <string name="login_title">تسجيل الدخول</string>
-    <string name="login_sign_in_needed_note">سجّل الدخول لاستخدام «رفيق المشي» والمحادثة وطلبات المشي.</string>
-    <string name="login_signup_title">أنشئ حسابك</string>
-    <string name="login_signup_note">أنشئ حسابًا لاستخدام «رفيق المشي» والمحادثة وطلبات المشي.</string>
-    <string name="login_signup_google">إنشاء حساب باستخدام Google</string>
-    <string name="login_signin_google">تسجيل الدخول باستخدام Google</string>
-    <string name="login_signup_email">إنشاء حساب بالبريد الإلكتروني</string>
-    <string name="login_have_account">عندك حساب؟ تسجيل الدخول</string>
-    <string name="login_new_to_mashy">جديد على Mashy؟ أنشئ حسابًا</string>
-    <string name="login_google_unavailable">تسجيل الدخول باستخدام Google غير جاهز بعد. جرّب البريد الإلكتروني، أو حاول لاحقًا.</string>
-    <string name="login_error_google_failed">تعذّر تسجيل الدخول باستخدام Google. حاول تاني.</string>
-    <string name="login_email_label">البريد الإلكتروني</string>
-    <string name="login_password_label">كلمة المرور</string>
-    <string name="login_sign_in">تسجيل الدخول</string>
-    <string name="login_create_account">إنشاء حساب</string>
-    <string name="login_signing_in">جارٍ تسجيل الدخول…</string>
-    <string name="login_creating">جارٍ إنشاء الحساب…</string>
-    <string name="login_error_generic">حدث خطأ ما. حاول تاني.</string>
-    <string name="login_error_timeout">انتهت مهلة الطلب. تحقق من الاتصال وحاول تاني.</string>
-    <string name="login_error_invalid_email">أدخل بريدًا إلكترونيًا صحيحًا.</string>
-    <string name="login_error_weak_password">يجب أن تكون كلمة المرور ٦ أحرف على الأقل.</string>
-    <string name="login_error_password_required">أدخل كلمة المرور.</string>
-    <string name="login_error_wrong_password">كلمة المرور غير صحيحة. حاول تاني.</string>
-    <string name="login_error_account_not_found">لا يوجد حساب بهذا البريد الإلكتروني.</string>
-    <string name="login_error_email_in_use">يوجد حساب بهذا البريد الإلكتروني بالفعل. جرّب تسجيل الدخول بدلًا من ذلك.</string>
-    <string name="login_error_invalid_phone">أدخل رقم هاتف مصري صحيح (01xxxxxxxxx).</string>
-    <string name="login_error_wrong_code">الرمز غير صحيح. تحقق من الرمز وحاول تاني.</string>
-    <string name="login_error_quota">محاولات كثيرة جدًا. حاول لاحقًا.</string>
-    <string name="login_error_no_network">لا يوجد اتصال. تحقق من الإنترنت وحاول تاني.</string>
-    <string name="login_error_account_disabled">تم تعطيل هذا الحساب. تواصل مع الدعم إذا كنت تعتقد أن هذا خطأ.</string>
-    <string name="login_error_method_disabled">طريقة تسجيل الدخول هذه غير مفعّلة. جرّب طريقة أخرى.</string>
-    <string name="login_error_account_exists_other">يوجد حساب بهذا البريد الإلكتروني بطريقة تسجيل دخول مختلفة. جرّب تلك الطريقة.</string>
-    <string name="login_error_invalid_credential">بيانات تسجيل الدخول لم تعد صالحة. حاول تاني.</string>
-    <string name="login_error_session_expired">انتهت صلاحية جلسة التحقق. اضغط «إرسال الرمز» للحصول على رمز جديد.</string>
+    <string name="login_title">سجّل دخول</string>
+    <string name="login_sign_in_needed_note">سجّل دخول عشان تستخدم «رفيق المشي» والمحادثة وطلبات المشي.</string>
+    <string name="login_signup_title">اعمل حسابك</string>
+    <string name="login_signup_note">اعمل حساب عشان تستخدم «رفيق المشي» والمحادثة وطلبات المشي.</string>
+    <string name="login_signup_google">اعمل حساب بـGoogle</string>
+    <string name="login_signin_google">سجّل دخول بـGoogle</string>
+    <string name="login_signup_email">اعمل حساب بالإيميل</string>
+    <string name="login_have_account">عندك حساب؟ سجّل دخول</string>
+    <string name="login_new_to_mashy">جديد على ماشي؟ اعمل حساب</string>
+    <string name="login_google_unavailable">تسجيل الدخول بـGoogle مش جاهز لسه. جرّب الإيميل، أو حاول بعدين.</string>
+    <string name="login_error_google_failed">ما قدرناش نسجّلك دخول بـGoogle. حاول تاني.</string>
+    <string name="login_email_label">الإيميل</string>
+    <string name="login_password_label">كلمة السر</string>
+    <string name="login_sign_in">سجّل دخول</string>
+    <string name="login_create_account">اعمل حساب</string>
+    <string name="login_signing_in">بنسجّل دخولك…</string>
+    <string name="login_creating">بنعمل حسابك…</string>
+    <string name="login_error_generic">حصلت مشكلة. حاول تاني.</string>
+    <string name="login_error_timeout">الطلب أخد وقت طويل. اتأكد من النت وحاول تاني.</string>
+    <string name="login_error_invalid_email">اكتب إيميل صحيح.</string>
+    <string name="login_error_weak_password">كلمة السر لازم تكون ٦ حروف على الأقل.</string>
+    <string name="login_error_password_required">اكتب كلمة السر.</string>
+    <string name="login_error_wrong_password">كلمة السر غلط. حاول تاني.</string>
+    <string name="login_error_account_not_found">مفيش حساب بالإيميل ده.</string>
+    <string name="login_error_email_in_use">فيه حساب بالإيميل ده بالفعل. جرّب تسجّل دخول بدل كده.</string>
+    <string name="login_error_invalid_phone">اكتب رقم موبايل مصري صحيح (01xxxxxxxxx).</string>
+    <string name="login_error_wrong_code">الكود غلط. اتأكد منه وحاول تاني.</string>
+    <string name="login_error_quota">محاولات كتير قوي. حاول بعدين.</string>
+    <string name="login_error_no_network">مفيش نت. اتأكد من الاتصال وحاول تاني.</string>
+    <string name="login_error_account_disabled">الحساب ده اتوقف. كلّم الدعم لو شايف إن ده غلط.</string>
+    <string name="login_error_method_disabled">طريقة تسجيل الدخول دي مش مفعّلة. جرّب طريقة تانية.</string>
+    <string name="login_error_account_exists_other">فيه حساب بالإيميل ده بطريقة تسجيل دخول مختلفة. جرّب الطريقة دي.</string>
+    <string name="login_error_invalid_credential">بيانات تسجيل الدخول ما بقتش صالحة. حاول تاني.</string>
+    <string name="login_error_session_expired">جلسة التحقق خلصت. دوس «ابعت الكود» عشان يوصلك كود جديد.</string>
 
     <!-- Profile — Account section -->
     <string name="login_account_title">الحساب</string>
@@ -64,7 +64,7 @@
     <string name="login_method_email">البريد الإلكتروني</string>
     <string name="login_sign_out">تسجيل الخروج</string>
     <string name="login_sign_out_tap_again">اضغط مرة أخرى لتأكيد تسجيل الخروج</string>
-    <string name="login_error_sign_out">تعذّر تسجيل الخروج. حاول تاني.</string>
+    <string name="login_error_sign_out">ما قدرناش نسجّلك خروج. حاول تاني.</string>
 
     <!-- Sign-in gate (Buddy / chat when signed out) -->
     <string name="gate_title">سجّل دخول عشان تمشي مع حد</string>

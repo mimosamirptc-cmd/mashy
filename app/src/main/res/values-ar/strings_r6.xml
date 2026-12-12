@@ -3,8 +3,8 @@
     <!-- R6 Part B: first run, permissions in time, Health Connect,
          SOS contacts, Backup. Egyptian dialect. -->
     <string name="r6_splash_loading">بنجهّز ماشي</string>
-    <string name="r6_login_offline_signup">محتاج إنترنت لإنشاء الحساب</string>
-    <string name="r6_login_offline_signin">محتاج إنترنت لتسجيل الدخول</string>
+    <string name="r6_login_offline_signup">محتاج إنترنت عشان تعمل حساب</string>
+    <string name="r6_login_offline_signin">محتاج إنترنت عشان تسجّل دخول</string>
     <string name="r6_login_offline_body">اتأكد إن النت شغال، وحاول تاني.</string>
     <string name="r6_ob_body_title">طولك ووزنك وهدفك</string>
     <string name="r6_ob_optional_note">تقدر تسيبه فاضي وتكمّله بعدين.</string>
@@ -15,7 +15,9 @@
     <string name="r6_ob_counting_body">ماشي بيعدّ خطواتك من حسّاس الموبايل وانت ماشي.</string>
     <string name="r6_ob_allow_counting">اسمح بعدّ الخطوات</string>
     <string name="r6_permissions_title">الصلاحيات</string>
-    <string name="r6_permissions_sub">حالة كل صلاحية بجد</string>
+    <string name="r6_permissions_sub">حالة كل صلاحية</string>
+    <string name="r6_ob_photo_later_note">تقدر تغيّرها بعدين من أنا</string>
+    <string name="r6_sos_sms_banner">SMS مقفول — اسمح عشان SOS يبعت لوحده</string>
     <string name="r6_perm_activity">عدّ الخطوات</string>
     <string name="r6_perm_location">الموقع</string>
     <string name="r6_perm_notifications">الإشعارات</string>
@@ -43,8 +45,10 @@
     <string name="r6_hc_max_line">ماشي بياخد الأكبر بين عدّاد الموبايل وSamsung Health، وعمره ما بيجمعهم مع بعض.</string>
     <string name="r6_hc_sleep_title">النوم</string>
     <string name="r6_hc_sleep_sub">اقرا نومك من Health Connect</string>
-    <string name="r6_hc_sleep_revoke_note">لإيقاف قراءة النوم، افتح Health Connect وشيل صلاحية النوم من ماشي من هناك.</string>
-    <string name="r6_contacts_add">إضافة جهة اتصال موثوقة</string>
+    <string name="r6_hc_sleep_revoke_note">عشان توقف قراءة النوم، افتح Health Connect وشيل صلاحية النوم من ماشي من هناك.</string>
+    <string name="r6_hc_sleep_unavailable_update">النوم مش هيتقرا لحد ما تحدّث Health Connect.</string>
+    <string name="r6_hc_sleep_unavailable_missing">النوم مش هيتقرا لأن Health Connect مش موجود على الموبايل ده.</string>
+    <string name="r6_contacts_add">ضيف جهة اتصال موثوقة</string>
     <string name="r6_contacts_pick">اختار من جهات اتصال الموبايل</string>
     <string name="r6_contacts_manual_title">أو ضيفها بنفسك</string>
     <string name="r6_contacts_empty_title">لسه مفيش جهات اتصال موثوقة</string>
@@ -60,7 +64,6 @@
     <string name="r6_backup_note">النسخة فيها مشياتك وخطواتك وجهات اتصالك الموثوقة.</string>
     <string name="r6_backup_export">تصدير</string>
     <string name="r6_backup_import">استيراد</string>
-    <string name="r6_import_warning">الاستيراد هيستبدل بياناتك الحالية كلها باللي في النسخة دي.</string>
     <string name="r6_import_type_word_fmt">اكتب «%1$s» عشان تأكد</string>
     <string name="r6_import_confirm_word">استبدال</string>
     <string name="r6_import_summary_title">اللي اترجع من النسخة</string>

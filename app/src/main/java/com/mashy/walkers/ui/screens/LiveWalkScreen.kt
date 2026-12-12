@@ -211,11 +211,6 @@ fun LiveWalkScreen(
     // R6: one-line location explainer before the system prompt
     // at the first live walk.
     var locationExplainer by remember { mutableStateOf(false) }
-    // R4-7: hoisted out of SosCard (rememberSaveable at screen level) —
-    // it used to live inside SosCard, so closing/reopening the card
-    // cleared the flag and the denied-permission error vanished until
-    // the user retried. Survives card close/reopen and rotation.
-    var smsPermissionAttempted by rememberSaveable { mutableStateOf(false) }
     var sosSentNames by remember { mutableStateOf("") }
     var sosSkippedNames by remember { mutableStateOf("") }
     var sosUnknownNames by remember { mutableStateOf("") }
@@ -1371,8 +1366,6 @@ fun LiveWalkScreen(
             sosSent = sosSent,
             sosError = sosError,
             sosLocationStatus = sosLocationStatus,
-            smsPermissionAttempted = smsPermissionAttempted,
-            onSmsPermissionAttemptedChange = { smsPermissionAttempted = it },
             drillResult = drillResult,
             drillNames = drillNames,
             drillChannel = drillChannel,
@@ -1452,10 +1445,6 @@ fun LiveWalkScreen(
                             // Resume / process death cannot
                             // re-enable Send for the same walk.
                             persistSosLatch()
-                            // A successful send clears the stale
-                            // permission-attempt flag, so a later
-                            // revocation starts from a clean state.
-                            smsPermissionAttempted = false
                         }
                         SosHelper.Result.NoContacts -> {
                             sosError = "no_contact"
@@ -1976,10 +1965,6 @@ private fun SosCard(
     sosSent: Boolean,
     sosError: String,
     sosLocationStatus: String,
-    // R4-7: hoisted from SosCard's own remember — owned by the screen so
-    // the denied-permission error survives closing/reopening the card.
-    smsPermissionAttempted: Boolean,
-    onSmsPermissionAttemptedChange: (Boolean) -> Unit,
     drillResult: String,
     // Names drill() itself returned (may differ from the contacts Flow).
     drillNames: List<String>,
@@ -2013,19 +1998,14 @@ private fun SosCard(
     // buttons below) — set before launch(), cleared in the launcher
     // callback (or if launch() throws).
     var smsPermissionBusy by remember { mutableStateOf(false) }
-    // True once the user has actually tried to send: the red
-    // "no permission" error must not appear before that, and the flag
-    // must be re-checked whenever the card resumes (e.g. back from
-    // Settings where the permission was just granted) — not only once.
-    // (The flag itself is hoisted to the screen level — see R4-7.)
+    // Re-check whenever the card resumes (e.g. back from
+    // Settings where the permission was just granted) — not
+    // only once. R6.1: the SMS banner itself is the missing-
+    // permission display, so no attempted flag is kept.
     fun refreshSmsGranted() {
         smsGranted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.SEND_SMS
         ) == PackageManager.PERMISSION_GRANTED
-        // The "attempted" flag is stale once the permission is granted —
-        // reset it, so a later revocation starts from a clean state
-        // instead of showing a stale denied error.
-        if (smsGranted) onSmsPermissionAttemptedChange(false)
     }
     LaunchedEffect(Unit) { refreshSmsGranted() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshSmsGranted() }
@@ -2041,16 +2021,10 @@ private fun SosCard(
         smsGranted = granted
         val forSend = smsPermissionForSend
         smsPermissionForSend = false
-        if (granted) {
-            onSmsPermissionAttemptedChange(false)
-            if (forSend) onSendSos()
-        }
+        if (granted && forSend) onSendSos()
     }
     fun requestSmsPermission(forSend: Boolean) {
         if (smsPermissionBusy) return
-        // The red no-permission error is only for a send attempt, not
-        // for merely picking the SMS channel at setup.
-        if (forSend) onSmsPermissionAttemptedChange(true)
         smsPermissionForSend = forSend
         smsPermissionBusy = true
         try {
@@ -2413,24 +2387,22 @@ private fun SosCard(
                     ErrorText(stringResource(R.string.live_sos_drill_failed))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                if (sosChannel == SosChannel.SMS && !smsGranted) {
-                    // Red error only after the user has tried to send —
-                    // never on first opening the card. The request /
-                    // Settings actions stay available before that.
-                    if (smsPermissionAttempted) {
-                        ErrorText(stringResource(R.string.dt2_live_sos_no_permission))
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    OutlinedButton(
-                        onClick = { requestSmsPermission(forSend = false) },
-                        enabled = !smsPermissionBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.live_sos_request_sms)) }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { openAppSettings() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.live_open_settings)) }
+                if (sosSmsBannerVisible(sosChannel, smsGranted)) {
+                    // R6.1 banner in the card only (never inside
+                    // the long-press): SMS channel + SEND_SMS
+                    // missing. Allow is a permission request
+                    // entry only (forSend = false — granting it
+                    // never sends); Open settings is the fallback
+                    // when the system prompt no longer appears.
+                    // No dialog; the S1 send flow below is
+                    // unchanged.
+                    SosSmsBannerContent(
+                        allowBusy = smsPermissionBusy,
+                        onAllow = {
+                            requestSmsPermission(forSend = false)
+                        },
+                        onOpenSettings = { openAppSettings() }
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (sosChannel == SosChannel.SMS) {

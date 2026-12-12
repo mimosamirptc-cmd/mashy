@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -112,6 +116,8 @@ data class MeState(
     val weightKg: Double? = null,
     val heightStatus: String? = null,
     val heightError: Boolean = false,
+    /** "saved" / "error" after a preset-avatar pick on Me. */
+    val avatarStatus: String? = null,
     val weightSaveStatus: String? = null,
     val isSample: Boolean = false
 )
@@ -126,7 +132,9 @@ data class MeCallbacks(
     val onClearHeightFeedback: () -> Unit = {},
     val onOpenWeight: () -> Unit = {},
     val onRetry: () -> Unit = {},
-    val onSignIn: () -> Unit = {}
+    val onSignIn: () -> Unit = {},
+    /** R6.1: preset avatar grid lives on Me; picking persists. */
+    val onPickIllustratedAvatar: (Int) -> Unit = {}
 )
 
 @Composable
@@ -230,6 +238,10 @@ fun MeContent(
                     }
                 }
 
+                // R6.1: preset avatar grid on Me (moved off
+                // onboarding step 1 and out of Settings).
+                PresetAvatarGridContent(state, callbacks)
+
                 LevelCardContent(
                     arabic = state.arabic,
                     xp = state.xp,
@@ -289,6 +301,71 @@ fun MeContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * R6.1 preset avatar grid on Me: the 6 illustrated avatars,
+ * selected ring on the current pick (a photo wins in display,
+ * so no ring while a photo is set). Picking persists through
+ * the wrapper; saved/error feedback shows under the grid.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PresetAvatarGridContent(
+    state: MeState,
+    callbacks: MeCallbacks
+) {
+    val colors = LocalMashyColors.current
+    DesignCard {
+        FitText(
+            text = stringResource(R.string.prof_avatar_illustrated),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.m))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in AVATAR_DRAWABLES.indices) {
+                Image(
+                    painter = painterResource(AVATAR_DRAWABLES[i]),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = if (
+                                state.avatarIndex == i &&
+                                state.avatarUri.isNullOrBlank()
+                            ) {
+                                3.dp
+                            } else {
+                                0.dp
+                            },
+                            color = colors.primary,
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            callbacks.onPickIllustratedAvatar(i)
+                        }
+                )
+            }
+        }
+        if (state.avatarStatus == "saved") {
+            Spacer(Modifier.height(MashySpacing.s))
+            FitText(
+                text = stringResource(R.string.prof_saved),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+        if (state.avatarStatus == "error") {
+            Spacer(Modifier.height(MashySpacing.s))
+            Text(
+                text = stringResource(R.string.dt2_prof_save_error),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.error
+            )
         }
     }
 }

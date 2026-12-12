@@ -5,7 +5,7 @@
     <string name="confirm">تأكيد</string>
     <string name="send">إرسال</string>
     <string name="close">إغلاق</string>
-    <string name="later">لاحقاً</string>
+    <string name="later">بعدين</string>
     <string name="loading">جارٍ التحميل…</string>
     <string name="retry">حاول تاني</string>
 
@@ -103,7 +103,7 @@
          onboarding / sign-in. Title, sub-line, Connect button and all
          sync statuses reuse the Profile strings (prof_hc_*); only this
          body line is new. -->
-    <string name="hc_offer_body">Mashy يحسب خطواتك بالفعل. اربط Samsung Health عبر Health Connect لجلب الخطوات من ساعتك أو تطبيقات الصحة الأخرى أيضًا.</string>
+    <string name="hc_offer_body">ماشي بيعدّ خطواتك بالفعل. اربط Samsung Health عبر Health Connect عشان تجيب الخطوات من ساعتك أو تطبيقات الصحة التانية كمان.</string>
 
     <!-- المشي المباشر -->
     <string name="live_title">مشي مباشر</string>

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -358,6 +359,35 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     }
     BackHandler(onBack = ::onBack)
 
+    // R6.1 language toggle at the top of the create-account
+    // screen (moved off onboarding step 1; Settings keeps its
+    // own). Same mechanism as before: persist the profile
+    // language at once and MainActivity applies the locale, so
+    // this screen itself switches. Guarded against rapid taps;
+    // a persist failure surfaces instead of silently reverting.
+    var languageSaving by remember { mutableStateOf(false) }
+    var languageErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    val language = profile?.language
+        ?.let { if (it == "en" || it == "ar") it else "en" } ?: "en"
+    fun pickLanguage(picked: String) {
+        if (languageSaving || picked == language) return
+        languageSaving = true
+        languageErrorRes = null
+        scope.launch {
+            try {
+                AppContainer.repository.updateProfileAtomically {
+                    it.copy(language = picked)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                languageErrorRes = R.string.dt2_ob_save_error
+            } finally {
+                languageSaving = false
+            }
+        }
+    }
+
     LoginContent(
         state = LoginState(
             isSignInMode = isSignInMode,
@@ -370,7 +400,10 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
             email = email,
             password = password,
             emailErrorRes = emailErrorRes,
-            emailBusy = emailBusy
+            emailBusy = emailBusy,
+            language = language,
+            languageSaving = languageSaving,
+            languageErrorRes = languageErrorRes
         ),
         callbacks = LoginCallbacks(
             onBack = ::onBack,
@@ -384,7 +417,8 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                 emailIsSignUp = !emailIsSignUp
                 emailErrorRes = null
             },
-            onRetryOffline = { offline = !isOnlineLogin(context) }
+            onRetryOffline = { offline = !isOnlineLogin(context) },
+            onLanguage = ::pickLanguage
         )
     )
 }
@@ -401,6 +435,10 @@ data class LoginState(
     val password: String = "",
     val emailErrorRes: Int? = null,
     val emailBusy: Boolean = false,
+    /** Stored profile language ("en" / "ar") for the toggle. */
+    val language: String = "en",
+    val languageSaving: Boolean = false,
+    val languageErrorRes: Int? = null,
     val isSample: Boolean = false
 ) {
     /** The header follows the mode: sign-up framing on the chooser
@@ -417,7 +455,8 @@ data class LoginCallbacks(
     val onPasswordChange: (String) -> Unit = {},
     val onSubmit: () -> Unit = {},
     val onSwitchMode: () -> Unit = {},
-    val onRetryOffline: () -> Unit = {}
+    val onRetryOffline: () -> Unit = {},
+    val onLanguage: (String) -> Unit = {}
 )
 
 /**
@@ -438,6 +477,42 @@ fun LoginContent(
             .fillMaxSize()
             .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
+        // R6.1: small language toggle at the very top, so the
+        // first screen is usable in Arabic at once.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = state.language == "ar",
+                enabled = !state.languageSaving,
+                onClick = { callbacks.onLanguage("ar") },
+                label = {
+                    FitText(
+                        text = stringResource(R.string.ob_lang_ar),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+            Spacer(Modifier.size(8.dp))
+            FilterChip(
+                selected = state.language == "en",
+                enabled = !state.languageSaving,
+                onClick = { callbacks.onLanguage("en") },
+                label = {
+                    FitText(
+                        text = stringResource(R.string.ob_lang_en),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+        }
+        state.languageErrorRes?.let {
+            Spacer(Modifier.height(8.dp))
+            ErrorText(stringResource(it))
+        }
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.isRoot) {
                 Box(modifier = Modifier.size(48.dp))
@@ -729,17 +804,26 @@ private fun LoginGoogleButton(
 
 /** Screenshot sample states, clearly labelled مثال/Example. */
 internal fun loginSampleState(
-    kind: String
+    kind: String,
+    arabic: Boolean = false
 ): LoginState = when (kind) {
     "signin" -> LoginState(
         isSignInMode = true,
         showEmailForm = true,
         emailIsSignUp = false,
         isRoot = false,
+        language = if (arabic) "ar" else "en",
         isSample = true
     )
-    "offline" -> LoginState(offline = true, isSample = true)
-    else -> LoginState(isSample = true)
+    "offline" -> LoginState(
+        offline = true,
+        language = if (arabic) "ar" else "en",
+        isSample = true
+    )
+    else -> LoginState(
+        language = if (arabic) "ar" else "en",
+        isSample = true
+    )
 }
 
 /** Connectivity for the offline banner (no VALIDATED claim). */
