@@ -392,3 +392,186 @@ fun MapOverlayCard(
         }
     }
 }
+
+/** One bar in [PeriodBarChart]. value == null = no data (gap). */
+data class PeriodBar(
+    val label: String,
+    val value: Int?,
+    val goalMet: Boolean = false,
+    val isToday: Boolean = false,
+    val isFriday: Boolean = false
+)
+
+/**
+ * R4a period bar chart (Steps month/year, Reports): pill bars,
+ * goal-met full primary, not-met primary 35%, missing data
+ * outline only (never a zero bar), dashed goal line with its
+ * label in a reserved end gutter, sparse FitText labels.
+ * Bars oldest-first; Row mirrors in RTL.
+ */
+@Composable
+fun PeriodBarChart(
+    bars: List<PeriodBar>,
+    goal: Int?,
+    modifier: Modifier = Modifier,
+    goalLabel: String? = null,
+    labelStep: Int = 1
+) {
+    val colors = LocalMashyColors.current
+    if (bars.isEmpty()) return
+    val maxValue = max(
+        goal ?: 0,
+        bars.mapNotNull { it.value }.maxOrNull() ?: 0
+    ).coerceAtLeast(1)
+    val chartHeight = 150.dp
+    Row(modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth().height(chartHeight)) {
+                if (goal != null && goal > 0) {
+                    val goalFraction = (goal.toFloat() / maxValue)
+                        .coerceIn(0f, 1f)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val y = size.height * (1f - goalFraction)
+                        drawLine(
+                            color = colors.onSurfaceVariant,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(6f, 6f)
+                            )
+                        )
+                    }
+                }
+                // Bar width derives from slot width so a
+                // 31-day month never overlaps neighbours.
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.fillMaxSize()
+                ) {
+                    val slotDp = maxWidth / bars.size
+                    val barWidth = minOf(18.dp, slotDp * 0.6f)
+                        .coerceAtLeast(3.dp)
+                    Row(
+                        Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        bars.forEach { bar ->
+                            PeriodBarColumn(
+                                bar = bar,
+                                maxValue = maxValue,
+                                barWidth = barWidth,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(MashySpacing.s))
+            Row(Modifier.fillMaxWidth()) {
+                bars.forEachIndexed { index, bar ->
+                    FitText(
+                        text = if (index % labelStep.coerceAtLeast(1) == 0) {
+                            bar.label
+                        } else {
+                            ""
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (bar.isToday) FontWeight.Bold
+                            else FontWeight.Normal
+                        ),
+                        color = when {
+                            bar.isFriday -> colors.error
+                            bar.isToday -> colors.onSurface
+                            else -> colors.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        if (goalLabel != null && goal != null && goal > 0) {
+            val goalFraction = (goal.toFloat() / maxValue).coerceIn(0f, 1f)
+            Box(Modifier.width(84.dp).height(chartHeight)) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.surfaceContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = MashySpacing.s,
+                            y = (150f * (1f - goalFraction) - 10f)
+                                .coerceIn(0f, 126f).dp
+                        )
+                ) {
+                    FitText(
+                        text = goalLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            horizontal = 8.dp, vertical = 2.dp
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodBarColumn(
+    bar: PeriodBar,
+    maxValue: Int,
+    barWidth: Dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalMashyColors.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier.height(150.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            val barWidth = if (bar.value == null) barWidth * 0.8f else barWidth
+            Canvas(Modifier.size(width = barWidth, height = 150.dp)) {
+                val radius = CornerRadius(size.width / 2f, size.width / 2f)
+                val value = bar.value
+                if (value == null) {
+                    drawRoundRect(
+                        color = colors.outlineVariant,
+                        cornerRadius = radius,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                } else {
+                    val fraction = (value.toFloat() / maxValue)
+                        .coerceIn(0f, 1f)
+                    val barHeight = max(size.height * fraction, size.width)
+                    val top = size.height - barHeight
+                    drawRoundRect(
+                        color = if (bar.goalMet) colors.primary
+                        else colors.primary.copy(alpha = 0.35f),
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, barHeight),
+                        cornerRadius = radius
+                    )
+                    if (bar.isToday) {
+                        drawRoundRect(
+                            color = colors.primary,
+                            topLeft = Offset(0f, top),
+                            size = Size(size.width, barHeight),
+                            cornerRadius = radius,
+                            style = Stroke(
+                                width = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(6f, 6f)
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

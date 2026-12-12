@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R4a: مركز صحتي، فترات الخطوات، التقارير، السجل والتفاصيل، ملاحظات R2. -->
+<resources>
+    <string name="today_streak_info">عن السلسلة</string>
+    <string name="today_setup_summary">ضيف جهة اتصال موثوقة للطوارئ</string>
+    <string name="health_none_yet">لسه مفيش</string>
+    <string name="health_steps_value_fmt">%1$s / %2$s خطوة</string>
+    <string name="health_weight_value_fmt">%1$s كجم</string>
+    <string name="health_weight_change_fmt">%1$s كجم في ٣٠ يوم</string>
+    <string name="health_active_title">دقائق النشاط</string>
+    <string name="health_active_value_fmt">%1$s الأسبوع ده</string>
+    <string name="health_history_value_fmt">%1$s الشهر ده</string>
+    <string name="health_section_today">النهاردة</string>
+    <string name="health_section_more">كمان</string>
+    <string name="period_day">يوم</string>
+    <string name="period_week">أسبوع</string>
+    <string name="period_month">شهر</string>
+    <string name="period_year">سنة</string>
+    <string name="period_prev">الفترة اللي قبلها</string>
+    <string name="period_next">الفترة اللي بعدها</string>
+    <string name="steps_goal_days_fmt">أيام الهدف %1$s من %2$s</string>
+    <string name="steps_period_total">مجموع الخطوات</string>
+    <string name="steps_source_mixed_day_fmt">%1$s: مصادر مختلطة</string>
+    <string name="steps_empty_title">مفيش خطوات في الفترة دي</string>
+    <string name="steps_empty_body">امشِ شوية وخطواتك هتظهر هنا.</string>
+    <string name="rep_best_streak_fmt">أحسن سلسلة في الفترة دي: %1$s</string>
+    <string name="rep_tiles_distance">المسافة</string>
+    <string name="rep_tiles_calories">السعرات</string>
+    <string name="rep_tiles_active">دقائق النشاط</string>
+    <string name="rep_tiles_walks">مشيات خلصت</string>
+    <string name="his_source_live">مشي مباشر</string>
+    <string name="his_source_detected">مكتشفة</string>
+    <string name="his_no_route">ما اتسجلش مسار</string>
+    <string name="his_empty_title">لسه مفيش مشيات</string>
+    <string name="his_empty_body">خلّص مشية وهتظهر هنا بالمسار بتاعها.</string>
+    <string name="his_pending_title">مشيات مكتشفة مستنية</string>
+    <string name="his_detail_stats">تفاصيل المشية</string>
+    <string name="his_stat_distance">المسافة</string>
+    <string name="his_stat_time">الوقت</string>
+    <string name="his_stat_pace">السرعة</string>
+    <string name="his_stat_elevation">الارتفاع</string>
+    <string name="his_stat_calories">السعرات</string>
+    <string name="his_stat_steps">الخطوات</string>
+    <string name="his_delete_error">ما قدرناش نحذف المشية دي. جرّب تاني.</string>
+    <plurals name="health_walks_month_fmt">
+        <item quantity="zero">%1$s مشية الشهر ده</item>
+        <item quantity="one">مشية واحدة الشهر ده</item>
+        <item quantity="two">مشيتين الشهر ده</item>
+        <item quantity="few">%1$s مشيات الشهر ده</item>
+        <item quantity="many">%1$s مشية الشهر ده</item>
+        <item quantity="other">%1$s مشية الشهر ده</item>
+    </plurals>
+</resources>

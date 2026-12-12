@@ -2,6 +2,7 @@ package com.mashy.walkers.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -15,28 +16,77 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.Dates
+import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.LabelChip
 import com.mashy.walkers.ui.design.ListRow
+import com.mashy.walkers.ui.design.StateKind
+import com.mashy.walkers.ui.design.StateView
+import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+import kotlin.math.roundToInt
 
 /**
- * R2 Health hub (design section 3): for this batch, a hub list of
- * design ListRows to the EXISTING screens — Steps (with active
- * minutes), walk History, Sleep, Weight & BMI, Water, Reports.
- * The hub itself is redesigned in R4; no screen logic changes
- * here, the rows only navigate.
+ * R4a Health hub (design R4): header "صحتي", sections of
+ * ListRows showing today's real value inline. Honest empty
+ * values ("لسه مفيش") — never invented numbers. Stateless
+ * [HealthHubContent] + thin wrapper on existing Repository
+ * reads (sleep merged manual + Health Connect exactly like
+ * Today / SleepScreen).
  */
+data class HealthHubState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val stepsToday: Int? = null,
+    val stepsGoal: Int = Constants.DEFAULT_GOAL,
+    val sleepMinutes: Int? = null,
+    val weightKg: Double? = null,
+    /** Signed 30-day change, null when no older entry. */
+    val weightChange30Kg: Double? = null,
+    val waterMl: Int? = null,
+    val waterGoalMl: Int = 2000,
+    val activeMinutesWeek: Int? = null,
+    val walksThisMonth: Int? = null,
+    val isSample: Boolean = false
+)
+
+data class HealthHubCallbacks(
+    val onOpenSteps: () -> Unit = {},
+    val onOpenSleep: () -> Unit = {},
+    val onOpenWeight: () -> Unit = {},
+    val onOpenWater: () -> Unit = {},
+    val onOpenActive: () -> Unit = {},
+    val onOpenReports: () -> Unit = {},
+    val onOpenHistory: () -> Unit = {},
+    val onRetry: () -> Unit = {}
+)
+
 @Composable
 fun HealthHubScreen(
     onOpenSteps: () -> Unit,
@@ -44,9 +94,134 @@ fun HealthHubScreen(
     onOpenSleep: () -> Unit,
     onOpenWeight: () -> Unit,
     onOpenWater: () -> Unit,
-    onOpenReports: () -> Unit
+    onOpenReports: () -> Unit,
+    onOpenActive: () -> Unit = onOpenSteps
+) {
+    val repository = AppContainer.repository
+    val context = LocalContext.current
+    val profile by repository.profileFlow().collectAsState(initial = null)
+    val arabic = profile?.language == "ar"
+    var state by remember { mutableStateOf(HealthHubState()) }
+    var reloadToken by remember { mutableStateOf(0) }
+
+    LaunchedEffect(profile?.language, reloadToken) {
+        val todayLocal = Dates.todayLocalDate()
+        val todayStr = Dates.format(todayLocal)
+        try {
+            val today = repository.today()
+            // Last night's sleep: manual wins per night, Health
+            // Connect fills gaps (same merge as Today).
+            val sleepFrom = Dates.format(todayLocal.minusDays(6))
+            val manualByNight = repository
+                .sleepEntriesInRange(sleepFrom, todayStr)
+                .associateBy { it.nightDate }
+            val hcByNight = try {
+                if (HealthConnectManager.sleepPermissionProbe(context) ==
+                    HealthConnectManager.PermissionProbe.Granted
+                ) {
+                    val from = todayLocal.minusDays(6)
+                        .atStartOfDay(Dates.CAIRO).toInstant()
+                    when (val result = HealthConnectManager
+                        .readSleepSessions(context, from, Instant.now())
+                    ) {
+                        is HealthConnectManager.SleepReadResult.Success ->
+                            result.sessions
+                                .groupBy { Dates.nightDateOf(it.bedtimeMs) }
+                                .mapValues { (_, list) ->
+                                    list.maxByOrNull { it.durationMin }!!
+                                }
+                        HealthConnectManager.SleepReadResult.Failure ->
+                            emptyMap()
+                    }
+                } else {
+                    emptyMap()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            // Most recent night first (back = 0 is tonight's key).
+            val sleepMinutes = (0..6).firstNotNullOfOrNull { back ->
+                val night = Dates.format(todayLocal.minusDays(back.toLong()))
+                val manual = manualByNight[night]
+                when {
+                    manual != null ->
+                        ((manual.wakeMs - manual.bedtimeMs) / 60_000L)
+                            .toInt().coerceAtLeast(0)
+                    hcByNight[night] != null ->
+                        hcByNight.getValue(night).durationMin
+                    else -> null
+                }
+            }
+            // Weight: latest + change vs the entry closest to
+            // 30 days ago (only when an older entry exists).
+            val weights = repository.weightHistory(120)
+            val latestWeight = weights.maxByOrNull { it.date }
+            // Comparison entry must actually be ~30 days old
+            // (21..45 day window), never months old.
+            val windowStart = Dates.format(todayLocal.minusDays(45))
+            val windowEnd = Dates.format(todayLocal.minusDays(21))
+            val older = weights
+                .filter { it.date in windowStart..windowEnd }
+                .maxByOrNull { it.date }
+            val weekStart = Dates.weekStart(todayLocal)
+            val monthStart = todayLocal.withDayOfMonth(1)
+            state = HealthHubState(
+                arabic = arabic,
+                loaded = true,
+                loadError = false,
+                stepsToday = today.steps.coerceAtLeast(0),
+                stepsGoal = today.goal,
+                sleepMinutes = sleepMinutes,
+                weightKg = latestWeight?.weightKg,
+                weightChange30Kg = if (
+                    latestWeight != null && older != null &&
+                    older.date != latestWeight.date
+                ) {
+                    latestWeight.weightKg - older.weightKg
+                } else {
+                    null
+                },
+                waterMl = repository.waterToday(todayStr),
+                waterGoalMl = profile?.waterGoalMl ?: 2000,
+                activeMinutesWeek = repository.activeMinutesInRange(
+                    Dates.format(weekStart), todayStr
+                ),
+                walksThisMonth = repository.walksFinishedInRange(
+                    Dates.format(monthStart), todayStr
+                ).size
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            state = state.copy(arabic = arabic, loadError = true)
+        }
+    }
+
+    HealthHubContent(
+        state = state.copy(arabic = arabic),
+        callbacks = HealthHubCallbacks(
+            onOpenSteps = onOpenSteps,
+            onOpenSleep = onOpenSleep,
+            onOpenWeight = onOpenWeight,
+            onOpenWater = onOpenWater,
+            onOpenActive = onOpenActive,
+            onOpenReports = onOpenReports,
+            onOpenHistory = onOpenHistory,
+            onRetry = { reloadToken++ }
+        )
+    )
+}
+
+@Composable
+fun HealthHubContent(
+    state: HealthHubState,
+    callbacks: HealthHubCallbacks = HealthHubCallbacks()
 ) {
     val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    val noneYet = stringResource(R.string.health_none_yet)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -54,69 +229,151 @@ fun HealthHubScreen(
             .verticalScroll(rememberScrollState())
             .padding(MashySpacing.screenMargin)
     ) {
-        FitText(
-            text = stringResource(R.string.health_hub_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.onSurface
-        )
+        Row {
+            FitText(
+                text = stringResource(R.string.health_hub_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.isSample) {
+                LabelChip(stringResource(R.string.design_catalog_example))
+            }
+        }
         Spacer(Modifier.height(MashySpacing.l))
-        DesignCard {
-            HealthRow(
-                icon = Icons.Outlined.DirectionsWalk,
-                title = stringResource(R.string.steps_title),
-                subtitle = stringResource(R.string.health_steps_desc),
-                onClick = onOpenSteps
+        when {
+            state.loadError -> StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.common_error),
+                actionLabel = stringResource(R.string.common_retry),
+                onAction = callbacks.onRetry
             )
-            HealthDivider()
-            HealthRow(
-                icon = Icons.Outlined.History,
-                title = stringResource(R.string.his_title),
-                subtitle = stringResource(R.string.health_history_desc),
-                onClick = onOpenHistory
+            !state.loaded -> StateView(
+                kind = StateKind.LOADING,
+                title = stringResource(R.string.common_loading)
             )
-            HealthDivider()
-            HealthRow(
-                icon = Icons.Outlined.Bedtime,
-                title = stringResource(R.string.slp_title),
-                subtitle = stringResource(R.string.health_sleep_desc),
-                onClick = onOpenSleep
-            )
-            HealthDivider()
-            HealthRow(
-                icon = Icons.Outlined.MonitorWeight,
-                title = stringResource(R.string.wgt_title),
-                subtitle = stringResource(R.string.health_weight_desc),
-                onClick = onOpenWeight
-            )
-            HealthDivider()
-            HealthRow(
-                icon = Icons.Outlined.WaterDrop,
-                title = stringResource(R.string.wtr_title),
-                subtitle = stringResource(R.string.health_water_desc),
-                onClick = onOpenWater
-            )
-            HealthDivider()
-            HealthRow(
-                icon = Icons.Outlined.Assessment,
-                title = stringResource(R.string.health_reports),
-                subtitle = stringResource(R.string.health_reports_desc),
-                onClick = onOpenReports
-            )
+            else -> {
+                SectionTitle(stringResource(R.string.health_section_today))
+                DesignCard {
+                    HealthRow(
+                        icon = Icons.Outlined.DirectionsWalk,
+                        title = stringResource(R.string.steps_title),
+                        value = state.stepsToday?.let {
+                            stringResource(
+                                R.string.health_steps_value_fmt,
+                                formatNum(it, arabic),
+                                formatNum(state.stepsGoal, arabic)
+                            )
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenSteps
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.Bedtime,
+                        title = stringResource(R.string.slp_title),
+                        value = state.sleepMinutes?.let {
+                            formatSleepMinutes(it, arabic)
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenSleep
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.WaterDrop,
+                        title = stringResource(R.string.wtr_title),
+                        value = state.waterMl?.takeIf { it > 0 }?.let {
+                            stringResource(
+                                R.string.today_water_fmt,
+                                formatNum(it, arabic),
+                                formatNum(state.waterGoalMl, arabic)
+                            )
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenWater
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.Timer,
+                        title = stringResource(R.string.health_active_title),
+                        value = state.activeMinutesWeek?.takeIf { it > 0 }?.let {
+                            stringResource(
+                                R.string.health_active_value_fmt,
+                                pluralStringResource(
+                                    R.plurals.act_min_fmt, it,
+                                    formatNum(it, arabic)
+                                )
+                            )
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenActive
+                    )
+                }
+                Spacer(Modifier.height(MashySpacing.l))
+                SectionTitle(stringResource(R.string.health_section_more))
+                DesignCard {
+                    HealthRow(
+                        icon = Icons.Outlined.MonitorWeight,
+                        title = stringResource(R.string.wgt_title),
+                        value = state.weightKg?.let { kg ->
+                            val base = stringResource(
+                                R.string.health_weight_value_fmt,
+                                formatKg(kg, arabic)
+                            )
+                            val change = state.weightChange30Kg
+                            if (change != null) {
+                                base + " · " + stringResource(
+                                    R.string.health_weight_change_fmt,
+                                    formatSignedKg(change, arabic)
+                                )
+                            } else {
+                                base
+                            }
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenWeight
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.Assessment,
+                        title = stringResource(R.string.health_reports),
+                        value = stringResource(R.string.health_reports_desc),
+                        onClick = callbacks.onOpenReports
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.History,
+                        title = stringResource(R.string.his_title),
+                        value = state.walksThisMonth?.takeIf { it > 0 }?.let {
+                            pluralStringResource(
+                                R.plurals.health_walks_month_fmt, it,
+                                formatNum(it, arabic)
+                            )
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenHistory
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    FitText(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = LocalMashyColors.current.onSurfaceVariant
+    )
+    Spacer(Modifier.height(MashySpacing.s))
 }
 
 @Composable
 private fun HealthRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    value: String,
     onClick: () -> Unit
 ) {
     val colors = LocalMashyColors.current
     ListRow(
         title = title,
-        subtitle = subtitle,
+        subtitle = value,
         icon = icon,
         onClick = onClick,
         trailing = {
@@ -133,3 +390,53 @@ private fun HealthRow(
 private fun HealthDivider() {
     HorizontalDivider(color = LocalMashyColors.current.outlineVariant)
 }
+
+/** "7h 20m" / "٧ س ٢٠ د" (same shape as Today). */
+internal fun formatSleepMinutes(totalMin: Int, arabic: Boolean): String {
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (arabic) {
+        "${formatNum(h, true)} س ${formatNum(m, true)} د"
+    } else {
+        "${h}h ${m}m"
+    }
+}
+
+internal fun formatKg(kg: Double, arabic: Boolean): String {
+    val rounded = (kg * 10).roundToInt() / 10.0
+    val text = if (rounded == rounded.roundToInt().toDouble()) {
+        rounded.roundToInt().toString()
+    } else {
+        rounded.toString()
+    }
+    return if (arabic) {
+        com.mashy.walkers.ui.toArabicDigits(text.replace('.', '٫'))
+    } else {
+        text
+    }
+}
+
+internal fun formatSignedKg(kg: Double, arabic: Boolean): String {
+    val sign = when {
+        kg > 0.05 -> "+"
+        kg < -0.05 -> "−"
+        else -> ""
+    }
+    return sign + formatKg(kotlin.math.abs(kg), arabic)
+}
+
+/** Screenshot sample state, clearly labelled مثال/Example. */
+internal fun healthHubSampleState(arabic: Boolean) = HealthHubState(
+    arabic = arabic,
+    loaded = true,
+    stepsToday = 8420,
+    stepsGoal = 10000,
+    sleepMinutes = 440,
+    weightKg = 75.0,
+    weightChange30Kg = -1.2,
+    waterMl = 1250,
+    waterGoalMl = 2000,
+    activeMinutesWeek = 96,
+    walksThisMonth = 9,
+    isSample = true
+)

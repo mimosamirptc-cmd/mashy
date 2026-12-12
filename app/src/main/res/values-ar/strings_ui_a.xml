@@ -41,15 +41,15 @@
         <item quantity="many">سلسلة %1$s يومًا</item>
         <item quantity="other">سلسلة %1$s يومًا</item>
     </plurals>
-    <string name="home_streak_explained">السلسلة تحسب الأيام المتتالية التي تحقق فيها هدفك</string>
+    <string name="home_streak_explained">السلسلة بتعد الأيام ورا بعض اللي بتحقق فيها هدفك</string>
     <!-- R15 H-2: صيغ الجمع — عدد التجميدات المتبقية (0–3) يحدد الصيغة. -->
     <plurals name="home_freezes_left">
-        <item quantity="zero">متبقٍّ %1$s تجميدًا للسلسلة</item>
-        <item quantity="one">متبقٍّ %1$s تجميد للسلسلة</item>
-        <item quantity="two">متبقٍّ تجميدان للسلسلة</item>
-        <item quantity="few">متبقٍّ %1$s تجميدات للسلسلة</item>
-        <item quantity="many">متبقٍّ %1$s تجميدًا للسلسلة</item>
-        <item quantity="other">متبقٍّ %1$s تجميد للسلسلة</item>
+        <item quantity="zero">فاضل %1$s تجميد للسلسلة</item>
+        <item quantity="one">فاضل %1$s تجميد للسلسلة</item>
+        <item quantity="two">فاضل تجميدين للسلسلة</item>
+        <item quantity="few">فاضل %1$s تجميدات للسلسلة</item>
+        <item quantity="many">فاضل %1$s تجميد للسلسلة</item>
+        <item quantity="other">فاضل %1$s تجميد للسلسلة</item>
     </plurals>
     <string name="home_start_walk">ابدأ المشي</string>
     <string name="home_resume_walk">استئناف المشي</string>
@@ -321,7 +321,7 @@
     <string name="live_autoresume_failed">فشل الاستئناف التلقائي. اضغط «استئناف» لإعادة المحاولة.</string>
     <string name="live_pausing">جارٍ الإيقاف المؤقت…</string>
     <string name="live_resuming">جارٍ الاستئناف…</string>
-    <string name="home_freezes_explained">التجميد يحفظ سلسلتك في يوم تفوّت فيه هدفك. تحصل على واحد كل شهر، حتى ٣.</string>
+    <string name="home_freezes_explained">التجميد بيحفظ سلسلتك في يوم يفوتك فيه الهدف. بتاخد واحد كل شهر، لحد ٣.</string>
     <string name="home_challenge_done">اكتمل التحدي — أحسنت!</string>
     <string name="home_walk_paused">المشي متوقف مؤقتاً</string>
     <string name="home_walk_active">المشي جارٍ</string>

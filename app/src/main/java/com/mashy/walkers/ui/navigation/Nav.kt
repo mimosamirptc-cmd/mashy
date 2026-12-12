@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,13 +22,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -380,6 +382,7 @@ internal fun MashyBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         // Labels on the clickable itself, so TalkBack
                         // exposes tap = start walk and the long-press
                         // action = Walk Now on the SAME node as the
@@ -392,22 +395,35 @@ internal fun MashyBottomBar(
                             onLongClick = onWalkNow,
                             onClick = onWalk
                         )
-                        .padding(vertical = 6.dp),
+
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    // R4a (R2 note 3): 32dp icon slot, same as
+                    // NavigationBarItem, so the Walk label sits
+                    // on the same baseline as the other labels;
+                    // the 44dp circle centres in the slot. Icon
+                    // is Mahmoud's stride figure, not a play
+                    // triangle (tinted vector, never mirrored).
                     Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(colors.primary, CircleShape),
+                        modifier = Modifier.height(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(colors.primary, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    com.mashy.walkers.R.drawable.ic_notification
+                                ),
+                                contentDescription = null,
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                     FitText(
                         text = stringResource(R.string.nav_walk),
@@ -432,6 +448,15 @@ internal fun MashyBottomBar(
                         textAlign = TextAlign.Center
                     )
                 },
+                // R4a (R2 note 3): emerald indicator, not the
+                // M3 default blue secondaryContainer.
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = colors.primaryContainer,
+                    selectedIconColor = colors.onPrimaryContainer,
+                    selectedTextColor = colors.onSurface,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant
+                ),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -531,7 +556,10 @@ fun MashyNavHost(
                     onOpenWater = { navController.navigate(Routes.WATER) },
                     onOpenReports = {
                         navController.navigate(Routes.report("week"))
-                    }
+                    },
+                    // R4a: active minutes live on the Steps
+                    // screen (no separate screen yet, R4b).
+                    onOpenActive = { navController.navigate(Routes.STEPS) }
                 )
             }
             composable(Routes.LIVE_WALK) {

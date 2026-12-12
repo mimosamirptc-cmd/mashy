@@ -2,7 +2,10 @@ package com.mashy.walkers.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,23 +15,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,8 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -59,27 +58,37 @@ import com.mashy.walkers.data.DetectedWorkoutEntity
 import com.mashy.walkers.data.HealthMath
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
-import com.mashy.walkers.ui.navigation.Routes
-import com.mashy.walkers.ui.ConfirmSheet
-import com.mashy.walkers.ui.ErrorText
-import com.mashy.walkers.ui.MashyCard
-import com.mashy.walkers.ui.MashyCardGap
-import com.mashy.walkers.ui.MashyCardPadding
-import com.mashy.walkers.ui.MashyCardShape
-import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.RouteMap
-import com.mashy.walkers.ui.SectionTitle
-import com.mashy.walkers.ui.SuccessText
+import com.mashy.walkers.ui.design.ConfirmSheet
+import com.mashy.walkers.ui.design.DesignCard
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.InlineBanner
+import com.mashy.walkers.ui.design.BannerTone
+import com.mashy.walkers.ui.design.LabelChip
+import com.mashy.walkers.ui.design.MetricTile
+import com.mashy.walkers.ui.design.PrimaryButton
+import com.mashy.walkers.ui.design.SecondaryButton
+import com.mashy.walkers.ui.design.StateKind
+import com.mashy.walkers.ui.design.StateView
+import com.mashy.walkers.ui.design.TextButton
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.formatPace
+import com.mashy.walkers.ui.formatPlainInt
+import com.mashy.walkers.ui.navigation.Routes
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashyRadius
+import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.Month
+import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -423,186 +432,44 @@ fun HistoryScreen(navController: NavController) {
     }
 
     LaunchedEffect(Unit) { load(reset = true); loadPending() }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = MashyScreenSidePadding)
-    ) {
-        item {
-            // Header with back — Report has one; History previously had no
-            // way back except the system gesture.
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.back)
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.his_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
-        }
-        // Phase 2, workout detection: pending suggestions sit at the
-        // TOP of the list content, above history. The item only exists
-        // when there are pending suggestions — with none, this block
-        // renders nothing at all.
-        items(pending, key = { "wdt-${it.id}" }) { suggestion ->
-            DetectedWorkoutCard(
-                suggestion = suggestion,
-                arabic = arabic,
-                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
-                isSaving = suggestion.id in savingSuggestionIds.value,
-                saveError = suggestion.id in saveErrorSuggestionIds.value,
-                isSaved = suggestion.id in savedSuggestionIds.value,
-                isDiscarding = suggestion.id in discardingSuggestionIds.value,
-                discardError = suggestion.id in discardErrorSuggestionIds.value,
-                onSave = { saveSuggestionNow(suggestion) },
-                onDiscard = { discardSuggestion = suggestion },
-                // A3-D4: the user already confirmed this discard once
-                // (confirm sheet), so the inline Retry re-attempts it
-                // directly, without Delete + confirm again.
-                onRetryDiscard = { discardSuggestionNow(suggestion) }
-            )
-            Spacer(Modifier.height(MashyCardGap))
-        }
-        // Separate states (M11): loading, error+retry, and empty are
-        // distinct — a load failure never shows "Loading" and the error
-        // at the same time, and it always offers a Retry.
-        if (!loaded && loadError) {
-            item { ErrorText(stringResource(R.string.dt2_his_load_error)) }
-            item {
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    enabled = !loading,
-                    onClick = { load(reset = true) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        } else if (!loaded) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.common_loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        } else if (walks.isEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.his_no_walks),
-                )
-            }
-        }
-        if (loaded && loadError) {
-            // A "load more" failure: keep the loaded walks, show the
-            // error with a retry for the next page.
-            item { ErrorText(stringResource(R.string.dt2_his_load_error)) }
-            item {
-                Spacer(Modifier.height(8.dp))
-                // Round 3, L-6: same 56dp primary-action height as the
-                // first-load Retry above (D-L7) — this Retry is the same
-                // action class, it must not stay default-height.
-                OutlinedButton(
-                    enabled = !loading,
-                    onClick = { load(reset = false) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        // L-19: the delete error is attached to its row (see
-        // WalkHistoryCard), not shown as a global banner — the global
-        // banner said a delete failed without saying which walk.
-        items(walks, key = { it.id }) { walk ->
-            WalkHistoryCard(
-                walk = walk,
-                arabic = arabic,
-                weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
-                isDeleting = walk.id in deletingWalkIds.value,
-                deleteError = walk.id in deleteErrorWalkIds.value,
-                // Area C: tapping a row (not its Share/Delete buttons)
-                // opens the walk-detail screen with the route map.
-                onOpen = { navController.navigate(Routes.walkDetail(walk.id)) },
-                onDelete = { deleteWalk = walk },
-                // A3-D4: re-attempts this walk's delete directly — no
-                // Delete + confirm again (the user already confirmed
-                // once). Disabled while the row is deleting.
-                onRetryDelete = { deleteWalkNow(walk) }
-            )
-            Spacer(Modifier.height(MashyCardGap))
-        }
-        if (hasMore && loaded && !loadError) {
-            item {
-                OutlinedButton(
-                    enabled = !loading,
-                    onClick = { load(reset = false) },
-                    // Round 3, L-6 sweep: Load more is a primary action
-                    // (D-L7) — 56dp like both Retries on this screen.
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_load_more),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        } else if (loaded && walks.isNotEmpty() && !loadError) {
-            // End of list (L7): a short page hides "Load more" already
-            // (hasMore is true only when a PAGE_SIZE + 1 probe found an
-            // extra row); say so explicitly.
-            item {
-                Text(
-                    stringResource(R.string.common_end_of_list),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
+    HistoryContent(
+        state = HistoryState(
+            arabic = arabic,
+            loaded = loaded,
+            loadError = loadError,
+            loading = loading,
+            walks = walks,
+            pending = pending,
+            hasMore = hasMore,
+            weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+            deletingIds = deletingWalkIds.value,
+            deleteErrorIds = deleteErrorWalkIds.value,
+            savingIds = savingSuggestionIds.value,
+            savedIds = savedSuggestionIds.value,
+            saveErrorIds = saveErrorSuggestionIds.value,
+            discardingIds = discardingSuggestionIds.value,
+            discardErrorIds = discardErrorSuggestionIds.value
+        ),
+        callbacks = HistoryCallbacks(
+            onBack = { navController.popBackStack() },
+            onOpenWalk = { navController.navigate(Routes.walkDetail(it)) },
+            onDeleteWalk = { walk -> deleteWalk = walk },
+            onRetryDelete = { deleteWalkNow(it) },
+            onLoadMore = { load(reset = false) },
+            onRetryLoad = { load(reset = !loaded) },
+            onSaveSuggestion = { saveSuggestionNow(it) },
+            onDiscardSuggestion = { discardSuggestion = it },
+            onRetryDiscard = { discardSuggestionNow(it) }
+        )
+    )
 
     deleteWalk?.let { walk ->
         ConfirmSheet(
             title = stringResource(R.string.prof_delete_walk_title),
-            message = stringResource(R.string.prof_delete_walk_msg),
+            body = stringResource(R.string.prof_delete_walk_msg),
             confirmLabel = stringResource(R.string.common_delete),
+            cancelLabel = stringResource(R.string.common_cancel),
+            destructive = true,
             onConfirm = {
                 deleteWalkNow(walk)
                 deleteWalk = null
@@ -610,15 +477,13 @@ fun HistoryScreen(navController: NavController) {
             onDismiss = { deleteWalk = null }
         )
     }
-
-    // Phase 2: Discard goes behind the screen's existing confirm
-    // pattern, like Delete above. The message says plainly that only
-    // the suggestion goes — saved walks are never touched.
     discardSuggestion?.let { suggestion ->
         ConfirmSheet(
             title = stringResource(R.string.wdt_discard_title),
-            message = stringResource(R.string.wdt_discard_msg),
+            body = stringResource(R.string.wdt_discard_msg),
             confirmLabel = stringResource(R.string.wdt_discard),
+            cancelLabel = stringResource(R.string.common_cancel),
+            destructive = true,
             onConfirm = {
                 discardSuggestionNow(suggestion)
                 discardSuggestion = null
@@ -629,21 +494,210 @@ fun HistoryScreen(navController: NavController) {
 }
 
 /**
- * Phase 2, workout detection: one pending suggestion (a bout of
- * >= 10 continuous minutes the detector emitted). Shows the type
- * (Walk/Run), date + time, steps, duration, distance (estimate from
- * steps — a detected bout has no GPS track, and the note under the
- * stats says so by reusing the estimated-distance label) and
- * calories, with Save and Discard.
- *
- * Save creates a finished solo walk and, after a short saved state,
- * removes the card and reloads history. Discard deletes the
- * suggestion row only, behind the confirm sheet — never history.
- * Saving / saved / error and discarding / error are per-card states
- * (same SET shapes as the walk delete states on this screen).
- * The card never appears when there are no pending suggestions —
- * the caller only emits it for rows in the pending list.
+ * R4a History (design 5.9): month-grouped list with sticky
+ * headers, mini route thumbnail (or honest "ما اتسجلش
+ * مسار"), date, distance, duration, live/detected tag.
+ * Pending detected suggestions in their own card at the top.
+ * Pagination / delete / retry behaviour unchanged.
  */
+data class HistoryState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val loading: Boolean = false,
+    val walks: List<WalkEntity> = emptyList(),
+    val pending: List<DetectedWorkoutEntity> = emptyList(),
+    val hasMore: Boolean = false,
+    val weightKg: Int = Constants.DEFAULT_WEIGHT_KG,
+    val deletingIds: Set<Long> = emptySet(),
+    val deleteErrorIds: Set<Long> = emptySet(),
+    val savingIds: Set<Long> = emptySet(),
+    val savedIds: Set<Long> = emptySet(),
+    val saveErrorIds: Set<Long> = emptySet(),
+    val discardingIds: Set<Long> = emptySet(),
+    val discardErrorIds: Set<Long> = emptySet(),
+    val isSample: Boolean = false
+)
+
+data class HistoryCallbacks(
+    val onBack: () -> Unit = {},
+    val onOpenWalk: (Long) -> Unit = {},
+    val onDeleteWalk: (WalkEntity) -> Unit = {},
+    val onRetryDelete: (WalkEntity) -> Unit = {},
+    val onLoadMore: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
+    val onSaveSuggestion: (DetectedWorkoutEntity) -> Unit = {},
+    val onDiscardSuggestion: (DetectedWorkoutEntity) -> Unit = {},
+    val onRetryDiscard: (DetectedWorkoutEntity) -> Unit = {}
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HistoryContent(
+    state: HistoryState,
+    callbacks: HistoryCallbacks = HistoryCallbacks()
+) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    val locale = if (arabic) Locale("ar", "EG") else Locale.US
+    // Group by yyyy-MM, newest first (walks arrive newest first).
+    val groups = remember(state.walks) {
+        state.walks.groupBy { it.date.take(7) }.entries.toList()
+    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .padding(horizontal = MashySpacing.screenMargin),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = MashySpacing.s),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = callbacks.onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back),
+                        tint = colors.onSurface
+                    )
+                }
+                FitText(
+                    text = stringResource(R.string.his_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state.isSample) {
+                    LabelChip(stringResource(R.string.design_catalog_example))
+                }
+            }
+        }
+        if (state.pending.isNotEmpty()) {
+            item {
+                FitText(
+                    text = stringResource(R.string.his_pending_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            items(state.pending, key = { "wdt-${it.id}" }) { suggestion ->
+                DetectedWorkoutCard(
+                    suggestion = suggestion,
+                    arabic = arabic,
+                    weightKg = state.weightKg,
+                    isSaving = suggestion.id in state.savingIds,
+                    saveError = suggestion.id in state.saveErrorIds,
+                    isSaved = suggestion.id in state.savedIds,
+                    isDiscarding = suggestion.id in state.discardingIds,
+                    discardError = suggestion.id in state.discardErrorIds,
+                    onSave = { callbacks.onSaveSuggestion(suggestion) },
+                    onDiscard = { callbacks.onDiscardSuggestion(suggestion) },
+                    onRetryDiscard = { callbacks.onRetryDiscard(suggestion) }
+                )
+            }
+        }
+        when {
+            !state.loaded && state.loadError -> item {
+                StateView(
+                    kind = StateKind.ERROR,
+                    title = stringResource(R.string.dt2_his_load_error),
+                    actionLabel = stringResource(R.string.common_retry),
+                    onAction = if (state.loading) null else callbacks.onRetryLoad
+                )
+            }
+            !state.loaded -> item {
+                StateView(
+                    kind = StateKind.LOADING,
+                    title = stringResource(R.string.common_loading)
+                )
+            }
+            state.walks.isEmpty() -> item {
+                StateView(
+                    kind = StateKind.EMPTY,
+                    title = stringResource(R.string.his_empty_title),
+                    body = stringResource(R.string.his_empty_body)
+                )
+            }
+        }
+        if (state.loaded && state.loadError) {
+            item {
+                InlineBanner(
+                    text = stringResource(R.string.dt2_his_load_error),
+                    tone = BannerTone.ERROR
+                )
+                Spacer(Modifier.height(MashySpacing.s))
+                SecondaryButton(
+                    text = stringResource(R.string.common_retry),
+                    onClick = callbacks.onRetryLoad,
+                    enabled = !state.loading,
+                    loading = state.loading
+                )
+            }
+        }
+        groups.forEachIndexed { groupIndex, (monthKey, monthWalks) ->
+            stickyHeader(key = "month-$monthKey-$groupIndex") {
+                val parts = monthKey.split("-")
+                val monthNum = parts.getOrNull(1)?.toIntOrNull()
+                val label = if (parts.size == 2 && monthNum != null &&
+                    monthNum in 1..12
+                ) {
+                    Month.of(monthNum)
+                        .getDisplayName(TextStyle.FULL, locale) + " " +
+                        formatPlainInt(parts[0].toIntOrNull() ?: 0, arabic)
+                } else {
+                    monthKey
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .padding(vertical = MashySpacing.s)
+                ) {
+                    FitText(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+            items(monthWalks, key = { it.id }) { walk ->
+                WalkHistoryCard(
+                    walk = walk,
+                    arabic = arabic,
+                    weightKg = state.weightKg,
+                    isDeleting = walk.id in state.deletingIds,
+                    deleteError = walk.id in state.deleteErrorIds,
+                    onOpen = { callbacks.onOpenWalk(walk.id) },
+                    onDelete = { callbacks.onDeleteWalk(walk) },
+                    onRetryDelete = { callbacks.onRetryDelete(walk) }
+                )
+            }
+        }
+        if (state.hasMore && state.loaded && !state.loadError) {
+            item {
+                SecondaryButton(
+                    text = stringResource(R.string.common_load_more),
+                    onClick = callbacks.onLoadMore,
+                    enabled = !state.loading,
+                    loading = state.loading
+                )
+                Spacer(Modifier.height(MashySpacing.l))
+            }
+        } else if (state.loaded && state.walks.isNotEmpty() && !state.loadError) {
+            item {
+                FitText(
+                    text = stringResource(R.string.common_end_of_list),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(MashySpacing.l))
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetectedWorkoutCard(
     suggestion: DetectedWorkoutEntity,
@@ -658,179 +712,120 @@ private fun DetectedWorkoutCard(
     onDiscard: () -> Unit = {},
     onRetryDiscard: () -> Unit = {}
 ) {
-    // Detected kind is the plain "WALK" / "RUN" string the detector
-    // and repository store — not WalkKind (SOLO / BUDDY). Anything
-    // that is not "RUN" reads as a walk.
+    val colors = LocalMashyColors.current
     val isRun = suggestion.kind == "RUN"
-    // Duration, rounded to the nearest minute (L2, same formula as
-    // WalkHistoryCard): a detected bout is always >= 10 min, so mins
-    // is always >= 10 — the coerceAtLeast(1) is belt-and-braces.
     val durationSec = ((suggestion.endedAtMs - suggestion.startedAtMs) / 1000)
         .toInt().coerceAtLeast(0)
     val mins = if (durationSec > 0) ((durationSec + 30) / 60).coerceAtLeast(1) else 0
-    // Distance is the step estimate (no GPS track for a detected
-    // bout) and kcal is the flat 0.044/step — same math as history.
     val km = Constants.kmForSteps(suggestion.steps)
     val kcal = Constants.kcalForSteps(suggestion.steps, weightKg)
-    // Locale date + time, Cairo-pinned like WalkHistoryCard.
     val timePart = remember(suggestion.startedAtMs, arabic) {
         val raw = Dates.timeOfDay(suggestion.startedAtMs)
         if (arabic) toArabicDigits(raw) else raw
     }
-    val dateText = formatDisplayDate(Dates.dateOf(suggestion.startedAtMs), arabic) + ", " + timePart
+    val dateText = formatDisplayDate(Dates.dateOf(suggestion.startedAtMs), arabic) +
+        (if (arabic) "، " else ", ") + timePart
     val busy = isSaving || isDiscarding
 
-    Card(
-        modifier = Modifier.fillMaxWidth().alpha(if (busy) 0.6f else 1f),
-        shape = MashyCardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    DesignCard(
+        modifier = Modifier.alpha(if (busy) 0.6f else 1f),
+        containerColor = colors.surfaceContainer
     ) {
-        Column(Modifier.padding(MashyCardPadding)) {
-            Text(
-                stringResource(R.string.wdt_title),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FitText(
+                text = stringResource(R.string.wdt_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(
-                    if (isRun) R.string.wdt_run else R.string.wdt_walk
-                ) + " · " + dateText,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                // R15 sweep shape, same as WalkHistoryCard: each
-                // count governs its own noun; kcal quantity is the
-                // rounded value formatKcal displays.
-                text = pluralStringResource(
-                    R.plurals.his_steps_fmt,
-                    suggestion.steps,
-                    formatNum(suggestion.steps.toLong(), arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_duration_min_fmt,
-                    mins,
-                    formatNum(mins.toLong(), arabic)
-                ) + " · " + stringResource(
-                    R.string.his_distance_fmt,
-                    formatKm(km, arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_kcal_fmt,
-                    kcal.roundToInt(),
-                    formatKcal(kcal, arabic)
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                // Honest label: the distance is an estimate (no GPS
-                // track for a detected bout).
-                text = stringResource(R.string.live_estimated_distance),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            // Message, not a label: it wraps instead of truncating —
-            // the "nothing is saved automatically" honesty must stay
-            // fully visible (same exemption as ErrorText/SuccessText
-            // in UiHelpers: truncating a message could hide what the
-            // user needs to know).
-            Text(
-                text = stringResource(R.string.wdt_detected_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            // D12: both labels stay one line (maxLines=1 + Ellipsis).
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !busy && !isSaved,
-                    onClick = onSave
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(
-                        stringResource(R.string.common_save),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                OutlinedButton(
-                    // Weighted (unfilled) so the row never sizes past
-                    // the card and clips Discard at the card edge at
-                    // an enlarged font scale; Save stays unweighted.
-                    modifier = Modifier.weight(1f, fill = false),
-                    enabled = !busy && !isSaved,
-                    onClick = onDiscard
-                ) {
-                    if (isDiscarding) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(
-                        stringResource(R.string.wdt_discard),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            // Saved state: the green line shows ~1.5 s (the caller
-            // removes the card after the delay), then history reloads
-            // with the saved walk in it.
-            if (isSaved) {
-                Spacer(modifier = Modifier.height(8.dp))
-                SuccessText(stringResource(R.string.wdt_saved))
-            }
-            // Each error is attached to this card, with its own
-            // Retry: Save itself retries a failed save, and the
-            // Retry below re-attempts a failed discard directly (the
-            // user already confirmed it once in the sheet).
-            if (saveError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.wdt_save_error))
-                TextButton(
+            LabelChip(stringResource(R.string.his_source_detected))
+        }
+        Spacer(Modifier.height(MashySpacing.xs))
+        FitText(
+            text = stringResource(if (isRun) R.string.wdt_run else R.string.wdt_walk) +
+                " · " + dateText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        FitText(
+            text = pluralStringResource(
+                R.plurals.his_steps_fmt, suggestion.steps,
+                formatNum(suggestion.steps.toLong(), arabic)
+            ) + " · " + pluralStringResource(
+                R.plurals.his_duration_min_fmt, mins,
+                formatNum(mins.toLong(), arabic)
+            ) + " · " + stringResource(
+                R.string.his_distance_fmt, formatKm(km, arabic)
+            ) + " · " + pluralStringResource(
+                R.plurals.his_kcal_fmt, kcal.roundToInt(),
+                formatKcal(kcal, arabic)
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        FitText(
+            text = stringResource(R.string.live_estimated_distance),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        Text(
+            text = stringResource(R.string.wdt_detected_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.m))
+        Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+            Box(Modifier.weight(1f)) {
+                PrimaryButton(
+                    text = stringResource(R.string.common_save),
                     onClick = onSave,
-                    enabled = !busy && !isSaved
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    enabled = !busy && !isSaved,
+                    loading = isSaving
+                )
             }
-            if (discardError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.wdt_discard_error))
-                TextButton(
-                    onClick = onRetryDiscard,
-                    enabled = !busy && !isSaved
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            Box(Modifier.weight(1f)) {
+                SecondaryButton(
+                    text = stringResource(R.string.wdt_discard),
+                    onClick = onDiscard,
+                    enabled = !busy && !isSaved,
+                    loading = isDiscarding
+                )
             }
+        }
+        if (isSaved) {
+            Spacer(Modifier.height(MashySpacing.s))
+            FitText(
+                text = stringResource(R.string.wdt_saved),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.primary
+            )
+        }
+        if (saveError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                text = stringResource(R.string.wdt_save_error),
+                tone = BannerTone.ERROR
+            )
+            TextButton(
+                text = stringResource(R.string.common_retry),
+                onClick = onSave,
+                enabled = !busy && !isSaved
+            )
+        }
+        if (discardError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                text = stringResource(R.string.wdt_discard_error),
+                tone = BannerTone.ERROR
+            )
+            TextButton(
+                text = stringResource(R.string.common_retry),
+                onClick = onRetryDiscard,
+                enabled = !busy && !isSaved
+            )
         }
     }
 }
@@ -840,150 +835,125 @@ private fun WalkHistoryCard(
     walk: WalkEntity,
     arabic: Boolean,
     weightKg: Int,
-    // L-19: per-row deleting state and row-owned delete error.
     isDeleting: Boolean = false,
     deleteError: Boolean = false,
-    // Area C: tapping the card (not Share/Delete) opens the
-    // walk-detail screen. Default no-op so the card stays usable
-    // wherever it is constructed without a detail destination.
     onOpen: () -> Unit = {},
     onDelete: () -> Unit,
-    // A3-D4: inline retry for a failed delete — re-attempts the delete
-    // for this walk without Delete + confirm again.
     onRetryDelete: () -> Unit = {}
 ) {
+    val colors = LocalMashyColors.current
     val repository = AppContainer.repository
     val context = LocalContext.current
-    // A3-18: a failed share (no app to handle the intent, or the
-    // chooser failing) used to crash silently with no message —
-    // startActivity was unguarded. The error shows under this row's
-    // buttons; tapping Share again retries and clears it first.
     var shareError by remember { mutableStateOf(false) }
     val points = remember(walk.routeJson) { repository.decodePoints(walk.routeJson) }
-    // Locale date (M4): formatDisplayDate for the day, locale digits for
-    // the time. WalkEntity.date is the yyyy-MM-dd start date (Cairo).
-    // Pinned to Africa/Cairo (like Dates.timeOfDay): the time must not
-    // shift with the device timezone.
     val timePart = remember(walk.startedAt, arabic) {
         val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
-            timeZone = TimeZone.getTimeZone(com.mashy.walkers.data.Dates.CAIRO)
+            timeZone = TimeZone.getTimeZone(Dates.CAIRO)
         }.format(Date(walk.startedAt))
         if (arabic) toArabicDigits(raw) else raw
     }
-    val dateText = formatDisplayDate(walk.date, arabic) + ", " + timePart
-    // GPS vs estimated, labelled (L4): never present an estimate as GPS.
+    val dateText = formatDisplayDate(walk.date, arabic) +
+        (if (arabic) "، " else ", ") + timePart
     val isGps = walk.gpsKm != null
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    // kcal is a flat 0.044 kcal per step for everyone (L4):
-    // Constants.kcalForSteps ignores weight, so changing weight
-    // never rewrites history.
     val kcal = Constants.kcalForSteps(walk.steps, weightKg)
-    // Duration, rounded to the nearest minute (L2): 89 s reads "1 min"
-    // only by the 1-min floor, 90 s reads "2 min" — no truncation, and
-    // digits go through formatNum via his_duration_min_fmt.
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
-    // Coincident points (M12): every recorded point in the same place.
     val coincident = points.size >= 2 && points.distinct().size == 1
-
-    // Share text (H5): date + stats, built from the same strings the card
-    // shows, so the sheet never shares different numbers than the screen.
     val shareText = dateText + "\n" +
         pluralStringResource(R.plurals.his_steps_fmt, walk.steps, formatNum(walk.steps.toLong(), arabic)) +
         " · " + pluralStringResource(R.plurals.his_duration_min_fmt, mins, formatNum(mins.toLong(), arabic)) +
         " · " + stringResource(R.string.his_distance_fmt, formatKm(km, arabic)) +
         " · " + pluralStringResource(R.plurals.his_kcal_fmt, kcal.roundToInt(), formatKcal(kcal, arabic))
 
-    // L-19: a deleting row is dimmed so the in-flight delete is visible.
-    // Area C: the whole card is tappable to open the walk detail; the
-    // Share/Delete buttons inside still consume their own taps.
-    // Defect 8: 24dp corners + soft elevation, like every other card.
-    Card(
-        modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f),
-        onClick = onOpen,
-        shape = MashyCardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    DesignCard(
+        modifier = Modifier.alpha(if (isDeleting) 0.6f else 1f),
+        onClick = onOpen
     ) {
-        Column(Modifier.padding(MashyCardPadding)) {
-            Text(
-                dateText,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                // R15 sweep: plurals — the step count, the minute
-                // count and the calorie count each govern their own
-                // noun. kcal is a Double, so its quantity is the
-                // rounded value — the same rounding formatKcal
-                // displays — never the floored whole-number part.
-                text = pluralStringResource(
-                    R.plurals.his_steps_fmt,
-                    walk.steps,
-                    formatNum(walk.steps.toLong(), arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_duration_min_fmt,
-                    mins,
-                    formatNum(mins.toLong(), arabic)
-                ) + " · " + stringResource(
-                    R.string.his_distance_fmt,
-                    formatKm(km, arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_kcal_fmt,
-                    kcal.roundToInt(),
-                    formatKcal(kcal, arabic)
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(
-                    if (isGps) R.string.live_gps_distance else R.string.live_estimated_distance
-                ) + " · " + stringResource(R.string.his_kcal_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            if (points.size < 2) {
-                Text(
-                    stringResource(R.string.his_no_gps),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (coincident) {
-                // One dot would sit exactly over the other (M12): say so
-                // instead of drawing a red dot over the green start dot.
-                Text(
-                    stringResource(R.string.his_no_gps_single),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                RouteMiniMap(points = points)
-                Spacer(modifier = Modifier.height(4.dp))
-                // Legend for the green start / red end dots.
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
+        Row(verticalAlignment = Alignment.Top) {
+            // Mini route thumbnail, or honest no-route box.
+            Box(
+                modifier = Modifier
+                    .size(width = 84.dp, height = 84.dp)
+                    .clip(RoundedCornerShape(MashyRadius.button))
+                    .background(colors.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                if (points.size >= 2 && !coincident) {
+                    RouteMiniMap(points = points, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(
+                        text = stringResource(R.string.his_no_route),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(MashySpacing.s)
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            // D12: both labels stay one line (maxLines=1 + Ellipsis) —
-            // at an enlarged font the second button used to be squeezed
-            // and its label wrapped.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+            Spacer(Modifier.width(MashySpacing.m))
+            Column(Modifier.weight(1f)) {
+                FitText(
+                    text = dateText,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(MashySpacing.xs))
+                FitText(
+                    text = stringResource(R.string.his_distance_fmt, formatKm(km, arabic)) +
+                        " · " + pluralStringResource(
+                            R.plurals.his_duration_min_fmt, mins,
+                            formatNum(mins.toLong(), arabic)
+                        ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface
+                )
+                FitText(
+                    text = pluralStringResource(
+                        R.plurals.his_steps_fmt, walk.steps,
+                        formatNum(walk.steps.toLong(), arabic)
+                    ) + " · " + pluralStringResource(
+                        R.plurals.his_kcal_fmt, kcal.roundToInt(),
+                        formatKcal(kcal, arabic)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(MashySpacing.xs))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(MashySpacing.s),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LabelChip(
+                        stringResource(
+                            if (walk.isDetected) R.string.his_source_detected
+                            else R.string.his_source_live
+                        )
+                    )
+                    FitText(
+                        text = stringResource(
+                            if (isGps) R.string.live_gps_distance
+                            else R.string.live_estimated_distance
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        if (coincident) {
+            Spacer(Modifier.height(MashySpacing.s))
+            Text(
+                stringResource(R.string.his_no_gps_single),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(MashySpacing.m))
+        Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+            Box(Modifier.weight(1f)) {
+                SecondaryButton(
+                    text = stringResource(R.string.his_share),
                     onClick = {
                         shareError = false
                         try {
@@ -992,94 +962,56 @@ private fun WalkHistoryCard(
                                 putExtra(Intent.EXTRA_TEXT, shareText)
                             }
                             context.startActivity(
-                                Intent.createChooser(intent, context.getString(R.string.his_share_title))
+                                Intent.createChooser(
+                                    intent,
+                                    context.getString(R.string.his_share_title)
+                                )
                             )
                         } catch (_: Exception) {
                             shareError = true
                         }
                     }
-                ) {
-                    Text(
-                        stringResource(R.string.his_share),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                OutlinedButton(
-                    // A3-Low-3: weighted (unfilled) so the row never sizes
-                    // past the card and clips Delete at the card edge at
-                    // an enlarged font scale; Share stays unweighted.
-                    modifier = Modifier.weight(1f, fill = false),
-                    // L-19: Delete is disabled while this row deletes —
-                    // a second tap used to open a second confirm sheet
-                    // for a walk already being deleted.
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                SecondaryButton(
+                    text = stringResource(R.string.common_delete),
+                    onClick = onDelete,
                     enabled = !isDeleting,
-                    onClick = onDelete
-                ) {
-                    // L-19: spinner while deleting (no new string: the
-                    // dimmed row + spinner + disabled button say it).
-                    if (isDeleting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(
-                        stringResource(R.string.common_delete),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    loading = isDeleting
+                )
             }
-            // A3-18: share failure is attached to this row, like the
-            // delete error below — the user sees which walk failed to
-            // share, and Share itself is the retry.
-            if (shareError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.his_share_error))
-            }
-            // L-19: the delete error is attached to this row, not a
-            // global banner — it says which walk failed to delete.
-            // A3-D4: with an inline Retry that re-attempts the delete
-            // for this walk (no Delete + confirm again). The error
-            // text alone used to say "Try again" with no way to do so
-            // except re-tapping Delete and re-confirming.
-            if (deleteError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.dt2_prof_walk_delete_error))
-                TextButton(
-                    onClick = onRetryDelete,
-                    enabled = !isDeleting
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+        }
+        if (shareError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                text = stringResource(R.string.his_share_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        if (deleteError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                text = stringResource(R.string.dt2_prof_walk_delete_error),
+                tone = BannerTone.ERROR
+            )
+            TextButton(
+                text = stringResource(R.string.common_retry),
+                onClick = onRetryDelete,
+                enabled = !isDeleting
+            )
         }
     }
 }
 
-/**
- * Draws the GPS polyline normalised to the canvas, with start/end dots.
- * Aspect ratio is corrected for latitude (M12): one degree of longitude
- * is cos(latitude) times one degree of latitude in km, so the route is
- * scaled uniformly in km — a north–south walk no longer looks stretched
- * or squashed. A purely north–south or east–west route is centred on the
- * unused axis instead of collapsing to an edge.
- */
+/** GPS polyline normalised to the canvas, aspect-corrected. */
 @Composable
-private fun RouteMiniMap(points: List<Pair<Double, Double>>) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val dotColor = Color.Red
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(140.dp)
-    ) {
+private fun RouteMiniMap(
+    points: List<Pair<Double, Double>>,
+    modifier: Modifier = Modifier
+) {
+    val lineColor = LocalMashyColors.current.primary
+    Canvas(modifier = modifier) {
         val lats = points.map { it.first }
         val lngs = points.map { it.second }
         val minLat = lats.minOrNull() ?: return@Canvas
@@ -1088,25 +1020,23 @@ private fun RouteMiniMap(points: List<Pair<Double, Double>>) {
         val maxLng = lngs.maxOrNull() ?: return@Canvas
         val meanLat = (minLat + maxLat) / 2.0
         val meanLng = (minLng + maxLng) / 2.0
-        // Spans in km (1° lat ≈ 111.32 km; 1° lng ≈ 111.32 * cos(lat) km).
         val kmPerDegLat = 111.32
         val kmPerDegLng = 111.32 * cos(Math.toRadians(meanLat))
         val spanKmLat = (maxLat - minLat) * kmPerDegLat
         val spanKmLng = (maxLng - minLng) * kmPerDegLng
-        val pad = 16f
+        val pad = 10f
         val availW = (size.width - pad * 2).coerceAtLeast(1f)
         val availH = (size.height - pad * 2).coerceAtLeast(1f)
-        // One uniform px-per-km scale, so the shape is not distorted.
         val scale = when {
-            spanKmLat > 0 && spanKmLng > 0 -> minOf(availW / spanKmLng.toFloat(), availH / spanKmLat.toFloat())
+            spanKmLat > 0 && spanKmLng > 0 ->
+                minOf(availW / spanKmLng.toFloat(), availH / spanKmLat.toFloat())
             spanKmLat > 0 -> availH / spanKmLat.toFloat()
             spanKmLng > 0 -> availW / spanKmLng.toFloat()
-            else -> return@Canvas // Coincident points: caller shows a note.
+            else -> return@Canvas
         }
         fun toOffset(point: Pair<Double, Double>): Offset {
             val x = size.width / 2f +
                 ((point.second - meanLng) * kmPerDegLng).toFloat() * scale
-            // Latitude grows upwards; canvas y grows downwards.
             val y = size.height / 2f -
                 ((point.first - meanLat) * kmPerDegLat).toFloat() * scale
             return Offset(x, y)
@@ -1114,45 +1044,38 @@ private fun RouteMiniMap(points: List<Pair<Double, Double>>) {
         val mapped = points.map(::toOffset)
         for (i in 0 until mapped.size - 1) {
             drawLine(
-                color = lineColor,
-                start = mapped[i],
-                end = mapped[i + 1],
+                color = lineColor, start = mapped[i], end = mapped[i + 1],
                 strokeWidth = 4f
             )
         }
-        drawCircle(color = Color.Green, radius = 8f, center = mapped.first())
-        drawCircle(color = dotColor, radius = 8f, center = mapped.last())
+        drawCircle(color = Color.Green, radius = 6f, center = mapped.first())
+        drawCircle(color = Color.Red, radius = 6f, center = mapped.last())
     }
 }
 
 /**
- * Area C — one walk in full: stats + the route map (Strava half of
- * the MIX direction). Reached by tapping a row in [HistoryScreen];
- * Back returns to the list. The list, pagination, delete and retry
- * behaviour are untouched — this screen only reads.
- *
- * Route honesty: the map shows only when the walk has >= 2 recorded
- * GPS points (loaded via Features.walkRoutePoints). Fewer points
- * shows the same honest "no GPS track" line as the list — no map,
- * no fake route. All points in one place shows the single-place
- * line, same as the list.
+ * R4a walk detail: large map (existing RouteMap, Esri dark
+ * tiles, attribution intact) + stats panel + share + delete
+ * with ConfirmSheet.
  */
 @Composable
 fun WalkDetailScreen(navController: NavController, walkId: Long) {
     val repository = AppContainer.repository
     val features = AppContainer.features
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
-
     var walk by remember { mutableStateOf<WalkEntity?>(null) }
-    // Empty list = loaded, no route. A separate `loaded` flag (not
-    // points == null) decides the spinner: a deleted walk loads
-    // null with no points, and must show "not available", not spin.
     var points by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf(false) }
     var reloadToken by remember { mutableIntStateOf(0) }
     var buddyName by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf(false) }
 
     LaunchedEffect(walkId, reloadToken) {
         try {
@@ -1172,230 +1095,437 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
         }
     }
 
+    WalkDetailContent(
+        state = WalkDetailState(
+            arabic = arabic,
+            loaded = loaded,
+            loadError = loadError,
+            walk = walk,
+            points = points,
+            weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
+            buddyName = buddyName,
+            deleting = deleting,
+            deleteError = deleteError,
+            shareError = shareError
+        ),
+        callbacks = WalkDetailCallbacks(
+            onBack = { navController.popBackStack() },
+            onRetry = { loadError = false; loaded = false; reloadToken++ },
+            onShare = { text ->
+                shareError = false
+                try {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(
+                            intent,
+                            context.getString(R.string.his_share_title)
+                        )
+                    )
+                } catch (_: Exception) {
+                    shareError = true
+                }
+            },
+            onDelete = { confirmDelete = true }
+        )
+    )
+
+    if (confirmDelete) {
+        ConfirmSheet(
+            title = stringResource(R.string.prof_delete_walk_title),
+            body = stringResource(R.string.prof_delete_walk_msg),
+            confirmLabel = stringResource(R.string.common_delete),
+            cancelLabel = stringResource(R.string.common_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmDelete = false
+                if (!deleting) {
+                    deleting = true
+                    deleteError = false
+                    scope.launch {
+                        try {
+                            if (repository.deleteWalk(walkId)) {
+                                navController.popBackStack()
+                            } else {
+                                deleteError = true
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            deleteError = true
+                        } finally {
+                            deleting = false
+                        }
+                    }
+                }
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+}
+
+data class WalkDetailState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val walk: WalkEntity? = null,
+    val points: List<Pair<Double, Double>> = emptyList(),
+    val weightKg: Int = Constants.DEFAULT_WEIGHT_KG,
+    val buddyName: String? = null,
+    val deleting: Boolean = false,
+    val deleteError: Boolean = false,
+    val shareError: Boolean = false,
+    val isSample: Boolean = false
+)
+
+data class WalkDetailCallbacks(
+    val onBack: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onShare: (String) -> Unit = {},
+    val onDelete: () -> Unit = {}
+)
+
+@Composable
+fun WalkDetailContent(
+    state: WalkDetailState,
+    callbacks: WalkDetailCallbacks = WalkDetailCallbacks(),
+    mapContent: @Composable (List<Pair<Double, Double>>) -> Unit = { points ->
+        RouteMap(
+            points = points,
+            modifier = Modifier.fillMaxWidth().height(320.dp)
+                .clip(RoundedCornerShape(MashyRadius.card))
+        )
+    }
+) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = MashyScreenSidePadding)
+            .padding(MashySpacing.screenMargin),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { navController.popBackStack() }) {
+            IconButton(onClick = callbacks.onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
+                    contentDescription = stringResource(R.string.back),
+                    tint = colors.onSurface
                 )
             }
-            Text(
+            FitText(
                 text = stringResource(R.string.his_detail_title),
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 4.dp)
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            if (state.isSample) {
+                LabelChip(stringResource(R.string.design_catalog_example))
+            }
         }
         when {
-            loadError -> {
-                ErrorText(stringResource(R.string.dt2_his_load_error))
-                Spacer(Modifier.height(8.dp))
-                // Round 3, L-6 sweep: Retry is a primary action (D-L7) —
-                // 56dp like the list screen's Retries.
-                Button(
-                    onClick = { loadError = false; loaded = false; reloadToken++ },
-                    modifier = Modifier.height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            walk == null && !loaded -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.common_loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            walk == null -> {
-                Text(
-                    stringResource(R.string.his_detail_not_found),
-                )
-            }
-            else -> {
-                WalkDetailBody(walk!!, points, arabic, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG, buddyName)
-            }
+            state.loadError -> StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.dt2_his_load_error),
+                actionLabel = stringResource(R.string.common_retry),
+                onAction = callbacks.onRetry
+            )
+            state.walk == null && !state.loaded -> StateView(
+                kind = StateKind.LOADING,
+                title = stringResource(R.string.common_loading)
+            )
+            state.walk == null -> StateView(
+                kind = StateKind.EMPTY,
+                title = stringResource(R.string.his_detail_not_found)
+            )
+            else -> WalkDetailBody(state, callbacks, mapContent)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(MashySpacing.l))
     }
 }
 
 @Composable
 private fun WalkDetailBody(
-    walk: WalkEntity,
-    points: List<Pair<Double, Double>>,
-    arabic: Boolean,
-    weightKg: Int,
-    buddyName: String?
+    state: WalkDetailState,
+    callbacks: WalkDetailCallbacks,
+    mapContent: @Composable (List<Pair<Double, Double>>) -> Unit
 ) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    val walk = state.walk ?: return
+    val points = state.points
     val timePart = remember(walk.startedAt, arabic) {
         val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
-            timeZone = TimeZone.getTimeZone(com.mashy.walkers.data.Dates.CAIRO)
+            timeZone = TimeZone.getTimeZone(Dates.CAIRO)
         }.format(Date(walk.startedAt))
         if (arabic) toArabicDigits(raw) else raw
     }
-    val dateText = formatDisplayDate(walk.date, arabic) + ", " + timePart
+    val dateText = formatDisplayDate(walk.date, arabic) +
+        (if (arabic) "، " else ", ") + timePart
     val isGps = walk.gpsKm != null
     val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    val kcal = Constants.kcalForSteps(walk.steps, weightKg)
+    val kcal = Constants.kcalForSteps(walk.steps, state.weightKg)
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
     val coincident = points.size >= 2 && points.distinct().size == 1
-    // Kind, localised — never the raw enum. A Buddy walk whose walker
-    // row is gone falls back to the generic "Walking buddy" label,
-    // never a raw id.
     val kindText = if (walk.kind == WalkKind.BUDDY.name) {
-        stringResource(R.string.home_walk_buddy_fmt, buddyName ?: stringResource(R.string.chat_walker_fallback))
+        stringResource(
+            R.string.home_walk_buddy_fmt,
+            state.buddyName ?: stringResource(R.string.chat_walker_fallback)
+        )
     } else {
         stringResource(R.string.home_walk_solo)
     }
+    val shareText = dateText + "\n" +
+        pluralStringResource(R.plurals.his_steps_fmt, walk.steps, formatNum(walk.steps.toLong(), arabic)) +
+        " · " + pluralStringResource(R.plurals.his_duration_min_fmt, mins, formatNum(mins.toLong(), arabic)) +
+        " · " + stringResource(R.string.his_distance_fmt, formatKm(km, arabic)) +
+        " · " + pluralStringResource(R.plurals.his_kcal_fmt, kcal.roundToInt(), formatKcal(kcal, arabic))
 
-    // Defect 8: the shared MashyCard + SectionTitle, like the list rows.
-    MashyCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                dateText,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+    FitText(
+        text = dateText,
+        style = MaterialTheme.typography.titleLarge,
+        color = colors.onSurface
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(MashySpacing.s),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LabelChip(
+            stringResource(
+                if (walk.isDetected) R.string.his_source_detected
+                else R.string.his_source_live
             )
-            Spacer(Modifier.height(4.dp))
+        )
+        FitText(
+            text = kindText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    // Large map first; honest no-route state otherwise.
+    if (points.size < 2) {
+        DesignCard {
             Text(
-                text = kindText,
+                stringResource(R.string.his_no_gps),
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(8.dp))
+        }
+    } else if (coincident) {
+        DesignCard {
             Text(
-                text = pluralStringResource(
-                    R.plurals.his_steps_fmt,
-                    walk.steps,
-                    formatNum(walk.steps.toLong(), arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_duration_min_fmt,
-                    mins,
-                    formatNum(mins.toLong(), arabic)
-                ) + " · " + stringResource(
-                    R.string.his_distance_fmt,
-                    formatKm(km, arabic)
-                ) + " · " + pluralStringResource(
-                    R.plurals.his_kcal_fmt,
-                    kcal.roundToInt(),
-                    formatKcal(kcal, arabic)
-                ),
+                stringResource(R.string.his_no_gps_single),
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(
-                    if (isGps) R.string.live_gps_distance else R.string.live_estimated_distance
-                ) + " · " + stringResource(R.string.his_kcal_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // Pace + elevation (Phase 1): only when GPS distance exists.
-            // Without GPS there is no pace and no altitude, and the
-            // "No GPS track" line below already covers it. Elevation
-            // is honest: old walks recorded no altitude, so a null gain
-            // says "not recorded" instead of inventing 0 m.
-            if (isGps) {
-                val pace = if (walk.durationSec > 0) {
-                    HealthMath.paceMinPerKm(walk.gpsKm, walk.durationSec)
-                } else null
-                if (pace != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.his_pace_fmt,
-                            formatPace(pace, arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                val gain = HealthMath.elevationGainM(walk.routeJson)
-                Text(
-                    text = if (gain != null) {
-                        stringResource(
-                            R.string.his_elev_gain_fmt,
-                            formatNum(gain.roundToInt(), arabic)
-                        )
-                    } else {
-                        stringResource(R.string.his_elev_not_recorded)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (gain != null) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+        }
+    } else {
+        mapContent(points)
+        Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.m)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
+                FitText(
+                    stringResource(R.string.his_map_start),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
                 )
             }
-    }
-    Spacer(Modifier.height(MashyCardGap))
-    SectionTitle(text = stringResource(R.string.his_map_route))
-    Spacer(Modifier.height(8.dp))
-    if (points.size < 2) {
-        Text(
-            stringResource(R.string.his_no_gps),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else if (coincident) {
-        Text(
-            stringResource(R.string.his_no_gps_single),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        // Defect 8: the map sits in a 16dp-rounded frame, like every
-        // other map frame in the app.
-        RouteMap(
-            points = points,
-            modifier = Modifier.fillMaxWidth().height(240.dp)
-                .clip(RoundedCornerShape(16.dp))
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.his_map_start), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.his_map_end), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text("● ", color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                FitText(
+                    stringResource(R.string.his_map_end),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
             }
         }
     }
+
+    FitText(
+        text = stringResource(R.string.his_detail_stats),
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.onSurfaceVariant
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)) {
+        MetricTile(
+            icon = Icons.Outlined.Place,
+            value = formatKm(km, arabic) + " " + stringResource(R.string.common_km),
+            label = stringResource(R.string.his_stat_distance),
+            color = colors.metricDistance,
+            modifier = Modifier.weight(1f)
+        )
+        MetricTile(
+            icon = Icons.Outlined.Timer,
+            value = pluralStringResource(
+                R.plurals.his_duration_min_fmt, mins,
+                formatNum(mins.toLong(), arabic)
+            ),
+            label = stringResource(R.string.his_stat_time),
+            color = colors.metricActive,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)) {
+        val pace = if (isGps && walk.durationSec > 0) {
+            HealthMath.paceMinPerKm(walk.gpsKm, walk.durationSec)
+        } else {
+            null
+        }
+        MetricTile(
+            icon = Icons.Outlined.Timer,
+            value = pace?.let {
+                formatPace(it, arabic) + " /" + stringResource(R.string.common_km)
+            } ?: stringResource(R.string.health_none_yet),
+            label = stringResource(R.string.his_stat_pace),
+            color = colors.metricActive,
+            modifier = Modifier.weight(1f)
+        )
+        val gain = if (isGps) HealthMath.elevationGainM(walk.routeJson) else null
+        MetricTile(
+            icon = Icons.Outlined.Place,
+            value = gain?.let {
+                formatNum(it.roundToInt(), arabic) + " " +
+                    if (arabic) "م" else "m"
+            } ?: stringResource(R.string.health_none_yet),
+            label = stringResource(R.string.his_stat_elevation),
+            color = colors.metricDistance,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)) {
+        MetricTile(
+            icon = Icons.Outlined.LocalFireDepartment,
+            value = pluralStringResource(
+                R.plurals.his_kcal_fmt, kcal.roundToInt(),
+                formatKcal(kcal, arabic)
+            ),
+            label = stringResource(R.string.his_stat_calories),
+            color = colors.metricCalories,
+            modifier = Modifier.weight(1f)
+        )
+        MetricTile(
+            icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+            value = formatNum(walk.steps, arabic),
+            label = stringResource(R.string.his_stat_steps),
+            color = colors.metricSteps,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    FitText(
+        text = stringResource(
+            if (isGps) R.string.live_gps_distance
+            else R.string.live_estimated_distance
+        ) + " · " + stringResource(R.string.his_kcal_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
+        Box(Modifier.weight(1f)) {
+            SecondaryButton(
+                text = stringResource(R.string.his_share),
+                onClick = { callbacks.onShare(shareText) }
+            )
+        }
+        Box(Modifier.weight(1f)) {
+            SecondaryButton(
+                text = stringResource(R.string.common_delete),
+                onClick = callbacks.onDelete,
+                enabled = !state.deleting,
+                loading = state.deleting
+            )
+        }
+    }
+    if (state.shareError) {
+        InlineBanner(
+            text = stringResource(R.string.his_share_error),
+            tone = BannerTone.ERROR
+        )
+    }
+    if (state.deleteError) {
+        InlineBanner(
+            text = stringResource(R.string.his_delete_error),
+            tone = BannerTone.ERROR
+        )
+    }
+}
+
+/** Screenshot sample states, clearly labelled مثال/Example. */
+internal fun historySampleState(arabic: Boolean): HistoryState {
+    fun walk(
+        id: Long, date: String, steps: Int, durationSec: Int,
+        gpsKm: Double?, route: String?, detected: Boolean = false
+    ) = WalkEntity(
+        id = id,
+        startedAt = LocalDate.parse(date)
+            .atTime(18, 30).atZone(Dates.CAIRO).toInstant().toEpochMilli(),
+        endedAt = null,
+        durationSec = durationSec,
+        steps = steps,
+        gpsKm = gpsKm,
+        routeJson = route,
+        date = date,
+        status = "FINISHED",
+        isDetected = detected
+    )
+    val route = "[[30.0131,31.2089],[30.0150,31.2120],[30.0175,31.2145],[30.0200,31.2130]]"
+    return HistoryState(
+        arabic = arabic,
+        loaded = true,
+        walks = listOf(
+            walk(3, "2026-12-11", 8420, 3600, 6.2, route),
+            walk(2, "2026-12-09", 6100, 2700, null, null, detected = true),
+            walk(1, "2026-11-28", 10400, 4500, 7.8, route)
+        ),
+        pending = listOf(
+            DetectedWorkoutEntity(
+                id = 1,
+                startedAtMs = LocalDate.of(2026, 12, 12)
+                    .atTime(7, 0).atZone(Dates.CAIRO).toInstant().toEpochMilli(),
+                endedAtMs = LocalDate.of(2026, 12, 12)
+                    .atTime(7, 35).atZone(Dates.CAIRO).toInstant().toEpochMilli(),
+                steps = 3200,
+                kind = "WALK"
+            )
+        ),
+        hasMore = false,
+        isSample = true
+    )
+}
+
+internal fun historyEmptySampleState(arabic: Boolean) = HistoryState(
+    arabic = arabic, loaded = true, walks = emptyList(), isSample = true
+)
+
+internal fun walkDetailSampleState(arabic: Boolean): WalkDetailState {
+    val route = "[[30.0131,31.2089,20],[30.0150,31.2120,24],[30.0175,31.2145,31],[30.0200,31.2130,28]]"
+    return WalkDetailState(
+        arabic = arabic,
+        loaded = true,
+        walk = WalkEntity(
+            id = 3,
+            startedAt = LocalDate.of(2026, 12, 11)
+                .atTime(18, 30).atZone(Dates.CAIRO).toInstant().toEpochMilli(),
+            endedAt = null,
+            durationSec = 3600,
+            steps = 8420,
+            gpsKm = 6.2,
+            routeJson = route,
+            date = "2026-12-11",
+            status = "FINISHED"
+        ),
+        points = listOf(
+            30.0131 to 31.2089, 30.0150 to 31.2120,
+            30.0175 to 31.2145, 30.0200 to 31.2130
+        ),
+        isSample = true
+    )
 }

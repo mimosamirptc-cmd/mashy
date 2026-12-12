@@ -30,12 +30,22 @@ val FitTextScales: List<Float> = listOf(1f, 0.95f, 0.9f, 0.85f, 0.8f, 0.75f)
  * or the 75% floor when even that overflows (ellipsis then applies).
  * Width is assumed to scale linearly with font size.
  */
-fun fitTextScale(textWidthAtFullSize: Float, availableWidth: Float): Float {
+fun fitTextScale(
+    textWidthAtFullSize: Float,
+    availableWidth: Float,
+    minScale: Float = 0.75f
+): Float {
     if (availableWidth <= 0f || textWidthAtFullSize <= 0f) return 1f
-    for (scale in FitTextScales) {
+    // R4a (R2 note 1): callers whose value must never truncate
+    // (MetricTile) may lower the floor below the 75% default;
+    // steps continue every 5% down to that floor.
+    val floor = minScale.coerceIn(0.4f, 1f)
+    var scale = 1f
+    while (scale > floor + 0.001f) {
         if (textWidthAtFullSize * scale <= availableWidth) return scale
+        scale -= 0.05f
     }
-    return FitTextScales.last()
+    return floor
 }
 
 @Composable
@@ -44,13 +54,14 @@ fun FitText(
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
-    textAlign: TextAlign? = null
+    textAlign: TextAlign? = null,
+    minScale: Float = 0.75f
 ) {
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val availablePx = with(density) { maxWidth.toPx() }
-        val scale = remember(text, style, availablePx, density.density, density.fontScale) {
+        val scale = remember(text, style, availablePx, density.density, density.fontScale, minScale) {
             if (!availablePx.isFinite() || availablePx <= 0f) {
                 1f
             } else {
@@ -61,7 +72,7 @@ fun FitText(
                     softWrap = false,
                     constraints = Constraints(maxWidth = Int.MAX_VALUE)
                 )
-                fitTextScale(measured.size.width.toFloat(), availablePx)
+                fitTextScale(measured.size.width.toFloat(), availablePx, minScale)
             }
         }
         Text(

@@ -530,7 +530,7 @@
         <item quantity="other">أطول سلسلة: %1$s يوم</item>
     </plurals>
     <!-- عدد التجميدات يعيد استخدام home_freezes_left. -->
-    <string name="rep_streak_freeze_explainer">يوم واحد فائت داخل سلسلة يستخدم تجميدًا بدلاً من كسرها.</string>
+    <string name="rep_streak_freeze_explainer">يوم واحد يفوتك جوه سلسلة بيستخدم تجميد بدل ما يكسرها.</string>
     <!-- رقم التجميدات من محاكاة الفترة المعروضة نفسها (انظر ReportScreen):
          يبدأ من ١ ويزيد تجميدًا واحدًا كل شهر في الفترة، بحد أقصى ٣، فليس رصيدك الحالي. -->
     <string name="rep_streak_freezes_note">التجميدات محسوبة لهذه الفترة فقط — تبدأ من ١ وتزيد تجميدًا واحدًا كل شهر في الفترة، بحد أقصى ٣ — وليست رصيدك الحالي.</string>
@@ -800,7 +800,7 @@
     <string name="steps_legend_goal_missed">لم يتحقق الهدف</string>
     <string name="steps_legend_goal">الهدف</string>
     <string name="steps_badge_progress">تقدّم الشارات</string>
-    <string name="steps_badge_none">لم تحقق هدفك اليومي بعد. حقق هدفك اليوم لتبدأ سلسلة.</string>
+    <string name="steps_badge_none">لسه ما حققتش هدفك اليومي. حقق هدفك النهاردة عشان تبدأ سلسلة.</string>
     <string name="steps_no_data">لا توجد خطوات مسجلة في آخر 7 أيام بعد.</string>
     <string name="steps_open_details">عرض تفاصيل الخطوات</string>
     <plurals name="steps_badge_streak_fmt">
@@ -829,14 +829,14 @@
     </plurals>
     <string name="buddy_meeting_point">%1$s (%2$s كم)</string>
     <!-- Automatic workout detection (Phase 2, build 36). -->
-    <string name="wdt_title">تمرين مكتشف</string>
-    <string name="wdt_detected_note">لاحظ ماشي هذا المشي. احفظه في سجلّك أو تجاهله — لا يُحفظ أي شيء تلقائيًا.</string>
+    <string name="wdt_title">مشية مكتشفة</string>
+    <string name="wdt_detected_note">ماشي لاحظ المشية دي. احفظها في سجلك أو تجاهلها — مفيش حاجة بتتحفظ لوحدها.</string>
     <string name="wdt_walk">مشي</string>
     <string name="wdt_run">جري</string>
     <string name="wdt_discard">تجاهل</string>
     <string name="wdt_saved">تم الحفظ في سجلّك.</string>
-    <string name="wdt_save_error">تعذّر حفظ هذا المشي. حاول مرة أخرى.</string>
+    <string name="wdt_save_error">ما قدرناش نحفظ المشية دي. جرّب تاني.</string>
     <string name="wdt_discard_title">تجاهل هذا الاقتراح؟</string>
-    <string name="wdt_discard_msg">سيتم حذف هذا الاقتراح. مشياتك المحفوظة لن تتأثر.</string>
+    <string name="wdt_discard_msg">الاقتراح ده هيتمسح. مشياتك المحفوظة مش هتتأثر.</string>
     <string name="wdt_discard_error">تعذّر تجاهل هذا الاقتراح. حاول مرة أخرى.</string>
 </resources>

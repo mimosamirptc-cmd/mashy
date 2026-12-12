@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Place
@@ -58,6 +59,7 @@ import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.Levels
 import com.mashy.walkers.service.HealthConnectManager
+import com.mashy.walkers.ui.design.AppBottomSheet
 import com.mashy.walkers.ui.design.BannerTone
 import com.mashy.walkers.ui.design.ConfirmSheet
 import com.mashy.walkers.ui.design.DesignCard
@@ -81,6 +83,7 @@ import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.toArabicDigits
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
@@ -319,6 +322,7 @@ fun TodayContent(
 ) {
     val colors = LocalMashyColors.current
     val arabic = state.arabic
+    var streakInfoOpen by rememberSaveable { mutableStateOf(false) }
     val locale = if (arabic) Locale("ar", "EG") else Locale.US
     Column(
         modifier = modifier
@@ -358,17 +362,25 @@ fun TodayContent(
             TodayGreeting.EVENING -> R.string.greeting_evening
         }
         FitText(
+            // R4a (R2 note 2): Arabic comma in the greeting.
             text = state.name.takeIf { it.isNotBlank() }
-                ?.let { "${stringResource(greetingRes)}, $it" }
+                ?.let {
+                    stringResource(greetingRes) +
+                        (if (arabic) "، " else ", ") + it
+                }
                 ?: stringResource(greetingRes),
             style = MaterialTheme.typography.headlineMedium,
             color = colors.onSurface,
             modifier = Modifier.fillMaxWidth()
         )
         FitText(
+            // R4a (R2 note 2): Arabic-Indic digits + Arabic
+            // comma in the Arabic date, like the rest of Today.
             text = state.date.format(
                 DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale)
-            ),
+            ).let {
+                if (arabic) toArabicDigits(it).replace(",", "،") else it
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth()
@@ -727,7 +739,9 @@ fun TodayContent(
             )
         }
 
-        // Streak: count + metal rank + freezes left.
+        // Streak: count + metal rank + freezes left. R4a
+        // (R2 note 4): the explanation lives behind an (i)
+        // sheet, not three lines on the card every day.
         state.streakDays?.let { streak ->
             DesignCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -755,13 +769,16 @@ fun TodayContent(
                             else R.string.lvl_metal_none
                         )
                     )
+                    IconButton(onClick = { streakInfoOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(
+                                R.string.today_streak_info
+                            ),
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
                 }
-                Spacer(Modifier.height(MashySpacing.xs))
-                Text(
-                    text = stringResource(R.string.home_streak_explained),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant
-                )
                 Spacer(Modifier.height(MashySpacing.xs))
                 FitText(
                     text = pluralStringResource(
@@ -772,10 +789,24 @@ fun TodayContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
-                if (state.freezesLeft > 0) {
+            }
+            if (streakInfoOpen) {
+                AppBottomSheet(onDismiss = { streakInfoOpen = false }) {
+                    FitText(
+                        text = stringResource(R.string.today_streak_info),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface
+                    )
+                    Spacer(Modifier.height(MashySpacing.s))
+                    Text(
+                        text = stringResource(R.string.home_streak_explained),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(MashySpacing.s))
                     Text(
                         text = stringResource(R.string.home_freezes_explained),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -1006,7 +1037,7 @@ private fun QuickSetupCard(
 ) {
     val colors = LocalMashyColors.current
     val scope = rememberCoroutineScope()
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     var contactName by rememberSaveable { mutableStateOf("") }
     var contactPhone by rememberSaveable { mutableStateOf("") }
     var contactError by remember { mutableStateOf(false) }
@@ -1039,7 +1070,24 @@ private fun QuickSetupCard(
                 )
             }
         }
-        if (!expanded) return@DesignCard
+        if (!expanded) {
+            // R4a (R2 note 6): collapsed by default, one-line
+            // summary until the user opens it.
+            Spacer(Modifier.height(MashySpacing.xs))
+            FitText(
+                text = if (setup.contactsCount > 0) {
+                    stringResource(
+                        R.string.setup_contacts_added_fmt,
+                        formatNum(setup.contactsCount, arabic)
+                    )
+                } else {
+                    stringResource(R.string.today_setup_summary)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            return@DesignCard
+        }
 
         Spacer(Modifier.height(MashySpacing.m))
         FitText(
@@ -1472,7 +1520,8 @@ fun TodayScreen(
                 } catch (_: Exception) {
                     emptyMap()
                 }
-                val lastNight = (6 downTo 0).firstNotNullOfOrNull { back ->
+                // Most recent night first (back = 0 is tonight's key).
+                val lastNight = (0..6).firstNotNullOfOrNull { back ->
                     val night = Dates.format(todayLocal.minusDays(back.toLong()))
                     val manual = manualByNight[night]
                     when {

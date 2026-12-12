@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R4a: Health hub, Steps periods, Reports, History/detail, R2 notes. -->
+<resources>
+    <string name="today_streak_info">About the streak</string>
+    <string name="today_setup_summary">Add a trusted contact for SOS</string>
+    <string name="health_none_yet">Nothing yet</string>
+    <string name="health_steps_value_fmt">%1$s / %2$s steps</string>
+    <string name="health_weight_value_fmt">%1$s kg</string>
+    <string name="health_weight_change_fmt">%1$s kg in 30 days</string>
+    <string name="health_active_title">Active minutes</string>
+    <string name="health_active_value_fmt">%1$s this week</string>
+    <string name="health_history_value_fmt">%1$s this month</string>
+    <string name="health_section_today">Today</string>
+    <string name="health_section_more">More</string>
+    <string name="period_day">Day</string>
+    <string name="period_week">Week</string>
+    <string name="period_month">Month</string>
+    <string name="period_year">Year</string>
+    <string name="period_prev">Previous period</string>
+    <string name="period_next">Next period</string>
+    <string name="steps_goal_days_fmt">Goal days %1$s of %2$s</string>
+    <string name="steps_period_total">Total steps</string>
+    <string name="steps_source_mixed_day_fmt">%1$s: mixed sources</string>
+    <string name="steps_empty_title">No steps in this period</string>
+    <string name="steps_empty_body">Walk a little and your steps will show here.</string>
+    <string name="rep_best_streak_fmt">Best streak in this period: %1$s</string>
+    <string name="rep_tiles_distance">Distance</string>
+    <string name="rep_tiles_calories">Calories</string>
+    <string name="rep_tiles_active">Active minutes</string>
+    <string name="rep_tiles_walks">Finished walks</string>
+    <string name="his_source_live">Live walk</string>
+    <string name="his_source_detected">Detected</string>
+    <string name="his_no_route">No route recorded</string>
+    <string name="his_empty_title">No walks yet</string>
+    <string name="his_empty_body">Finish a walk and it will show here with its route.</string>
+    <string name="his_pending_title">Detected walks waiting</string>
+    <string name="his_detail_stats">Walk details</string>
+    <string name="his_stat_distance">Distance</string>
+    <string name="his_stat_time">Time</string>
+    <string name="his_stat_pace">Pace</string>
+    <string name="his_stat_elevation">Elevation gain</string>
+    <string name="his_stat_calories">Calories</string>
+    <string name="his_stat_steps">Steps</string>
+    <string name="his_delete_error">Could not delete this walk. Try again.</string>
+    <plurals name="health_walks_month_fmt">
+        <item quantity="one">1 walk this month</item>
+        <item quantity="other">%1$s walks this month</item>
+    </plurals>
+</resources>

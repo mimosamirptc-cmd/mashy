@@ -244,10 +244,13 @@ fun MetricTile(
                 )
             }
             Spacer(Modifier.height(MashySpacing.s))
+            // R4a (R2 note 1): a tile value ("1,250 / 2,000")
+            // shrinks further instead of truncating (D12).
             FitText(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                color = colors.onSurface
+                color = colors.onSurface,
+                minScale = 0.55f
             )
             FitText(
                 text = label,
@@ -298,10 +301,11 @@ fun ListRow(
                 color = colors.onSurface
             )
             if (subtitle != null) {
-                Text(
+                FitText(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant
+                    color = colors.onSurfaceVariant,
+                    minScale = 0.6f
                 )
             }
         }
@@ -430,11 +434,11 @@ fun LabelChip(text: String, modifier: Modifier = Modifier) {
         shape = CircleShape,
         color = colors.primaryContainer
     ) {
-        Text(
+        FitText(
             text = text,
             style = MaterialTheme.typography.bodySmall,
             color = colors.onPrimaryContainer,
-            maxLines = 1,
+            minScale = 0.6f,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
