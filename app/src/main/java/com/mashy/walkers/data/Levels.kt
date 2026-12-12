@@ -4,235 +4,90 @@ import com.mashy.walkers.R
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 /**
- * Levels and badges, generated endlessly (web Build 24 parity).
- * Named levels end at 10,000 km; beyond that thresholds keep growing x1.5
- * as "Eternal walker +N". Badges also generate endlessly past the fixed tiers.
+ * Levels and badges (L1, 2026-12-12): the 50-level XP ladder approved
+ * with Claude. Levels are computed live from XP; nothing about the
+ * level itself is stored and there is no migration. XP formula is
+ * unchanged (100/km + 50/finished non-detected walk + 25/best-streak
+ * day — detected walks earn no +50 and are not in walk badges, B1).
  *
- * Localisation (H3): level and badge names/descriptions are NO LONGER
- * English-only. Two paths exist, both backed by the same string resources
- * (the lvl_name_* and lvl_badge_*_fmt entries in values + values-ar):
+ * Level name = group + tier within the group (displayed level =
+ * index + 1): هاوي ١…١٠, ممارس (11–20), محترف (21–30), خبير
+ * (31–40), أسطورة (41–50); past 50, "أسطورة +N" / "Legend +N".
+ * Arabic names use Arabic-Indic digits. Metal names are streak-only.
+ * The old 11 named levels (incl. "Golden legend / أسطورة ذهبية")
+ * are gone; some of those names live on as milestone title badges.
  *
- *  1. Compose path (preferred): [levelNameResId] and [Badge.nameResId] /
- *     [Badge.descResId] give the resource id. Resolve them with
- *     stringResource(resId, badge.arg) for the plain-string km badge, or
- *     pluralStringResource(resId, badge.qty, badge.arg) for the streak
- *     and walks badges, whose resources are <plurals> — [Badge.qty] is
- *     the raw tier number that selects the plural form, while [Badge.arg]
- *     is the already locale-formatted number (e.g. "٧" in Arabic,
- *     "1,000" in English) shown as %1$s. [Badge.qty] is 0 exactly for
- *     the km badge (plain string, "كم" is invariant); a non-zero qty
- *     always means a plurals resource. MainActivity applies the profile
- *     language to the activity locale, so stringResource follows the
- *     profile language.
- *  2. Plain-Kotlin path: the overloads taking [arabic] — [levelName],
- *     [levelFor], [nextLevelFor], [badgesFor], [allFixedBadges] — return
- *     localised text directly. Their Arabic tables mirror the string
- *     resources exactly; keep the two in sync when editing either.
- *
- * The legacy no-[arabic] signatures still exist and return English, so
- * existing call sites keep compiling until they migrate.
- *
- * Profile call-site migration (Profile agent — Levels.kt cannot do this,
- * ProfileScreen.kt is owned by another agent):
- *   val level = Levels.levelFor(lifetimeKm, arabic)
- *   val nextLevel = Levels.nextLevelFor(lifetimeKm, arabic)
- *   // or: stringResource(Levels.levelNameResId(level.index))
- *   val earnedBadges = Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
- *   val allBadges = Levels.allFixedBadges(arabic)
- *   // or resolve each badge: pluralStringResource(badge.nameResId,
- *     badge.qty, badge.arg) for streak/walks badges (qty != 0),
- *     stringResource(badge.nameResId, badge.arg) for the km badge
- *     (qty == 0) — see [Badge.qty].
- *
- * The hardcoded [Badge.name]/[Badge.description] strings are
- * FALLBACK-ONLY (kept so the plain-Kotlin path and the Profile
- * nameResId == 0 fallback keep compiling): Profile always renders
- * through nameResId/descResId, never through them, so they are not a
- * live leak — but they are a dual-source hazard, and the Arabic ones
- * cannot express the plural forms (e.g. they still read "سلسلة ٣ يوم").
- * Do not render them when a resId exists, and keep them in sync only
- * loosely; the resId + qty path is authoritative.
+ * Localisation: group names and title-badge names have string
+ * resources (lvl_group_*, lvl_title_*); [levelName] is the
+ * plain-Kotlin path and mirrors them. Badge rendering follows the
+ * resId + qty contract documented on [Badge].
  */
 object Levels {
 
     data class Level(val index: Int, val name: String, val thresholdKm: Double)
 
-    private val NAMED_EN = listOf(
-        0.0 to "New walker",
-        5.0 to "First steps",
-        25.0 to "Getting going",
-        50.0 to "Steady walker",
-        100.0 to "Regular",
-        250.0 to "Committed",
-        500.0 to "Strong walker",
-        1_000.0 to "Kilometre hunter",
-        2_000.0 to "Golden legend",
-        5_000.0 to "Marathon soul",
-        10_000.0 to "Eternal walker"
+    /** A level expressed in XP, mirroring [Level]. */
+    data class XpLevel(val index: Int, val name: String, val thresholdXp: Long)
+
+    /** XP thresholds for displayed levels 1–50 (index 0 = level 1). */
+    val THRESHOLDS_XP: List<Long> = listOf(
+        0L, 150L, 650L, 1_500L, 2_700L, 4_300L, 6_300L, 8_700L, 11_500L, 14_500L,
+        18_000L, 22_000L, 26_500L, 31_500L, 36_500L, 42_500L, 48_500L, 55_000L, 62_000L, 69_500L,
+        77_000L, 85_500L, 94_000L, 103_000L, 113_000L, 123_000L, 133_000L, 144_000L, 156_000L, 168_000L,
+        180_000L, 193_000L, 206_000L, 219_000L, 233_000L, 248_000L, 263_000L, 278_000L, 294_000L, 311_000L,
+        328_000L, 345_000L, 363_000L, 381_000L, 400_000L, 419_000L, 438_000L, 458_000L, 479_000L, 500_000L
     )
 
-    /** Arabic names, mirroring R.string.lvl_name_0..10. */
-    private val NAMED_AR = listOf(
-        0.0 to "مشّاء جديد",
-        5.0 to "خطوات أولى",
-        25.0 to "بداية الانطلاق",
-        50.0 to "مشّاء ثابت",
-        100.0 to "منتظم",
-        250.0 to "ملتزم",
-        500.0 to "مشّاء قوي",
-        1_000.0 to "صائد الكيلومترات",
-        2_000.0 to "أسطورة ذهبية",
-        5_000.0 to "روح الماراثون",
-        10_000.0 to "مشّاء أبدي"
-    )
-
-    /** Resource id of the name for each named level; mirrors NAMED_EN/AR. */
-    private val NAMED_RES = listOf(
-        R.string.lvl_name_0,
-        R.string.lvl_name_1,
-        R.string.lvl_name_2,
-        R.string.lvl_name_3,
-        R.string.lvl_name_4,
-        R.string.lvl_name_5,
-        R.string.lvl_name_6,
-        R.string.lvl_name_7,
-        R.string.lvl_name_8,
-        R.string.lvl_name_9,
-        R.string.lvl_name_10
-    )
+    /** SharedPreferences file/key holding the best-ever displayed level (title badges). */
+    const val BEST_LEVEL_PREFS = "mashy_home"
+    const val BEST_LEVEL_KEY = "best_level_ever"
 
     /** Integer with grouping, Arabic-Indic digits when [arabic] is true. */
     private fun formatInt(n: Long, arabic: Boolean): String {
         val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
         if (!arabic) return grouped
         val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-        // Arabic grouping separator is ٫, not the Latin "," from
-        // Locale.US (same rule as UiHelpers.formatNum) — "١,٠٠٠" must
-        // read "١٫٠٠٠", in badge args and "Eternal walker +N" names.
-        return grouped.map { if (it in '0'..'9') digits[it - '0'] else it }.joinToString("").replace(',', '٫')
-    }
-
-    /** Threshold for level [index] (0-based). Endless past the named table. */
-    fun thresholdKm(index: Int): Double {
-        if (index < NAMED_EN.size) return NAMED_EN[index].first
-        var t = 10_000.0
-        repeat(index - NAMED_EN.size + 1) { t *= 1.5 }
-        return t
+        // Arabic grouping separator is ٫, not the Latin "," from Locale.US.
+        return grouped.map { if (it in '0'..'9') digits[it - '0'] else it }
+            .joinToString("").replace(',', '٫')
     }
 
     /**
-     * String-resource id for the name of level [index]. For the named levels
-     * this is R.string.lvl_name_0..10; past the table it is
-     * R.string.lvl_eternal_fmt ("Eternal walker +%1$s"), whose argument is
-     * the "+N" number — pass formatNum(index - 10, arabic) as the argument.
+     * XP threshold for level [index] (0-based). Past level 50 the gap
+     * grows 6% per level: gap_k = 21000 * 1.06^k (k = 1, 2, …). The
+     * running total stays unrounded and each threshold is rounded to
+     * the nearest 1000 (51 = 522000, 52 = 546000, 53 = 571000,
+     * 54 = 597000, 55 = 625000).
      */
-    fun levelNameResId(index: Int): Int {
-        if (index < NAMED_RES.size) return NAMED_RES[index]
-        return R.string.lvl_eternal_fmt
-    }
-
-    /** Legacy English name for level [index]. Kept for existing call sites. */
-    fun levelName(index: Int): String = levelName(index, arabic = false)
-
-    /** Localised name for level [index] (English unless [arabic] is true). */
-    fun levelName(index: Int, arabic: Boolean): String {
-        if (index < NAMED_EN.size) {
-            return if (arabic) NAMED_AR[index].second else NAMED_EN[index].second
+    fun thresholdXp(index: Int): Long {
+        require(index >= 0) { "level index must be >= 0" }
+        if (index < THRESHOLDS_XP.size) return THRESHOLDS_XP[index]
+        var total = 500_000.0
+        for (k in 1..(index - THRESHOLDS_XP.size + 1)) {
+            total += 21_000.0 * 1.06.pow(k)
+            if (total > 9.0e18) return Long.MAX_VALUE
         }
-        val n = index - NAMED_EN.size + 1
-        return if (arabic) "مشّاء أبدي +${formatInt(n.toLong(), true)}"
-        else "Eternal walker +$n"
+        return (total / 1_000.0).roundToLong() * 1_000L
     }
 
-    fun levelFor(totalKm: Double): Level = levelFor(totalKm, arabic = false)
-
-    fun levelFor(totalKm: Double, arabic: Boolean): Level {
-        var idx = 0
-        while (thresholdKm(idx + 1) <= totalKm) idx++
-        return Level(idx, levelName(idx, arabic), thresholdKm(idx))
-    }
-
-    fun nextLevelFor(totalKm: Double): Level = nextLevelFor(totalKm, arabic = false)
-
-    fun nextLevelFor(totalKm: Double, arabic: Boolean): Level {
-        val cur = levelFor(totalKm, arabic)
-        val next = cur.index + 1
-        return Level(next, levelName(next, arabic), thresholdKm(next))
-    }
+    /** Km equivalent of the XP threshold (100 XP = 1 km), for display. */
+    fun thresholdKm(index: Int): Double = thresholdXp(index) / 100.0
 
     /**
-     * XP (experience points) — the single source of truth for the
-     * gamified level system. XP is computed live from real stored
-     * totals; nothing is stored and XP can never drop:
-     *
-     *  - Distance: 100 XP per km walked (fractional km counts —
-     *    8.2 km is 820 XP).
-     *  - Finished walks: +50 XP per walk.
-     *  - Streak: +25 XP per day of the BEST (longest-ever) streak —
-     *    never the current streak, so breaking a streak loses no XP.
-     *
-     * Level XP thresholds are 100 x the km thresholds (0, 500, 2500,
-     * 5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000,
-     * then endless x1.5 past 10,000 km, same as [thresholdKm]).
-     *
-     * Mahmoud's example: 8.2 km, 0 walks, 0 streak days -> 820 XP;
-     * next level "Getting going" = 2,500 XP, so 1,680 XP to go.
+     * Level groups — groups of 10 by DISPLAYED level number:
+     * 1–10 Amateur/هاوي, 11–20 Practitioner/ممارس, 21–30 Pro/محترف,
+     * 31–40 Expert/خبير, 41+ Legend/أسطورة. [groupIndex] clamps at 4.
      */
-    fun xpFor(lifetimeKm: Double, totalWalks: Int, bestStreakDays: Int): Long =
-        // Float guard: 100.0 * 8.2 is 819.9999999999999 in binary floating
-        // point, so a bare floor() would give 819 XP for 8.2 km. The +1e-9
-        // only corrects representation error within 1e-9 XP of an integer;
-        // a genuinely fractional result (e.g. 8.215 km -> 821) is untouched.
-        floor(100.0 * lifetimeKm + 1e-9).toLong() + 50L * totalWalks + 25L * bestStreakDays
-
-    /** XP threshold for level [index] (0-based). Endless past the named table. */
-    fun thresholdXp(index: Int): Long = (100.0 * thresholdKm(index)).toLong()
-
-    /** A level expressed in XP, mirroring [Level]. */
-    data class XpLevel(val index: Int, val name: String, val thresholdXp: Long)
-
-    fun levelForXp(xp: Long): XpLevel = levelForXp(xp, arabic = false)
-
-    fun levelForXp(xp: Long, arabic: Boolean): XpLevel {
-        var idx = 0
-        while (thresholdXp(idx + 1) <= xp) idx++
-        return XpLevel(idx, levelName(idx, arabic), thresholdXp(idx))
-    }
-
-    fun nextLevelForXp(xp: Long): XpLevel = nextLevelForXp(xp, arabic = false)
-
-    fun nextLevelForXp(xp: Long, arabic: Boolean): XpLevel {
-        val cur = levelForXp(xp, arabic)
-        val next = cur.index + 1
-        return XpLevel(next, levelName(next, arabic), thresholdXp(next))
-    }
-
-    /**
-     * Level groups (ranks) — groups of 10 by DISPLAYED level number
-     * (displayed = index + 1, so displayed level 1 is the first level):
-     *
-     *  - Group 0 = displayed 1–10: Amateur / هاوي
-     *  - Group 1 = displayed 11–20: Practitioner / ممارس
-     *  - Group 2 = displayed 21–30: Pro / محترف
-     *  - Group 3 = displayed 31–40: Expert / خبير
-     *  - Group 4+ = displayed 41 and up: Legend / أسطورة (open-ended —
-     *    covers all endless levels past 10,000 km). [groupIndex] clamps
-     *    at 4, so every displayed level 41+ is group 4 (Legend) — the
-     *    raw (displayedLevel - 1) / 10 would keep growing past 4, which
-     *    would split Legend into many sections.
-     *
-     * Example: Mahmoud is displayed Level 2 -> group 0 -> Amateur.
-     * [groupIndex] is for sectioning the Levels list; [groupNameResId]
-     * is the Compose path (resolve with stringResource); [groupName] is
-     * the plain-Kotlin fallback, following the [levelName] pattern.
-     */
-    fun groupIndex(displayedLevel: Int): Int = ((displayedLevel - 1) / 10).coerceAtMost(4)
+    fun groupIndex(displayedLevel: Int): Int =
+        ((displayedLevel - 1) / 10).coerceIn(0, 4)
 
     /** String-resource id for the group of displayed level [displayedLevel]. */
     fun groupNameResId(displayedLevel: Int): Int {
-        return when (groupIndex(displayedLevel).coerceIn(0, 4)) {
+        return when (groupIndex(displayedLevel)) {
             0 -> R.string.lvl_group_amateur
             1 -> R.string.lvl_group_practitioner
             2 -> R.string.lvl_group_pro
@@ -246,7 +101,7 @@ object Levels {
 
     /** Localised group name for displayed level [displayedLevel]. */
     fun groupName(displayedLevel: Int, arabic: Boolean): String {
-        return when (groupIndex(displayedLevel).coerceIn(0, 4)) {
+        return when (groupIndex(displayedLevel)) {
             0 -> if (arabic) "هاوي" else "Amateur"
             1 -> if (arabic) "ممارس" else "Practitioner"
             2 -> if (arabic) "محترف" else "Pro"
@@ -254,6 +109,76 @@ object Levels {
             else -> if (arabic) "أسطورة" else "Legend"
         }
     }
+
+    /** Legacy English name for level [index]. Kept for existing call sites. */
+    fun levelName(index: Int): String = levelName(index, arabic = false)
+
+    /**
+     * Localised name for level [index] (0-based): group + tier within
+     * the group (1–10), e.g. index 2 = "هاوي ٣" / "Amateur 3";
+     * past level 50, "أسطورة +N" / "Legend +N".
+     */
+    fun levelName(index: Int, arabic: Boolean): String {
+        require(index >= 0) { "level index must be >= 0" }
+        val displayed = index + 1
+        if (displayed > THRESHOLDS_XP.size) {
+            val n = displayed - THRESHOLDS_XP.size
+            return if (arabic) "أسطورة +${formatInt(n.toLong(), true)}"
+            else "Legend +${formatInt(n.toLong(), false)}"
+        }
+        val tier = (displayed - 1) % 10 + 1
+        return "${groupName(displayed, arabic)} ${formatInt(tier.toLong(), arabic)}"
+    }
+
+    /**
+     * XP — computed live from real stored totals; nothing is stored
+     * and XP can never drop (best streak, never current):
+     * 100 XP per km + 50 per finished walk + 25 per best-streak day.
+     * Mahmoud's example: 8.2 km, 0 walks, 0 streak -> 820 XP = level 3.
+     */
+    fun xpFor(lifetimeKm: Double, totalWalks: Int, bestStreakDays: Int): Long =
+        // Float guard: 100.0 * 8.2 is 819.9999999999999 in binary
+        // floating point, so a bare floor() would give 819 XP.
+        floor(100.0 * lifetimeKm + 1e-9).toLong() + 50L * totalWalks + 25L * bestStreakDays
+
+    fun levelForXp(xp: Long): XpLevel = levelForXp(xp, arabic = false)
+
+    fun levelForXp(xp: Long, arabic: Boolean): XpLevel {
+        var idx = 0
+        // Cap: thresholdXp saturates at Long.MAX_VALUE for absurd
+        // indices, so an xp at/near MAX (corrupt backup) must not
+        // loop forever.
+        while (thresholdXp(idx + 1) <= xp && thresholdXp(idx + 1) != Long.MAX_VALUE) idx++
+        return XpLevel(idx, levelName(idx, arabic), thresholdXp(idx))
+    }
+
+    fun nextLevelForXp(xp: Long): XpLevel = nextLevelForXp(xp, arabic = false)
+
+    fun nextLevelForXp(xp: Long, arabic: Boolean): XpLevel {
+        val cur = levelForXp(xp, arabic)
+        val next = cur.index + 1
+        return XpLevel(next, levelName(next, arabic), thresholdXp(next))
+    }
+
+    /** Level for a lifetime distance alone (km -> XP at 100/km). */
+    fun levelFor(totalKm: Double): Level = levelFor(totalKm, arabic = false)
+
+    fun levelFor(totalKm: Double, arabic: Boolean): Level {
+        val xpLevel = levelForXp(floor(100.0 * totalKm + 1e-9).toLong(), arabic)
+        return Level(xpLevel.index, xpLevel.name, thresholdKm(xpLevel.index))
+    }
+
+    fun nextLevelFor(totalKm: Double): Level = nextLevelFor(totalKm, arabic = false)
+
+    fun nextLevelFor(totalKm: Double, arabic: Boolean): Level {
+        val cur = levelFor(totalKm, arabic)
+        val next = cur.index + 1
+        return Level(next, levelName(next, arabic), thresholdKm(next))
+    }
+
+    /** Best-ever displayed level: stored value vs current, never drops. */
+    fun bestLevelEver(storedBest: Int, currentDisplayed: Int): Int =
+        maxOf(storedBest, currentDisplayed, 1)
 
     /**
      * Streak metal ranks (build 35) — metal names belong to STREAKS, not
@@ -381,6 +306,54 @@ object Levels {
         )
     }
 
+
+    /** Milestone title levels (displayed), earned forever. */
+    val TITLE_LEVELS: List<Int> = listOf(1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50)
+
+    /** String-resource id of the milestone title at [displayedLevel]; 0 if none. */
+    fun titleNameResId(displayedLevel: Int): Int = when (displayedLevel) {
+        1 -> R.string.lvl_title_1
+        5 -> R.string.lvl_title_5
+        10 -> R.string.lvl_title_10
+        15 -> R.string.lvl_title_15
+        20 -> R.string.lvl_title_20
+        25 -> R.string.lvl_title_25
+        30 -> R.string.lvl_title_30
+        35 -> R.string.lvl_title_35
+        40 -> R.string.lvl_title_40
+        45 -> R.string.lvl_title_45
+        50 -> R.string.lvl_title_50
+        else -> 0
+    }
+
+    /** Plain-Kotlin milestone title at [displayedLevel]; "" if none. Mirrors lvl_title_*. */
+    fun titleName(displayedLevel: Int, arabic: Boolean): String = when (displayedLevel) {
+        1 -> if (arabic) "مشّاء جديد" else "New Walker"
+        5 -> if (arabic) "خطوات أولى" else "First Steps"
+        10 -> if (arabic) "مشّاء منتظم" else "Regular Walker"
+        15 -> if (arabic) "رفيق الطريق" else "Road Companion"
+        20 -> if (arabic) "مستكشف الأحياء" else "Neighbourhood Explorer"
+        25 -> if (arabic) "صائد الكيلومترات" else "Kilometre Hunter"
+        30 -> if (arabic) "قاهر المسافات" else "Distance Conqueror"
+        35 -> if (arabic) "روح الماراثون" else "Marathon Soul"
+        40 -> if (arabic) "رحّال" else "Wayfarer"
+        45 -> if (arabic) "حارس الدروب" else "Trail Keeper"
+        50 -> if (arabic) "أسطورة ماشي" else "Mashy Legend"
+        else -> ""
+    }
+
+    private fun titleBadge(displayedLevel: Int, arabic: Boolean): Badge {
+        val arg = formatInt(displayedLevel.toLong(), arabic)
+        return Badge(
+            id = "title-$displayedLevel",
+            name = titleName(displayedLevel, arabic),
+            description = if (arabic) "اوصل لليفل $arg" else "Reach level $arg",
+            nameResId = titleNameResId(displayedLevel),
+            descResId = R.string.lvl_badge_title_desc_fmt,
+            arg = arg
+        )
+    }
+
     /**
      * Fixed tiers + endless generated tiers. Returns all badges earned.
      * One badge per trigger (M16): the old "first walk" badge duplicated the
@@ -392,9 +365,19 @@ object Levels {
         bestStreakDays: Int,
         currentStreakDays: Int,
         totalWalks: Int,
-        arabic: Boolean = false
+        arabic: Boolean = false,
+        bestLevelEver: Int = 0
     ): List<Badge> {
         val earned = mutableListOf<Badge>()
+        // Milestone title badges: keyed to the BEST-EVER displayed
+        // level (current level from live XP, or the stored best —
+        // whichever is higher), so they are earned forever even if
+        // totals later shrink (e.g. a deleted walk).
+        val currentDisplayed = levelForXp(xpFor(totalKm, totalWalks, bestStreakDays)).index + 1
+        val bestDisplayed = bestLevelEver(bestLevelEver, currentDisplayed)
+        for (t in TITLE_LEVELS) {
+            if (bestDisplayed >= t) earned += titleBadge(t, arabic)
+        }
         // Streak badges
         val streakTiers = listOf(3, 7, 14, 30, 60, 90, 180, 365, 730, 1_000)
         for (t in streakTiers) {
@@ -430,19 +413,21 @@ object Levels {
 
     /**
      * All badge ids the user could ever earn (for display grids) — fixed
-     * tiers only (29 badges: 10 streak + 12 distance + 7 walk-count).
+     * tiers only (40 badges: 11 title + 10 streak + 12 distance +
+     * 7 walk-count).
      * NOTE for the Profile agent (M16): [badgesFor] can also return endless
      * generated badges that are NOT in this list — the generated tiers keep
      * the SAME plain prefixes and continue x1.5 (streak-1500, streak-2250,
      * …; km-37500, km-56250, …; walks-750, walks-1125, …). There is NO
      * "g-" prefix anywhere in this API: no generated id starts with "g-",
      * and no code here handles one. So counting earned badges against this
-     * list's size can read e.g. "31 of 29". Display the header as
+     * list's size can read e.g. "42 of 40". Display the header as
      * earned-of-displayed-total: count only earned badges whose id is in
      * this list, or cap the earned count at this list's size.
      */
     fun allFixedBadges(arabic: Boolean = false): List<Badge> {
         val fixed = mutableListOf<Badge>()
+        for (t in TITLE_LEVELS) fixed += titleBadge(t, arabic)
         for (t in listOf(3, 7, 14, 30, 60, 90, 180, 365, 730, 1_000)) fixed += streakBadge(t, arabic)
         for (t in listOf(1.0, 5.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_500.0, 5_000.0, 10_000.0, 25_000.0)) fixed += kmBadge(t, arabic)
         for (t in listOf(1, 10, 25, 50, 100, 250, 500)) fixed += walksBadge(t, arabic)

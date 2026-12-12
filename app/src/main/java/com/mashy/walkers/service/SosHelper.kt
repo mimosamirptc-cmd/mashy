@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Real SOS: sends an SMS alert to every trusted contact the user added
@@ -384,7 +385,7 @@ object SosHelper {
 
     /** One live fix from [provider], or null after [timeoutMs]. The
      * listener is always removed (success, timeout, cancellation) and
-     * resume goes through tryResume so a fix racing the timeout can
+     * resume goes through resumeOnce (atomic guard) so a fix racing the timeout can
      * never double-resume. An invalid fix resumes null at once. */
     private suspend fun requestSingleFix(
         manager: LocationManager,
@@ -393,19 +394,23 @@ object SosHelper {
         timeoutMs: Long
     ): SosFix? = withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine { continuation ->
+            val done = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun resumeOnce(value: SosFix?) {
+                if (done.compareAndSet(false, true) && continuation.isActive) {
+                    continuation.resume(value)
+                }
+            }
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     try { manager.removeUpdates(this) } catch (_: Exception) {}
-                    continuation.tryResume(toSosFix(location, kind))?.let {
-                        continuation.completeResume(it)
-                    }
+                    resumeOnce(toSosFix(location, kind))
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
                 override fun onProviderEnabled(provider: String) {}
                 override fun onProviderDisabled(provider: String) {
                     try { manager.removeUpdates(this) } catch (_: Exception) {}
-                    continuation.tryResume(null)?.let { continuation.completeResume(it) }
+                    resumeOnce(null)
                 }
             }
             continuation.invokeOnCancellation {
@@ -415,7 +420,7 @@ object SosHelper {
                 @Suppress("MissingPermission")
                 manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
             } catch (_: Exception) {
-                continuation.tryResume(null)?.let { continuation.completeResume(it) }
+                resumeOnce(null)
             }
         }
     }

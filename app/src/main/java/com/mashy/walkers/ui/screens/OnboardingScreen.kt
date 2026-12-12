@@ -650,6 +650,16 @@ fun OnboardingScreen(navController: NavController) {
                                             onboardingDone = true
                                         )
                                     }
+                                    // L1: a brand-new user never had the
+                                    // old ladder, so the one-time ladder
+                                    // banner is pre-dismissed here; only
+                                    // upgraders (onboarding already done
+                                    // before L1) ever see it.
+                                    context.getSharedPreferences(
+                                        "mashy_home", android.content.Context.MODE_PRIVATE
+                                    ).edit()
+                                        .putBoolean("l1_ladder_banner_dismissed", true)
+                                        .apply()
                                     // A seeded photo that is no longer
                                     // referenced — removed, or replaced by
                                     // a new photo — is now unreferenced:

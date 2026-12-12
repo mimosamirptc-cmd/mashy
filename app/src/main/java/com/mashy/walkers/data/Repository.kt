@@ -1026,12 +1026,25 @@ class MashyRepository(
         val walks = totalWalks()
         val streak = computeStreak(rows)
         val xp = Levels.xpFor(lifetimeKm, walks, streak.longestStreak)
+        val displayedLevel = Levels.levelForXp(xp).index + 1
+        // L1: title badges keyed to best-ever level (SharedPreferences,
+        // same store Profile uses); raising it here keeps the cloud
+        // badge count consistent with Profile.
+        val bestLevelPrefs = context.getSharedPreferences(
+            Levels.BEST_LEVEL_PREFS, Context.MODE_PRIVATE
+        )
+        val storedBest = bestLevelPrefs.getInt(Levels.BEST_LEVEL_KEY, 0)
+        val bestLevelEver = Levels.bestLevelEver(storedBest, displayedLevel)
+        if (bestLevelEver > storedBest) {
+            bestLevelPrefs.edit().putInt(Levels.BEST_LEVEL_KEY, bestLevelEver).apply()
+        }
         return FirestoreRepository.ProfileStats(
             totalKm = kotlin.math.round(lifetimeKm).toInt().coerceAtLeast(0),
-            level = Levels.levelForXp(xp).index + 1,
+            level = displayedLevel,
             bestStreak = streak.longestStreak.coerceAtLeast(0),
             badges = Levels.badgesFor(
-                lifetimeKm, streak.longestStreak, streak.currentStreak, walks
+                lifetimeKm, streak.longestStreak, streak.currentStreak, walks,
+                bestLevelEver = bestLevelEver
             ).size
         )
     }
@@ -1227,6 +1240,18 @@ class MashyRepository(
             Backup.autoBackupFile(context).delete()
         } catch (_: Exception) {
         }
+        // L1: the best-ever level (title badges) and the ladder
+        // banner flag are per-account state in SharedPreferences —
+        // the fresh account must not inherit the old account's
+        // milestone titles (same contamination class as QA #12).
+        try {
+            context.getSharedPreferences(Levels.BEST_LEVEL_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(Levels.BEST_LEVEL_KEY)
+                .remove("l1_ladder_banner_dismissed")
+                .apply()
+        } catch (_: Exception) {
+        }
         try {
             File(context.filesDir, "avatars").listFiles()?.forEach { file ->
                 try {
@@ -1358,6 +1383,9 @@ class MashyRepository(
             }
         val data = Backup.BackupData(
             exportedAt = System.currentTimeMillis(),
+            bestLevelEver = context.getSharedPreferences(
+                Levels.BEST_LEVEL_PREFS, Context.MODE_PRIVATE
+            ).getInt(Levels.BEST_LEVEL_KEY, 0),
             profile = Backup.ProfileJson(
                 name = profile.name, city = profile.city, goal = profile.goal, weightKg = profile.weightKg,
                 language = profile.language, stepSource = profile.stepSource, healthApp = profile.healthApp,
@@ -1974,6 +2002,16 @@ class MashyRepository(
             sleepDao.insert(entry)
         }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
+        // L1: best-ever level restores from the backup (0 for old
+        // backups) — never keep the previous data's titles, and
+        // never lose titles the backup had earned. Clamped sane.
+        try {
+            context.getSharedPreferences(Levels.BEST_LEVEL_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(Levels.BEST_LEVEL_KEY, parsed.bestLevelEver.coerceIn(0, 10_000))
+                .apply()
+        } catch (_: Exception) {
+        }
         return Result.success(restoredProfile)
     }
 

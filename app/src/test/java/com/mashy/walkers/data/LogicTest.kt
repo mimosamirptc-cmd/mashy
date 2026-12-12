@@ -59,11 +59,12 @@ class StreakTest {
 class LevelsTest {
 
     @Test
-    fun `levels grow endlessly past 10000 km`() {
-        val l = Levels.levelFor(15_000.0)
-        assertEquals("Eternal walker +1", l.name)
-        val next = Levels.nextLevelFor(15_000.0)
-        assertEquals(22_500.0, next.thresholdKm, 0.001)
+    fun `levels grow endlessly past level 50`() {
+        // 5,220 km = 522,000 XP = displayed level 51 (Legend +1).
+        val l = Levels.levelFor(5_220.0)
+        assertEquals("Legend +1", l.name)
+        val next = Levels.nextLevelFor(5_220.0)
+        assertEquals(5_460.0, next.thresholdKm, 0.001)
     }
 
     @Test
@@ -76,8 +77,10 @@ class LevelsTest {
     }
 
     @Test
-    fun `golden legend at 2000 km`() {
-        assertEquals("Golden legend", Levels.levelFor(2_277.0).name)
+    fun `2277 km is expert tier on the 50-level ladder`() {
+        // 227,700 XP: >= 219,000 (level 34) and < 233,000 (level 35),
+        // so displayed level 34 = Expert 4.
+        assertEquals("Expert 4", Levels.levelFor(2_277.0).name)
     }
 }
 

@@ -1110,14 +1110,32 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
         ((xp - level.thresholdXp).toDouble() /
             (nextLevel.thresholdXp - level.thresholdXp).toDouble()).toFloat().coerceIn(0f, 1f)
     } else 0f
+    // L1: milestone title badges are keyed to the best-ever level.
+    // The stored best lives in SharedPreferences (no DB migration);
+    // the live level can only raise it, never lower it.
+    val bestLevelPrefs = remember {
+        context.getSharedPreferences(Levels.BEST_LEVEL_PREFS, Context.MODE_PRIVATE)
+    }
+    val storedBestLevel = remember {
+        bestLevelPrefs.getInt(Levels.BEST_LEVEL_KEY, 0)
+    }
+    val bestLevelEver = Levels.bestLevelEver(storedBestLevel, level.index + 1)
+    LaunchedEffect(statsLoaded, bestLevelEver) {
+        if (statsLoaded && bestLevelEver > storedBestLevel) {
+            bestLevelPrefs.edit().putInt(Levels.BEST_LEVEL_KEY, bestLevelEver).apply()
+        }
+    }
     val earnedBadges = if (statsLoaded) {
-        Levels.badgesFor(lifetimeKm, streakLongest, streakNow, totalWalks, arabic)
+        Levels.badgesFor(
+            lifetimeKm, streakLongest, streakNow, totalWalks, arabic,
+            bestLevelEver = bestLevelEver
+        )
     } else emptyList()
     val earnedIds = earnedBadges.map { it.id }.toSet()
     val allBadges = Levels.allFixedBadges(arabic)
     // badgesFor also returns endless generated tiers whose ids are NOT in
     // the fixed list: count only earned badges that are in it, so the
-    // header can never read "31 of 29".
+    // header can never read "42 of 40".
     val fixedBadgeIds = allBadges.map { it.id }.toSet()
     val earnedFixedCount = earnedBadges.count { it.id in fixedBadgeIds }
 
@@ -1233,7 +1251,7 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     // pushed off-screen.
                     val levelLine = stringResource(
                         R.string.prof_level_fmt,
-                        level.index + 1,
+                        formatNum(level.index + 1, arabic),
                         levelName(level.index, arabic)
                     ) + " · " + stringResource(
                         R.string.lvl_xp_fmt,
@@ -1295,7 +1313,7 @@ fun ProfileScreen(navController: NavController, initialSection: String? = null) 
                     )
                 }
                 // Explainer caption: how XP is calculated + how many
-                // levels (11 named, then endless). Informational text
+                // levels (50 in 5 groups, then Legend +N). Informational text
                 // only — it sits OUTSIDE the tappable header above,
                 // so tapping it does nothing. Two lines, not one: the
                 // delivered string measures 490 dp at 12sp (M51 header
@@ -4369,18 +4387,11 @@ private fun PillChip(text: String) {
 }
 
 /**
- * Level name from the single Levels.kt source of truth (no local copy):
- * the named levels resolve via [Levels.levelNameResId]; past the table
- * the eternal format takes the already locale-formatted "+N" number.
- * (The old claim that Levels.kt had no localised accessor was wrong —
- * see Levels.kt's localisation docs.)
+ * Level name from the single Levels.kt source of truth (no local
+ * copy): group + tier within the group, "أسطورة +N" past level 50.
  */
-@Composable
-private fun levelName(index: Int, arabic: Boolean): String {
-    val resId = Levels.levelNameResId(index)
-    return if (index < 11) stringResource(resId)
-    else stringResource(resId, formatNum((index - 10).toLong(), arabic))
-}
+private fun levelName(index: Int, arabic: Boolean): String =
+    Levels.levelName(index, arabic)
 
 /** Copy a picked image into app-private storage and return its absolute
  * path, or null on failure. The stored path — not the provider URI — is

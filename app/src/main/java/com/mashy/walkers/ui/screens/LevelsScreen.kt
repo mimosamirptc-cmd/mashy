@@ -55,36 +55,20 @@ import com.mashy.walkers.ui.parseStrictIsoDate
 import kotlinx.coroutines.CancellationException
 
 /**
- * Levels screen (build 35): the XP ladder, reached ONLY from the
+ * Levels screen (L1): the 50-level XP ladder, reached ONLY from the
  * Profile level header tap.
  *
- * XP comes only from the user's REAL stored totals — lifetime km from
- * lifetimeDailySteps (same load as ProfileScreen, same strict-date
- * filter), total finished walks, and the longest streak — computed
- * live with [Levels.xpFor]. Nothing here is hardcoded or fake: at
- * 8.2 km / 0 walks / 0 streak the screen reads 820 XP, Level 2
- * "First steps", 1,680 XP to "Getting going", because that is what
- * the stored totals say.
+ * XP comes only from the user's REAL stored totals — lifetime km,
+ * total finished walks, longest streak — computed live with
+ * [Levels.xpFor]. At 8.2 km / 0 walks / 0 streak the screen reads
+ * 820 XP, level 3 "هاوي ٣" / "Amateur 3".
  *
- * The ladder is sectioned by level GROUP (groups of 10 by DISPLAYED
- * level number, displayed = index + 1): Amateur holds displayed 1–10
- * (indices 0–9); Practitioner holds displayed 11–20, i.e. index 10
- * ("Eternal walker", displayed 11) plus the endless summary below
- * it. The endless levels keep climbing past displayed 11 — through
- * Practitioner, Pro, Expert and Legend — so the summary row sits in
- * the Practitioner card with that climb named underneath it, never
- * under Amateur and never claiming all endless levels are one group.
- * No Legend section is rendered: only the 11 named levels are listed
- * individually, so the open-ended group format
- * (lvl_group_section_open_fmt) has no section to label here.
- *
- * The XP-threshold column is the point: the gaps strictly increase
- * (500, 2000, 2500, 5000, 15000, 25000, 50000, 100000, 300000,
- * 500000), so each level visibly takes more effort than the last.
- * The column is a fixed width, right-aligned, in every row, with a
- * fixed-width check slot beside it — reached, current and unreached
- * rows all line up. Thresholds are never re-laddered here.
- * Never claims "11 levels total": the ladder is endless past 10,000 km.
+ * All 50 levels are listed, sectioned by the 5 groups (Amateur
+ * 1–10 … Legend 41–50), current level highlighted, XP threshold in
+ * its own column; milestone title (levels 1/5/…/50) as the row
+ * subtitle where one exists. Past 50, Legend +N keeps going — the
+ * note under the Legend card says so; the ladder never claims to
+ * end at 50.
  */
 @Composable
 fun LevelsScreen(navController: NavController) {
@@ -198,21 +182,11 @@ fun LevelsScreen(navController: NavController) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                // Current level line: the eternal format (past the 11
-                // named levels) takes the "+N" number as its argument —
-                // without it the raw "%1$s" would show on screen.
-                val currentLevelName = if (currentLevel.index < 11) {
-                    stringResource(Levels.levelNameResId(currentLevel.index))
-                } else {
-                    stringResource(
-                        Levels.levelNameResId(currentLevel.index),
-                        formatNum((currentLevel.index - 10).toLong(), arabic)
-                    )
-                }
+                val currentLevelName = Levels.levelName(currentLevel.index, arabic)
                 Text(
                     text = stringResource(
                         R.string.prof_level_fmt,
-                        currentLevel.index + 1,
+                        formatNum(currentLevel.index + 1, arabic),
                         currentLevelName
                     ),
                     style = MaterialTheme.typography.titleMedium,
@@ -236,60 +210,45 @@ fun LevelsScreen(navController: NavController) {
                 )
             }
 
-            // ---- Amateur: displayed 1–10 (indices 0–9) ----
-            SectionTitle(
-                text = stringResource(
-                    R.string.lvl_group_section_fmt,
-                    stringResource(Levels.groupNameResId(1)),
-                    formatNum(1, arabic),
-                    formatNum(10, arabic)
+            // ---- All 50 levels, sectioned by the 5 groups ----
+            for (group in 0..4) {
+                val firstDisplayed = group * 10 + 1
+                val lastDisplayed = group * 10 + 10
+                SectionTitle(
+                    text = stringResource(
+                        R.string.lvl_group_section_fmt,
+                        stringResource(Levels.groupNameResId(firstDisplayed)),
+                        formatNum(firstDisplayed, arabic),
+                        formatNum(lastDisplayed, arabic)
+                    )
                 )
-            )
-            MashyCard(modifier = Modifier.fillMaxWidth()) {
-                for (index in 0..9) {
-                    LevelRow(index = index, currentIndex = currentLevel.index, arabic = arabic)
-                    if (index < 9) Spacer(modifier = Modifier.height(12.dp))
+                MashyCard(modifier = Modifier.fillMaxWidth()) {
+                    for (index in (firstDisplayed - 1)..(lastDisplayed - 1)) {
+                        LevelRow(index = index, currentIndex = currentLevel.index, arabic = arabic)
+                        if (index < lastDisplayed - 1) Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    if (group == 4) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        // Past level 50 the current level has no row;
+                        // highlight the endless note instead.
+                        val pastFifty = currentLevel.index >= 50
+                        Text(
+                            text = stringResource(R.string.lvl_endless_note),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (pastFifty) FontWeight.Bold else FontWeight.Normal,
+                            color = if (pastFifty) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                            modifier = if (pastFifty) {
+                                Modifier
+                                    .background(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            } else Modifier
+                        )
+                    }
                 }
-            }
-
-            // ---- Practitioner: displayed 11–20 ----
-            // Only displayed 11 exists as a named level (index 10);
-            // displayed 12–20 are endless levels, covered by the
-            // summary row below it in this same card — the ladder
-            // does not stop at 20, it keeps climbing through the
-            // higher groups named under the summary.
-            SectionTitle(
-                text = stringResource(
-                    R.string.lvl_group_section_fmt,
-                    stringResource(Levels.groupNameResId(11)),
-                    formatNum(11, arabic),
-                    formatNum(20, arabic)
-                )
-            )
-            MashyCard(modifier = Modifier.fillMaxWidth()) {
-                LevelRow(index = 10, currentIndex = currentLevel.index, arabic = arabic)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.lvl_endless_note),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                // The climb continues through these groups — the
-                // endless levels are NOT all Practitioner: displayed
-                // 12–20 are Practitioner, 21–30 Pro, 31–40 Expert,
-                // 41+ Legend. Group names resolve through the same
-                // engine function as the section headers above.
-                Text(
-                    text = stringResource(Levels.groupNameResId(11)) +
-                        " · " + stringResource(Levels.groupNameResId(21)) +
-                        " · " + stringResource(Levels.groupNameResId(31)) +
-                        " · " + stringResource(Levels.groupNameResId(41)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -329,7 +288,9 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 } else {
-                    Modifier.padding(vertical = 4.dp)
+                    // Same horizontal padding as the current row, so
+                    // the badge/XP columns line up in every row.
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 }
             ),
         verticalAlignment = Alignment.CenterVertically
@@ -361,7 +322,7 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(Levels.levelNameResId(index)),
+                text = Levels.levelName(index, arabic),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                 color = contentColor,
@@ -369,9 +330,11 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
+            val titleResId = Levels.titleNameResId(index + 1)
             Text(
-                // Km threshold, formatted the way Profile formats km.
-                text = formatKm(Levels.thresholdKm(index), arabic) +
+                // Milestone title where one exists, else km equivalent.
+                text = if (titleResId != 0) stringResource(titleResId)
+                else formatKm(Levels.thresholdKm(index), arabic) +
                     " " + stringResource(R.string.common_km),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -382,7 +345,7 @@ private fun LevelRow(index: Int, currentIndex: Int, arabic: Boolean) {
         }
         Spacer(modifier = Modifier.width(8.dp))
         // XP threshold column: fixed width, right-aligned, bold — the
-        // growing gaps (500 → 500,000) stay visibly aligned.
+        // growing gaps stay visibly aligned.
         Text(
             text = stringResource(
                 R.string.lvl_xp_fmt,

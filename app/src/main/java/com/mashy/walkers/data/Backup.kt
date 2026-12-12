@@ -43,7 +43,10 @@ object Backup {
          * suggestions are NOT backed up — they are pending prompts,
          * like the live-walk session, not history. Defaults keep old
          * backups importable. */
-        val sleepEntries: List<SleepEntryJson> = emptyList()
+        val sleepEntries: List<SleepEntryJson> = emptyList(),
+        /** L1: best-ever displayed level (milestone title badges).
+         * Default 0 keeps old backups importable. */
+        val bestLevelEver: Int = 0
     )
 
     @Serializable data class ProfileJson(

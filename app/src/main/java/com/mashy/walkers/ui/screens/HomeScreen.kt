@@ -194,6 +194,11 @@ fun HomeScreen(
     var setupDismissed by remember {
         mutableStateOf(homePrefs.getBoolean("quick_setup_dismissed", false))
     }
+    // L1: one-time new level ladder banner, once per install,
+    // dismissible; the flag persists in the same "mashy_home" prefs.
+    var ladderBannerDismissed by remember {
+        mutableStateOf(homePrefs.getBoolean("l1_ladder_banner_dismissed", false))
+    }
     var setupAutoCollapsed by rememberSaveable { mutableStateOf(false) }
     // N11: true once the user taps the expand chevron themselves —
     // the 3 s auto-collapse must not undo a manual expand.
@@ -696,6 +701,32 @@ fun HomeScreen(
         }
 
         Spacer(modifier = Modifier.height(MashySectionGap))
+
+        if (!ladderBannerDismissed) {
+            MashyCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.lvl_new_ladder_banner),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                TextButton(
+                    onClick = {
+                        ladderBannerDismissed = true
+                        homePrefs.edit()
+                            .putBoolean("l1_ladder_banner_dismissed", true)
+                            .apply()
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        stringResource(R.string.lvl_new_ladder_dismiss),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(MashyCardGap))
+        }
 
         // A-AREA: Samsung Health-style hero card — the step ring stays
         // the hero, larger, with the last-7-days bar chart under it in

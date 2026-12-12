@@ -218,7 +218,7 @@
     <string name="prof_height_value_fmt">%1$s cm</string>
     <string name="prof_edit_height">Edit height</string>
     <string name="prof_title">Profile</string>
-    <string name="prof_level_fmt">Level %1$d · %2$s</string>
+    <string name="prof_level_fmt">Level %1$s · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s km of %2$s km to %3$s</string>
     <string name="prof_total_km_fmt">%1$s km in total</string>
     <!-- R15 sweep: plurals — the walk count governs. -->
@@ -332,18 +332,22 @@
     <string name="prof_version">Version 1.0.0 (native)</string>
 
     <!-- Levels -->
-    <string name="lvl_name_0">New walker</string>
-    <string name="lvl_name_1">First steps</string>
-    <string name="lvl_name_2">Getting going</string>
-    <string name="lvl_name_3">Steady walker</string>
-    <string name="lvl_name_4">Regular</string>
-    <string name="lvl_name_5">Committed</string>
-    <string name="lvl_name_6">Strong walker</string>
-    <string name="lvl_name_7">Kilometre hunter</string>
-    <string name="lvl_name_8">Golden legend</string>
-    <string name="lvl_name_9">Marathon soul</string>
-    <string name="lvl_name_10">Eternal walker</string>
-    <string name="lvl_eternal_fmt">Eternal walker +%1$s</string>
+    <!-- L1 milestone title badges (levels 1/5/10/.../50). Level names
+         themselves are group + tier, built in Levels.levelName. -->
+    <string name="lvl_title_1">New Walker</string>
+    <string name="lvl_title_5">First Steps</string>
+    <string name="lvl_title_10">Regular Walker</string>
+    <string name="lvl_title_15">Road Companion</string>
+    <string name="lvl_title_20">Neighbourhood Explorer</string>
+    <string name="lvl_title_25">Kilometre Hunter</string>
+    <string name="lvl_title_30">Distance Conqueror</string>
+    <string name="lvl_title_35">Marathon Soul</string>
+    <string name="lvl_title_40">Wayfarer</string>
+    <string name="lvl_title_45">Trail Keeper</string>
+    <string name="lvl_title_50">Mashy Legend</string>
+    <string name="lvl_badge_title_desc_fmt">Reach level %1$s</string>
+    <string name="lvl_new_ladder_banner">A new level ladder is here — your level was recalculated from the same XP</string>
+    <string name="lvl_new_ladder_dismiss">Got it</string>
     <!-- R16: plurals — the tier number governs (streak days / walk count).
          The km badge stays a plain string: "km" is invariant. -->
     <plurals name="lvl_badge_streak_fmt">
@@ -373,8 +377,8 @@
     <string name="lvl_rule_distance">100 XP per km walked</string>
     <string name="lvl_rule_walk">+50 XP per finished walk</string>
     <string name="lvl_rule_streak">+25 XP per day of your longest streak</string>
-    <string name="lvl_xp_caption">100 XP/km · +50/walk · +25/streak day — 11 named levels, then Eternal walker keeps going</string>
-    <string name="lvl_endless_note">…and Eternal walker keeps going past 10,000 km</string>
+    <string name="lvl_xp_caption">100 XP/km · +50/walk · +25/streak day — 50 levels in 5 groups, then Legend keeps going</string>
+    <string name="lvl_endless_note">…and past level 50, Legend keeps going as +1, +2, …</string>
     <!-- Level groups (build 35): ranks of 10 displayed levels. -->
     <string name="lvl_group_amateur">Amateur</string>
     <string name="lvl_group_practitioner">Practitioner</string>
@@ -382,7 +386,6 @@
     <string name="lvl_group_expert">Expert</string>
     <string name="lvl_group_legend">Legend</string>
     <string name="lvl_group_section_fmt">%1$s · Levels %2$s–%3$s</string>
-    <string name="lvl_group_section_open_fmt">%1$s · Levels %2$s+</string>
     <!-- Streak metal ranks (build 35): metal names belong to streaks,
          not levels. Rank follows the CURRENT streak (3+ days); under
          3 days there is no rank yet. -->

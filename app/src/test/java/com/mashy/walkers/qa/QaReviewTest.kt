@@ -9,7 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -22,8 +21,8 @@ import java.time.ZonedDateTime
  * original (changed APIs only, assertions kept): BUG_06 uses the
  * new night key (Dates.nightDateOf, A=2026-12-11, B=2026-12-12);
  * BUG_07/08 and OK_detector_emits_once take the single emission at
- * bout end via onIdle; BUG_15 is @Ignore("L1") until the 50-level
- * ladder lands.
+ * bout end via onIdle; BUG_15 un-ignored in L1 (50-level
+ * ladder landed).
  */
 class QaReviewTest {
 
@@ -89,7 +88,6 @@ class QaReviewTest {
     }
 
     // ---- Finding #15: level groups unreachable ----
-    @Ignore("L1")
     @Test
     fun BUG_15_practitioner_group_reachable_within_a_few_years() {
         // Displayed level 11 = index 10. Walking 10 km/day for 2 years = 7,300 km.

@@ -262,7 +262,7 @@
     <string name="prof_height_value_fmt">%1$s سم</string>
     <string name="prof_edit_height">تعديل الطول</string>
     <string name="prof_title">الملف الشخصي</string>
-    <string name="prof_level_fmt">المستوى %1$d · %2$s</string>
+    <string name="prof_level_fmt">المستوى %1$s · %2$s</string>
     <string name="prof_level_progress_fmt">%1$s كم من %2$s كم حتى %3$s</string>
     <string name="prof_total_km_fmt">%1$s كم إجمالاً</string>
     <!-- R15 sweep: صيغ الجمع — عدد المشيات يحدد الصيغة. -->
@@ -389,18 +389,22 @@
     <string name="prof_version">الإصدار 1.0.0 (native)</string>
 
     <!-- المستويات -->
-    <string name="lvl_name_0">مشّاء جديد</string>
-    <string name="lvl_name_1">خطوات أولى</string>
-    <string name="lvl_name_2">بداية الانطلاق</string>
-    <string name="lvl_name_3">مشّاء ثابت</string>
-    <string name="lvl_name_4">منتظم</string>
-    <string name="lvl_name_5">ملتزم</string>
-    <string name="lvl_name_6">مشّاء قوي</string>
-    <string name="lvl_name_7">صائد الكيلومترات</string>
-    <string name="lvl_name_8">أسطورة ذهبية</string>
-    <string name="lvl_name_9">روح الماراثون</string>
-    <string name="lvl_name_10">مشّاء أبدي</string>
-    <string name="lvl_eternal_fmt">مشّاء أبدي +%1$s</string>
+    <!-- L1: ألقاب المحطات (ليفلات ١/٥/١٠/.../٥٠). اسم الليفل نفسه
+         مجموعة + رقم جواها، وبيتبني في Levels.levelName. -->
+    <string name="lvl_title_1">مشّاء جديد</string>
+    <string name="lvl_title_5">خطوات أولى</string>
+    <string name="lvl_title_10">مشّاء منتظم</string>
+    <string name="lvl_title_15">رفيق الطريق</string>
+    <string name="lvl_title_20">مستكشف الأحياء</string>
+    <string name="lvl_title_25">صائد الكيلومترات</string>
+    <string name="lvl_title_30">قاهر المسافات</string>
+    <string name="lvl_title_35">روح الماراثون</string>
+    <string name="lvl_title_40">رحّال</string>
+    <string name="lvl_title_45">حارس الدروب</string>
+    <string name="lvl_title_50">أسطورة ماشي</string>
+    <string name="lvl_badge_title_desc_fmt">اوصل لليفل %1$s</string>
+    <string name="lvl_new_ladder_banner">اتعمل سلّم مستويات جديد — مستواك اتحسب من جديد من نفس الـ XP</string>
+    <string name="lvl_new_ladder_dismiss">تمام</string>
     <!-- R16: صيغ الجمع — رقم المستوى يحدد الصيغة (أيام السلسلة / عدد المشيات).
          شارة الكيلومترات تبقى نصاً عادياً: «كم» لا تتغير. -->
     <plurals name="lvl_badge_streak_fmt">
@@ -446,8 +450,8 @@
     <string name="lvl_rule_distance">١٠٠ XP لكل كم تمشيه</string>
     <string name="lvl_rule_walk">+٥٠ XP لكل مشية تخلّصها</string>
     <string name="lvl_rule_streak">+٢٥ XP لكل يوم من أطول سلسلة ليك</string>
-    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ١١ ليفل بأسماء، وبعدها المشّاء الأبدي بيكمّل</string>
-    <string name="lvl_endless_note">…والمشّاء الأبدي بيكمّل بعد ١٠٬٠٠٠ كم</string>
+    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ٥٠ ليفل في ٥ مجموعات، وبعدها أسطورة بتكمّل</string>
+    <string name="lvl_endless_note">…وبعد الليفل ٥٠، أسطورة بتكمّل بأرقام +١ و+٢…</string>
     <!-- مجموعات الليفلات (بناء 35): رتب من ١٠ ليفلات. -->
     <string name="lvl_group_amateur">هاوي</string>
     <string name="lvl_group_practitioner">ممارس</string>
@@ -455,7 +459,6 @@
     <string name="lvl_group_expert">خبير</string>
     <string name="lvl_group_legend">أسطورة</string>
     <string name="lvl_group_section_fmt">%1$s · ليفلات %2$s–%3$s</string>
-    <string name="lvl_group_section_open_fmt">%1$s · ليفلات %2$s+</string>
     <!-- رتب المعدن للسلاسل (بناء 35): أسماء المعادن للسلاسل، وليست
          لليفلات. الرتبة تتبع السلسلة الحالية (3 أيام فأكثر)؛ وأقل من
          3 أيام لسه مفيش رانك. -->
