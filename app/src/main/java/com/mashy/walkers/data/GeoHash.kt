@@ -205,7 +205,9 @@ object GeoHash {
      */
     fun roundApproxDistanceKm(km: Double): Double {
         if (km.isNaN() || km <= 0.0) return 0.0
-        return (kotlin.math.round(km * 2.0) / 2.0).coerceIn(0.0, 10.0)
+        // Half-up, not kotlin.math.round's ties-to-even: exactly
+        // 0.25 km must store 0.5, not 0.0.
+        return (kotlin.math.floor(km * 2.0 + 0.5) / 2.0).coerceIn(0.0, 10.0)
     }
 
     /** BZ2 stored distance between two geohash6 cells. */
