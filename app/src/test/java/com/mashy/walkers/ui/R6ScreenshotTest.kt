@@ -85,6 +85,10 @@ class R6ScreenshotTest {
         // frame samples 1 colour and still fails either way.
         minColors: Int = 9,
         sampleStep: Int = 4,
+        // Splash compresses to a tiny PNG (plain background +
+        // stride + name), so it passes a lower byte threshold;
+        // the colour check below still catches a blank frame.
+        minBytes: Long = 10_000,
         content: @Composable () -> Unit
     ) {
         val config = Configuration().apply {
@@ -127,7 +131,7 @@ class R6ScreenshotTest {
         assertTrue("screenshot missing: $outFile", outFile.exists())
         assertTrue(
             "screenshot suspiciously small: ${outFile.length()}",
-            outFile.length() > 10_000
+            outFile.length() > minBytes
         )
         val bitmap = BitmapFactory.decodeFile(outFile.absolutePath)
         assertTrue("screenshot undecodable", bitmap != null)
@@ -175,13 +179,13 @@ class R6ScreenshotTest {
 
     @Test
     @Config(qualifiers = "ar-w411dp-h914dp")
-    fun splashArabicDark() = capture("splash-ar-dark", "ar", true, minColors = 4, sampleStep = 2) {
+    fun splashArabicDark() = capture("splash-ar-dark", "ar", true, minColors = 4, sampleStep = 2, minBytes = 2_000) {
         SplashContent(isSample = true)
     }
 
     @Test
     @Config(qualifiers = "en-w411dp-h914dp")
-    fun splashEnglishLight() = capture("splash-en-light", "en", false, minColors = 4, sampleStep = 2) {
+    fun splashEnglishLight() = capture("splash-en-light", "en", false, minColors = 4, sampleStep = 2, minBytes = 2_000) {
         SplashContent(isSample = true)
     }
 
