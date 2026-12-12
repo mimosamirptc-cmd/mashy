@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R3b: Buddy + Chat, R3a.1 display fixes. -->
+<resources>
+    <string name="live_finish_save">End and save</string>
+    <string name="live_discard_no_save">Discard without saving</string>
+    <string name="walknow_title_searching">Looking for a buddy</string>
+    <string name="walknow_title_accepted">Someone accepted</string>
+    <string name="walknow_title_done">Request finished</string>
+    <string name="walknow_title_location">Location unavailable</string>
+    <string name="walknow_title_offline">You are offline</string>
+    <string name="buddy_tab_chats">Chats</string>
+    <string name="buddy_request_now">Request a buddy now</string>
+    <string name="buddy_no_nearby">No nearby requests right now</string>
+    <string name="buddy_my_requests">My requests</string>
+    <string name="buddy_people_requests">People\'s requests</string>
+    <string name="buddy_district_unknown">Unknown area</string>
+    <string name="buddy_offline_banner">You are offline — requests may not update until the connection returns.</string>
+    <string name="buddy_chats_empty">No chats yet — when you accept a request, or someone accepts yours, it will show here.</string>
+    <string name="buddy_chat_no_messages">No messages yet</string>
+    <string name="buddy_my_requests_empty">No requests yet</string>
+    <string name="buddy_chat_preview_stale">This preview may be out of date.</string>
+    <string name="chat_action_error">That did not work. Try again.</string>
+    <plurals name="buddy_minutes_ago">
+        <item quantity="zero">less than a minute ago</item>
+        <item quantity="one">1 minute ago</item>
+        <item quantity="two">2 minutes ago</item>
+        <item quantity="few">%1$s minutes ago</item>
+        <item quantity="many">%1$s minutes ago</item>
+        <item quantity="other">%1$s minutes ago</item>
+    </plurals>
+    <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
+    <string name="chat_start_together">Start walking together</string>
+    <string name="chat_end_cancel">End / cancel</string>
+    <string name="chat_end_confirm_title">End this walk?</string>
+    <string name="chat_end_confirm_body">This walk will close and you will not be able to keep arranging it here.</string>
+    <string name="chat_status_open">Open</string>
+    <string name="chat_status_accepted">Accepted</string>
+    <string name="chat_status_completed">Finished</string>
+    <string name="chat_status_cancelled">Cancelled</string>
+    <string name="chat_status_expired">Expired</string>
+    <string name="chat_msg_pending">⏳ Sending</string>
+    <string name="chat_msg_sent">✓ Sent</string>
+    <string name="chat_msg_failed">⚠ Not sent</string>
+    <string name="chat_msg_retry">Retry</string>
+    <string name="chat_menu">Chat options</string>
+    <string name="chat_block_confirm_title">Block %1$s?</string>
+    <string name="chat_block_confirm_body">You will no longer see their requests or chats.</string>
+    <string name="walknow_title_signin">Sign in</string>
+    <string name="walknow_title_error">Something went wrong</string>
+    <string name="walknow_title_loading">Loading…</string>
+    <string name="chat_walk_unavailable">This walk is no longer available here.</string>
+</resources>

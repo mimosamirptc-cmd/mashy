@@ -687,7 +687,12 @@ fun MashyNavHost(
                             chatId = chatId,
                             isGroup = isGroup,
                             title = title,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onStartWalk = {
+                                navController.navigate(Routes.LIVE_WALK) {
+                                    launchSingleTop = true
+                                }
+                            }
                         )
                     }
                 }

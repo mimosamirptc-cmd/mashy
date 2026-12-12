@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,7 +111,26 @@ fun WalkNowContent(
                 )
             }
             FitText(
-                text = stringResource(R.string.buddy_search_title),
+                text = stringResource(
+                    when (state.phase) {
+                        WalkNowPhase.ACCEPTED ->
+                            R.string.walknow_title_accepted
+                        WalkNowPhase.EXPIRED, WalkNowPhase.CANCELLED,
+                        WalkNowPhase.COMPLETED, WalkNowPhase.GONE ->
+                            R.string.walknow_title_done
+                        WalkNowPhase.LOCATION_UNAVAILABLE ->
+                            R.string.walknow_title_location
+                        WalkNowPhase.OFFLINE ->
+                            R.string.walknow_title_offline
+                        WalkNowPhase.SIGN_IN ->
+                            R.string.walknow_title_signin
+                        WalkNowPhase.LOAD_ERROR ->
+                            R.string.walknow_title_error
+                        WalkNowPhase.LOADING ->
+                            R.string.walknow_title_loading
+                        else -> R.string.walknow_title_searching
+                    }
+                ),
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onSurface,
                 modifier = Modifier.weight(1f)
@@ -225,16 +245,14 @@ private fun WalkNowCardBody(
         // distance only — no fake values, no exact location.
         // Searching states only (not accepted/expired/etc).
         if (state.phase == WalkNowPhase.SEARCHING ||
-            state.phase == WalkNowPhase.NO_ONE_YET ||
-            state.phase == WalkNowPhase.LOCATION_UNAVAILABLE
-        ) FitText(
+            state.phase == WalkNowPhase.NO_ONE_YET
+        ) Text(
             text = stringResource(
                 R.string.walknow_range_real_fmt,
                 formatNum(state.rangeKm, arabic)
             ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            minScale = 0.6f
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
         )
 
         when (state.phase) {
@@ -265,26 +283,24 @@ private fun WalkNowCardBody(
                     color = colors.onSurfaceVariant
                 )
                 if (state.offline) {
-                    FitText(
+                    Text(
                         text = stringResource(
                             R.string.walknow_offline_searching
                         ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.error,
-                        minScale = 0.6f
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error
                     )
                 }
-                FitText(
+                Text(
                     text = stringResource(
                         R.string.buddy_search_leave_cancels
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    minScale = 0.6f
+                    color = colors.onSurfaceVariant
                 )
                 // BP push state, honest: push wording only
                 // when configured AND opted in (default off).
-                FitText(
+                Text(
                     text = stringResource(
                         if (state.pushConfigured && state.pushOptedIn) {
                             R.string.buddy_push_note
@@ -293,8 +309,7 @@ private fun WalkNowCardBody(
                         }
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    minScale = 0.6f
+                    color = colors.onSurfaceVariant
                 )
                 if (state.phase == WalkNowPhase.NO_ONE_YET) {
                     FitText(
@@ -361,11 +376,10 @@ private fun WalkNowCardBody(
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.onSurface
                 )
-                FitText(
+                Text(
                     text = stringResource(R.string.buddy_search_expired),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    minScale = 0.6f
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
                 )
                 PrimaryButton(
                     text = stringResource(R.string.walknow_try_again),

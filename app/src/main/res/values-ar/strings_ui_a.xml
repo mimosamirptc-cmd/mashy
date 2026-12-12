@@ -7,7 +7,7 @@
     <string name="close">إغلاق</string>
     <string name="later">لاحقاً</string>
     <string name="loading">جارٍ التحميل…</string>
-    <string name="retry">حاول مرة أخرى</string>
+    <string name="retry">حاول تاني</string>
 
     <!-- شريط التنقل السفلي -->
     <!-- R50: مثل الإنجليزية — "رفيق المشي" لا تتسع في تبويب واحد عند تكبير الخط. -->
@@ -112,32 +112,32 @@
     <string name="live_estimated_distance">مسافة تقديرية</string>
     <string name="live_time">الوقت</string>
     <string name="live_calories">السعرات الحرارية المحروقة</string>
-    <string name="live_pause">إيقاف مؤقت</string>
-    <string name="live_resume">استئناف</string>
-    <string name="live_finish">إنهاء المشي</string>
+    <string name="live_pause">وقفة</string>
+    <string name="live_resume">كمّل</string>
+    <string name="live_finish">إنهاء</string>
     <string name="live_finishing">جارٍ الإنهاء…</string>
-    <string name="live_finish_error">تعذّر إنهاء المشي. خطواتك محفوظة والمشي ما زال جارياً — اضغط «إنهاء المشي» مرة أخرى.</string>
+    <string name="live_finish_error">ما قدرناش ننهي المشية. خطواتك محفوظة والمشية لسه شغّالة — اضغط «إنهاء» وحاول تاني.</string>
     <string name="live_finish_done">تم حفظ المشي.</string>
     <string name="live_paused">متوقف مؤقتاً</string>
     <string name="live_still_walking_title">ما زلت تمشي؟</string>
     <string name="live_still_walking_body">توقف المشي لأنّه لم تُسجَّل خطوات منذ فترة. هل ما زلت تمشي؟</string>
     <string name="live_still_walking_yes">نعم، أكمل المشي</string>
     <string name="live_still_walking_no">لا، أنهِ المشي</string>
-    <string name="live_sos">طوارئ SOS</string>
+    <string name="live_sos">SOS</string>
     <string name="live_sos_title">طوارئ SOS</string>
     <string name="live_sos_no_contact">أضف جهة اتصال موثوقة أولاً، ليكون هناك من ننبّهه عند الطوارئ.</string>
     <string name="live_sos_would_alert">سيتم تنبيه:</string>
     <string name="live_sos_drill">تجربة SOS</string>
     <string name="live_sos_drill_result">تجربة فقط — لم يتم تنبيه أحد. كان سيتم تنبيه: %1$s.</string>
-    <string name="live_sos_drill_failed">تعذّر التحقق من جهات الاتصال. حاول مرة أخرى.</string>
+    <string name="live_sos_drill_failed">تعذّر التحقق من جهات الاتصال. حاول تاني.</string>
     <string name="live_sos_send">إرسال SOS</string>
-    <string name="live_share_title">مشاركة مباشرة</string>
+    <string name="live_share_title">ابعت ملخص مشيتك لحد</string>
     <string name="live_no_session">لا يوجد مشي جارٍ. ابدأ مشياً لرؤيته هنا.</string>
     <string name="live_start">ابدأ</string>
 
     <!-- رفيق المشي -->
     <string name="buddy_title">رفيق المشي</string>
-    <string name="buddy_tab_quick">سريع</string>
+    <string name="buddy_tab_quick">الآن</string>
     <string name="buddy_tab_scheduled">مجدول</string>
     <string name="buddy_walk_now">امشِ الآن</string>
     <string name="buddy_fallback">جدّول مشية كمان لو محدش قبل</string>
@@ -145,7 +145,7 @@
     <string name="buddy_fallback_time">وقت الجدولة</string>
     <string name="buddy_send_request">إرسال طلب «امشِ الآن»</string>
     <string name="buddy_sending">جارٍ الإرسال…</string>
-    <string name="buddy_send_error">تعذّر إرسال الطلب. حاول مرة أخرى.</string>
+    <string name="buddy_send_error">تعذّر إرسال الطلب. حاول تاني.</string>
     <!-- D1: one-line explainer notes (D12 triple on the Text), so the
          wording is short enough to fit one line at the default size.
          A-L1/A-L2: the Quick tab sends a request NOW — said plainly —
@@ -164,7 +164,7 @@
     <string name="buddy_location_allow">السماح بالموقع</string>
     <!-- A-L5: no-fix dialog action — Settings cannot produce a fix, so
          this re-runs the location gate (the send) instead. -->
-    <string name="buddy_location_try_again">حاول مرة أخرى</string>
+    <string name="buddy_location_try_again">حاول تاني</string>
     <string name="buddy_getting_location">جارٍ تحديد موقعك…</string>
     <string name="buddy_near_you">مشاة آخرون</string>
     <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
@@ -187,9 +187,9 @@
     <string name="buddy_schedule_time">الوقت</string>
     <string name="buddy_schedule_area">المنطقة</string>
     <string name="buddy_schedule_duration">المدة (بالدقائق)</string>
-    <string name="buddy_publish">نشر الطلب</string>
+    <string name="buddy_publish">اعمل مشية مجدولة</string>
     <string name="buddy_publishing">جارٍ النشر…</string>
-    <string name="buddy_publish_error">تعذّر نشر الطلب. تحقق من التاريخ والوقت وحاول مرة أخرى.</string>
+    <string name="buddy_publish_error">تعذّر نشر الطلب. تحقق من التاريخ والوقت وحاول تاني.</string>
     <string name="buddy_scheduled_list">مشياتي المجدولة</string>
 
     <!-- المحادثة -->
@@ -197,27 +197,27 @@
     <string name="chat_load_earlier">تحميل رسائل أقدم</string>
     <string name="chat_no_messages">لا توجد رسائل بعد. قل مرحباً!</string>
     <string name="chat_type_message">اكتب رسالة…</string>
-    <string name="chat_send_error">تعذّر إرسال الرسالة. حاول مرة أخرى.</string>
+    <string name="chat_send_error">تعذّر إرسال الرسالة. حاول تاني.</string>
 
     <!-- Dead-tap fixes (Defect 2) -->
-    <string name="dt2_buddy_start_error">تعذّر بدء المشية. حاول مرة أخرى.</string>
+    <string name="dt2_buddy_start_error">تعذّر بدء المشية. حاول تاني.</string>
     <string name="dt2_buddy_walk_busy">يوجد مشي جارٍ بالفعل. أنهِه قبل بدء مشي آخر.</string>
-    <string name="dt2_buddy_action_error">تعذّر الوصول إلى هذا الشخص. حاول مرة أخرى.</string>
-    <string name="dt2_buddy_block_error">تعذّر حظر هذا الشخص. حاول مرة أخرى.</string>
-    <string name="dt2_buddy_cancel_error">تعذّر إلغاء الطلب. حاول مرة أخرى.</string>
+    <string name="dt2_buddy_action_error">تعذّر الوصول إلى هذا الشخص. حاول تاني.</string>
+    <string name="dt2_buddy_block_error">تعذّر حظر هذا الشخص. حاول تاني.</string>
+    <string name="dt2_buddy_cancel_error">تعذّر إلغاء الطلب. حاول تاني.</string>
     <string name="dt2_live_sos_sending">جارٍ إرسال SOS…</string>
     <string name="dt2_live_sos_sent_fmt">تم إرسال SOS برسالة نصية إلى %1$s.</string>
     <string name="dt2_live_sos_already_sent">تم إرسال SOS بالفعل في هذه المشية.</string>
-    <string name="dt2_live_sos_no_permission">يحتاج SOS إلى إذن الرسائل النصية. اسمح به من إعدادات التطبيق وحاول مرة أخرى.</string>
-    <string name="dt2_live_sos_failed">تعذّر إرسال SOS. حاول مرة أخرى.</string>
-    <string name="live_sos_registration_failed">تعذّر إعداد SOS على هذا الهاتف. حاول مرة أخرى.</string>
-    <string name="dt2_live_sos_partial_fmt">وصل SOS إلى %1$s، لكن ليس للجميع. حاول مرة أخرى للباقين.</string>
+    <string name="dt2_live_sos_no_permission">يحتاج SOS إلى إذن الرسائل النصية. اسمح به من إعدادات التطبيق وحاول تاني.</string>
+    <string name="dt2_live_sos_failed">تعذّر إرسال SOS. حاول تاني.</string>
+    <string name="live_sos_registration_failed">تعذّر إعداد SOS على هذا الهاتف. حاول تاني.</string>
+    <string name="dt2_live_sos_partial_fmt">وصل SOS إلى %1$s، لكن ليس للجميع. حاول تاني للباقين.</string>
     <!-- Fix batch: Home + Live Walk (2026-11-29) -->
     <string name="live_summary_title">ملخص المشي</string>
     <string name="live_summary_rate_title">قيّم %1$s</string>
     <string name="live_summary_rate_title_generic">قيّم رفيق المشي</string>
     <string name="live_summary_rated">شكراً — تم حفظ تقييمك.</string>
-    <string name="live_summary_rate_error">تعذّر حفظ التقييم. حاول مرة أخرى.</string>
+    <string name="live_summary_rate_error">تعذّر حفظ التقييم. حاول تاني.</string>
     <string name="live_summary_share">مشاركة المشي</string>
     <!-- R15 H-7: صيغ الجمع — عدد الخطوات (%1$s) يحدد الصيغة. -->
     <plurals name="live_share_text_fmt">
@@ -229,24 +229,24 @@
         <item quantity="other">مشيت %1$s خطوة (%2$s كم) خلال %3$s وحرقت %4$s سعرة حرارية مع «ماشي».</item>
     </plurals>
     <string name="live_share_estimated">(المسافة تقديرية)</string>
-    <string name="live_share_body">شارك إحصاءات مشيك المباشر مع أي شخص.</string>
+    <string name="live_share_body">ملخص مرة واحدة بوقت المشية ومسافتها وخطواتها — مش موقع مباشر ومش تتبع.</string>
     <string name="live_share_error">تعذّر فتح المشاركة. لا يوجد تطبيق على هذا الهاتف يمكنه المشاركة.</string>
     <string name="live_start_confirm">بدء مشي فردي الآن؟</string>
     <string name="live_start_confirm_body">لا يوجد مشي جارٍ بعد. ابدأ مشياً فردياً جديداً أو ارجع.</string>
-    <string name="live_start_error">تعذّر بدء المشي. حاول مرة أخرى.</string>
+    <string name="live_start_error">تعذّر بدء المشي. حاول تاني.</string>
     <string name="live_discard">تجاهل المشي</string>
     <string name="live_discard_title">تجاهل هذا المشي؟</string>
     <string name="live_discard_message">سيتم تجاهل المشي ولن تُحفظ خطواته. لا يمكن التراجع عن ذلك.</string>
-    <string name="live_discard_error">تعذّر تجاهل المشي. حاول مرة أخرى.</string>
+    <string name="live_discard_error">تعذّر تجاهل المشي. حاول تاني.</string>
     <string name="live_gps_off">الموقع مغلق</string>
     <string name="live_gps_off_body">نظام تحديد المواقع مغلق، لذا المسافة تقديرية من خطواتك. فعّل الموقع للحصول على مسار GPS.</string>
     <string name="live_gps_no_permission">إذن الموقع غير ممنوح</string>
     <string name="live_gps_no_permission_body">لا يمكن لمشي استخدام GPS دون إذن الموقع، لذا المسافة تقديرية من خطواتك.</string>
     <string name="live_gps_error">خطأ في GPS</string>
-    <string name="live_gps_error_body">حدث خطأ في GPS، لذا المسافة تقديرية من خطواتك. حاول مرة أخرى.</string>
+    <string name="live_gps_error_body">حدث خطأ في GPS، لذا المسافة تقديرية من خطواتك. حاول تاني.</string>
     <string name="live_gps_paused_background">GPS وقف في الخلفية</string>
     <string name="live_gps_paused_background_body">«ماشي» اتشغّل من جديد في الخلفية، فأندرويد وقّف GPS مؤقتًا وعدّ الخطوات كمّل عادي. GPS هيكمّل دلوقتي بعد ما فتحت التطبيق.</string>
-    <string name="live_gps_retry">إعادة محاولة GPS</string>
+    <string name="live_gps_retry">حاول تاني (GPS)</string>
     <string name="live_gps_enable">تشغيل الموقع</string>
     <string name="live_gps_allow">السماح بالموقع</string>
     <string name="live_gps_waiting">بانتظار إشارة GPS…</string>
@@ -296,7 +296,7 @@
     <string name="live_sos_skipped_fmt">تم التخطي (لا يوجد رقم صالح): %1$s</string>
     <string name="live_sos_unknown_fmt">حالة الرسالة غير معروفة لـ %1$s — تم الإرسال لكن الهاتف لم يؤكد ذلك.</string>
     <string name="live_sos_unknown_retry">حالة الرسالة ما زالت غير معروفة. اضغط «إرسال SOS» مرة أخرى لإعادة المحاولة.</string>
-    <string name="live_sos_failed_fmt">فشل إرسال الرسالة النصية إلى %1$s — حاول مرة أخرى لهم.</string>
+    <string name="live_sos_failed_fmt">فشل إرسال الرسالة النصية إلى %1$s — حاول تاني لهم.</string>
     <!-- S1 two-channel SOS -->
     <string name="sos_channel_title">قناة SOS</string>
     <string name="sos_channel_ask">تحب SOS يوصل لجهات الاتصال الموثوقة إزاي؟</string>
@@ -316,9 +316,9 @@
     <string name="sos_location_approx_fmt">موقع تقريبي (±%1$s م)</string>
     <string name="sos_location_approx_noacc">موقع تقريبي</string>
     <string name="sos_preparing">بنجهّز SOS…</string>
-    <string name="live_pause_error">تعذّر إيقاف المشي مؤقتاً. حاول مرة أخرى.</string>
-    <string name="live_resume_error">تعذّر استئناف المشي. حاول مرة أخرى.</string>
-    <string name="live_autoresume_failed">فشل الاستئناف التلقائي. اضغط «استئناف» لإعادة المحاولة.</string>
+    <string name="live_pause_error">تعذّر إيقاف المشي مؤقتاً. حاول تاني.</string>
+    <string name="live_resume_error">ما قدرناش نكمّل المشية. حاول تاني.</string>
+    <string name="live_autoresume_failed">الكمّال التلقائي ما نفعش. اضغط «كمّل» وحاول تاني.</string>
     <string name="live_pausing">جارٍ الإيقاف المؤقت…</string>
     <string name="live_resuming">جارٍ الاستئناف…</string>
     <string name="home_freezes_explained">التجميد بيحفظ سلسلتك في يوم يفوتك فيه الهدف. بتاخد واحد كل شهر، لحد ٣.</string>
@@ -346,7 +346,7 @@
     <string name="buddy_range_km_approx">%1$s كم (تقريبًا)</string>
     <string name="buddy_past_date">اختار تاريخ ووقت في المستقبل.</string>
     <string name="buddy_duplicate">عندك مشي محجوز في نفس التاريخ والوقت.</string>
-    <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول مرة أخرى.</string>
+    <string name="buddy_load_error">تعذّر تحميل مشاويرك. حاول تاني.</string>
     <string name="buddy_refresh">تحديث</string>
     <string name="buddy_no_meeting_points">لا توجد أماكن لقاء في هذه المنطقة بعد.</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
@@ -359,8 +359,8 @@
     <string name="buddy_search_cancelled">تم إلغاء هذا الطلب.</string>
     <string name="buddy_search_expired">انتهت صلاحية الطلب قبل ما حد يقبله.</string>
     <string name="buddy_search_completed">تم المشي.</string>
-    <string name="buddy_search_load_error">تعذّر تحميل الطلب. تحقق من اتصالك وحاول مرة أخرى.</string>
-    <string name="buddy_search_location_unavailable">موقعك غير متاح، فلا يمكن عرض الخريطة.</string>
+    <string name="buddy_search_load_error">تعذّر تحميل الطلب. تحقق من اتصالك وحاول تاني.</string>
+    <string name="buddy_search_location_unavailable">مش قادرين نوصل لموقعك</string>
     <string name="buddy_search_range">النطاق الذي اخترته: %1$s كم (تقريبًا)</string>
     <string name="buddy_search_gone">هذا الطلب لم يعد متاحًا.</string>
     <string name="buddy_distance_less_than_1km">أقل من ١ كم</string>
@@ -397,7 +397,7 @@
     <string name="chat_sent">تم الإرسال</string>
     <string name="chat_blank">اكتب رسالة أولًا.</string>
     <string name="chat_loading">جارٍ تحميل الرسائل\u2026</string>
-    <string name="chat_load_error">تعذّر تحميل الرسائل. حاول مرة أخرى.</string>
+    <string name="chat_load_error">تعذّر تحميل الرسائل. حاول تاني.</string>
     <string name="chat_walker_fallback">رفيق المشي</string>
     <string name="chat_members_title">أعضاء المجموعة</string>
     <string name="chat_reported">تم تسجيل الإبلاغ عن %1$s. شكرًا لإخبارنا.</string>

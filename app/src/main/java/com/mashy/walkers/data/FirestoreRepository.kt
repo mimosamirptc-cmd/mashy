@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.Timestamp
 import java.util.Date
@@ -678,45 +679,66 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
-     * Accept a request. Transactional: only a request still OPEN is
-     * accepted — if someone else took it first (or it was cancelled),
-     * returns false and changes nothing. Returns true only when this
-     * call flipped it to ACCEPTED.
+     * Accept outcome (R3b re-test M2): a lost race, an expired
+     * request and a network/rules failure are three different
+     * facts and the UI must not report one as another — offline
+     * must never read as "someone else beat you to it".
      */
-    suspend fun acceptRequest(requestId: String, accepterUid: String, accepterName: String): Boolean {
-        if (requestId.isBlank() || accepterUid.isBlank()) return false
+    enum class AcceptRequestResult { ACCEPTED, TAKEN, EXPIRED, FAILED }
+
+    /**
+     * Accept a request. Transactional: only a request still OPEN is
+     * accepted. [AcceptRequestResult.TAKEN] = the doc is gone or
+     * no longer OPEN (accepted/cancelled/completed by someone
+     * else); [AcceptRequestResult.EXPIRED] = past expiry (or
+     * pre-BZ, no expiry); [AcceptRequestResult.FAILED] = the
+     * transaction itself failed (network, rules, blank ids) and
+     * nothing is known about the request's state.
+     */
+    suspend fun acceptRequest(
+        requestId: String, accepterUid: String, accepterName: String
+    ): AcceptRequestResult {
+        if (requestId.isBlank() || accepterUid.isBlank()) {
+            return AcceptRequestResult.FAILED
+        }
         return try {
             db.runTransaction { transaction ->
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
-                if (!snapshot.exists()) false
-                else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
-                // BZ / QA #10: an expired request is never acceptable,
-                // even if it is still OPEN in the list the user saw.
-                // Pre-BZ docs have no expiresAt and are refused too.
-                // The rules enforce the same against server time.
-                else if (WalkRequestTiming.isExpired(
+                val status = snapshot.getString("status")
+                when {
+                    !snapshot.exists() -> AcceptRequestResult.TAKEN
+                    status == RequestStatus.EXPIRED.name ->
+                        AcceptRequestResult.EXPIRED
+                    status != RequestStatus.OPEN.name ->
+                        AcceptRequestResult.TAKEN
+                    // BZ / QA #10: an expired request is never
+                    // acceptable, even if it is still OPEN in the
+                    // list the user saw. Pre-BZ docs have no
+                    // expiresAt and are refused too. The rules
+                    // enforce the same against server time.
+                    WalkRequestTiming.isExpired(
                         snapshot.getTimestamp("expiresAt")?.toDate()?.time,
                         System.currentTimeMillis()
-                    )
-                ) false
-                else {
-                    transaction.update(
-                        ref,
-                        mapOf(
-                            "status" to RequestStatus.ACCEPTED.name,
-                            "accepterUid" to accepterUid,
-                            "accepterName" to accepterName.take(120)
+                    ) -> AcceptRequestResult.EXPIRED
+                    else -> {
+                        transaction.update(
+                            ref,
+                            mapOf(
+                                "status" to RequestStatus.ACCEPTED.name,
+                                "accepterUid" to accepterUid,
+                                "accepterName" to accepterName.take(120)
+                            )
                         )
-                    )
-                    true
+                        AcceptRequestResult.ACCEPTED
+                    }
                 }
             }.awaitTask()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "acceptRequest failed (requestId=$requestId)", e)
-            false
+            AcceptRequestResult.FAILED
         }
     }
 
@@ -878,7 +900,14 @@ class FirestoreRepository(context: Context) {
         val senderName: String = "",
         val text: String = "",
         /** Epoch ms, client clock (same convention as local messages). */
-        val time: Long = 0L
+        val time: Long = 0L,
+        /**
+         * True while this doc exists only in the local cache —
+         * the write is queued (e.g. offline) and the server has
+         * NOT acknowledged it (snapshot metadata.hasPendingWrites).
+         * Such a message must render ⏳, never ✓ sent (H1).
+         */
+        val hasPendingWrites: Boolean = false
     )
 
     private fun DocumentSnapshot.toCloudMessage(): CloudMessage = CloudMessage(
@@ -886,15 +915,20 @@ class FirestoreRepository(context: Context) {
         senderUid = getString("senderUid").orEmpty(),
         senderName = getString("senderName").orEmpty(),
         text = getString("text").orEmpty(),
-        time = getLong("time") ?: 0L
+        time = getLong("time") ?: 0L,
+        hasPendingWrites = metadata.hasPendingWrites()
     )
 
     /**
-     * Messages of one walk-request chat, oldest first, capped at 100.
-     * Only rows the server actually stored are emitted — nothing is
-     * ever invented or auto-replied here. A listener error emits
-     * [Result.failure] (same pattern as the other observers), never a
-     * silent empty list.
+     * Messages of one walk-request chat: the LATEST 100, emitted
+     * oldest first for display (M5: ascending+limit returned the
+     * oldest 100 forever, so message 101+ never appeared and the
+     * chats-tab preview froze). Locally queued writes appear with
+     * [CloudMessage.hasPendingWrites] set; MetadataChanges.INCLUDE
+     * makes the listener fire again when the server acknowledges
+     * them, so ⏳ flips to ✓ only on real acknowledgement (H1).
+     * A listener error emits [Result.failure] (same pattern as
+     * the other observers), never a silent empty list.
      */
     fun observeMessages(requestId: String): Flow<Result<List<CloudMessage>>> = callbackFlow {
         if (requestId.isBlank()) {
@@ -905,15 +939,22 @@ class FirestoreRepository(context: Context) {
         val registration = db.collection(COLLECTION_REQUESTS)
             .document(requestId)
             .collection(COLLECTION_MESSAGES)
-            .orderBy("time", Query.Direction.ASCENDING)
+            .orderBy("time", Query.Direction.DESCENDING)
             .limit(100)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "observeMessages failed (requestId=$requestId)", error)
                     trySend(Result.failure(error))
                     return@addSnapshotListener
                 }
-                trySend(Result.success(snapshot?.documents?.map { it.toCloudMessage() } ?: emptyList()))
+                trySend(
+                    Result.success(
+                        snapshot?.documents
+                            ?.map { it.toCloudMessage() }
+                            ?.reversed()
+                            ?: emptyList()
+                    )
+                )
             }
         awaitClose { registration.remove() }
     }

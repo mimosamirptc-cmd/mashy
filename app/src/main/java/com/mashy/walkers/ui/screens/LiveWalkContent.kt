@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.design.BannerTone
-import com.mashy.walkers.ui.design.ConfirmSheet as DesignConfirmSheet
+import com.mashy.walkers.ui.design.AppBottomSheet
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.FitText
 import com.mashy.walkers.ui.design.InlineBanner
@@ -240,7 +241,7 @@ fun LiveWalkContent(
                             color = colors.onSurface
                         )
                         Spacer(Modifier.height(MashySpacing.xs))
-                        FitText(
+                        Text(
                             text = stringResource(
                                 if (state.stepSensorAvailable == false) {
                                     R.string.live_no_sensor_body
@@ -249,8 +250,7 @@ fun LiveWalkContent(
                                 }
                             ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                            minScale = 0.6f
+                            color = colors.onSurfaceVariant
                         )
                         if (state.stepSensorAvailable == true &&
                             !state.activityGranted
@@ -533,9 +533,10 @@ fun LiveWalkContent(
                     ErrorText(stringResource(R.string.live_resume_error))
                 }
 
-                // End behind a confirm sheet; discard asks in
-                // the wrapper's existing sheet.
-                PrimaryButton(
+                // R3a.1 hierarchy: pause is primary; End is
+                // outlined/tonal and discard lives inside the
+                // end sheet (its own confirm in the wrapper).
+                SecondaryButton(
                     text = stringResource(
                         if (state.finishing) {
                             R.string.live_finishing
@@ -552,11 +553,6 @@ fun LiveWalkContent(
                 } else if (state.finishError == "no-session") {
                     ErrorText(stringResource(R.string.live_no_session))
                 }
-                TextButton(
-                    text = stringResource(R.string.live_discard),
-                    onClick = callbacks.onDiscardRequest,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 if (state.discardError == "failed") {
                     ErrorText(stringResource(R.string.live_discard_error))
                 }
@@ -578,11 +574,10 @@ fun LiveWalkContent(
                         color = colors.onSurface
                     )
                     Spacer(Modifier.height(MashySpacing.xs))
-                    FitText(
+                    Text(
                         text = stringResource(R.string.live_share_body),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        minScale = 0.6f
+                        color = colors.onSurfaceVariant
                     )
                     Spacer(Modifier.height(MashySpacing.s))
                     SecondaryButton(
@@ -599,17 +594,43 @@ fun LiveWalkContent(
     }
 
     if (showFinishConfirm) {
-        DesignConfirmSheet(
-            title = stringResource(R.string.live_finish_confirm_title),
-            body = stringResource(R.string.live_finish_confirm_body),
-            confirmLabel = stringResource(R.string.live_finish),
-            cancelLabel = stringResource(R.string.common_cancel),
-            onConfirm = {
-                showFinishConfirm = false
-                callbacks.onFinish()
-            },
-            onDismiss = { showFinishConfirm = false }
-        )
+        AppBottomSheet(onDismiss = { showFinishConfirm = false }) {
+            Text(
+                text = stringResource(R.string.live_finish_confirm_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface
+            )
+            Spacer(Modifier.height(MashySpacing.s))
+            Text(
+                text = stringResource(R.string.live_finish_confirm_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(MashySpacing.xl))
+            PrimaryButton(
+                text = stringResource(R.string.live_finish_save),
+                onClick = {
+                    showFinishConfirm = false
+                    callbacks.onFinish()
+                },
+                enabled = !state.finishing,
+                loading = state.finishing
+            )
+            Spacer(Modifier.height(MashySpacing.s))
+            SecondaryButton(
+                text = stringResource(R.string.live_discard_no_save),
+                onClick = {
+                    showFinishConfirm = false
+                    callbacks.onDiscardRequest()
+                }
+            )
+            Spacer(Modifier.height(MashySpacing.s))
+            TextButton(
+                text = stringResource(R.string.common_cancel),
+                onClick = { showFinishConfirm = false },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

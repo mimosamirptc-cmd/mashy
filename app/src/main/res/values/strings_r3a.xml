@@ -12,7 +12,7 @@
     <string name="live_auto_paused">Auto-paused</string>
     <string name="live_gps_steps_only">Distance from steps only — counting continues.</string>
     <string name="live_open_settings_short">Open settings</string>
-    <string name="live_sos_hold">Hold SOS for 2 seconds</string>
+    <string name="live_sos_hold">Emergency — press and hold 2 seconds</string>
     <string name="live_sos_add_contact_hint">Add a trusted contact</string>
     <string name="live_finish_confirm_title">Finish this walk?</string>
     <string name="live_finish_confirm_body">The walk will be saved with its steps, distance and time.</string>

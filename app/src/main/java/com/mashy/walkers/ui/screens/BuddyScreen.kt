@@ -9,6 +9,10 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.Looper
 import android.provider.Settings
@@ -30,13 +34,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -47,11 +51,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,7 +72,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
@@ -101,6 +103,9 @@ import com.mashy.walkers.ui.MashyCardGap
 import com.mashy.walkers.ui.MashyCardShape
 import com.mashy.walkers.ui.MashyScreenSidePadding
 import com.mashy.walkers.ui.SectionTitle
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.StateKind
+import com.mashy.walkers.ui.design.StateView
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
@@ -129,9 +134,9 @@ private const val ARCHIVE_PAGE_SIZE = 50
 // persisted here at walk start and resolved by
 // reconcilePendingCloudRequest() when the walk ends. Same
 // SharedPreferences file FirestoreRepository reads the FCM token from.
-private const val BUDDY_PREFS_NAME = "mashy_prefs"
-private const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
-private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
+internal const val BUDDY_PREFS_NAME = "mashy_prefs"
+internal const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
+internal const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
 
 // ------------------------------------------------------------------ cloud contract
 // Buddy phase 1 reads/writes Firestore through AppContainer.firestoreRepository
@@ -148,7 +153,8 @@ private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_starte
 //   firestoreRepository.createRequest(CloudWalkRequest):
 //     CreateRequestResult (Success(id) / ClockSkew / Failed —
 //     always checked here, BP)
-//   firestoreRepository.acceptRequest(requestId, accepterUid, accepterName): Boolean
+//   firestoreRepository.acceptRequest(requestId, accepterUid, accepterName):
+//     AcceptRequestResult (ACCEPTED/TAKEN/EXPIRED/FAILED — M2)
 //   firestoreRepository.cancelRequest(requestId, uid): Boolean
 //   authRepository.currentUser: StateFlow<FirebaseUser?> — collected
 //     live, so a sign-out while Buddy is on the back stack shows the
@@ -181,7 +187,11 @@ private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_starte
 /** The other party of a cloud request, relative to my uid. The accepter
  * fields are "" while unaccepted, so a blank accepterUid means "nobody". */
 private fun CloudWalkRequest.otherUid(myUid: String): String? =
-    if (creatorUid == myUid) accepterUid.takeIf { it.isNotBlank() } else creatorUid
+    if (creatorUid == myUid) {
+        accepterUid.takeIf { it.isNotBlank() }
+    } else {
+        creatorUid.takeIf { it.isNotBlank() }
+    }
 
 /** The other party's display name, never blank and never a raw id. */
 private fun CloudWalkRequest.otherName(myUid: String, fallback: String): String {
@@ -236,14 +246,10 @@ fun BuddyScreen(
             ) {
                 // Defect 8: the shared headlineMedium screen title, one
                 // line (D12).
-                Text(
+                FitText(
                     text = stringResource(R.string.buddy_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
             SignInGateBox(onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) })
@@ -271,6 +277,59 @@ private fun BuddySignedIn(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // R3b: cloud decisions (incoming filter, chats, accept
+    // outcome) live in BuddyViewModel; same Firestore calls.
+    val buddyViewModel = remember {
+        BuddyViewModel(FirestoreBuddyRepository(firestore))
+    }
+    var buddyOnline by remember { mutableStateOf(isBuddyOnline(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        buddyOnline = isBuddyOnline(context)
+    }
+    // Offline banner follows the network live, not only on
+    // resume: losing/regaining connectivity while Buddy is open
+    // updates the banner at once.
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                buddyOnline = isBuddyOnline(context)
+            }
+
+            override fun onLost(network: Network) {
+                buddyOnline = isBuddyOnline(context)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities
+            ) {
+                buddyOnline = isBuddyOnline(context)
+            }
+        }
+        val registered = try {
+            cm?.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(
+                        NetworkCapabilities.NET_CAPABILITY_INTERNET
+                    )
+                    .build(),
+                callback
+            )
+            cm != null
+        } catch (_: Exception) {
+            false
+        }
+        onDispose {
+            if (registered) {
+                try {
+                    cm?.unregisterNetworkCallback(callback)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
     val myCity = profile?.city?.takeIf { it.isNotBlank() } ?: Constants.DEFAULT_CITY
@@ -799,22 +858,28 @@ private fun BuddySignedIn(
     // blockedLoaded like visibleWalkers above. Sorted by distance,
     // then soonest expiry.
     val incomingWithDistance: List<Pair<CloudWalkRequest, Double>> =
-        if (blockedLoaded && viewerGeohash6 != null) {
-            val myCell = viewerGeohash6!!
-            (openCloudRequests ?: emptyList())
-                .filter {
-                    it.creatorUid != myUid && it.creatorUid !in blockedIds &&
-                        it.geohash6.length == 6 && GeoHash.isValid(it.geohash6) &&
-                        !WalkRequestTiming.isExpired(it.expiresAt, nowTickMs)
-                }
-                .map { it to GeoHash.approxDistanceKm(myCell, it.geohash6) }
-                .filter { (req, distanceKm) -> distanceKm <= req.rangeKm }
-                .sortedWith(compareBy({ it.second }, { it.first.expiresAt ?: Long.MAX_VALUE }))
+        if (blockedLoaded) {
+            BuddyViewModel.filterIncoming(
+                openCloudRequests ?: emptyList(),
+                myUid, blockedIds, viewerGeohash6, nowTickMs
+            )
         } else {
             emptyList()
         }
-    val incoming = incomingWithDistance.map { it.first }
-    val incomingDistanceById = incomingWithDistance.associate { it.first.id to it.second }
+    // M1/M8: production rows come from the ViewModel mapping
+    // (district fallback + minutes-ago + distance in one place),
+    // split by kind: Quick (الآن) shows NOW requests only,
+    // Scheduled shows planned people's requests — a planned
+    // request no longer appears (and cannot be accepted) in both.
+    val incomingRows = incomingWithDistance.map { (req, distanceKm) ->
+        BuddyViewModel.requestRow(req, nowTickMs, distanceKm)
+    }
+    val incomingNowRows = incomingRows.filter {
+        it.request.kind == RequestKind.NOW.name
+    }
+    val incomingPlannedRows = incomingRows.filter {
+        it.request.kind == RequestKind.PLANNED.name
+    }
 
     // BZ expiry sweep: any OPEN request I can see that is past its
     // expiry gets flipped to EXPIRED (rules allow any signed-in
@@ -879,6 +944,77 @@ private fun BuddySignedIn(
         }
     }
 
+    // M3/M8: ONE accept guard shared by Quick and Scheduled,
+    // owned here so switching tabs mid-accept cannot re-enable
+    // the button, and a lost-race/failure message survives the
+    // card (and the tab) disappearing. Saveable id + alive flag
+    // + grace-clear, mirroring QuickTab's send pattern: a
+    // restored id with no live coroutine is reconciled honestly
+    // (still OPEN = it never landed, say so), never left
+    // disabling the buttons for the whole visit.
+    var acceptingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var acceptAlive by remember { mutableStateOf(false) }
+    var acceptError by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(acceptError, bannerNonce) {
+        if (acceptError.isNotBlank()) { delay(8000); acceptError = "" }
+    }
+    LaunchedEffect(acceptingId) {
+        val id = acceptingId ?: return@LaunchedEffect
+        delay(8000)
+        if (acceptingId != id || acceptAlive) return@LaunchedEffect
+        val stillOpen = try {
+            withTimeoutOrNull(5000) { firestore.getRequestStatus(id) } ==
+                RequestStatus.OPEN.name
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (stillOpen) {
+            acceptError = "failed"
+            touchBanners()
+        }
+        acceptingId = null
+    }
+    fun acceptIncoming(req: CloudWalkRequest) {
+        if (acceptingId != null) return
+        acceptingId = req.id
+        acceptAlive = true
+        acceptError = ""
+        scope.launch {
+            try {
+                when (
+                    buddyViewModel.accept(
+                        req, myUid, myName, System.currentTimeMillis()
+                    )
+                ) {
+                    BuddyAcceptOutcome.ACCEPTED -> {
+                        PushNotifier.requestAccepted(req.id, myUid)
+                        refresh()
+                    }
+                    BuddyAcceptOutcome.TAKEN -> {
+                        acceptError = "taken"; touchBanners()
+                    }
+                    BuddyAcceptOutcome.EXPIRED -> {
+                        acceptError = "expired"; touchBanners()
+                    }
+                    BuddyAcceptOutcome.FAILED -> {
+                        acceptError = "failed"; touchBanners()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                acceptingId = null
+                acceptAlive = false
+            }
+        }
+    }
+    fun retryCloud() {
+        cloudRetryNonce++
+        refresh()
+    }
+
     var tab by rememberSaveable { mutableStateOf(0) } // 0 = Quick, 1 = Scheduled
     LaunchedEffect(initialTab) {
         if (initialTab == "quick") {
@@ -887,61 +1023,26 @@ private fun BuddySignedIn(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = MashyScreenSidePadding, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Defect 8: the shared headlineMedium screen title, one
-            // line (D12).
-            Text(
-                text = stringResource(R.string.buddy_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = { refresh() }) {
-                Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.buddy_refresh))
-            }
-        }
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }) {
-                Text(
-                    stringResource(R.string.buddy_tab_quick), modifier = Modifier.padding(12.dp),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Tab(selected = tab == 1, onClick = { tab = 1 }) {
-                Text(
-                    stringResource(R.string.buddy_tab_scheduled), modifier = Modifier.padding(12.dp),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        // B2/BP: honest Buddy copy. The push wording shows only
-        // when the Worker URL is configured AND nearby alerts are
-        // opted in; otherwise requests/messages only appear while
-        // the app is open, and the copy says so. Wraps (status
-        // text, not a label).
-        Text(
-            text = stringResource(
-                if (PushPolicy.usePushBuddyCopy(BuildConfig.PUSH_WORKER_URL, pushOptedIn)) {
+    // R3b: stateless BuddyContent shell; this wrapper owns the
+    // streams, guards and banners below.
+    BuddyContent(
+        state = BuddyContentState(
+            tab = tab,
+            online = buddyOnline,
+            pushNote = stringResource(
+                if (PushPolicy.usePushBuddyCopy(
+                        BuildConfig.PUSH_WORKER_URL, pushOptedIn
+                    )
+                ) {
                     R.string.buddy_push_note
                 } else {
                     R.string.buddy_open_app_note
                 }
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = MashyScreenSidePadding, vertical = 8.dp)
-        )
+            )
+        ),
+        onTab = { tab = it },
+        onRefresh = { refresh() }
+    ) {
         if (tab == 0) {
             QuickTab(
                 // M-AJOR-1: the tab area takes only the height left
@@ -956,9 +1057,19 @@ private fun BuddySignedIn(
                 myCity = myCity,
                 walkers = visibleWalkers,
                 walkersLoaded = blockedLoaded && profilesLoaded,
+                walkersError = profilesError,
                 myRequests = myRequests,
-                incoming = incoming,
-                incomingDistanceById = incomingDistanceById,
+                myRequestsLoaded = blockedLoaded &&
+                    myCloudRequests != null,
+                myRequestsError = myRequestsError,
+                blockedIds = blockedIds,
+                incomingRows = incomingNowRows,
+                incomingLoaded = blockedLoaded && incomingNow != null,
+                incomingError = incomingNowError,
+                acceptingId = acceptingId,
+                acceptError = acceptError,
+                onAcceptIncoming = { acceptIncoming(it) },
+                onRetryCloud = { retryCloud() },
                 viewerLocationUnavailable = viewerLocationUnavailable,
                 viewerLocationLoading = viewerGeohash6 == null && !viewerLocationUnavailable,
                 onRetryViewerLocation = { viewerLocationNonce++ },
@@ -974,6 +1085,25 @@ private fun BuddySignedIn(
                 onWalkNowSent = { requestId -> navController.navigate(Routes.walkNowSearch(requestId)) },
                 onOpenSearch = { requestId -> navController.navigate(Routes.walkNowSearch(requestId)) }
             )
+        } else if (tab == 2) {
+            ChatsTab(
+                modifier = Modifier.weight(1f),
+                arabic = arabic,
+                chats = if (blockedLoaded) {
+                    BuddyViewModel.chatRows(
+                        myRequests, myUid, blockedIds,
+                        stringResource(R.string.chat_walker_fallback)
+                    )
+                } else {
+                    emptyList()
+                },
+                loaded = blockedLoaded && myCloudRequests != null,
+                error = myRequestsError,
+                onRetry = { retryCloud() },
+                onOpenChat = { chatId, name ->
+                    navController.navigateToChat(chatId, false, name)
+                }
+            )
         } else {
             ScheduledTab(
                 // M-AJOR-1: same weight as QuickTab above — the banners
@@ -985,6 +1115,19 @@ private fun BuddySignedIn(
                 profileNameBlank = profileNameBlank,
                 area = myCity,
                 requests = myRequests.filter { it.kind == RequestKind.PLANNED.name },
+                myRequestsLoaded = blockedLoaded &&
+                    myCloudRequests != null,
+                myRequestsError = myRequestsError,
+                blockedIds = blockedIds,
+                incomingPlannedRows = incomingPlannedRows,
+                incomingLoaded = blockedLoaded && incomingPlanned != null,
+                incomingError = incomingPlannedError,
+                acceptingId = acceptingId,
+                acceptError = acceptError,
+                onAcceptIncoming = { acceptIncoming(it) },
+                onRetryCloud = { retryCloud() },
+                viewerLocationUnavailable = viewerLocationUnavailable,
+                onRetryViewerLocation = { viewerLocationNonce++ },
                 legacyRequests = legacyRequests,
                 routes = routes,
                 onRefresh = { refresh() },
@@ -1001,7 +1144,22 @@ private fun BuddySignedIn(
         // on cloudRetryNonce) and re-runs the local refresh; refresh()
         // also bumps the nonce when cloudError, which coalesces with
         // this bump into a single re-subscription.
-        if (cloudError || loadError.isNotBlank()) {
+        val nothingLoaded = cloudProfiles == null &&
+            myCloudRequests == null && openCloudRequests == null
+        if ((cloudError || loadError.isNotBlank()) && nothingLoaded) {
+            // M4: total load failure is a real error state with a
+            // retry that re-subscribes the streams — never a
+            // false empty list behind a bottom banner.
+            StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.buddy_load_error),
+                actionLabel = stringResource(R.string.retry),
+                onAction = { retryCloud() },
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding
+                )
+            )
+        } else if (cloudError || loadError.isNotBlank()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1009,15 +1167,9 @@ private fun BuddySignedIn(
                 Box(modifier = Modifier.weight(1f)) {
                     ErrorText(stringResource(R.string.buddy_load_error))
                 }
-                TextButton(onClick = {
-                    cloudRetryNonce++
-                    refresh()
-                }) {
-                    Text(
-                        stringResource(R.string.retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                TextButton(onClick = { retryCloud() }) {
+                    FitText(
+                        text = stringResource(R.string.retry)
                     )
                 }
             }
@@ -1037,6 +1189,320 @@ private fun BuddySignedIn(
     }
 }
 
+
+/**
+ * One incoming-request card (Quick NOW + Scheduled planned +
+ * screenshot sample — M7: the sample renders this production
+ * card with sample data). District + approximate distance only,
+ * never a pin; minutes-ago from the mapped row.
+ */
+@Composable
+internal fun IncomingRequestCard(
+    row: BuddyRequestRow,
+    arabic: Boolean,
+    accepting: Boolean,
+    acceptEnabled: Boolean,
+    onAccept: () -> Unit
+) {
+    val req = row.request
+    val walkerFallback = stringResource(R.string.chat_walker_fallback)
+    val creatorName = req.creatorName.takeIf { it.isNotBlank() }
+        ?: walkerFallback
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
+        FitText(
+            text = creatorName,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold
+            )
+        )
+        FitText(
+            text = requestDateLine(req.date, req.time, "", arabic)
+        )
+        val placeLabel = when {
+            row.district == null ->
+                stringResource(R.string.buddy_district_unknown)
+            req.districtSource == DistrictResolver.SOURCE_CITY ->
+                stringResource(R.string.buddy_in_place, row.district)
+            else -> row.district
+        }
+        val distanceKm = row.distanceKm
+        val distanceLabel = when {
+            distanceKm == null -> ""
+            distanceKm < 1.0 ->
+                stringResource(R.string.buddy_distance_less_than_1km)
+            else -> stringResource(
+                R.string.buddy_distance_approx_km,
+                formatNum(kotlin.math.round(distanceKm).toInt(), arabic)
+            )
+        }
+        FitText(
+            text = listOf(placeLabel, distanceLabel)
+                .filter { it.isNotBlank() }
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        // Localised kind label — never the raw enum in the UI.
+        FitText(
+            text = if (req.kind == RequestKind.PLANNED.name) {
+                stringResource(R.string.buddy_kind_planned)
+            } else {
+                stringResource(R.string.buddy_walk_now)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FitText(
+            text = pluralStringResource(
+                R.plurals.buddy_minutes_ago,
+                row.minutesAgo.toInt().coerceAtMost(10_000),
+                formatNum(row.minutesAgo.toInt(), arabic)
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (req.kind == RequestKind.PLANNED.name) {
+            FitText(
+                text = pluralStringResource(
+                    R.plurals.buddy_duration_min, req.durationMin,
+                    formatNum(req.durationMin, arabic)
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = onAccept,
+            enabled = acceptEnabled,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (accepting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            FitText(
+                text = if (accepting) {
+                    stringResource(R.string.buddy_accepting)
+                } else {
+                    stringResource(R.string.buddy_accept)
+                }
+            )
+        }
+    }
+}
+
+/** My own open planned request card (Scheduled + sample). */
+@Composable
+internal fun OpenPlannedRequestCard(
+    request: CloudWalkRequest,
+    arabic: Boolean,
+    onCancel: () -> Unit
+) {
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
+        FitText(
+            text = requestDateLine(
+                request.date, request.time, request.area, arabic
+            ),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold
+            )
+        )
+        FitText(
+            text = pluralStringResource(
+                R.plurals.buddy_duration_min, request.durationMin,
+                formatNum(request.durationMin, arabic)
+            ),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(stringResource(R.string.buddy_waiting))
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(onClick = onCancel) {
+            FitText(
+                text = stringResource(R.string.buddy_cancel_request)
+            )
+        }
+    }
+}
+
+/**
+ * One chats-tab row (production + sample). Preview state is
+ * honest (M5): loading and error never render as "no messages
+ * yet", and a last-good preview kept through a stream error
+ * is labelled stale with a retry; no unread dot is invented.
+ */
+@Composable
+internal fun ChatRowCard(
+    chat: BuddyChatRow,
+    arabic: Boolean,
+    previewState: BuddyViewModel.Companion.PreviewState,
+    previewText: String?,
+    previewTimeMs: Long,
+    onOpenChat: () -> Unit,
+    onRetryPreview: () -> Unit = {},
+    // Stream errored with a last-good preview on screen.
+    previewStale: Boolean = false
+) {
+    MashyCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FitText(
+                    text = chat.otherName,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                if (previewTimeMs > 0L &&
+                    previewState ==
+                    BuddyViewModel.Companion.PreviewState.READY
+                ) {
+                    FitText(
+                        text = formatDisplayTime(
+                            Dates.timeOfDay(previewTimeMs), arabic
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                }
+            }
+            when (previewState) {
+                BuddyViewModel.Companion.PreviewState.READY -> {
+                    FitText(
+                        text = previewText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                    if (previewStale) {
+                        // Last-good preview through a stream
+                        // error: say it may be out of date and
+                        // offer the retry, never pass it off
+                        // as current.
+                        ErrorText(
+                            stringResource(
+                                R.string.buddy_chat_preview_stale
+                            )
+                        )
+                        TextButton(onClick = onRetryPreview) {
+                            FitText(
+                                text = stringResource(R.string.retry)
+                            )
+                        }
+                    }
+                }
+                BuddyViewModel.Companion.PreviewState.EMPTY ->
+                    FitText(
+                        text = stringResource(
+                            R.string.buddy_chat_no_messages
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                BuddyViewModel.Companion.PreviewState.LOADING ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp)
+                        )
+                        FitText(
+                            text = stringResource(R.string.loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant
+                        )
+                    }
+                BuddyViewModel.Companion.PreviewState.ERROR -> {
+                    ErrorText(
+                        stringResource(R.string.chat_load_error)
+                    )
+                    TextButton(onClick = onRetryPreview) {
+                        FitText(
+                            text = stringResource(R.string.retry)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenChat,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FitText(
+                    text = stringResource(R.string.buddy_message)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * M4 honest state for a tab's my-requests section (Quick
+ * accepted/open/completed, Scheduled طلباتي): while the
+ * my-requests stream is still loading — or errored with no
+ * last-good rows — the section says so instead of rendering
+ * nothing, which read as "no requests". With last-good rows
+ * the state is CONTENT and the rows plus the error banner
+ * below speak for themselves; the empty text is suppressed
+ * when only archive rows exist (the archive section below
+ * is the honest content then).
+ */
+private fun LazyListScope.myRequestsStateItems(
+    loaded: Boolean,
+    error: Boolean,
+    hasActive: Boolean,
+    hasArchive: Boolean,
+    onRetry: () -> Unit
+) {
+    when (
+        BuddyViewModel.listState(
+            loaded = loaded, error = error, isEmpty = !hasActive
+        )
+    ) {
+        BuddyViewModel.Companion.ListState.LOADING -> item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp)
+                )
+                FitText(text = stringResource(R.string.loading))
+            }
+        }
+        BuddyViewModel.Companion.ListState.ERROR -> item {
+            StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.buddy_load_error),
+                actionLabel = stringResource(R.string.retry),
+                onAction = onRetry
+            )
+        }
+        BuddyViewModel.Companion.ListState.EMPTY -> {
+            if (!hasArchive) {
+                item {
+                    Text(
+                        text = stringResource(
+                            R.string.buddy_my_requests_empty
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                }
+            }
+        }
+        BuddyViewModel.Companion.ListState.CONTENT -> Unit
+    }
+}
+
 // ------------------------------------------------------------------ Quick tab
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1052,9 +1518,18 @@ private fun QuickTab(
     myCity: String,
     walkers: List<CloudProfile>,
     walkersLoaded: Boolean,
+    walkersError: Boolean = false,
     myRequests: List<CloudWalkRequest>,
-    incoming: List<CloudWalkRequest>,
-    incomingDistanceById: Map<String, Double>,
+    myRequestsLoaded: Boolean = false,
+    myRequestsError: Boolean = false,
+    blockedIds: Set<String>,
+    incomingRows: List<BuddyRequestRow>,
+    incomingLoaded: Boolean,
+    incomingError: Boolean,
+    acceptingId: String?,
+    acceptError: String,
+    onAcceptIncoming: (CloudWalkRequest) -> Unit,
+    onRetryCloud: () -> Unit,
     viewerLocationUnavailable: Boolean,
     viewerLocationLoading: Boolean,
     onRetryViewerLocation: () -> Unit,
@@ -1133,7 +1608,10 @@ private fun QuickTab(
     var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     val blockTarget = walkers.firstOrNull { it.uid == blockTargetId }
-    val cancelTarget = myRequests.firstOrNull { it.id == cancelTargetId }
+    val cancelTarget = myRequests.firstOrNull {
+        it.id == cancelTargetId &&
+            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
+    }
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by rememberSaveable { mutableStateOf("") }
     var blockError by rememberSaveable { mutableStateOf(false) }
@@ -1141,14 +1619,8 @@ private fun QuickTab(
     // Saveable, like sendError above: a cancel error set before a
     // rotation must survive it instead of vanishing with the banner.
     var cancelError by rememberSaveable { mutableStateOf(false) }
-    // Incoming accept: one in-flight accept at a time (the button is
-    // per-card, but the guard is screen-wide so a second tap cannot
-    // race the first on the same request). The id is saveable so a
-    // rotation mid-accept keeps the card disabled until the grace
-    // effect below reconciles it.
-    var acceptingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var acceptAlive by remember { mutableStateOf(false) }
-    var acceptError by rememberSaveable { mutableStateOf("") }
+    // Accept guard/error live in BuddySignedIn (shared with
+    // Scheduled — M8); this tab only renders them.
     // Banner nonce: see BuddySignedIn — same value twice must restart the
     // 8 s auto-clear timer.
     var bannerNonce by remember { mutableStateOf(0L) }
@@ -1173,9 +1645,6 @@ private fun QuickTab(
     }
     LaunchedEffect(cancelError, bannerNonce) {
         if (cancelError) { delay(8000); cancelError = false }
-    }
-    LaunchedEffect(acceptError, bannerNonce) {
-        if (acceptError.isNotBlank()) { delay(8000); acceptError = "" }
     }
     // Rotation kills this tab's scope, so a send in flight at rotation
     // never completes its callback in this composition — but the live
@@ -1266,38 +1735,17 @@ private fun QuickTab(
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* result handled on the next Send tap (see above) */ }
-    // Accept grace: a restored acceptingId (rotation mid-accept) clears
-    // after the same period. The clear is NOT silent: re-read the open
-    // requests — the request still OPEN means the accept never landed,
-    // so the failure is shown; gone from the open list means it landed
-    // (accepted or taken by someone else) and the lists speak for
-    // themselves.
-    LaunchedEffect(acceptingId) {
-        val id = acceptingId ?: return@LaunchedEffect
-        delay(8000)
-        if (acceptingId != id || acceptAlive) return@LaunchedEffect
-        val stillOpen = try {
-            withTimeoutOrNull(5000) { firestore.getRequestStatus(id) } ==
-                RequestStatus.OPEN.name
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-        if (stillOpen) {
-            acceptError = "failed"
-            touchBanners()
-        }
-        acceptingId = null
-    }
-
     val myNowRequests = myRequests.filter { it.kind == RequestKind.NOW.name }
     // ALL accepted Walk Now rows, not just the first: a second ACCEPTED
     // row is reachable via race/restore, and firstOrNull would leave it
     // in no list with no Message/Start/Cancel UI. acceptedNow (the
     // first) still drives the send button and the "already accepted"
     // banner below.
-    val acceptedNowList = myNowRequests.filter { it.status == RequestStatus.ACCEPTED.name }
+    // H2: blocked partners' accepted cards disappear (Message/
+    // Start/Cancel entry points included), like their chat row.
+    val acceptedNowList = BuddyViewModel.visibleRequests(
+        myNowRequests, myUid, blockedIds, RequestStatus.ACCEPTED
+    )
     val acceptedNow = acceptedNowList.firstOrNull()
     // BZ: an OPEN request past its expiry (or pre-BZ, no expiry) is
     // not waiting anymore — it belongs to the archive below.
@@ -1305,7 +1753,9 @@ private fun QuickTab(
         it.status == RequestStatus.OPEN.name &&
             !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis())
     }
-    val completedNow = myNowRequests.filter { it.status == RequestStatus.COMPLETED.name }
+    val completedNow = BuddyViewModel.visibleRequests(
+        myNowRequests, myUid, blockedIds, RequestStatus.COMPLETED
+    )
     // Past-requests archive: user cancellations plus auto-expired
     // requests — expired rows must not vanish from every list, so they
     // live here with an "Expired" label. NOW-kind rows only: the
@@ -1313,70 +1763,23 @@ private fun QuickTab(
     // legacy local rows (the only place they remain visible) and my
     // cancelled/expired cloud rows (otherwise a cloud cancellation
     // would vanish entirely).
+    // Blocked partners disappear from the archive too, not
+    // just the live lists (date/area rows included).
     val legacyArchived = legacyRequests.filter {
         it.kind == RequestKind.NOW.name &&
-            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
+            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name) &&
+            it.acceptedBy?.let { id -> id in blockedIds } != true
     }
     val cloudArchived = myNowRequests.filter {
-        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
+        (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
             (it.status == RequestStatus.OPEN.name &&
-                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))
+                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))) &&
+            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
     }
     val archivedCount = legacyArchived.size + cloudArchived.size
     // The other party's name comes straight from the cloud row — no
     // walker lookup: a Firestore uid is not a local walker id.
     val acceptedName = acceptedNow?.otherName(myUid, walkerFallback) ?: ""
-
-    fun acceptIncoming(req: CloudWalkRequest) {
-        if (acceptingId != null) return
-        // BZ: never attempt to accept an expired request — say so,
-        // and flip it to EXPIRED for everyone.
-        if (WalkRequestTiming.isExpired(req.expiresAt, System.currentTimeMillis())) {
-            acceptError = "expired"
-            touchBanners()
-            scope.launch {
-                try {
-                    firestore.expireRequest(req.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-            }
-            return
-        }
-        acceptingId = req.id
-        acceptAlive = true
-        acceptError = ""
-        scope.launch {
-            try {
-                // Transaction-guarded server-side: false means someone
-                // else accepted it first — an honest "already taken",
-                // never a silent success and never a fake acceptance.
-                val ok = firestore.acceptRequest(req.id, myUid, myName)
-                if (ok) {
-                    // BP: fire-and-forget push to the creator via
-                    // the Worker (no-op until it is deployed).
-                    PushNotifier.requestAccepted(req.id, myUid)
-                }
-                if (!ok) {
-                    acceptError = "taken"
-                    touchBanners()
-                }
-                // On success the request moves to the accepted list via
-                // the live myRequests flow — no banner needed, the card
-                // appears below.
-                onRefresh()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                acceptError = "failed"
-                touchBanners()
-            } finally {
-                acceptingId = null
-                acceptAlive = false
-            }
-        }
-    }
 
     // A-L5: the send, as a named lambda so the no-fix location dialog
     // can re-run it ("Try again") instead of opening Settings, which
@@ -1419,7 +1822,10 @@ private fun QuickTab(
         // holds is refused before anything is
         // created, like the old local DUPLICATE /
         // PAST_DATE errors.
-        if (fallbackOn && isPastSlot(fallbackDate, fallbackTime)) {
+        if (fallbackOn && !BuddyViewModel.isValidScheduledSlot(
+                fallbackDate, fallbackTime, System.currentTimeMillis()
+            )
+        ) {
             sendError = "past"
             touchBanners()
             return@startSend
@@ -1687,23 +2093,16 @@ private fun QuickTab(
             // Defect 8: 24dp soft card; the Walk Now title is the
             // bold hero line (titleLarge), one line (D12).
             MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
+                    FitText(
                         text = stringResource(R.string.buddy_walk_now),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // Distances come from the profile's stored area, not
                     // live positions — labelled approximate, never
                     // presented as live GPS.
-                    Text(
-                        stringResource(R.string.buddy_range_approx),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_range_approx)
                     )
                     // R50: FlowRow, not Row — at an enlarged font the
                     // three chips' widths exceed the card, and a plain
@@ -1717,11 +2116,8 @@ private fun QuickTab(
                                 selected = rangeKm == km,
                                 onClick = { rangeKm = km },
                                 label = {
-                                    Text(
-                                        stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                    FitText(
+                                        text = stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic))
                                     )
                                 }
                             )
@@ -1732,13 +2128,10 @@ private fun QuickTab(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        FitText(
                             text = stringResource(R.string.buddy_fallback),
-                            style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Switch(checked = fallbackOn, onCheckedChange = { fallbackOn = it })
                     }
@@ -1753,11 +2146,8 @@ private fun QuickTab(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    "${stringResource(R.string.buddy_fallback_date)}: ${formatDisplayDate(fallbackDate, arabic)}",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${stringResource(R.string.buddy_fallback_date)}: ${formatDisplayDate(fallbackDate, arabic)}"
                                 )
                             }
                             OutlinedButton(
@@ -1766,20 +2156,14 @@ private fun QuickTab(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    "${stringResource(R.string.buddy_fallback_time)}: ${formatDisplayTime(fallbackTime, arabic)}",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${stringResource(R.string.buddy_fallback_time)}: ${formatDisplayTime(fallbackTime, arabic)}"
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.buddy_schedule_duration),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.buddy_schedule_duration)
                         )
                         // R50: FlowRow, not Row — same vertical-crush
                         // shape as the range chips (short labels, but a
@@ -1790,11 +2174,8 @@ private fun QuickTab(
                                     selected = fallbackDurationMin == mins,
                                     onClick = { fallbackDurationMin = mins },
                                     label = {
-                                        Text(
-                                            pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
+                                        FitText(
+                                            text = pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic))
                                         )
                                     }
                                 )
@@ -1811,13 +2192,10 @@ private fun QuickTab(
                         // Defect 8: 56dp primary action, like Home's.
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        Text(
-                            if (acquiringLocation) stringResource(R.string.buddy_getting_location)
+                        FitText(
+                            text = if (acquiringLocation) stringResource(R.string.buddy_getting_location)
                             else if (sending || sendInFlight) stringResource(R.string.buddy_sending)
-                            else stringResource(R.string.buddy_send_request),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            else stringResource(R.string.buddy_request_now)
                         )
                     }
                     if (acceptedNow != null) {
@@ -1855,11 +2233,8 @@ private fun QuickTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.buddy_getting_location),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_getting_location)
                     )
                 }
             }
@@ -1887,129 +2262,124 @@ private fun QuickTab(
                         }
                         onRetryViewerLocation()
                     }) {
-                        Text(
-                            stringResource(R.string.retry),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.retry)
                         )
                     }
                 }
             }
         }
 
-        // Incoming: other users' OPEN requests waiting for an accept.
-        // Accepting one moves it to the accepted list below (live flow);
-        // a request taken by someone else first reports "already taken"
-        // instead of a fake success.
-        if (incoming.isNotEmpty()) {
-            item {
-                // Defect 8: the shared section header.
-                SectionTitle(text = stringResource(R.string.buddy_incoming_title))
+        // Incoming NOW requests (M8: planned live in Scheduled).
+        // M4 honest states: loading (cell/blocked/stream not in
+        // yet) and error never render as "no nearby requests".
+        val incomingState = BuddyViewModel.listState(
+            loaded = incomingLoaded &&
+                !viewerLocationLoading && !viewerLocationUnavailable,
+            error = incomingError,
+            isEmpty = incomingRows.isEmpty()
+        )
+        when {
+            incomingRows.isNotEmpty() -> {
+                item {
+                    SectionTitle(
+                        text = stringResource(
+                            R.string.buddy_incoming_title
+                        )
+                    )
+                }
+                items(incomingRows, key = { it.request.id }) { row ->
+                    IncomingRequestCard(
+                        row = row,
+                        arabic = arabic,
+                        accepting = acceptingId == row.request.id,
+                        acceptEnabled = acceptingId == null,
+                        onAccept = { onAcceptIncoming(row.request) }
+                    )
+                }
             }
-            items(incoming, key = { it.id }) { req ->
-                val creatorName = req.creatorName.takeIf { it.isNotBlank() } ?: walkerFallback
-                // Defect 8: 24dp soft card; the requester's name is the
-                // bold line (titleMedium), one line (D12).
-                MashyCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = creatorName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+            viewerLocationLoading || viewerLocationUnavailable -> {
+                // The location card/spinner above already says why
+                // there is no list yet — no false empty below it.
+            }
+            incomingState ==
+                BuddyViewModel.Companion.ListState.LOADING -> {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            requestDateLine(req.date, req.time, "", arabic),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.loading)
                         )
-                        // BZ: district (exact as the creator's phone
-                        // returned it; "في <city>" when the geocoder
-                        // failed) + approximate centre-to-centre
-                        // distance. Never a pin, never exact.
-                        val placeLabel = when {
-                            req.district.isBlank() -> req.area
-                            req.districtSource == DistrictResolver.SOURCE_CITY ->
-                                stringResource(R.string.buddy_in_place, req.district)
-                            else -> req.district
-                        }
-                        val distanceKm = incomingDistanceById[req.id]
-                        val distanceLabel = when {
-                            distanceKm == null -> ""
-                            distanceKm < 1.0 -> stringResource(R.string.buddy_distance_less_than_1km)
-                            else -> stringResource(
-                                R.string.buddy_distance_approx_km,
-                                formatNum(kotlin.math.round(distanceKm).toInt(), arabic)
-                            )
-                        }
-                        Text(
-                            listOf(placeLabel, distanceLabel)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        // Localised kind label — never the raw enum
-                        // ("NOW"/"PLANNED") in the UI.
-                        val kindLabel = if (req.kind == RequestKind.PLANNED.name) {
-                            stringResource(R.string.buddy_kind_planned)
-                        } else {
-                            stringResource(R.string.buddy_walk_now)
-                        }
-                        Text(
-                            text = kindLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (req.kind == RequestKind.PLANNED.name) {
-                            Text(
-                                text = pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = { acceptIncoming(req) },
-                            enabled = acceptingId == null,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                if (acceptingId == req.id) stringResource(R.string.buddy_accepting)
-                                else stringResource(R.string.buddy_accept),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    }
+                }
+            }
+            incomingState ==
+                BuddyViewModel.Companion.ListState.ERROR -> {
+                item {
+                    StateView(
+                        kind = StateKind.ERROR,
+                        title = stringResource(
+                            R.string.buddy_load_error
+                        ),
+                        actionLabel = stringResource(R.string.retry),
+                        onAction = onRetryCloud
+                    )
+                }
+            }
+            else -> {
+                item {
+                    Text(
+                        text = stringResource(R.string.buddy_no_nearby),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
                 }
             }
         }
-        // Outside the incoming gate: when the single incoming request
-        // is taken/expired its card disappears, and the error must
-        // still show instead of vanishing with it.
+        // Outside the incoming gate: when the single incoming
+        // request is taken/expired its card disappears, and the
+        // error must still show instead of vanishing with it.
         if (acceptError.isNotBlank()) {
             item {
                 ErrorText(
                     when (acceptError) {
-                        "taken" -> stringResource(R.string.buddy_accepted_by_other)
-                        "expired" -> stringResource(R.string.buddy_accept_expired)
-                        else -> stringResource(R.string.buddy_accept_error)
+                        "taken" -> stringResource(
+                            R.string.buddy_accepted_by_other
+                        )
+                        "expired" -> stringResource(
+                            R.string.buddy_accept_expired
+                        )
+                        else -> stringResource(
+                            R.string.buddy_accept_error
+                        )
                     }
                 )
             }
         }
+
+        // My Walk Now requests (accepted / waiting / done
+        // below). M4: loading and error are said plainly —
+        // a null or errored my-requests stream must not read
+        // as "no requests".
+        item {
+            SectionTitle(
+                text = stringResource(R.string.buddy_my_requests)
+            )
+        }
+        myRequestsStateItems(
+            loaded = myRequestsLoaded,
+            error = myRequestsError,
+            hasActive = acceptedNowList.isNotEmpty() ||
+                openNow.isNotEmpty() || completedNow.isNotEmpty(),
+            hasArchive = archivedCount > 0,
+            onRetry = onRetryCloud
+        )
 
         // Accepted panel — every ACCEPTED Walk Now row gets the same
         // Message / Start / Cancel card (see acceptedNowList above).
@@ -2048,11 +2418,8 @@ private fun QuickTab(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(
-                        requestDateLine(req.date, req.time, req.area, arabic),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = requestDateLine(req.date, req.time, req.area, arabic)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // D7: the searching screen is reachable from a
@@ -2060,20 +2427,14 @@ private fun QuickTab(
                     // while still OPEN auto-cancels the request —
                     // the search screen says so plainly.
                     OutlinedButton(onClick = { onOpenSearch(req.id) }) {
-                        Text(
-                            stringResource(R.string.buddy_open_search),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.buddy_open_search)
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(onClick = { cancelTargetId = req.id }) {
-                        Text(
-                            stringResource(R.string.buddy_cancel_request),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.buddy_cancel_request)
                         )
                     }
             }
@@ -2089,34 +2450,48 @@ private fun QuickTab(
         // loaded yet", not "no walkers nearby", so the empty text stays
         // hidden until the latch is set.
         // ND-2 (round 18): a spinner + "Loading…" in the same spot, so
-        // the brief blank window reads as loading, not frozen. It
-        // disappears exactly when walkersLoaded sets: spinner while
-        // !walkersLoaded, empty text only once walkersLoaded is true.
-        if (!walkersLoaded) {
-            item {
+        // the brief blank window reads as loading, not frozen.
+        // M4: a profiles error with no last-good list is an
+        // error state with retry here — walkersLoaded stays
+        // false on that path, so the old spinner-only branch
+        // spun forever next to the banner. With last-good
+        // walkers the list stays (CONTENT) and the banner
+        // below carries the error.
+        when (
+            BuddyViewModel.listState(
+                loaded = walkersLoaded,
+                error = walkersError,
+                isEmpty = walkers.isEmpty()
+            )
+        ) {
+            BuddyViewModel.Companion.ListState.LOADING -> item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.loading)
                     )
                 }
             }
-        }
-        // Honest empty state: Firestore returned zero other users, so
-        // there is nobody to show — never a seed walker standing in for
-        // a real person.
-        if (walkers.isEmpty() && walkersLoaded) {
-            item {
+            BuddyViewModel.Companion.ListState.ERROR -> item {
+                StateView(
+                    kind = StateKind.ERROR,
+                    title = stringResource(R.string.buddy_load_error),
+                    actionLabel = stringResource(R.string.retry),
+                    onAction = onRetryCloud
+                )
+            }
+            // Honest empty state: Firestore returned zero other
+            // users, so there is nobody to show — never a seed
+            // walker standing in for a real person.
+            BuddyViewModel.Companion.ListState.EMPTY -> item {
                 Text(
                     stringResource(R.string.buddy_cloud_no_walkers),
                 )
             }
+            BuddyViewModel.Companion.ListState.CONTENT -> Unit
         }
         items(walkers, key = { it.uid }) { walker ->
             CloudWalkerCard(
@@ -2137,14 +2512,10 @@ private fun QuickTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
+                            FitText(
                                 text = stringResource(R.string.buddy_archive_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             IconButton(onClick = { archiveExpanded = !archiveExpanded }) {
                                 Icon(
@@ -2167,11 +2538,8 @@ private fun QuickTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text(
-                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
                                 )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
@@ -2186,11 +2554,8 @@ private fun QuickTab(
                                 ) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text(
-                                    "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)} · $kindLabel$statusLabel"
                                 )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
@@ -2228,13 +2593,9 @@ private fun QuickTab(
             onDismissRequest = { locationDialog = null },
             title = {
                 // Defect 8: the dialog title is bold, one line (D12).
-                Text(
+                FitText(
                     text = stringResource(R.string.buddy_location_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
             },
             text = {
@@ -2268,27 +2629,21 @@ private fun QuickTab(
                         else -> startSend()
                     }
                 }) {
-                    Text(
+                    FitText(
                         text = stringResource(
                             when (reason) {
                                 "permission" -> R.string.buddy_location_allow
                                 "gps_off" -> R.string.buddy_location_open_settings
                                 else -> R.string.buddy_location_try_again
                             }
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        )
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { locationDialog = null }) {
-                    Text(
-                        text = stringResource(R.string.common_cancel),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.common_cancel)
                     )
                 }
             }
@@ -2469,42 +2824,28 @@ private fun CloudAcceptedRequestCard(
         )
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Text(
+            FitText(
                 text = stringResource(R.string.buddy_accepted_by, name),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
-            Text(
-                requestDateLine(request.date, request.time, request.area, arabic),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+            FitText(
+                text = requestDateLine(request.date, request.time, request.area, arabic)
             )
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
                 // commitment — shown on the card, never hidden.
-                Text(
+                FitText(
                     text = "${stringResource(R.string.buddy_schedule_duration)}: ${
                         pluralStringResource(R.plurals.buddy_duration_min, request.durationMin, formatNum(request.durationMin, arabic))
                     }",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
             if (meetingPoints.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
+                FitText(
                     text = stringResource(R.string.buddy_meeting_points),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 meetingPoints.forEach { route ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2517,23 +2858,16 @@ private fun CloudAcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic))
                         )
                     }
                 }
             } else if (suggestedRoutes.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
+                FitText(
                     text = stringResource(R.string.buddy_meeting_suggestions),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 suggestedRoutes.forEach { route ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2546,11 +2880,8 @@ private fun CloudAcceptedRequestCard(
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic)),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.buddy_meeting_point, route.name, formatKm(route.distanceKm, arabic))
                         )
                     }
                 }
@@ -2592,22 +2923,16 @@ private fun CloudAcceptedRequestCard(
                     // on a walker id.
                     onMessage(request.id, name)
                 }) {
-                    Text(
-                        stringResource(R.string.buddy_message),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_message)
                     )
                 }
                 OutlinedButton(
                     onClick = onCancel,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    Text(
-                        stringResource(R.string.buddy_cancel_request),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_cancel_request)
                     )
                 }
             }
@@ -2622,11 +2947,8 @@ private fun CloudAcceptedRequestCard(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    stringResource(R.string.buddy_start_with, name),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                FitText(
+                    text = stringResource(R.string.buddy_start_with, name)
                 )
             }
             if (actionError) {
@@ -2654,23 +2976,16 @@ private fun CloudCompletedRequestCard(
     // Defect 8: 24dp soft card; the "walk done" title is the bold
     // hero line (titleLarge), one line (D12).
     MashyCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
+            FitText(
                 text = stringResource(R.string.buddy_walk_done),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
                 stringResource(R.string.buddy_walk_done_with, name),
             )
-            Text(
-                requestDateLine(request.date, request.time, request.area, arabic),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+            FitText(
+                text = requestDateLine(request.date, request.time, request.area, arabic),
+                style = MaterialTheme.typography.bodySmall
             )
     }
 }
@@ -2688,45 +3003,35 @@ private fun CloudWalkerCard(
     // Defect 8: 24dp soft card; the walker's name is the bold hero
     // line (titleLarge), one line (D12).
     MashyCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                displayName,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+            FitText(
+                text = displayName,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             // The cloud profile carries a city, not a district, and no
             // distance: the city is shown bare, never with an invented
             // "km away". A blank city omits the line entirely rather
             // than rendering a blank line.
             if (walker.city.isNotBlank()) {
-                Text(
-                    walker.city,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                FitText(
+                    text = walker.city
                 )
             }
             // The daily step goal, shown when set (> 0).
             if (walker.goal > 0) {
-                Text(
-                    pluralStringResource(
+                FitText(
+                    text = pluralStringResource(
                         R.plurals.buddy_cloud_goal,
                         walker.goal,
                         formatNum(walker.goal, arabic)
                     ),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
             // BZ: real rounded stats when the walker runs a BZ build;
             // absent (never zero-filled) on pre-BZ profiles.
             walker.stats?.let { stats ->
-                Text(
-                    stringResource(
+                FitText(
+                    text = stringResource(
                         R.string.buddy_walker_stats,
                         formatNum(stats.totalKm, arabic),
                         formatNum(stats.level, arabic),
@@ -2734,10 +3039,7 @@ private fun CloudWalkerCard(
                         formatNum(stats.badges, arabic)
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -2753,11 +3055,8 @@ private fun CloudWalkerCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onBlock) {
                     Icon(Icons.Filled.Block, contentDescription = null)
-                    Text(
-                        stringResource(R.string.buddy_block),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_block)
                     )
                 }
             }
@@ -2778,6 +3077,18 @@ private fun ScheduledTab(
     profileNameBlank: Boolean,
     area: String,
     requests: List<CloudWalkRequest>,
+    myRequestsLoaded: Boolean = false,
+    myRequestsError: Boolean = false,
+    blockedIds: Set<String>,
+    incomingPlannedRows: List<BuddyRequestRow> = emptyList(),
+    incomingLoaded: Boolean = false,
+    incomingError: Boolean = false,
+    acceptingId: String? = null,
+    acceptError: String = "",
+    onAcceptIncoming: (CloudWalkRequest) -> Unit = {},
+    onRetryCloud: () -> Unit = {},
+    viewerLocationUnavailable: Boolean = false,
+    onRetryViewerLocation: () -> Unit = {},
     legacyRequests: List<WalkRequestEntity>,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
@@ -2787,6 +3098,15 @@ private fun ScheduledTab(
     val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Location permission for the people's-requests retry
+    // below — same rule as Quick: retry cannot grant
+    // permission by itself, so ask first when it is missing.
+    val locationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { /* result handled on the next Retry tap */ }
+    // Accept guard/error live in BuddySignedIn, shared with
+    // Quick (M3/M8) — rotation/tab-switch safe there.
 
     var date by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
     var time by rememberSaveable { mutableStateOf("18:00") }
@@ -2822,7 +3142,10 @@ private fun ScheduledTab(
     // Saveable id (not the entity): rotation must not silently dismiss an
     // open confirm sheet. Resolved against the live list below.
     var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
+    val cancelTarget = requests.firstOrNull {
+        it.id == cancelTargetId &&
+            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
+    }
     // Saveable: a cancel error set before a rotation must survive it —
     // a plain remember used to drop the banner on rotation.
     var cancelError by rememberSaveable { mutableStateOf(false) }
@@ -2850,7 +3173,8 @@ private fun ScheduledTab(
     // what the re-read proves instead of a generic failure: an
     // OPEN/ACCEPTED PLANNED row already held at this date/time means
     // the publish was refused as DUPLICATE. The duplicate mapping is
-    // guarded by isPastSlot: a past slot could never have been a
+    // guarded by the slot validator: a past slot could never
+    // have been a
     // duplicate refusal — an OPEN row at a past slot is a stale
     // leftover, not proof of a duplicate refusal. The re-read must be
     // live (observeMyRequests().first()): the `requests` parameter
@@ -2883,7 +3207,10 @@ private fun ScheduledTab(
             if (!landed) {
                 // A2-8: the duplicate check reads the PUBLISH's
                 // snapshot, not the live pickers.
-                val duplicate = !isPastSlot(publishedDate, publishedTime) && live.any {
+                val duplicate = BuddyViewModel.isValidScheduledSlot(
+                    publishedDate, publishedTime,
+                    System.currentTimeMillis()
+                ) && live.any {
                     it.kind == RequestKind.PLANNED.name && isOpenOrAccepted(it) &&
                         it.date == publishedDate && it.time == publishedTime
                 }
@@ -2911,20 +3238,28 @@ private fun ScheduledTab(
         it.status == RequestStatus.OPEN.name &&
             !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis())
     }
-    val acceptedPlanned = requests.filter { it.status == RequestStatus.ACCEPTED.name }
-    val completedPlanned = requests.filter { it.status == RequestStatus.COMPLETED.name }
+    // H2: blocked partners' cards disappear, entry points too.
+    val acceptedPlanned = BuddyViewModel.visibleRequests(
+        requests, myUid, blockedIds, RequestStatus.ACCEPTED
+    )
+    val completedPlanned = BuddyViewModel.visibleRequests(
+        requests, myUid, blockedIds, RequestStatus.COMPLETED
+    )
     // Past-requests archive, same as the Quick tab: user cancellations
     // plus auto-expired requests, with an "Expired" label on expired ones.
     // Both sources: the legacy local rows (the only place they remain
     // visible) and my cancelled/expired cloud rows.
+    // Blocked partners disappear from the archive too.
     val legacyArchived = legacyRequests.filter {
         it.kind == RequestKind.PLANNED.name &&
-            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name)
+            (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name) &&
+            it.acceptedBy?.let { id -> id in blockedIds } != true
     }
     val cloudArchived = requests.filter {
-        it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
+        (it.status == RequestStatus.CANCELLED.name || it.status == RequestStatus.EXPIRED.name ||
             (it.status == RequestStatus.OPEN.name &&
-                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))
+                WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis()))) &&
+            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
     }
     val archivedCount = legacyArchived.size + cloudArchived.size
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
@@ -2951,24 +3286,17 @@ private fun ScheduledTab(
             // Defect 8: 24dp soft card; the schedule title is the bold
             // hero line (titleLarge), one line (D12).
             MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
+                    FitText(
                         text = stringResource(R.string.buddy_schedule_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // R51/D6: blank area (empty profile city) — omit the
                     // "Area: " line entirely rather than "Area: " with
                     // nothing after it.
                     if (area.isNotBlank()) {
-                        Text(
-                            "${stringResource(R.string.buddy_schedule_area)}: $area",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = "${stringResource(R.string.buddy_schedule_area)}: $area"
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -2982,11 +3310,8 @@ private fun ScheduledTab(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                "${stringResource(R.string.buddy_schedule_date)}: ${formatDisplayDate(date, arabic)}",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                            FitText(
+                                text = "${stringResource(R.string.buddy_schedule_date)}: ${formatDisplayDate(date, arabic)}"
                             )
                         }
                         OutlinedButton(
@@ -2995,20 +3320,14 @@ private fun ScheduledTab(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                "${stringResource(R.string.buddy_schedule_time)}: ${formatDisplayTime(time, arabic)}",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                            FitText(
+                                text = "${stringResource(R.string.buddy_schedule_time)}: ${formatDisplayTime(time, arabic)}"
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.buddy_schedule_duration),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_schedule_duration)
                     )
                     // R50: FlowRow, not Row — same vertical-crush fix
                     // as the Quick tab duration chips.
@@ -3018,22 +3337,16 @@ private fun ScheduledTab(
                                 selected = durationMin == mins,
                                 onClick = { durationMin = mins },
                                 label = {
-                                    Text(
-                                        pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic)),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                    FitText(
+                                        text = pluralStringResource(R.plurals.buddy_duration_min, mins, formatNum(mins, arabic))
                                     )
                                 }
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.buddy_range_approx),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    FitText(
+                        text = stringResource(R.string.buddy_range_approx)
                     )
                     // R50: FlowRow, not Row — same vertical-crush fix
                     // as the Quick tab range chips.
@@ -3043,11 +3356,8 @@ private fun ScheduledTab(
                                 selected = rangeKm == km,
                                 onClick = { rangeKm = km },
                                 label = {
-                                    Text(
-                                        stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic)),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                    FitText(
+                                        text = stringResource(R.string.buddy_range_km_approx, formatNum(km, arabic))
                                     )
                                 }
                             )
@@ -3077,7 +3387,11 @@ private fun ScheduledTab(
                             // Past slot / duplicate slot are refused
                             // before anything is created, like the old
                             // local PAST_DATE / DUPLICATE errors.
-                            if (isPastSlot(date, time)) {
+                            if (!BuddyViewModel.isValidScheduledSlot(
+                                    date, time,
+                                    System.currentTimeMillis()
+                                )
+                            ) {
                                 publishResult = "past"
                                 touchBanners()
                                 return@Button
@@ -3197,12 +3511,9 @@ private fun ScheduledTab(
                         // Defect 8: 56dp primary action, like Home's.
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        Text(
-                            if (publishing || publishInFlight) stringResource(R.string.buddy_publishing)
-                            else stringResource(R.string.buddy_publish),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = if (publishing || publishInFlight) stringResource(R.string.buddy_publishing)
+                            else stringResource(R.string.buddy_publish)
                         )
                     }
                     if (publishResult == "ok") SuccessText(stringResource(R.string.buddy_cloud_published))
@@ -3217,18 +3528,28 @@ private fun ScheduledTab(
             }
         }
 
-        if (acceptedPlanned.isNotEmpty() || openPlanned.isNotEmpty() || completedPlanned.isNotEmpty()) {
-            item {
-                // Defect 8: the shared section header.
-                SectionTitle(text = stringResource(R.string.buddy_scheduled_list))
-            }
+        // M3 section order: my requests under طلباتي first,
+        // people's requests under طلبات الناس after.
+        // M4: loading/error/empty are said plainly — a null
+        // or errored my-requests stream must not leave
+        // طلباتي blank, which read as "no requests".
+        item {
+            SectionTitle(text = stringResource(R.string.buddy_my_requests))
         }
+        myRequestsStateItems(
+            loaded = myRequestsLoaded,
+            error = myRequestsError,
+            hasActive = acceptedPlanned.isNotEmpty() ||
+                openPlanned.isNotEmpty() ||
+                completedPlanned.isNotEmpty(),
+            hasArchive = archivedCount > 0,
+            onRetry = onRetryCloud
+        )
         if (cancelError) {
             item { ErrorText(stringResource(R.string.dt2_buddy_cancel_error)) }
         }
-        // Accepted scheduled walks get the same Message / Start / Cancel
-        // panel as accepted Walk Now requests — previously they only had
-        // Cancel, so an accepted walk was a dead end.
+        // Accepted scheduled walks get the same Message / Start /
+        // Cancel panel as accepted Walk Now requests.
         items(acceptedPlanned, key = { it.id }) { req ->
             CloudAcceptedRequestCard(
                 request = req,
@@ -3242,7 +3563,6 @@ private fun ScheduledTab(
         }
         if (completedPlanned.isNotEmpty()) {
             item {
-                // Defect 8: the shared section header.
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedPlanned, key = { it.id }) { req ->
@@ -3250,36 +3570,130 @@ private fun ScheduledTab(
             }
         }
         items(openPlanned, key = { it.id }) { req ->
-            // Defect 8: 24dp soft card; the date line is the bold line
-            // (titleMedium), one line (D12).
-            MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        requestDateLine(req.date, req.time, req.area, arabic),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+            OpenPlannedRequestCard(
+                request = req,
+                arabic = arabic,
+                onCancel = { cancelTargetId = req.id }
+            )
+        }
+
+        item {
+            SectionTitle(
+                text = stringResource(R.string.buddy_people_requests)
+            )
+        }
+        // M4 honest states for people's requests.
+        val peopleState = BuddyViewModel.listState(
+            loaded = incomingLoaded,
+            error = incomingError,
+            isEmpty = incomingPlannedRows.isEmpty()
+        )
+        when {
+            incomingPlannedRows.isNotEmpty() -> {
+                items(
+                    incomingPlannedRows,
+                    key = { "in-" + it.request.id }
+                ) { row ->
+                    IncomingRequestCard(
+                        row = row,
+                        arabic = arabic,
+                        accepting = acceptingId == row.request.id,
+                        acceptEnabled = acceptingId == null,
+                        onAccept = { onAcceptIncoming(row.request) }
                     )
-                    Text(
-                        pluralStringResource(R.plurals.buddy_duration_min, req.durationMin, formatNum(req.durationMin, arabic)),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        stringResource(R.string.buddy_waiting),
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = { cancelTargetId = req.id }) {
+                }
+            }
+            viewerLocationUnavailable -> {
+                item {
+                    // Same retry affordance as Quick: the
+                    // location-unavailable text alone left
+                    // no way to re-acquire a fix from here.
+                    MashyCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            stringResource(R.string.buddy_cancel_request),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            text = stringResource(
+                                R.string.buddy_incoming_location_needed
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            if (ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission
+                                        .ACCESS_FINE_LOCATION
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                locationPermissionLauncher.launch(
+                                    Manifest.permission
+                                        .ACCESS_FINE_LOCATION
+                                )
+                            }
+                            onRetryViewerLocation()
+                        }) {
+                            FitText(
+                                text = stringResource(R.string.retry)
+                            )
+                        }
+                    }
+                }
+            }
+            peopleState ==
+                BuddyViewModel.Companion.ListState.LOADING -> {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp)
+                        )
+                        FitText(
+                            text = stringResource(R.string.loading)
                         )
                     }
+                }
+            }
+            peopleState ==
+                BuddyViewModel.Companion.ListState.ERROR -> {
+                item {
+                    StateView(
+                        kind = StateKind.ERROR,
+                        title = stringResource(
+                            R.string.buddy_load_error
+                        ),
+                        actionLabel = stringResource(R.string.retry),
+                        onAction = onRetryCloud
+                    )
+                }
+            }
+            else -> {
+                item {
+                    Text(
+                        text = stringResource(R.string.buddy_no_nearby),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                }
+            }
+        }
+        // M3: outside the people-requests gate — a lost race
+        // removes the card, the message must remain.
+        if (acceptError.isNotBlank()) {
+            item {
+                ErrorText(
+                    when (acceptError) {
+                        "taken" -> stringResource(
+                            R.string.buddy_accepted_by_other
+                        )
+                        "expired" -> stringResource(
+                            R.string.buddy_accept_expired
+                        )
+                        else -> stringResource(
+                            R.string.buddy_accept_error
+                        )
+                    }
+                )
             }
         }
 
@@ -3295,14 +3709,10 @@ private fun ScheduledTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
+                            FitText(
                                 text = stringResource(R.string.buddy_archive_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             IconButton(onClick = { archiveExpanded = !archiveExpanded }) {
                                 Icon(
@@ -3318,11 +3728,8 @@ private fun ScheduledTab(
                                 val statusLabel = if (req.status == RequestStatus.EXPIRED.name) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text(
-                                    "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
                                 )
                             }
                             cloudArchived.take(ARCHIVE_PAGE_SIZE).forEach { req ->
@@ -3332,11 +3739,8 @@ private fun ScheduledTab(
                                 ) {
                                     " · ${stringResource(R.string.ch_expired)}"
                                 } else ""
-                                Text(
-                                    "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                FitText(
+                                    text = "${requestDateLine(req.date, req.time, req.area, arabic)}$statusLabel"
                                 )
                             }
                             if (archivedCount > ARCHIVE_PAGE_SIZE) {
@@ -3582,25 +3986,6 @@ private fun cityForDistrict(area: String): String = when (area.trim().lowercase(
     else -> area.trim().lowercase(Locale.ROOT)
 }
 
-/** Mirrors Features.isPast (private there): a slot is past when its date
- * is before today, or today with a time at/before now. Used by the
- * Scheduled tab's stale-clear so a past slot is never misread as a
- * DUPLICATE — the publish checks a past slot before a duplicate one,
- * like the old local PAST_DATE / DUPLICATE errors did. */
-private fun isPastSlot(date: String, time: String): Boolean {
-    return try {
-        val d = Dates.parse(date)
-        val today = Dates.todayLocalDate()
-        when {
-            d.isBefore(today) -> true
-            d.isAfter(today) -> false
-            else -> Dates.minutesOf(time) <= Dates.minutesOf(Dates.timeOfDay(System.currentTimeMillis()))
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
-
 // ND-1 (round 18): both pickers emit machine-readable ISO values
 // (yyyy-MM-dd / HH:mm) that Dates.parse / Dates.minutesOf read as
 // ASCII-only, so the digits must be locale-independent: Locale.US in
@@ -3629,4 +4014,128 @@ private fun showTimePicker(context: Context, current: String, onPicked: (String)
     TimePickerDialog(context, { _, hour, minute ->
         onPicked("%02d:%02d".format(Locale.US, hour, minute))
     }, h, m, true).show()
+}
+
+/** R3b connectivity for the offline banner (no VALIDATED claim). */
+private fun isBuddyOnline(context: Context): Boolean = try {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? ConnectivityManager
+    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+} catch (_: Exception) {
+    true
+}
+
+/**
+ * R3b chats tab: one row per active match. Last-message
+ * preview and time come from the real message stream (latest
+ * message — observeMessages returns the latest 100); unread
+ * is not tracked anywhere, so no dot is invented. Loading
+ * and error never render as "no chats / no messages" (M4/M5).
+ */
+@Composable
+private fun ChatsTab(
+    modifier: Modifier = Modifier,
+    arabic: Boolean,
+    chats: List<BuddyChatRow>,
+    loaded: Boolean,
+    error: Boolean,
+    onRetry: () -> Unit,
+    onOpenChat: (String, String) -> Unit
+) {
+    val firestore = AppContainer.firestoreRepository
+    val state = BuddyViewModel.listState(
+        loaded = loaded, error = error, isEmpty = chats.isEmpty()
+    )
+    if (chats.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize()
+                .padding(horizontal = MashyScreenSidePadding),
+            contentAlignment = Alignment.Center
+        ) {
+            when (state) {
+                BuddyViewModel.Companion.ListState.ERROR -> StateView(
+                    kind = StateKind.ERROR,
+                    title = stringResource(R.string.buddy_load_error),
+                    actionLabel = stringResource(R.string.retry),
+                    onAction = onRetry
+                )
+                BuddyViewModel.Companion.ListState.LOADING -> StateView(
+                    kind = StateKind.LOADING,
+                    title = stringResource(R.string.loading)
+                )
+                else -> StateView(
+                    kind = StateKind.EMPTY,
+                    title = stringResource(R.string.buddy_chats_empty)
+                )
+            }
+        }
+        return
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout
+            .PaddingValues(
+                horizontal = MashyScreenSidePadding, vertical = 16.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(MashyCardGap)
+    ) {
+        items(chats, key = { it.request.id }) { chat ->
+            var preview by remember(chat.request.id) {
+                mutableStateOf<String?>(null)
+            }
+            var previewTime by remember(chat.request.id) {
+                mutableStateOf(0L)
+            }
+            var previewLoaded by remember(chat.request.id) {
+                mutableStateOf(false)
+            }
+            var previewError by remember(chat.request.id) {
+                mutableStateOf(false)
+            }
+            var previewRetryNonce by remember(chat.request.id) {
+                mutableStateOf(0)
+            }
+            LaunchedEffect(chat.request.id, previewRetryNonce) {
+                try {
+                    firestore.observeMessages(chat.request.id)
+                        .collect { result ->
+                            result.onSuccess { messages ->
+                                val last = messages.lastOrNull()
+                                preview = last?.text
+                                previewTime = last?.time ?: 0L
+                                previewLoaded = true
+                                previewError = false
+                            }.onFailure {
+                                // Keep last-good preview; the row
+                                // labels it stale (or says error
+                                // when there is none) instead of
+                                // claiming "no messages yet".
+                                previewError = true
+                            }
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    previewError = true
+                }
+            }
+            ChatRowCard(
+                chat = chat,
+                arabic = arabic,
+                previewState = BuddyViewModel.previewState(
+                    loaded = previewLoaded,
+                    error = previewError,
+                    hasMessage = preview != null
+                ),
+                previewText = preview,
+                previewTimeMs = previewTime,
+                onOpenChat = {
+                    onOpenChat(chat.request.id, chat.otherName)
+                },
+                onRetryPreview = { previewRetryNonce++ },
+                previewStale = previewError && preview != null
+            )
+        }
+    }
 }

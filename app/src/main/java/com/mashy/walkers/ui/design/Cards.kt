@@ -230,6 +230,7 @@ fun MetricTile(
     val accent = if (color == Color.Unspecified) colors.primary else color
     Surface(
         modifier = modifier
+            .fillMaxWidth()
             .heightIn(min = 88.dp)
             .then(
                 if (onClick != null) Modifier.clickable(

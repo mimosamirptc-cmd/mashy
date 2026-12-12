@@ -204,8 +204,36 @@ fun ConfirmSheet(
     modifier: Modifier = Modifier,
     destructive: Boolean = false
 ) {
-    val colors = LocalMashyColors.current
     AppBottomSheet(onDismiss = onDismiss, modifier = modifier) {
+        ConfirmSheetContent(
+            title = title,
+            body = body,
+            confirmLabel = confirmLabel,
+            cancelLabel = cancelLabel,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            destructive = destructive
+        )
+    }
+}
+
+/**
+ * Stateless ConfirmSheet body (M7): production sheet and
+ * screenshot samples render this exact content; the sample
+ * wraps it in a card instead of a modal window.
+ */
+@Composable
+fun ConfirmSheetContent(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    cancelLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    destructive: Boolean = false
+) {
+    val colors = LocalMashyColors.current
+    Column {
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium,

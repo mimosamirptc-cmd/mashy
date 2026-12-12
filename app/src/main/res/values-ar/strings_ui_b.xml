@@ -11,10 +11,10 @@
     <string name="common_done">تم</string>
     <string name="common_loading">جارٍ التحميل…</string>
     <string name="common_load_more">عرض المزيد</string>
-    <string name="common_retry">حاول مرة أخرى</string>
-    <string name="common_error">حصل خطأ. حاول مرة أخرى.</string>
-    <string name="main_seed_error">تعذّر إعداد Mashy. حاول مرة أخرى.</string>
-    <string name="main_seed_partial_error">قد تكون بعض بيانات الإعداد ناقصة. حاول مرة أخرى لاستكمال الإعداد.</string>
+    <string name="common_retry">حاول تاني</string>
+    <string name="common_error">حصل خطأ. حاول تاني.</string>
+    <string name="main_seed_error">تعذّر إعداد Mashy. حاول تاني.</string>
+    <string name="main_seed_partial_error">قد تكون بعض بيانات الإعداد ناقصة. حاول تاني لاستكمال الإعداد.</string>
     <string name="main_seed_warning_chip">تحذير الإعداد — انقر للعرض</string>
     <string name="common_steps">خطوة</string>
     <!-- R16: صيغ الجمع — عدد خطوات مجرد («‏N خطوة») بأي قيمة، بما فيها
@@ -214,13 +214,13 @@
     <string name="com_no_board">لا توجد بيانات لوحة صدارة بعد.</string>
     <string name="com_no_groups">لسه مفيش مجموعات. هتظهر هنا لما تبقى متاحة.</string>
     <string name="com_no_routes">لا توجد مسارات مشي بعد.</string>
-    <string name="com_posts_error">تعذّر تحميل المنشورات. حاول مرة أخرى.</string>
-    <string name="com_board_error">تعذّر تحميل لوحة الصدارة. حاول مرة أخرى.</string>
+    <string name="com_posts_error">تعذّر تحميل المنشورات. حاول تاني.</string>
+    <string name="com_board_error">تعذّر تحميل لوحة الصدارة. حاول تاني.</string>
     <string name="com_delete_post_title">حذف المنشور؟</string>
     <string name="com_delete_post_msg">سيتم حذف منشورك.</string>
     <string name="com_post_deleting">جارٍ حذف المنشور…</string>
     <string name="com_comment_deleting">جارٍ حذف التعليق…</string>
-    <string name="com_post_delete_error">تعذّر حذف المنشور. حاول مرة أخرى.</string>
+    <string name="com_post_delete_error">تعذّر حذف المنشور. حاول تاني.</string>
     <!-- شكل الخلاصة على طريقة Strava (المنطقة B): أعمدة إحصاءات معنوَنة + صف التشجيع. -->
     <string name="com_stat_distance">المسافة</string>
     <string name="com_stat_time">الوقت</string>
@@ -229,7 +229,7 @@
     <string name="com_stat_kcal">السعرات الحرارية</string>
     <string name="com_pace_fmt">%1$s / %2$s</string>
     <string name="com_kudos">تشجيع</string>
-    <string name="com_kudos_error">تعذّر حفظ التشجيع. حاول مرة أخرى.</string>
+    <string name="com_kudos_error">تعذّر حفظ التشجيع. حاول تاني.</string>
 
     <!-- الملف الشخصي -->
     <!-- الوزن ومؤشر كتلة الجسم -->
@@ -242,7 +242,7 @@
     <string name="wgt_saved">تم حفظ الوزن</string>
     <string name="wgt_history">سجل الوزن</string>
     <string name="wgt_no_history">لا توجد قياسات وزن بعد</string>
-    <string name="wgt_load_error">تعذّر تحميل بيانات الوزن. حاول مرة أخرى.</string>
+    <string name="wgt_load_error">تعذّر تحميل بيانات الوزن. حاول تاني.</string>
     <string name="wgt_bmi">مؤشر كتلة الجسم</string>
     <string name="wgt_bmi_underweight">نقص في الوزن</string>
     <string name="wgt_bmi_normal">طبيعي</string>
@@ -340,7 +340,7 @@
         <item quantity="other">أضافت المزامنة %1$s خطوة.</item>
     </plurals>
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
-    <string name="prof_sync_failed">فشلت المزامنة. حاول مرة أخرى.</string>
+    <string name="prof_sync_failed">فشلت المزامنة. حاول تاني.</string>
     <string name="prof_disconnect">قطع الاتصال</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
     <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
@@ -378,7 +378,7 @@
     <string name="prof_importing">جارٍ الاستيراد…</string>
     <string name="prof_import_done">تم استيراد النسخة الاحتياطية.</string>
     <string name="prof_import_error">هذا الملف ليس نسخة Mashy احتياطية صالحة.</string>
-    <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول مرة أخرى.</string>
+    <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول تاني.</string>
     <string name="prof_import_confirm_title">استيراد النسخة الاحتياطية؟</string>
     <string name="prof_import_confirm_msg">سيتم استبدال بياناتك الحالية بالنسخة الاحتياطية. تُحفَظ نسخة من بياناتك الحالية أولاً لتتمكن من التراجع.</string>
     <string name="prof_undo_import">التراجع عن آخر استيراد</string>
@@ -544,7 +544,7 @@
     <string name="rep_period_week">أسبوع</string>
     <string name="rep_period_month">شهر</string>
     <string name="rep_period_year">سنة</string>
-    <string name="rep_load_error">تعذّر تحميل هذا التقرير. حاول مرة أخرى.</string>
+    <string name="rep_load_error">تعذّر تحميل هذا التقرير. حاول تاني.</string>
     <!-- R15 sweep: صيغ الجمع — عدد الخطوات يحدد الصيغة. -->
     <plurals name="rep_max_fmt">
         <item quantity="zero">الأكثر في يوم واحد: %1$s خطوة</item>
@@ -605,14 +605,14 @@
     <string name="his_map_end">النهاية</string>
     <string name="his_share">مشاركة</string>
     <string name="his_share_title">مشاركة المشية</string>
-    <string name="his_share_error">تعذّرت المشاركة. حاول مرة أخرى.</string>
+    <string name="his_share_error">تعذّرت المشاركة. حاول تاني.</string>
     <string name="his_kcal_note">السعرات محسوبة بمعدل ثابت ٠٫٠٤٤ سعرة حرارية لكل خطوة.</string>
     <string name="his_no_gps_single">كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.</string>
     <!-- Area C: شاشة تفاصيل المشية + خريطة المسار (بلاطات OSM). -->
     <string name="his_detail_title">تفاصيل المشية</string>
     <string name="his_detail_not_found">هذه المشية لم تعد متاحة.</string>
     <string name="his_map_route">المسار</string>
-    <string name="his_map_unavailable">الخريطة غير متاحة. تحقّق من الاتصال وحاول مرة أخرى.</string>
+    <string name="his_map_unavailable">الخريطة غير متاحة. تحقّق من الاتصال وحاول تاني.</string>
     <string name="his_map_attribution">© OpenStreetMap contributors</string>
     <string name="his_map_attribution_dark">Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
@@ -647,8 +647,8 @@
         <item quantity="many">%1$d خطوة النهاردة</item>
         <item quantity="other">%1$d خطوة النهاردة</item>
     </plurals>
-    <string name="notif_pause">إيقاف مؤقت</string>
-    <string name="notif_resume">استئناف</string>
+    <string name="notif_pause">وقفة</string>
+    <string name="notif_resume">كمّل</string>
     <string name="notif_stop">إيقاف</string>
 
     <!-- رفض إذن النشاط البدني: العد التلقائي لا يعمل بدونه -->
@@ -674,22 +674,22 @@
     <string name="perm_allow_notifications">السماح بالإشعارات</string>
 
     <!-- Dead-tap fixes (Defect 2) -->
-    <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول مرة أخرى.</string>
-    <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول مرة أخرى.</string>
-    <string name="dt2_ch_delete_error">تعذّر حذف التحدي. حاول مرة أخرى.</string>
-    <string name="dt2_com_post_error">تعذّر نشر المنشور. حاول مرة أخرى.</string>
-    <string name="dt2_com_group_error">تعذّر تحديث المجموعة. حاول مرة أخرى.</string>
-    <string name="dt2_com_comment_error">تعذّر إضافة التعليق. حاول مرة أخرى.</string>
-    <string name="dt2_com_comments_load_error">تعذّر تحميل التعليقات. حاول مرة أخرى.</string>
-    <string name="dt2_com_comment_delete_error">تعذّر حذف التعليق. حاول مرة أخرى.</string>
-    <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول مرة أخرى.</string>
-    <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول مرة أخرى.</string>
-    <string name="dt2_prof_save_error">تعذّر الحفظ. حاول مرة أخرى.</string>
+    <string name="dt2_ch_create_failed">تعذّر إنشاء التحدي. حاول تاني.</string>
+    <string name="dt2_ch_refresh_error">تعذّر تحديث التقدّم. حاول تاني.</string>
+    <string name="dt2_ch_delete_error">تعذّر حذف التحدي. حاول تاني.</string>
+    <string name="dt2_com_post_error">تعذّر نشر المنشور. حاول تاني.</string>
+    <string name="dt2_com_group_error">تعذّر تحديث المجموعة. حاول تاني.</string>
+    <string name="dt2_com_comment_error">تعذّر إضافة التعليق. حاول تاني.</string>
+    <string name="dt2_com_comments_load_error">تعذّر تحميل التعليقات. حاول تاني.</string>
+    <string name="dt2_com_comment_delete_error">تعذّر حذف التعليق. حاول تاني.</string>
+    <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول تاني.</string>
+    <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول تاني.</string>
+    <string name="dt2_prof_save_error">تعذّر الحفظ. حاول تاني.</string>
     <string name="dt2_prof_weight_error">اكتب وزناً بين ٣٠ و٣٠٠ كجم (تُقرَّب الكسور العشرية)، أو اتركه فارغاً.</string>
-    <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول مرة أخرى.</string>
-    <string name="dt2_prof_delete_error">تعذّر الحذف. حاول مرة أخرى.</string>
-    <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول مرة أخرى.</string>
-    <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول مرة أخرى.</string>
+    <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول تاني.</string>
+    <string name="dt2_prof_delete_error">تعذّر الحذف. حاول تاني.</string>
+    <string name="dt2_prof_export_error">تعذّر تصدير النسخة الاحتياطية. حاول تاني.</string>
+    <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول تاني.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
     <string name="prof_avatar_title">صورتك الرمزية</string>
@@ -719,7 +719,7 @@
     <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
     <string name="prof_no_linked_app">لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.</string>
     <string name="prof_hc_unsupported">لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.</string>
-    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول مرة أخرى.</string>
+    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول تاني.</string>
     <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
     <string name="prof_samsung_open">فتح Samsung Health</string>
     <string name="ob_avatar_title">اختر صورتك الرمزية</string>
@@ -837,5 +837,5 @@
     <string name="wdt_save_error">ما قدرناش نحفظ المشية دي. جرّب تاني.</string>
     <string name="wdt_discard_title">تجاهل هذا الاقتراح؟</string>
     <string name="wdt_discard_msg">الاقتراح ده هيتمسح. مشياتك المحفوظة مش هتتأثر.</string>
-    <string name="wdt_discard_error">تعذّر تجاهل هذا الاقتراح. حاول مرة أخرى.</string>
+    <string name="wdt_discard_error">تعذّر تجاهل هذا الاقتراح. حاول تاني.</string>
 </resources>

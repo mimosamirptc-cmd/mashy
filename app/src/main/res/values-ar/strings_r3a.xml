@@ -12,7 +12,7 @@
     <string name="live_auto_paused">متوقف تلقائيًا</string>
     <string name="live_gps_steps_only">المسافة من الخطوات بس — والعدّ شغال عادي.</string>
     <string name="live_open_settings_short">افتح الإعدادات</string>
-    <string name="live_sos_hold">اضغط SOS مطولًا ثانيتين</string>
+    <string name="live_sos_hold">طوارئ — اضغط مطوّل ثانيتين</string>
     <string name="live_sos_add_contact_hint">ضيف جهة اتصال موثوقة</string>
     <string name="live_finish_confirm_title">تخلّص المشية دي؟</string>
     <string name="live_finish_confirm_body">المشية هتتحفظ بخطواتها ومسافتها ووقتها.</string>

@@ -68,7 +68,7 @@
     <string name="login_error_sign_out">Sign out failed. Please try again.</string>
 
     <!-- Sign-in gate (Buddy / chat when signed out) -->
-    <string name="gate_title">Sign in to use Walking Buddy</string>
+    <string name="gate_title">Sign in to walk with someone</string>
     <string name="gate_body">Login is needed to meet real people, chat and send walk requests.</string>
 
     <!-- Cloud Buddy -->
@@ -79,7 +79,7 @@
     <string name="buddy_incoming_title">Walk requests from others</string>
     <string name="buddy_accept">Accept</string>
     <string name="buddy_accepting">Accepting…</string>
-    <string name="buddy_accepted_by_other">Already accepted by someone else.</string>
+    <string name="buddy_accepted_by_other">Someone else beat you to it.</string>
     <string name="buddy_accept_error">Could not accept this request. Try again.</string>
 
     <!-- Cloud chat -->

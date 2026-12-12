@@ -50,7 +50,7 @@ import java.util.Locale
  * (searching, accepted, expired, location unavailable,
  * offline) — AR dark + EN light, AR dark fontScale 1.3 for
  * Live running and Walk Now accepted. Correct ar/en
- * qualifiers, full height. Sample states labelled
+ * qualifiers, real phone height h914dp (R3a.1). Sample states labelled
  * مثال/Example; the map slot is a labelled placeholder (no
  * tile network in tests, no fake route or walkers). The
  * R4b screens touched in Part A re-shoot via
@@ -109,7 +109,7 @@ class WalkScreenshotTest {
                 }
             ) {
                 MashyTheme(darkTheme = dark) {
-                    Box(Modifier.size(width = 411.dp, height = 2400.dp)) {
+                    Box(Modifier.size(width = 411.dp, height = 914.dp)) {
                         content()
                     }
                 }
@@ -182,112 +182,112 @@ class WalkScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun liveRunningArabicDark() = live("live-running-ar-dark", true)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun liveRunningEnglishLight() = live("live-running-en-light", false)
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun liveRunningArabicDarkFontScale13() =
         live("live-running-ar-dark-13", true, fontScale = 1.3f)
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun livePausedArabicDark() =
         live("live-paused-ar-dark", true, paused = true)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun livePausedEnglishLight() =
         live("live-paused-en-light", false, paused = true)
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun liveGpsOffArabicDark() =
         live("live-gpsoff-ar-dark", true, gpsState = LiveGpsState.OFF)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun liveGpsOffEnglishLight() =
         live("live-gpsoff-en-light", false, gpsState = LiveGpsState.OFF)
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun liveAutoPausedArabicDark() = live(
         "live-autopaused-ar-dark", true,
         paused = true, autoPaused = true
     )
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun liveAutoPausedEnglishLight() = live(
         "live-autopaused-en-light", false,
         paused = true, autoPaused = true
     )
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowSearchingArabicDark() =
         walkNow("walknow-searching-ar-dark", true, WalkNowPhase.SEARCHING)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun walkNowSearchingEnglishLight() = walkNow(
         "walknow-searching-en-light", false, WalkNowPhase.SEARCHING
     )
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowAcceptedArabicDark() =
         walkNow("walknow-accepted-ar-dark", true, WalkNowPhase.ACCEPTED)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun walkNowAcceptedEnglishLight() = walkNow(
         "walknow-accepted-en-light", false, WalkNowPhase.ACCEPTED
     )
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowAcceptedArabicDarkFontScale13() = walkNow(
         "walknow-accepted-ar-dark-13", true,
         WalkNowPhase.ACCEPTED, fontScale = 1.3f
     )
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowExpiredArabicDark() =
         walkNow("walknow-expired-ar-dark", true, WalkNowPhase.EXPIRED)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun walkNowExpiredEnglishLight() =
         walkNow("walknow-expired-en-light", false, WalkNowPhase.EXPIRED)
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowLocationArabicDark() = walkNow(
         "walknow-location-ar-dark", true,
         WalkNowPhase.LOCATION_UNAVAILABLE
     )
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun walkNowLocationEnglishLight() = walkNow(
         "walknow-location-en-light", false,
         WalkNowPhase.LOCATION_UNAVAILABLE
     )
 
     @Test
-    @Config(qualifiers = "ar-w411dp-h2400dp")
+    @Config(qualifiers = "ar-w411dp-h914dp")
     fun walkNowOfflineArabicDark() =
         walkNow("walknow-offline-ar-dark", true, WalkNowPhase.OFFLINE)
 
     @Test
-    @Config(qualifiers = "en-w411dp-h2400dp")
+    @Config(qualifiers = "en-w411dp-h914dp")
     fun walkNowOfflineEnglishLight() =
         walkNow("walknow-offline-en-light", false, WalkNowPhase.OFFLINE)
 }

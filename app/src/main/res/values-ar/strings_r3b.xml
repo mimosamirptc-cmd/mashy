@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R3b: رفقاء + محادثة، وتصحيحات R3a.1. -->
+<resources>
+    <string name="live_finish_save">إنهاء وحفظ</string>
+    <string name="live_discard_no_save">تجاهل من غير حفظ</string>
+    <string name="walknow_title_searching">بندوّر على رفيق</string>
+    <string name="walknow_title_accepted">حد قبل</string>
+    <string name="walknow_title_done">الطلب خلص</string>
+    <string name="walknow_title_location">الموقع مش متاح</string>
+    <string name="walknow_title_offline">إنت أوفلاين</string>
+    <string name="buddy_tab_chats">المحادثات</string>
+    <string name="buddy_request_now">اطلب رفيق دلوقتي</string>
+    <string name="buddy_no_nearby">مفيش طلبات قريبة دلوقتي</string>
+    <string name="buddy_my_requests">طلباتي</string>
+    <string name="buddy_people_requests">طلبات الناس</string>
+    <string name="buddy_district_unknown">منطقة مش معروفة</string>
+    <string name="buddy_offline_banner">إنت أوفلاين — الطلبات ممكن ما تتحدّثش لحد ما النت يرجع.</string>
+    <string name="buddy_chats_empty">لسه مفيش محادثات — لما تقبل طلب حد أو حد يقبل طلبك هتظهر هنا.</string>
+    <string name="buddy_chat_no_messages">لسه مفيش رسايل</string>
+    <string name="buddy_my_requests_empty">لسه مفيش طلبات</string>
+    <string name="buddy_chat_preview_stale">المعاينة دي ممكن تكون قديمة.</string>
+    <string name="chat_action_error">ما نفعش. حاول تاني.</string>
+    <plurals name="buddy_minutes_ago">
+        <item quantity="zero">من أقل من دقيقة</item>
+        <item quantity="one">من دقيقة</item>
+        <item quantity="two">من دقيقتين</item>
+        <item quantity="few">من %1$s دقايق</item>
+        <item quantity="many">من %1$s دقيقة</item>
+        <item quantity="other">من %1$s دقيقة</item>
+    </plurals>
+    <string name="chat_walk_details_fmt">%1$s · %2$s · %3$s</string>
+    <string name="chat_start_together">ابدأ المشي سوا</string>
+    <string name="chat_end_cancel">إنهاء/إلغاء</string>
+    <string name="chat_end_confirm_title">تنهي المشية دي؟</string>
+    <string name="chat_end_confirm_body">المشية هتتقفل ومش هتقدروا تكملوا اتفاق عليها من هنا.</string>
+    <string name="chat_status_open">مفتوح</string>
+    <string name="chat_status_accepted">مقبول</string>
+    <string name="chat_status_completed">خلص</string>
+    <string name="chat_status_cancelled">اتلغى</string>
+    <string name="chat_status_expired">انتهى</string>
+    <string name="chat_msg_pending">⏳ بتتبعت</string>
+    <string name="chat_msg_sent">✓ اتبعتت</string>
+    <string name="chat_msg_failed">⚠ ما اتبعتتش</string>
+    <string name="chat_msg_retry">إعادة</string>
+    <string name="chat_menu">خيارات المحادثة</string>
+    <string name="chat_block_confirm_title">تحظر %1$s؟</string>
+    <string name="chat_block_confirm_body">مش هتشوف طلباته ولا محادثاته تاني.</string>
+    <string name="walknow_title_signin">سجّل دخولك</string>
+    <string name="walknow_title_error">حصلت مشكلة</string>
+    <string name="walknow_title_loading">بنحمّل…</string>
+    <string name="chat_walk_unavailable">المشية دي ما بقتش متاحة هنا.</string>
+</resources>

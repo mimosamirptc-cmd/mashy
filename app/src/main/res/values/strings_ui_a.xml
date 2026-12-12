@@ -100,7 +100,7 @@
     <string name="live_calories">Calories burned</string>
     <string name="live_pause">Pause</string>
     <string name="live_resume">Resume</string>
-    <string name="live_finish">Finish walk</string>
+    <string name="live_finish">End</string>
     <string name="live_finishing">Finishing…</string>
     <string name="live_finish_error">Could not finish the walk. Your steps are safe and the walk is still running — tap Finish again.</string>
     <string name="live_finish_done">Walk saved.</string>
@@ -117,13 +117,13 @@
     <string name="live_sos_drill_result">Drill only — nobody was alerted. SOS would alert: %1$s.</string>
     <string name="live_sos_drill_failed">Could not check your contacts. Try again.</string>
     <string name="live_sos_send">Send SOS</string>
-    <string name="live_share_title">Live share</string>
+    <string name="live_share_title">Send your walk summary</string>
     <string name="live_no_session">No walk is running. Start a walk to see it here.</string>
     <string name="live_start">Start</string>
 
     <!-- Walking Buddy -->
     <string name="buddy_title">Walking Buddy</string>
-    <string name="buddy_tab_quick">Quick</string>
+    <string name="buddy_tab_quick">Now</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
     <string name="buddy_walk_now">Walk Now</string>
     <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
@@ -173,7 +173,7 @@
     <string name="buddy_schedule_time">Time</string>
     <string name="buddy_schedule_area">Area</string>
     <string name="buddy_schedule_duration">Duration (minutes)</string>
-    <string name="buddy_publish">Publish request</string>
+    <string name="buddy_publish">Create a scheduled walk</string>
     <string name="buddy_publishing">Publishing…</string>
     <string name="buddy_publish_error">Could not publish the request. Check the date and time and try again.</string>
     <string name="buddy_scheduled_list">My scheduled walks</string>
@@ -211,7 +211,7 @@
         <item quantity="other">I walked %1$s steps (%2$s km) in %3$s and burned %4$s kcal with Mashy.</item>
     </plurals>
     <string name="live_share_estimated">(estimated distance)</string>
-    <string name="live_share_body">Share your live walk stats with anyone.</string>
+    <string name="live_share_body">A one-time summary of your walk time, distance and steps — not a live location, not tracking.</string>
     <string name="live_share_error">Could not open sharing. No app on this phone can share this.</string>
     <string name="live_start_confirm">Start a solo walk now?</string>
     <string name="live_start_confirm_body">No walk is running yet. Start a new solo walk, or go back.</string>
@@ -327,7 +327,7 @@
     <string name="buddy_search_expired">This request expired before anyone accepted it.</string>
     <string name="buddy_search_completed">This walk is done.</string>
     <string name="buddy_search_load_error">Could not load this request. Check your connection and try again.</string>
-    <string name="buddy_search_location_unavailable">Your location is unavailable, so the map cannot be shown.</string>
+    <string name="buddy_search_location_unavailable">We cannot reach your location</string>
     <string name="buddy_search_range">Your chosen range: %1$s km (approx.)</string>
     <string name="buddy_search_gone">This request is no longer available.</string>
     <string name="buddy_distance_less_than_1km">Less than 1 km</string>
