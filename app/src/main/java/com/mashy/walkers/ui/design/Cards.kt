@@ -195,12 +195,22 @@ fun MetricHero(
                 )
                 if (progressCaption != null) {
                     Spacer(Modifier.height(MashySpacing.xs))
-                    Text(
+                    FitText(
                         text = progressCaption,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        minScale = 0.6f
                     )
                 }
+            } else if (progressCaption != null) {
+                // R4b: caption without a bar (weight 30-day change).
+                Spacer(Modifier.height(MashySpacing.s))
+                FitText(
+                    text = progressCaption,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    minScale = 0.6f
+                )
             }
         }
     }

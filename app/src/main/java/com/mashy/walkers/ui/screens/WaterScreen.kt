@@ -1,6 +1,9 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,21 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,10 +36,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -50,27 +53,75 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.WaterEntryEntity
-import com.mashy.walkers.ui.ConfirmSheet
-import com.mashy.walkers.ui.ErrorText
-import com.mashy.walkers.ui.MashyCard
-import com.mashy.walkers.ui.MashyScreenSidePadding
-import com.mashy.walkers.ui.MashySectionGap
-import com.mashy.walkers.ui.SectionTitle
-import com.mashy.walkers.ui.SuccessText
+import com.mashy.walkers.ui.design.AppBottomSheet
+import com.mashy.walkers.ui.design.DesignCard
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.InlineBanner
+import com.mashy.walkers.ui.design.BannerTone
+import com.mashy.walkers.ui.design.LabelChip
+import com.mashy.walkers.ui.design.MashyChip
+import com.mashy.walkers.ui.design.PrimaryButton
+import com.mashy.walkers.ui.design.SecondaryButton
+import com.mashy.walkers.ui.design.StateKind
+import com.mashy.walkers.ui.design.StateView
+import com.mashy.walkers.ui.design.TextButton
+import com.mashy.walkers.ui.design.ConfirmSheet as DesignConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+data class WaterHistoryItem(
+    val id: Long,
+    val date: String,
+    val ml: Int,
+    val timeMs: Long
+)
 
 /**
- * Water intake (Phase 1 health feature): today's total vs the daily
- * goal, quick-add buttons + a custom amount, goal editing, today's
- * entries with delete, and the last 7 days' totals. All numbers come
- * from the water tables only — a day with no entries shows 0 ml,
- * never an invented value.
+ * R4b Water (design 5.13): a glass that fills to today's
+ * total/goal, quick buttons +150/+250/+500 with a 5 s undo,
+ * today's entries with delete, goal chip. Custom amount and
+ * last-7-days kept from Phase 1. Stateless [WaterContent] +
+ * thin wrapper on existing reads.
  */
+data class WaterState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val todayMl: Int = 0,
+    val goalMl: Int = 2000,
+    val entries: List<WaterHistoryItem> = emptyList(),
+    val last7: List<Pair<String, Int>> = emptyList(),
+    val addBusy: Boolean = false,
+    val addError: Boolean = false,
+    val refreshError: Boolean = false,
+    val undoError: Boolean = false,
+    val customError: Boolean = false,
+    val undoAmountMl: Int? = null,
+    val goalBusy: Boolean = false,
+    val goalError: Boolean = false,
+    val goalStatus: String? = null,
+    val deletingIds: Set<Long> = emptySet(),
+    val deleteErrorIds: Set<Long> = emptySet(),
+    val isSample: Boolean = false
+)
+
+data class WaterCallbacks(
+    val onBack: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onAdd: (ml: Int) -> Unit = {},
+    val onUndoAdd: () -> Unit = {},
+    val onSaveGoal: (goalText: String) -> Unit = {},
+    val onDeleteEntry: (Long) -> Unit = {},
+    val onRetryDelete: (Long) -> Unit = {}
+)
+
 @Composable
 fun WaterScreen(navController: NavController) {
     val repository = AppContainer.repository
@@ -80,114 +131,82 @@ fun WaterScreen(navController: NavController) {
 
     var todayDate by remember { mutableStateOf(Dates.todayLocalDate()) }
     val todayStr = Dates.format(todayDate)
-    // Live total: the Flow keeps the card fresh after every add/delete
-    // without a manual refresh.
     val waterTodayMl by remember(todayStr) {
         repository.waterTodayFlow(todayStr)
     }.collectAsState(initial = 0)
     val goalMl = profile?.waterGoalMl ?: 2000
 
-    // Today's entries + last 7 days, loaded together; a reload token
-    // (not a full-screen reload) refreshes them after an add/delete.
     var entries by remember { mutableStateOf<List<WaterEntryEntity>>(emptyList()) }
     var last7 by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var listsLoaded by remember { mutableStateOf(false) }
     var listsError by remember { mutableStateOf(false) }
     var listsToken by remember { mutableIntStateOf(0) }
 
-    // Add state: one busy flag guards every add path (quick buttons,
-    // custom, retry) so a double-tap can never log twice.
     var addBusy by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf(false) }
-    var addSaved by remember { mutableStateOf(false) }
+    var undoError by remember { mutableStateOf(false) }
+    var customError by remember { mutableStateOf(false) }
     var lastFailedMl by remember { mutableStateOf<Int?>(null) }
 
-    // Custom amount (50..1000 ml per add).
-    var customText by rememberSaveable { mutableStateOf("") }
-    var customError by remember { mutableStateOf(false) }
+    // 5 s undo (design 5.13): only the newest add is undoable.
+    var undo by remember { mutableStateOf(WaterUndo()) }
+    var undoNonce by remember { mutableIntStateOf(0) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(undo, undoNonce) {
+        if (undo.entryId != null) {
+            delay(WaterUndo.WINDOW_MS)
+            undo = WaterUndo()
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
-    // Goal editing (500..5000 ml), same shape as Profile's weight Save:
-    // busy guard, success/error lines, field seeded from the profile.
-    var goalText by rememberSaveable { mutableStateOf("") }
-    var goalSeeded by remember { mutableStateOf(false) }
     var goalBusy by remember { mutableStateOf(false) }
     var goalError by remember { mutableStateOf(false) }
     var goalStatus by remember { mutableStateOf<String?>(null) }
 
-    // Delete: one entry at a time, always behind a ConfirmSheet.
-    var deleteEntry by remember { mutableStateOf<WaterEntryEntity?>(null) }
     val deletingIds = remember { mutableStateOf(setOf<Long>()) }
     val deleteErrorIds = remember { mutableStateOf(setOf<Long>()) }
 
-    // Refresh on return: a screen left open across midnight must switch
-    // to the new day, not yesterday's (StepsScreen's pattern).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         val resumedDate = Dates.todayLocalDate()
         if (resumedDate != todayDate) todayDate = resumedDate
     }
 
-    // Seed the goal field once, when the profile first arrives — a
-    // later profile emission (e.g. after a save) must not overwrite
-    // text the user is typing.
-    LaunchedEffect(profile) {
-        if (!goalSeeded && profile != null) {
-            goalText = profile!!.waterGoalMl.toString()
-            goalSeeded = true
-        }
-    }
-
-    // The "saved" line is brief: it clears itself after a few seconds.
-    LaunchedEffect(addSaved) {
-        if (addSaved) {
-            delay(3000)
-            addSaved = false
-        }
-    }
-
-    fun loadLists() {
-        scope.launch {
-            try {
-                entries = repository.waterEntriesToday(todayStr)
-                // Last 7 calendar days, oldest first: group the range
-                // by date in Kotlin; a day with no entries is 0.
-                val from = todayDate.minusDays(6)
-                val range = repository.waterEntriesInRange(
-                    Dates.format(from),
-                    todayStr
-                )
-                val byDate = range.groupBy { it.date }
-                    .mapValues { (_, list) -> list.sumOf { it.ml } }
-                last7 = (0..6).map { offset ->
-                    val date = Dates.format(from.plusDays(offset.toLong()))
-                    date to (byDate[date] ?: 0)
-                }
-                listsLoaded = true
-                listsError = false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                listsError = true
+    LaunchedEffect(todayDate, listsToken) {
+        try {
+            entries = repository.waterEntriesToday(todayStr)
+            val from = todayDate.minusDays(6)
+            val range = repository.waterEntriesInRange(
+                Dates.format(from), todayStr
+            )
+            val byDate = range.groupBy { it.date }
+                .mapValues { (_, list) -> list.sumOf { it.ml } }
+            last7 = (0..6).map { offset ->
+                val date = Dates.format(from.plusDays(offset.toLong()))
+                date to (byDate[date] ?: 0)
             }
+            listsLoaded = true
+            listsError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            listsError = true
         }
     }
-
-    LaunchedEffect(todayDate, listsToken) { loadLists() }
 
     fun addWater(ml: Int) {
-        // Synchronous guard: set before the launch, so a same-frame
-        // second tap sees it and returns.
         if (addBusy) return
         addBusy = true
         addError = false
-        addSaved = false
         lastFailedMl = null
         customError = false
         scope.launch {
             try {
-                repository.logWater(ml)
-                addSaved = true
-                // The Flow updates the total live; the lists need an
-                // explicit reload for the new entry + the 7-day totals.
+                val entry = repository.logWater(ml)
+                undo = WaterUndo.afterAdd(
+                    entry.id, ml, System.currentTimeMillis()
+                )
+                nowMs = System.currentTimeMillis()
                 listsToken++
             } catch (e: CancellationException) {
                 throw e
@@ -200,458 +219,637 @@ fun WaterScreen(navController: NavController) {
         }
     }
 
-    fun deleteEntryNow(entry: WaterEntryEntity) {
-        if (entry.id in deletingIds.value) return
-        deletingIds.value += entry.id
+    fun deleteEntryNow(id: Long) {
+        if (id in deletingIds.value) return
+        deletingIds.value += id
         scope.launch {
             try {
-                repository.deleteWaterEntry(entry.id)
-                // Remove the row at once and reload the lists, so a
-                // load racing the delete cannot resurrect it on screen.
-                entries = entries.filterNot { it.id == entry.id }
-                deleteErrorIds.value -= entry.id
+                repository.deleteWaterEntry(id)
+                entries = entries.filterNot { it.id == id }
+                if (undo.entryId == id) undo = WaterUndo()
+                deleteErrorIds.value -= id
                 listsToken++
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                deleteErrorIds.value += entry.id
+                deleteErrorIds.value += id
             } finally {
-                deletingIds.value -= entry.id
+                deletingIds.value -= id
             }
         }
     }
 
-    fun saveGoal() {
-        if (goalBusy) return
-        val goal = normaliseDigits(goalText).toIntOrNull()
-        if (goal == null || goal !in 500..5000) {
-            goalError = true
-            return
-        }
-        goalError = false
-        goalBusy = true
-        goalStatus = null
-        scope.launch {
-            try {
-                repository.setWaterGoalMl(goal)
-                goalStatus = "saved"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                goalStatus = "error"
-            } finally {
-                goalBusy = false
-            }
-        }
-    }
+    WaterContent(
+        state = WaterState(
+            arabic = arabic,
+            loaded = listsLoaded,
+            loadError = listsError && !listsLoaded,
+            refreshError = listsError && listsLoaded,
+            undoError = undoError,
+            todayMl = waterTodayMl,
+            goalMl = goalMl,
+            entries = entries.map {
+                WaterHistoryItem(it.id, it.date, it.ml, it.time)
+            },
+            last7 = last7,
+            addBusy = addBusy,
+            addError = addError,
+            customError = customError,
+            undoAmountMl = if (undo.isVisible(nowMs)) {
+                undo.amountMl
+            } else {
+                null
+            },
+            goalBusy = goalBusy,
+            goalError = goalError,
+            goalStatus = goalStatus,
+            deletingIds = deletingIds.value,
+            deleteErrorIds = deleteErrorIds.value
+        ),
+        callbacks = WaterCallbacks(
+            onBack = { navController.popBackStack() },
+            onRetry = {
+                listsError = false
+                val failed = lastFailedMl
+                if (failed != null) addWater(failed) else listsToken++
+            },
+            onAdd = { ml ->
+                if (ml in 50..1000) addWater(ml) else customError = true
+            },
+            onUndoAdd = {
+                val entryId = undo.entryId
+                if (entryId != null && !addBusy) {
+                    addBusy = true
+                    scope.launch {
+                        try {
+                            repository.deleteWaterEntry(entryId)
+                            undo = WaterUndo()
+                            undoError = false
+                            addError = false
+                            listsToken++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Keep undo offered; restart the window.
+                            undo = WaterUndo.afterAdd(
+                                entryId, undo.amountMl,
+                                System.currentTimeMillis()
+                            )
+                            undoNonce++
+                            nowMs = System.currentTimeMillis()
+                            undoError = true
+                        } finally {
+                            addBusy = false
+                        }
+                    }
+                }
+            },
+            onSaveGoal = { goalText ->
+                if (!goalBusy) {
+                    val goal = normaliseDigits(goalText).toIntOrNull()
+                    if (goal == null || goal !in 500..5000) {
+                        goalError = true
+                    } else {
+                        goalError = false
+                        goalBusy = true
+                        goalStatus = null
+                        scope.launch {
+                            try {
+                                repository.setWaterGoalMl(goal)
+                                goalStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                goalStatus = "error"
+                            } finally {
+                                goalBusy = false
+                            }
+                        }
+                    }
+                }
+            },
+            onDeleteEntry = { deleteEntryNow(it) },
+            onRetryDelete = { deleteEntryNow(it) }
+        )
+    )
+}
 
-    val progress = if (goalMl > 0) (waterTodayMl.toFloat() / goalMl).coerceIn(0f, 1f) else 0f
-    val remaining = (goalMl - waterTodayMl).coerceAtLeast(0)
+@Composable
+fun WaterContent(
+    state: WaterState,
+    callbacks: WaterCallbacks = WaterCallbacks()
+) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    var showGoalSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.goalStatus) {
+        if (state.goalStatus == "saved") showGoalSheet = false
+    }
+    var deleteItem by remember { mutableStateOf<WaterHistoryItem?>(null) }
+    var customText by rememberSaveable { mutableStateOf("") }
+    val remaining = (state.goalMl - state.todayMl).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = MashyScreenSidePadding),
-        // Defect 8: the shared 20dp section rhythm.
-        verticalArrangement = Arrangement.spacedBy(MashySectionGap)
+            .padding(MashySpacing.screenMargin),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)
     ) {
-        // Header with back — same pattern as HistoryScreen/StepsScreen.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { navController.popBackStack() }) {
+            IconButton(onClick = callbacks.onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
+                    contentDescription = stringResource(R.string.back),
+                    tint = colors.onSurface
                 )
             }
-            Text(
+            FitText(
                 text = stringResource(R.string.wtr_title),
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 4.dp)
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            if (state.isSample) {
+                LabelChip(stringResource(R.string.design_catalog_example))
+            }
         }
 
-        // ---- Today progress ----
-        // Defect 8: the shared MashyCard (24dp corners, soft elevation,
-        // 20dp padding) in place of the default M3 card.
-        MashyCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(
-                        R.string.wtr_today_fmt,
-                        formatNum(waterTodayMl, arabic),
-                        formatNum(goalMl, arabic)
-                    ),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = when {
-                        waterTodayMl == 0 -> stringResource(R.string.wtr_nothing_yet)
-                        remaining == 0 -> stringResource(R.string.wtr_goal_reached)
-                        else -> stringResource(
-                            R.string.wtr_remaining_fmt,
-                            formatNum(remaining, arabic)
-                        )
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-        }
-
-        // ---- Quick add ----
-        MashyCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { addWater(250) },
-                        enabled = !addBusy,
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.wtr_add_glass),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Button(
-                        onClick = { addWater(500) },
-                        enabled = !addBusy,
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.wtr_add_bottle),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Button(
-                        onClick = { addWater(100) },
-                        enabled = !addBusy,
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.wtr_add_small),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customText,
-                        onValueChange = {
-                            customText = it.filter { c -> isNormalisableDigit(c) }
-                            customError = false
-                            addError = false
-                            addSaved = false
-                        },
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.wtr_custom_hint),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val amount = normaliseDigits(customText).toIntOrNull()
-                            if (amount == null || amount !in 50..1000) {
-                                customError = true
-                            } else {
-                                addWater(amount)
-                            }
-                        },
-                        enabled = !addBusy,
-                        modifier = Modifier.height(56.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.wtr_add),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (customError) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ErrorText(stringResource(R.string.wtr_amount_error))
-                }
-                if (addSaved) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    SuccessText(stringResource(R.string.wtr_saved))
-                }
-                if (addError) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ErrorText(stringResource(R.string.common_error))
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        enabled = !addBusy,
-                        onClick = { lastFailedMl?.let { addWater(it) } }
-                    ) {
-                        Text(
-                            stringResource(R.string.common_retry),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-        }
-
-        // ---- Daily goal ----
-        // Defect 8: the shared MashyCard, like the other cards here.
-        MashyCard(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = goalText,
-                    onValueChange = {
-                        goalText = it.filter { c -> isNormalisableDigit(c) }
-                        goalError = false
-                        goalStatus = null
-                    },
-                    label = {
-                        Text(
-                            stringResource(R.string.wtr_goal),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.wtr_goal_hint),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = { saveGoal() },
-                    enabled = !goalBusy,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_save),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (goalError) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ErrorText(stringResource(R.string.wtr_goal_error))
-                }
-                if (goalStatus == "saved") {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    SuccessText(stringResource(R.string.wtr_goal_saved))
-                }
-                if (goalStatus == "error") {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ErrorText(stringResource(R.string.common_error))
-                }
-        }
-
-        // ---- Today's entries ----
-        // Defect 8: the shared SectionTitle scale for section headers.
-        SectionTitle(text = stringResource(R.string.wtr_today_entries))
         when {
-            !listsLoaded && listsError -> {
-                ErrorText(stringResource(R.string.common_error))
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    enabled = !addBusy,
-                    onClick = { listsError = false; listsToken++ },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            !listsLoaded -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.common_loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            entries.isEmpty() -> {
-                Text(
-                    stringResource(R.string.wtr_no_entries),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            state.loadError -> StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.common_error),
+                actionLabel = stringResource(R.string.common_retry),
+                onAction = callbacks.onRetry
+            )
+            !state.loaded -> StateView(
+                kind = StateKind.LOADING,
+                title = stringResource(R.string.common_loading)
+            )
             else -> {
-                entries.forEach { entry ->
-                    val isDeleting = entry.id in deletingIds.value
-                    // WaterEntryEntity.time is epoch ms (0 = unset, only
-                    // from an old restored backup): show the real
-                    // Cairo clock time, never a fabricated one — an
-                    // unset time falls back to the entry's date.
-                    val timeText = if (entry.time > 0) {
-                        formatDisplayTime(Dates.timeOfDay(entry.time), arabic)
-                    } else {
-                        formatDisplayDate(entry.date, arabic)
+                // Glass + today total + goal chip.
+                DesignCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WaterGlass(
+                            fraction = if (state.goalMl > 0) {
+                                state.todayMl.toFloat() / state.goalMl
+                            } else {
+                                0f
+                            },
+                            contentDescription = stringResource(
+                                R.string.wtr_glass_desc,
+                                formatNum(state.todayMl, arabic),
+                                formatNum(state.goalMl, arabic)
+                            )
+                        )
+                        Spacer(Modifier.width(MashySpacing.l))
+                        Column(Modifier.weight(1f)) {
+                            FitText(
+                                text = stringResource(
+                                    R.string.wtr_today_fmt,
+                                    formatNum(state.todayMl, arabic),
+                                    formatNum(state.goalMl, arabic)
+                                ),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.onSurface,
+                                minScale = 0.55f
+                            )
+                            Spacer(Modifier.height(MashySpacing.xs))
+                            FitText(
+                                text = when {
+                                    state.todayMl == 0 -> stringResource(
+                                        R.string.wtr_nothing_yet
+                                    )
+                                    remaining == 0 -> stringResource(
+                                        R.string.wtr_goal_reached
+                                    )
+                                    else -> stringResource(
+                                        R.string.wtr_remaining_fmt,
+                                        formatNum(remaining, arabic)
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                minScale = 0.6f
+                            )
+                            Spacer(Modifier.height(MashySpacing.s))
+                            MashyChip(
+                                label = stringResource(
+                                    R.string.wtr_goal_chip_fmt,
+                                    formatNum(state.goalMl, arabic)
+                                ),
+                                selected = false,
+                                onClick = { showGoalSheet = true }
+                            )
+                        }
                     }
+                }
+
+                // Quick add +150/+250/+500 (design 5.13).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.s
+                    )
+                ) {
+                    listOf(150, 250, 500).forEach { amount ->
+                        Box(Modifier.weight(1f)) {
+                            PrimaryButton(
+                                text = "+" + formatNum(amount, arabic) +
+                                    " " + stringResource(R.string.wtr_ml),
+                                onClick = { callbacks.onAdd(amount) },
+                                enabled = !state.addBusy
+                            )
+                        }
+                    }
+                }
+                if (state.undoAmountMl != null) {
+                    DesignCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FitText(
+                                text = stringResource(
+                                    R.string.wtr_added_fmt,
+                                    formatNum(state.undoAmountMl, arabic)
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                text = stringResource(R.string.today_undo),
+                                onClick = callbacks.onUndoAdd,
+                                enabled = !state.addBusy
+                            )
+                        }
+                    }
+                }
+                if (state.refreshError) {
+                    InlineBanner(
+                        stringResource(R.string.common_error),
+                        tone = BannerTone.ERROR
+                    )
+                    SecondaryButton(
+                        text = stringResource(R.string.common_retry),
+                        onClick = callbacks.onRetry
+                    )
+                }
+                if (state.goalStatus == "saved") {
+                    InlineBanner(stringResource(R.string.wtr_goal_saved))
+                }
+                if (state.undoError) {
+                    InlineBanner(
+                        stringResource(R.string.common_error),
+                        tone = BannerTone.ERROR
+                    )
+                    SecondaryButton(
+                        text = stringResource(R.string.today_undo),
+                        onClick = callbacks.onUndoAdd,
+                        enabled = !state.addBusy
+                    )
+                }
+                if (state.addError) {
+                    InlineBanner(
+                        stringResource(R.string.common_error),
+                        tone = BannerTone.ERROR
+                    )
+                    SecondaryButton(
+                        text = stringResource(R.string.common_retry),
+                        onClick = callbacks.onRetry,
+                        enabled = !state.addBusy
+                    )
+                }
+
+                // Custom amount (kept from Phase 1).
+                DesignCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(
+                            MashySpacing.s
+                        )
                     ) {
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                        OutlinedTextField(
+                            value = customText,
+                            onValueChange = {
+                                customText = it.filter { c ->
+                                    isNormalisableDigit(c)
+                                }
+                            },
+                            placeholder = {
+                                FitText(
+                                    text = stringResource(
+                                        R.string.wtr_custom_hint
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    minScale = 0.6f
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number
+                            ),
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = formatNum(entry.ml, arabic) + " ml",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (isDeleting) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                        } else {
-                            IconButton(
-                                onClick = { deleteEntry = entry },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = stringResource(R.string.common_delete)
-                                )
-                            }
-                        }
-                    }
-                    if (entry.id in deleteErrorIds.value) {
-                        ErrorText(stringResource(R.string.common_error))
-                        TextButton(
-                            onClick = { deleteEntryNow(entry) },
-                            enabled = !isDeleting
-                        ) {
-                            Text(
-                                stringResource(R.string.common_retry),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                        Box(Modifier.width(120.dp)) {
+                            PrimaryButton(
+                                text = stringResource(R.string.wtr_add),
+                                onClick = {
+                                    val amount = normaliseDigits(customText)
+                                        .toIntOrNull()
+                                    if (amount != null) {
+                                        callbacks.onAdd(amount)
+                                        if (amount in 50..1000) {
+                                            customText = ""
+                                        }
+                                    } else {
+                                        callbacks.onAdd(0)
+                                    }
+                                },
+                                enabled = !state.addBusy
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    if (state.customError) {
+                        Spacer(Modifier.height(MashySpacing.s))
+                        InlineBanner(
+                            stringResource(R.string.wtr_amount_error),
+                            tone = BannerTone.ERROR
+                        )
+                    }
+                }
+
+                // Today's entries with delete.
+                FitText(
+                    text = stringResource(R.string.wtr_today_entries),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                if (state.entries.isEmpty()) {
+                    FitText(
+                        text = stringResource(R.string.wtr_no_entries),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                } else {
+                    DesignCard {
+                        state.entries.forEachIndexed { index, item ->
+                            if (index > 0) {
+                                Spacer(Modifier.height(MashySpacing.s))
+                            }
+                            WaterEntryRow(
+                                item = item,
+                                arabic = arabic,
+                                isDeleting = item.id in state.deletingIds,
+                                deleteError = item.id in state.deleteErrorIds,
+                                onDelete = { deleteItem = item },
+                                onRetryDelete = {
+                                    callbacks.onRetryDelete(item.id)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Last 7 days (kept from Phase 1).
+                FitText(
+                    text = stringResource(R.string.wtr_last_7_days),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                DesignCard {
+                    state.last7.forEachIndexed { index, (date, total) ->
+                        if (index > 0) {
+                            Spacer(Modifier.height(MashySpacing.s))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FitText(
+                                text = formatDisplayDate(date, arabic),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                                minScale = 0.6f
+                            )
+                            FitText(
+                                text = formatNum(total, arabic) + " " +
+                                    stringResource(R.string.wtr_ml),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (total > 0) {
+                                    colors.metricWater
+                                } else {
+                                    colors.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
-
-        // ---- Last 7 days ----
-        SectionTitle(text = stringResource(R.string.wtr_last_7_days))
-        if (listsLoaded) {
-            // Defect 8: the shared MashyCard, like the other cards here.
-            MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    last7.forEach { (date, total) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatDisplayDate(date, arabic),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = formatNum(total, arabic) + " ml",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
     }
 
-    deleteEntry?.let { entry ->
-        ConfirmSheet(
+    if (showGoalSheet) {
+        WaterGoalSheet(
+            state = state,
+            onDismiss = { showGoalSheet = false },
+            onSave = { callbacks.onSaveGoal(it) }
+        )
+    }
+    deleteItem?.let { item ->
+        DesignConfirmSheet(
             title = stringResource(R.string.wtr_delete_title),
-            message = stringResource(R.string.wtr_delete_msg),
+            body = stringResource(R.string.wtr_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
+            cancelLabel = stringResource(R.string.common_cancel),
+            destructive = true,
             onConfirm = {
-                deleteEntryNow(entry)
-                deleteEntry = null
+                callbacks.onDeleteEntry(item.id)
+                deleteItem = null
             },
-            onDismiss = { deleteEntry = null }
+            onDismiss = { deleteItem = null }
         )
     }
 }
 
-/** Digits normaliseDigits actually converts: ASCII, Arabic-Indic and
- * Extended Arabic-Indic (same as ProfileScreen's helpers). */
+/** A glass that fills to today's total/goal (design 5.13). */
+@Composable
+private fun WaterGlass(fraction: Float, contentDescription: String) {
+    val colors = LocalMashyColors.current
+    val fill = fraction.coerceIn(0f, 1f)
+    Canvas(
+        modifier = Modifier
+            .size(width = 96.dp, height = 140.dp)
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        val topW = size.width
+        val bottomW = size.width * 0.72f
+        val inset = (topW - bottomW) / 2f
+        val glass = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(topW, 0f)
+            lineTo(topW - inset, size.height)
+            lineTo(inset, size.height)
+            close()
+        }
+        clipPath(glass) {
+            drawRect(
+                color = colors.surfaceContainer,
+                size = size
+            )
+            val fillH = size.height * fill
+            drawRect(
+                color = colors.metricWater,
+                topLeft = Offset(0f, size.height - fillH),
+                size = Size(size.width, fillH)
+            )
+        }
+        drawPath(
+            path = glass,
+            color = colors.outlineVariant,
+            style = Stroke(width = 3.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun WaterEntryRow(
+    item: WaterHistoryItem,
+    arabic: Boolean,
+    isDeleting: Boolean,
+    deleteError: Boolean,
+    onDelete: () -> Unit,
+    onRetryDelete: () -> Unit
+) {
+    val colors = LocalMashyColors.current
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FitText(
+                text = if (item.timeMs > 0) {
+                    formatDisplayTime(Dates.timeOfDay(item.timeMs), arabic)
+                } else {
+                    formatDisplayDate(item.date, arabic)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            FitText(
+                text = formatNum(item.ml, arabic) + " " +
+                    stringResource(R.string.wtr_ml),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.metricWater
+            )
+            IconButton(onClick = onDelete, enabled = !isDeleting) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.common_delete),
+                    tint = colors.onSurfaceVariant
+                )
+            }
+        }
+        if (deleteError) {
+            InlineBanner(
+                stringResource(R.string.common_error),
+                tone = BannerTone.ERROR
+            )
+            TextButton(
+                text = stringResource(R.string.common_retry),
+                onClick = onRetryDelete,
+                enabled = !isDeleting
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaterGoalSheet(
+    state: WaterState,
+    onDismiss: () -> Unit,
+    onSave: (goalText: String) -> Unit
+) {
+    val colors = LocalMashyColors.current
+    var goalText by rememberSaveable {
+        mutableStateOf(state.goalMl.toString())
+    }
+    AppBottomSheet(onDismiss = onDismiss) {
+        FitText(
+            text = stringResource(R.string.wtr_goal),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(MashySpacing.l))
+        OutlinedTextField(
+            value = goalText,
+            onValueChange = {
+                goalText = it.filter { c -> isNormalisableDigit(c) }
+            },
+            label = {
+                FitText(
+                    text = stringResource(R.string.wtr_goal),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            placeholder = {
+                FitText(
+                    text = stringResource(R.string.wtr_goal_hint),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (state.goalError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.wtr_goal_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        if (state.goalStatus == "saved") {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(stringResource(R.string.wtr_goal_saved))
+        }
+        if (state.goalStatus == "error") {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.common_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        Spacer(Modifier.height(MashySpacing.l))
+        PrimaryButton(
+            text = stringResource(R.string.common_save),
+            onClick = { onSave(goalText) },
+            loading = state.goalBusy
+        )
+        Spacer(Modifier.height(MashySpacing.s))
+        SecondaryButton(
+            text = stringResource(R.string.common_cancel),
+            onClick = onDismiss
+        )
+    }
+}
+
 private fun isNormalisableDigit(c: Char): Boolean =
     c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
 
-/** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
 private fun normaliseDigits(text: String): String {
     val sb = StringBuilder()
     for (c in text) {
@@ -662,4 +860,33 @@ private fun normaliseDigits(text: String): String {
         }
     }
     return sb.toString()
+}
+
+/** Screenshot sample state, clearly labelled مثال/Example. */
+internal fun waterSampleState(arabic: Boolean): WaterState {
+    val today = LocalDate.of(2026, 12, 12)
+    fun entry(id: Long, ml: Int, hour: Int) = WaterHistoryItem(
+        id = id,
+        date = Dates.format(today),
+        ml = ml,
+        timeMs = today.atTime(hour, 15).atZone(Dates.CAIRO)
+            .toInstant().toEpochMilli()
+    )
+    return WaterState(
+        arabic = arabic,
+        loaded = true,
+        todayMl = 1250,
+        goalMl = 2000,
+        entries = listOf(
+            entry(3, 500, 13),
+            entry(2, 500, 10),
+            entry(1, 250, 8)
+        ),
+        last7 = (6 downTo 0).map { offset ->
+            Dates.format(today.minusDays(offset.toLong())) to
+                listOf(1500, 2000, 750, 1750, 2000, 1000, 1250)[6 - offset]
+        },
+        undoAmountMl = 500,
+        isSample = true
+    )
 }

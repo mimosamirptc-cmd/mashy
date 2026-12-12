@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R4b: النوم، الوزن، المياه، دقائق النشاط. -->
+<resources>
+    <string name="slp_night_fmt">ليلة %1$s</string>
+    <string name="slp_another_night">ليلة تانية</string>
+    <string name="slp_goal_chip_fmt">الهدف %1$s</string>
+    <string name="slp_hc_connected">Health Connect مربوط</string>
+    <string name="slp_hc_connected_body">النوم من Samsung Health بيظهر هنا لوحده.</string>
+    <string name="wgt_kg">كجم</string>
+    <string name="wgt_no_change_30">لسه مفيش قياس من حوالي ٣٠ يوم</string>
+    <string name="wgt_add_height">ضيف طولك</string>
+    <string name="wgt_chart_title">اتجاه الوزن</string>
+    <string name="wgt_range_30">٣٠ يوم</string>
+    <string name="wgt_range_90">٩٠ يوم</string>
+    <string name="wgt_range_365">٣٦٥ يوم</string>
+    <string name="wtr_ml">مل</string>
+    <string name="wtr_goal_chip_fmt">الهدف %1$s مل</string>
+    <string name="wtr_added_fmt">اتضاف %1$s مل</string>
+    <string name="wtr_glass_desc">كوباية مياه، %1$s من %2$s مل</string>
+    <string name="act_week_total">الأسبوع ده</string>
+    <string name="act_today">النهاردة</string>
+    <string name="act_last_7">آخر ٧ أيام</string>
+    <string name="act_empty_title">لسه مفيش دقائق نشاط</string>
+    <string name="act_empty_body">خلّص مشية ودقائق نشاطك هتظهر هنا.</string>
+    <string name="act_ring_desc">دقائق النشاط الأسبوع ده: %1$s</string>
+    <string name="act_min_unit">دقيقة</string>
+    <string name="act_ring_ref_fmt">من %1$s دقيقة الأسبوع ده</string>
+</resources>

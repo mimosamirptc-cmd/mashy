@@ -54,7 +54,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * R4a screenshot tests (Roborazzi, JVM, R1/R2 pattern):
+ * R4a screenshot tests (Roborazzi, JVM, R1/R2 pattern;
+ * R4a.3: ar/en qualifiers so resources resolve in-language):
  * Health hub, Steps week/month/year, Reports month,
  * History, Walk detail — AR dark + EN light, AR dark
  * fontScale 1.3 for hub + history, empty History + Steps.
@@ -135,88 +136,105 @@ class HealthScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun healthHubArabicDark() = capture("hub-ar-dark", "ar", true) {
         HealthHubContent(healthHubSampleState(arabic = true))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun healthHubEnglishLight() = capture("hub-en-light", "en", false) {
         HealthHubContent(healthHubSampleState(arabic = false))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun healthHubArabicDarkFontScale13() =
         capture("hub-ar-dark-13", "ar", true, fontScale = 1.3f) {
             HealthHubContent(healthHubSampleState(arabic = true))
         }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun stepsWeekArabicDark() = capture("steps-week-ar-dark", "ar", true) {
         StepsContent(stepsSampleState(arabic = true, kind = PeriodKind.WEEK))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun stepsWeekEnglishLight() = capture("steps-week-en-light", "en", false) {
         StepsContent(stepsSampleState(arabic = false, kind = PeriodKind.WEEK))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun stepsMonthArabicDark() = capture("steps-month-ar-dark", "ar", true) {
         StepsContent(stepsSampleState(arabic = true, kind = PeriodKind.MONTH))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun stepsMonthEnglishLight() = capture("steps-month-en-light", "en", false) {
         StepsContent(stepsSampleState(arabic = false, kind = PeriodKind.MONTH))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun stepsYearArabicDark() = capture("steps-year-ar-dark", "ar", true) {
         StepsContent(stepsSampleState(arabic = true, kind = PeriodKind.YEAR))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun stepsYearEnglishLight() = capture("steps-year-en-light", "en", false) {
         StepsContent(stepsSampleState(arabic = false, kind = PeriodKind.YEAR))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun stepsEmptyArabicDark() = capture("steps-empty-ar-dark", "ar", true) {
         StepsContent(stepsEmptySampleState(arabic = true))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun reportMonthArabicDark() = capture("report-month-ar-dark", "ar", true) {
         ReportContent(reportSampleState(arabic = true))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun reportMonthEnglishLight() = capture("report-month-en-light", "en", false) {
         ReportContent(reportSampleState(arabic = false))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun historyArabicDark() = capture("history-ar-dark", "ar", true) {
         HistoryContent(historySampleState(arabic = true))
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun historyEnglishLight() = capture("history-en-light", "en", false) {
         HistoryContent(historySampleState(arabic = false))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun historyArabicDarkFontScale13() =
         capture("history-ar-dark-13", "ar", true, fontScale = 1.3f) {
             HistoryContent(historySampleState(arabic = true))
         }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun historyEmptyArabicDark() = capture("history-empty-ar-dark", "ar", true) {
         HistoryContent(historyEmptySampleState(arabic = true))
     }
 
     @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
     fun walkDetailArabicDark() = capture("detail-ar-dark", "ar", true) {
         WalkDetailContent(
             state = walkDetailSampleState(arabic = true),
@@ -225,11 +243,37 @@ class HealthScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
     fun walkDetailEnglishLight() = capture("detail-en-light", "en", false) {
         WalkDetailContent(
             state = walkDetailSampleState(arabic = false),
             mapContent = { SampleMapPlaceholder(arabic = false) }
         )
+    }
+
+
+    @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
+    fun healthHubArabicLight() = capture("hub-ar-light", "ar", false) {
+        HealthHubContent(healthHubSampleState(arabic = true))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
+    fun healthHubEnglishDark() = capture("hub-en-dark", "en", true) {
+        HealthHubContent(healthHubSampleState(arabic = false))
+    }
+
+    @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
+    fun stepsWeekArabicLight() = capture("steps-week-ar-light", "ar", false) {
+        StepsContent(stepsSampleState(arabic = true, kind = PeriodKind.WEEK))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
+    fun stepsWeekEnglishDark() = capture("steps-week-en-dark", "en", true) {
+        StepsContent(stepsSampleState(arabic = false, kind = PeriodKind.WEEK))
     }
 
     @Composable

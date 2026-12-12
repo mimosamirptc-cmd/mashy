@@ -647,9 +647,7 @@ private fun periodLabel(
         PeriodKind.DAY -> formatDisplayDate(
             Dates.format(range.start), arabic
         )
-        PeriodKind.WEEK -> formatDisplayDate(
-            Dates.format(range.start), arabic
-        ) + " – " + formatDisplayDate(Dates.format(range.end), arabic)
+        PeriodKind.WEEK -> shortWeekLabel(range.start, range.end, arabic)
         PeriodKind.MONTH -> Month.of(range.start.monthValue)
             .getDisplayName(TextStyle.FULL, locale) + " " +
             formatPlainInt(range.start.year, arabic)

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R4b: Sleep, Weight/BMI, Water, Active minutes. -->
+<resources>
+    <string name="slp_night_fmt">Night of %1$s</string>
+    <string name="slp_another_night">Another night</string>
+    <string name="slp_goal_chip_fmt">Goal %1$s</string>
+    <string name="slp_hc_connected">Health Connect is connected</string>
+    <string name="slp_hc_connected_body">Sleep from Samsung Health shows here on its own.</string>
+    <string name="wgt_kg">kg</string>
+    <string name="wgt_no_change_30">No entry from about 30 days ago yet</string>
+    <string name="wgt_add_height">Add height</string>
+    <string name="wgt_chart_title">Weight trend</string>
+    <string name="wgt_range_30">30 days</string>
+    <string name="wgt_range_90">90 days</string>
+    <string name="wgt_range_365">365 days</string>
+    <string name="wtr_ml">ml</string>
+    <string name="wtr_goal_chip_fmt">Goal %1$s ml</string>
+    <string name="wtr_added_fmt">Added %1$s ml</string>
+    <string name="wtr_glass_desc">Water glass, %1$s of %2$s ml</string>
+    <string name="act_week_total">This week</string>
+    <string name="act_today">Today</string>
+    <string name="act_last_7">Last 7 days</string>
+    <string name="act_empty_title">No active minutes yet</string>
+    <string name="act_empty_body">Finish a walk and your active minutes will show here.</string>
+    <string name="act_ring_desc">Active minutes this week: %1$s</string>
+    <string name="act_min_unit">min</string>
+    <string name="act_ring_ref_fmt">of %1$s min this week</string>
+</resources>

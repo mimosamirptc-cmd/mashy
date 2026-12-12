@@ -87,6 +87,7 @@ import com.mashy.walkers.ui.screens.ProfileScreen
 import com.mashy.walkers.ui.screens.ReportScreen
 import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
+import com.mashy.walkers.ui.screens.ActiveScreen
 import com.mashy.walkers.ui.screens.SleepScreen
 import com.mashy.walkers.ui.screens.WaterScreen
 import com.mashy.walkers.ui.screens.WeightScreen
@@ -152,6 +153,7 @@ object Routes {
     const val WEIGHT = "weight"
     const val WATER = "water"
     const val SLEEP = "sleep"
+    const val ACTIVE = "active"
     const val LOGIN = "login"
 
     /** Full route pattern for the login destination. The mode is an
@@ -556,9 +558,7 @@ fun MashyNavHost(
                     onOpenReports = {
                         navController.navigate(Routes.report("week"))
                     },
-                    // R4a: active minutes live on the Steps
-                    // screen (no separate screen yet, R4b).
-                    onOpenActive = { navController.navigate(Routes.STEPS) }
+                    onOpenActive = { navController.navigate(Routes.ACTIVE) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -842,6 +842,7 @@ fun MashyNavHost(
             // Weight & BMI screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             composable(Routes.WEIGHT) { WeightScreen(navController) }
+            composable(Routes.ACTIVE) { ActiveScreen(navController) }
             // Levels screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             // Reached ONLY from the Profile level header tap.

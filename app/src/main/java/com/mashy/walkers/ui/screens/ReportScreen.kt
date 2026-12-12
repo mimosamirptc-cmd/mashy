@@ -54,7 +54,6 @@ import com.mashy.walkers.ui.design.SegmentedTabs
 import com.mashy.walkers.ui.design.StateKind
 import com.mashy.walkers.ui.design.StateView
 import com.mashy.walkers.ui.design.TextButton
-import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
@@ -373,7 +372,7 @@ private fun buildReportState(
         else -> {
             val report = weekReport
             base.copy(
-                periodLabel = report?.let { formatDisplayDate(it.weekStart, arabic) } ?: "",
+                periodLabel = shortWeekLabel(viewedWeekStart, viewedWeekStart.plusDays(6), arabic),
                 canPrev = viewedWeekStart > LocalDate.of(2020, 1, 1),
                 canNext = viewedWeekStart < Dates.weekStart(today),
                 bars = report?.days?.filter { it.date <= todayStr }?.map {

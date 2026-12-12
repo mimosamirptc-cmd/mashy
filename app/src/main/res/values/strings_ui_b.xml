@@ -204,7 +204,7 @@
     <string name="wgt_bmi_normal">Normal</string>
     <string name="wgt_bmi_overweight">Overweight</string>
     <string name="wgt_bmi_obese">Obese</string>
-    <string name="wgt_bmi_need_height">Add your height in Profile to see your BMI</string>
+    <string name="wgt_bmi_need_height">Add your height so we can work out your BMI</string>
     <string name="wgt_bmi_ranges">Underweight &lt; 18.5 · Normal 18.5–25 · Overweight 25–30 · Obese ≥ 30</string>
     <string name="wgt_delete_title">Delete this entry?</string>
     <string name="wgt_delete_msg">This weight entry will be removed.</string>
@@ -660,7 +660,7 @@
     <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
     <string name="steps_title">Steps</string>
     <string name="steps_steps">steps</string>
-    <string name="steps_goal_fmt">Daily goal: %1$s</string>
+    <string name="steps_goal_fmt">Goal: %1$s</string>
     <string name="steps_last_7_days">Steps over last 7 days</string>
     <string name="steps_avg_fmt">Avg %1$s</string>
     <string name="steps_legend_goal_met">Goal met</string>

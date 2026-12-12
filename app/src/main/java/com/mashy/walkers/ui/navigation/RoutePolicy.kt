@@ -113,6 +113,7 @@ object RoutePolicy {
         Routes.WEIGHT,
         Routes.WATER,
         Routes.SLEEP,
+        Routes.ACTIVE,
         Routes.LEVELS,
         Routes.LOGIN_ROUTE
     )

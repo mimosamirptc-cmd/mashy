@@ -248,7 +248,7 @@
     <string name="wgt_bmi_normal">طبيعي</string>
     <string name="wgt_bmi_overweight">زيادة في الوزن</string>
     <string name="wgt_bmi_obese">سمنة</string>
-    <string name="wgt_bmi_need_height">أضف طولك في الملف الشخصي لعرض مؤشر كتلة الجسم</string>
+    <string name="wgt_bmi_need_height">ضيف طولك عشان نحسب الـ BMI</string>
     <string name="wgt_bmi_ranges">نقص &lt; 18.5 · طبيعي 18.5–25 · زيادة 25–30 · سمنة ≥ 30</string>
     <string name="wgt_delete_title">حذف هذا القياس؟</string>
     <string name="wgt_delete_msg">سيتم حذف هذا القياس.</string>
@@ -793,7 +793,7 @@
     <!-- Steps detail screen (Samsung Health-style, Mashy data only). -->
     <string name="steps_title">الخطوات</string>
     <string name="steps_steps">خطوات</string>
-    <string name="steps_goal_fmt">الهدف اليومي: %1$s</string>
+    <string name="steps_goal_fmt">الهدف: %1$s</string>
     <string name="steps_last_7_days">الخطوات خلال آخر 7 أيام</string>
     <string name="steps_avg_fmt">المتوسط %1$s</string>
     <string name="steps_legend_goal_met">تم تحقيق الهدف</string>

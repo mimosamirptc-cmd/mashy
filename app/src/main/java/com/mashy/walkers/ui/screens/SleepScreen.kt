@@ -4,7 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,25 +14,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,19 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
@@ -67,72 +50,95 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.SleepEntryEntity
 import com.mashy.walkers.service.HealthConnectManager
-import com.mashy.walkers.ui.ConfirmSheet
-import com.mashy.walkers.ui.ErrorText
-import com.mashy.walkers.ui.MashyCard
-import com.mashy.walkers.ui.MashyScreenSidePadding
-import com.mashy.walkers.ui.MashySectionGap
-import com.mashy.walkers.ui.SectionTitle
-import com.mashy.walkers.ui.SuccessText
+import com.mashy.walkers.ui.design.AppBottomSheet
+import com.mashy.walkers.ui.design.DesignCard
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.InlineBanner
+import com.mashy.walkers.ui.design.BannerTone
+import com.mashy.walkers.ui.design.LabelChip
+import com.mashy.walkers.ui.design.MashyChip
+import com.mashy.walkers.ui.design.MetricHero
+import com.mashy.walkers.ui.design.MetricSource
+import com.mashy.walkers.ui.design.PeriodBar
+import com.mashy.walkers.ui.design.PeriodBarChart
+import com.mashy.walkers.ui.design.PrimaryButton
+import com.mashy.walkers.ui.design.SecondaryButton
+import com.mashy.walkers.ui.design.SourceTag
+import com.mashy.walkers.ui.design.StateKind
+import com.mashy.walkers.ui.design.StateView
+import com.mashy.walkers.ui.design.TextButton
+import com.mashy.walkers.ui.design.ConfirmSheet as DesignConfirmSheet
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
-import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.parseStrictIsoDate
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import java.time.format.TextStyle
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Save timeout: same 10 s bound as WeightScreen.saveWeight — a hung
- * write surfaces an error and re-enables Save instead of spinning
- * forever. */
 private const val SAVE_TIMEOUT_MS = 10_000L
-
-/** Nights shown in the chart, including today. */
 private const val CHART_NIGHTS = 7
-
-/** Manual history window, in days back from today. */
 private const val HISTORY_DAYS = 90L
 
-/** Manual-log bounds, minutes — same bounds the Repository enforces. */
-private const val MIN_SLEEP_MIN = 30
-private const val MAX_SLEEP_MIN = 20 * 60
+enum class SleepHcState { PROBING, CONNECTED, NOT_CONNECTED, UNAVAILABLE }
 
-/**
- * One night's sleep, merged from both sources.
- *
- * Merge rule: for each night, a MANUAL entry wins; Health Connect
- * fills nights with no manual entry. Night date = Cairo date of
- * (bedtime − 12 h) (B1 / QA #6, Dates.nightDateOf). HC sessions are
- * read live on screen open (and on
- * manual refresh / reload token); they are never stored. A night with
- * no data at all has durationMin == null — a missing night is not a
- * 0-minute night, and the chart draws a gap for it, never a zero bar.
- */
-private data class MergedNight(
-    val nightDate: String,
-    val bedtimeMs: Long,
-    val wakeMs: Long,
-    val durationMin: Int?,
-    val manual: Boolean
+data class SleepHistoryItem(
+    val id: Long,
+    val night: SleepNight
 )
 
 /**
- * Sleep tracking (Phase 2 health feature): last night's sleep, a
- * 7-night bar chart, the sleep goal, a manual log form, and the
- * history list with delete-behind-confirm.
- *
- * Honesty rules: the last-night card and the chart show only real
- * nights — manual entries and live Health Connect sessions, merged
- * per the rule above. No sleep is ever invented: a night with no
- * data shows an honest empty state, never a 0. Loading / error+retry
- * / empty are separate states, like WeightScreen. Health Connect is
- * best-effort: when its permission is missing or the provider cannot
- * be reached, the manual entries still render.
+ * R4b Sleep (design 5.11): hero last night + bedtime→wake +
+ * SourceTag, 7-night chart with goal line (missing nights are
+ * gaps, never zero bars), log-sleep sheet (bedtime + wake only;
+ * night derived by the bedtime−12 h rule, read-only, editable
+ * only via "another night"), goal chip, HC card. D11: never
+ * the word "denied". B1: HC read errors show with retry.
+ * Stateless [SleepContent] + thin wrapper on existing reads.
  */
+data class SleepState(
+    val arabic: Boolean = false,
+    val loaded: Boolean = false,
+    val loadError: Boolean = false,
+    val nights: List<SleepNight> = emptyList(),
+    val history: List<SleepHistoryItem> = emptyList(),
+    val goalMin: Int = 480,
+    val hcState: SleepHcState = SleepHcState.PROBING,
+    val hcReadError: Boolean = false,
+    val today: LocalDate = LocalDate.of(2026, 12, 12),
+    val logging: Boolean = false,
+    val logError: Boolean = false,
+    val logStatus: String? = null,
+    val goalBusy: Boolean = false,
+    val goalError: Boolean = false,
+    val goalStatus: String? = null,
+    val deletingIds: Set<Long> = emptySet(),
+    val deleteErrorIds: Set<Long> = emptySet(),
+    val showLogSheet: Boolean = false,
+    val isSample: Boolean = false
+) {
+    val lastNight: SleepNight?
+        get() = nights.lastOrNull { it.durationMin != null }
+}
+
+data class SleepCallbacks(
+    val onBack: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onConnectHc: () -> Unit = {},
+    val onSaveSleep: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit = { _, _, _ -> },
+    val onSaveGoal: (hoursText: String) -> Unit = {},
+    val onDeleteEntry: (Long) -> Unit = {},
+    val onRetryDelete: (Long) -> Unit = {}
+)
+
 @Composable
 fun SleepScreen(navController: NavController) {
     val repository = AppContainer.repository
@@ -140,51 +146,29 @@ fun SleepScreen(navController: NavController) {
     val context = LocalContext.current
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
-    val goalMin = profile?.sleepGoalMin ?: 480
-    // The goal drives the chart scale; guard a corrupt 0/negative
-    // profile value so the chart never divides by zero.
-    val safeGoalMin = goalMin.coerceAtLeast(60)
+    val goalMin = (profile?.sleepGoalMin ?: 480).coerceAtLeast(60)
 
     var todayDate by remember { mutableStateOf(Dates.todayLocalDate()) }
     var entries by remember { mutableStateOf<List<SleepEntryEntity>>(emptyList()) }
-    var hcSessions by remember { mutableStateOf<List<HealthConnectManager.SleepSession>>(emptyList()) }
+    var hcSessions by remember {
+        mutableStateOf<List<HealthConnectManager.SleepSession>>(emptyList())
+    }
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf(false) }
     var reloadToken by remember { mutableIntStateOf(0) }
-    // Health Connect probe state: null = not probed yet.
-    var hcProbe by remember { mutableStateOf<HealthConnectManager.PermissionProbe?>(null) }
-    // B1: a failed HC sleep read is an error state, not "no sleep".
+    var hcProbe by remember {
+        mutableStateOf<HealthConnectManager.PermissionProbe?>(null)
+    }
     var hcReadError by remember { mutableStateOf(false) }
-    var deleteEntry by remember { mutableStateOf<SleepEntryEntity?>(null) }
-    // Per-row delete state (WeightScreen shape): a SET of ids, so a
-    // second failed delete never overwrites the first row's error.
     val deleteErrorIds = remember { mutableStateOf(setOf<Long>()) }
     val deletingIds = remember { mutableStateOf(setOf<Long>()) }
-
-    // Goal editing (4..12 h), same shape as WaterScreen's goal Save:
-    // busy guard, success/error lines, field seeded from the profile.
-    var goalText by rememberSaveable { mutableStateOf("") }
-    var goalSeeded by remember { mutableStateOf(false) }
     var goalBusy by remember { mutableStateOf(false) }
     var goalError by remember { mutableStateOf(false) }
     var goalStatus by remember { mutableStateOf<String?>(null) }
-
-    // Manual log form state. Plain remember for the in-flight flag
-    // (transient); rememberSaveable for the fields / error / status
-    // (survive rotation). Bedtime defaults to last night, 23:00–07:00.
-    var bedDate by rememberSaveable {
-        mutableStateOf(Dates.format(Dates.todayLocalDate().minusDays(1)))
-    }
-    var bedTime by rememberSaveable { mutableStateOf("23:00") }
-    var wakeTime by rememberSaveable { mutableStateOf("07:00") }
-    var logError by rememberSaveable { mutableStateOf(false) }
-    var logStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    var logError by remember { mutableStateOf(false) }
+    var logStatus by remember { mutableStateOf<String?>(null) }
     var logging by remember { mutableStateOf(false) }
 
-    // Health Connect permission sheet: the Sleep screen requests the
-    // sleep permission itself (it is not part of the steps linking
-    // flow). A grant reloads the screen so the sessions appear; a
-    // denial keeps the manual-only view.
     val hcPermissionLauncher = rememberLauncherForActivityResult(
         HealthConnectManager.permissionContract()
     ) { granted ->
@@ -195,23 +179,11 @@ fun SleepScreen(navController: NavController) {
         }
     }
 
-    // Refresh on return: a screen left open across midnight must switch
-    // to the new day, not yesterday's (WaterScreen's pattern).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         val resumedDate = Dates.todayLocalDate()
         if (resumedDate != todayDate) {
             todayDate = resumedDate
             reloadToken++
-        }
-    }
-
-    // Seed the goal field once, when the profile first arrives — a
-    // later profile emission (e.g. after a save) must not overwrite
-    // text the user is typing.
-    LaunchedEffect(profile) {
-        if (!goalSeeded && profile != null) {
-            goalText = formatGoalHours(profile!!.sleepGoalMin)
-            goalSeeded = true
         }
     }
 
@@ -221,15 +193,12 @@ fun SleepScreen(navController: NavController) {
             val from = Dates.format(today.minusDays(HISTORY_DAYS - 1))
             entries = repository.sleepEntriesInRange(from, Dates.format(today))
             loaded = true
+            loadError = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             loadError = true
         }
-        // Health Connect is best-effort: a failure here never blocks
-        // the manual entries above, and a missing permission never
-        // launches anything on its own — the user taps the connect
-        // button to grant it.
         try {
             val probe = HealthConnectManager.sleepPermissionProbe(context)
             hcProbe = probe
@@ -237,7 +206,9 @@ fun SleepScreen(navController: NavController) {
                 val today = Dates.todayLocalDate()
                 val from = today.minusDays((CHART_NIGHTS - 1).toLong())
                     .atStartOfDay(Dates.CAIRO).toInstant()
-                when (val result = HealthConnectManager.readSleepSessions(context, from, Instant.now())) {
+                when (val result = HealthConnectManager.readSleepSessions(
+                    context, from, Instant.now()
+                )) {
                     is HealthConnectManager.SleepReadResult.Success -> {
                         hcSessions = result.sessions
                         hcReadError = false
@@ -260,26 +231,23 @@ fun SleepScreen(navController: NavController) {
         }
     }
 
-    // Merged nights, oldest first: manual wins per night, Health
-    // Connect fills the gaps. Several HC sessions in one night (a nap
-    // plus the night's sleep) collapse to the longest one — the night
-    // shows one sleep, not a sum of fragments.
-    val mergedNights: List<MergedNight> = remember(entries, hcSessions, todayDate) {
-        val nights = (CHART_NIGHTS - 1 downTo 0).map { todayDate.minusDays(it.toLong()) }
-        // Newest log wins if a night somehow holds two manual rows
-        // (v13→v14 recompute); the repository already dedupes, this
-        // keeps the merge correct regardless of entry order.
+    // Merge: manual wins per night, HC fills gaps, several HC
+    // sessions in one night collapse to the longest (B1).
+    val nights: List<SleepNight> = remember(entries, hcSessions, todayDate) {
         val manualByNight = entries
             .groupBy { it.nightDate }
-            .mapValues { (_, list) -> list.maxWithOrNull(compareBy({ it.time }, { it.id }))!! }
+            .mapValues { (_, list) ->
+                list.maxWithOrNull(compareBy({ it.time }, { it.id }))!!
+            }
         val hcByNight = hcSessions
             .groupBy { Dates.nightDateOf(it.bedtimeMs) }
             .mapValues { (_, list) -> list.maxByOrNull { it.durationMin }!! }
-        nights.map { night ->
-            val dateStr = Dates.format(night)
+        (CHART_NIGHTS - 1 downTo 0).map { offset ->
+            val dateStr = Dates.format(todayDate.minusDays(offset.toLong()))
             val manual = manualByNight[dateStr]
-            if (manual != null) {
-                MergedNight(
+            val hc = hcByNight[dateStr]
+            when {
+                manual != null -> SleepNight(
                     nightDate = dateStr,
                     bedtimeMs = manual.bedtimeMs,
                     wakeMs = manual.wakeMs,
@@ -287,859 +255,795 @@ fun SleepScreen(navController: NavController) {
                         .toInt().coerceAtLeast(0),
                     manual = true
                 )
-            } else {
-                val hc = hcByNight[dateStr]
-                if (hc != null) {
-                    MergedNight(
-                        nightDate = dateStr,
-                        bedtimeMs = hc.bedtimeMs,
-                        wakeMs = hc.wakeMs,
-                        durationMin = hc.durationMin,
-                        manual = false
-                    )
-                } else {
-                    MergedNight(
-                        nightDate = dateStr,
-                        bedtimeMs = 0L,
-                        wakeMs = 0L,
-                        durationMin = null,
-                        manual = false
-                    )
-                }
+                hc != null -> SleepNight(
+                    nightDate = dateStr,
+                    bedtimeMs = hc.bedtimeMs,
+                    wakeMs = hc.wakeMs,
+                    durationMin = hc.durationMin,
+                    manual = false
+                )
+                else -> SleepNight(nightDate = dateStr)
             }
         }
     }
-    // Last night = the most recent night in the window that has data.
-    val lastNight = mergedNights.lastOrNull { it.durationMin != null }
 
-    fun deleteEntryNow(entry: SleepEntryEntity) {
-        // Synchronous guard: the contains check + add run BEFORE the
-        // launch, so a same-frame second tap returns without launching
-        // a second delete for the same entry.
-        if (entry.id in deletingIds.value) return
-        deletingIds.value += entry.id
+    fun deleteEntryNow(id: Long) {
+        if (id in deletingIds.value) return
+        deletingIds.value += id
         scope.launch {
             try {
-                repository.deleteSleepEntry(entry.id)
-                entries = entries.filterNot { it.id == entry.id }
-                deleteErrorIds.value -= entry.id
-                // The chart and last-night card merge from entries, so
-                // a delete refreshes them too.
+                repository.deleteSleepEntry(id)
+                entries = entries.filterNot { it.id == id }
+                deleteErrorIds.value -= id
                 reloadToken++
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                deleteErrorIds.value += entry.id
+                deleteErrorIds.value += id
             } finally {
-                deletingIds.value -= entry.id
+                deletingIds.value -= id
             }
         }
     }
 
-    fun saveGoal() {
-        if (goalBusy) return
-        // Arabic-Indic digits normalised, Arabic decimal separator
-        // converted to "." — toDoubleOrNull() understands neither.
-        val normalised = normaliseDigits(goalText).replace('٫', '.')
-        val hours = normalised.toDoubleOrNull()
-        if (hours == null || hours < 4.0 || hours > 12.0) {
-            goalError = true
-            return
-        }
-        // Repository clamps 240..720 min too; the clamp here keeps the
-        // saved value exactly what the field showed.
-        val minutes = (hours * 60).roundToInt().coerceIn(240, 720)
-        goalError = false
-        goalBusy = true
-        goalStatus = null
-        scope.launch {
-            try {
-                repository.setSleepGoalMin(minutes)
-                goalStatus = "saved"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                goalStatus = "error"
-            } finally {
-                goalBusy = false
-            }
-        }
-    }
+    SleepContent(
+        state = SleepState(
+            arabic = arabic,
+            loaded = loaded,
+            loadError = loadError,
+            nights = nights,
+            history = entries.sortedByDescending { it.bedtimeMs }.map { entry ->
+                SleepHistoryItem(
+                    id = entry.id,
+                    night = SleepNight(
+                        nightDate = entry.nightDate,
+                        bedtimeMs = entry.bedtimeMs,
+                        wakeMs = entry.wakeMs,
+                        durationMin = ((entry.wakeMs - entry.bedtimeMs) / 60_000L)
+                            .toInt().coerceAtLeast(0),
+                        manual = true
+                    )
+                )
+            },
+            goalMin = goalMin,
+            hcState = when (hcProbe) {
+                null -> SleepHcState.PROBING
+                HealthConnectManager.PermissionProbe.Granted ->
+                    SleepHcState.CONNECTED
+                HealthConnectManager.PermissionProbe.NotGranted ->
+                    SleepHcState.NOT_CONNECTED
+                HealthConnectManager.PermissionProbe.ProviderBroken ->
+                    SleepHcState.UNAVAILABLE
+            },
+            hcReadError = hcReadError,
+            today = todayDate,
+            logging = logging,
+            logError = logError,
+            logStatus = logStatus,
+            goalBusy = goalBusy,
+            goalError = goalError,
+            goalStatus = goalStatus,
+            deletingIds = deletingIds.value,
+            deleteErrorIds = deleteErrorIds.value
+        ),
+        callbacks = SleepCallbacks(
+            onBack = { navController.popBackStack() },
+            onRetry = {
+                loadError = false
+                hcReadError = false
+                reloadToken++
+            },
+            onConnectHc = {
+                hcPermissionLauncher.launch(
+                    HealthConnectManager.sleepPermissions()
+                )
+            },
+            onSaveSleep = { bedDateIso, bedTime, wakeTime ->
+                if (!logging) {
+                    val draft = deriveSleepLog(bedDateIso, bedTime, wakeTime)
+                    if (draft == null) {
+                        logError = true
+                    } else {
+                        logError = false
+                        logStatus = null
+                        logging = true
+                        scope.launch {
+                            try {
+                                val saved = withTimeoutOrNull(SAVE_TIMEOUT_MS) {
+                                    repository.logSleepEntry(
+                                        draft.bedtimeMs, draft.wakeMs
+                                    )
+                                }
+                                if (saved == null) {
+                                    logStatus = "error"
+                                } else {
+                                    logStatus = "saved"
+                                    reloadToken++
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                logStatus = "error"
+                            } finally {
+                                logging = false
+                            }
+                        }
+                    }
+                }
+            },
+            onSaveGoal = { hoursText ->
+                if (!goalBusy) {
+                    val normalised = normaliseDigits(hoursText)
+                        .replace('٫', '.')
+                    val hours = normalised.toDoubleOrNull()
+                    if (hours == null || hours < 4.0 || hours > 12.0) {
+                        goalError = true
+                    } else {
+                        val minutes = (hours * 60).roundToInt()
+                            .coerceIn(240, 720)
+                        goalError = false
+                        goalBusy = true
+                        goalStatus = null
+                        scope.launch {
+                            try {
+                                repository.setSleepGoalMin(minutes)
+                                goalStatus = "saved"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                goalStatus = "error"
+                            } finally {
+                                goalBusy = false
+                            }
+                        }
+                    }
+                }
+            },
+            onDeleteEntry = { deleteEntryNow(it) },
+            onRetryDelete = { deleteEntryNow(it) }
+        )
+    )
+}
 
-    fun saveSleep() {
-        // Busy guard against double-tap, set synchronously on tap.
-        if (logging) return
-        val bedLocalDate = parseStrictIsoDate(bedDate)
-        if (bedLocalDate == null) {
-            logError = true
-            return
-        }
-        val bedMinutes = Dates.minutesOf(bedTime)
-        val wakeMinutes = Dates.minutesOf(wakeTime)
-        // Wake is the next morning when it is not later than bedtime
-        // on the same day (23:00 → 07:00). A sleep longer than 20 h
-        // cannot be expressed this way, and is rejected below anyway.
-        val wakeLocalDate = if (wakeMinutes <= bedMinutes) {
-            bedLocalDate.plusDays(1)
-        } else {
-            bedLocalDate
-        }
-        val bedtimeMs = bedLocalDate.atTime(bedMinutes / 60, bedMinutes % 60)
-            .atZone(Dates.CAIRO).toInstant().toEpochMilli()
-        val wakeMs = wakeLocalDate.atTime(wakeMinutes / 60, wakeMinutes % 60)
-            .atZone(Dates.CAIRO).toInstant().toEpochMilli()
-        val durationMin = ((wakeMs - bedtimeMs) / 60_000L).toInt()
-        if (wakeMs <= bedtimeMs || durationMin !in MIN_SLEEP_MIN..MAX_SLEEP_MIN) {
-            // Invalid input shows the error and never saves.
-            logError = true
-            return
-        }
-        logError = false
-        logStatus = null
-        logging = true
-        scope.launch {
-            try {
-                val saved = withTimeoutOrNull(SAVE_TIMEOUT_MS) {
-                    repository.logSleepEntry(bedtimeMs, wakeMs)
-                }
-                if (saved == null) {
-                    // Timed out: the write may or may not have landed,
-                    // so say only that the save failed and let the user
-                    // retry — never claim success on a timeout.
-                    logStatus = "error"
-                } else {
-                    logStatus = "saved"
-                    reloadToken++
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                logStatus = "error"
-            } finally {
-                logging = false
-            }
-        }
+@Composable
+fun SleepContent(
+    state: SleepState,
+    callbacks: SleepCallbacks = SleepCallbacks()
+) {
+    val colors = LocalMashyColors.current
+    val arabic = state.arabic
+    val locale = if (arabic) Locale("ar", "EG") else Locale.US
+    var showLogSheet by rememberSaveable { mutableStateOf(state.showLogSheet) }
+    var showGoalSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.logStatus) {
+        if (state.logStatus == "saved") showLogSheet = false
     }
+    LaunchedEffect(state.goalStatus) {
+        if (state.goalStatus == "saved") showGoalSheet = false
+    }
+    var deleteItem by remember { mutableStateOf<SleepHistoryItem?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = MashyScreenSidePadding),
-        verticalArrangement = Arrangement.spacedBy(MashySectionGap)
+            .padding(MashySpacing.screenMargin),
+        verticalArrangement = Arrangement.spacedBy(MashySpacing.cardGap)
     ) {
-        // Header with back — same pattern as HistoryScreen/WeightScreen.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { navController.popBackStack() }) {
+            IconButton(onClick = callbacks.onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
+                    contentDescription = stringResource(R.string.back),
+                    tint = colors.onSurface
                 )
             }
-            Text(
+            FitText(
                 text = stringResource(R.string.slp_title),
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 4.dp)
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            if (state.isSample) {
+                LabelChip(stringResource(R.string.design_catalog_example))
+            }
         }
+
         when {
-            loadError -> {
-                ErrorText(stringResource(R.string.slp_load_error))
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { loadError = false; loaded = false; reloadToken++ }) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            !loaded -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(R.string.common_loading),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            state.loadError -> StateView(
+                kind = StateKind.ERROR,
+                title = stringResource(R.string.slp_load_error),
+                actionLabel = stringResource(R.string.common_retry),
+                onAction = callbacks.onRetry
+            )
+            !state.loaded -> StateView(
+                kind = StateKind.LOADING,
+                title = stringResource(R.string.common_loading)
+            )
             else -> {
-                // ---- last night ------------------------------------
-                MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.slp_last_night),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
+                val lastNight = state.lastNight
+                if (lastNight == null) {
+                    StateView(
+                        kind = StateKind.EMPTY,
+                        title = stringResource(R.string.slp_no_sleep),
+                        body = stringResource(R.string.slp_no_sleep_hint)
                     )
-                    Spacer(Modifier.height(8.dp))
-                    if (lastNight == null) {
-                        Text(
-                            text = stringResource(R.string.slp_no_sleep),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.slp_no_sleep_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        val durationMin = lastNight.durationMin!!
-                        Text(
-                            text = formatSleepDuration(durationMin, arabic),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.slp_bedtime),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = formatDisplayTime(
-                                    Dates.timeOfDay(lastNight.bedtimeMs), arabic
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.slp_wake),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = formatDisplayTime(
-                                    Dates.timeOfDay(lastNight.wakeMs), arabic
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = when {
-                                durationMin >= safeGoalMin ->
-                                    stringResource(R.string.slp_goal_reached)
-                                else -> stringResource(
-                                    R.string.slp_remaining_fmt,
-                                    formatSleepDuration(safeGoalMin - durationMin, arabic)
+                } else {
+                    val durationMin = lastNight.durationMin!!
+                    MetricHero(
+                        value = formatSleepMinutes(durationMin, arabic),
+                        unit = "",
+                        label = stringResource(R.string.slp_last_night),
+                        source = if (lastNight.manual) {
+                            MetricSource.MANUAL
+                        } else {
+                            MetricSource.HEALTH_CONNECT
+                        },
+                        progress = durationMin.toFloat() / state.goalMin,
+                        progressCaption = if (durationMin >= state.goalMin) {
+                            stringResource(R.string.slp_goal_reached)
+                        } else {
+                            stringResource(
+                                R.string.slp_remaining_fmt,
+                                formatSleepMinutes(
+                                    state.goalMin - durationMin, arabic
                                 )
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            )
+                        },
+                        color = colors.metricSleep
+                    )
+                    DesignCard {
+                        SleepTimeRow(
+                            label = stringResource(R.string.slp_bedtime),
+                            value = formatDisplayTime(
+                                Dates.timeOfDay(lastNight.bedtimeMs), arabic
+                            )
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
+                        Spacer(Modifier.height(MashySpacing.s))
+                        SleepTimeRow(
+                            label = stringResource(R.string.slp_wake),
+                            value = formatDisplayTime(
+                                Dates.timeOfDay(lastNight.wakeMs), arabic
+                            )
+                        )
+                        Spacer(Modifier.height(MashySpacing.s))
+                        FitText(
+                            text = stringResource(
+                                R.string.slp_night_fmt,
+                                formatDisplayDate(
+                                    lastNight.nightDate, arabic
+                                )
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.6f
+                        )
+                        Spacer(Modifier.height(MashySpacing.xs))
+                        FitText(
                             text = stringResource(
                                 R.string.slp_of_goal_fmt,
-                                formatSleepDuration(durationMin, arabic),
-                                formatSleepDuration(safeGoalMin, arabic)
+                                formatSleepMinutes(durationMin, arabic),
+                                formatSleepMinutes(state.goalMin, arabic)
                             ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.6f
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(
-                                if (lastNight.manual) R.string.slp_source_manual
-                                else R.string.slp_source_hc
+                    }
+                }
+
+                // Goal chip + log button, always visible inline.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(MashySpacing.s),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MashyChip(
+                        label = stringResource(
+                            R.string.slp_goal_chip_fmt,
+                            formatSleepMinutes(state.goalMin, arabic)
+                        ),
+                        selected = false,
+                        onClick = { showGoalSheet = true }
+                    )
+                }
+                PrimaryButton(
+                    text = stringResource(R.string.slp_log_sleep),
+                    onClick = { showLogSheet = true }
+                )
+                if (state.goalStatus == "saved") {
+                    InlineBanner(stringResource(R.string.slp_goal_saved))
+                }
+                if (state.logStatus == "saved") {
+                    InlineBanner(stringResource(R.string.slp_saved))
+                }
+                if (state.logStatus == "error") {
+                    InlineBanner(
+                        stringResource(R.string.dt2_prof_save_error),
+                        tone = BannerTone.ERROR
+                    )
+                }
+
+                // 7-night chart: missing nights are gaps.
+                FitText(
+                    text = stringResource(R.string.slp_chart_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                if (state.nights.any { it.durationMin != null }) {
+                DesignCard {
+                    if (false) {
+                        FitText(
+                            text = stringResource(R.string.slp_no_sleep),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    } else {
+                        PeriodBarChart(
+                            bars = state.nights.map { night ->
+                                val date = parseStrictIsoDate(night.nightDate)
+                                PeriodBar(
+                                    label = date?.dayOfWeek?.getDisplayName(
+                                        TextStyle.SHORT, locale
+                                    ) ?: night.nightDate,
+                                    value = night.durationMin,
+                                    goalMet = (night.durationMin ?: 0) >=
+                                        state.goalMin,
+                                    isToday = date == state.today,
+                                    isFriday = date?.dayOfWeek ==
+                                        DayOfWeek.FRIDAY
+                                )
+                            },
+                            goal = state.goalMin,
+                            goalLabel = stringResource(
+                                R.string.slp_goal_fmt,
+                                formatSleepMinutes(state.goalMin, arabic)
                             ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            color = colors.metricSleep
                         )
                     }
                 }
-                // ---- Health Connect --------------------------------
-                // Shown only when sleep reading is not working: not
-                // granted (offer the connect button) or the provider
-                // cannot be reached. When granted, the sessions simply
-                // appear in the card and chart above, labelled by
-                // source — no extra card is needed.
-                if (hcReadError) {
-                    // B1: the HC read failed — say so (error text may
-                    // wrap) and offer retry; manual entries above and
-                    // below still render. Never a fake empty state.
-                    MashyCard(modifier = Modifier.fillMaxWidth()) {
-                        ErrorText(stringResource(R.string.slp_hc_read_error))
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = { hcReadError = false; reloadToken++ }) {
-                            Text(
-                                stringResource(R.string.common_retry),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                }
+
+                // Health Connect card (D11: never "denied").
+                if (state.hcReadError) {
+                    DesignCard {
+                        InlineBanner(
+                            stringResource(R.string.slp_hc_read_error),
+                            tone = BannerTone.ERROR
+                        )
+                        Spacer(Modifier.height(MashySpacing.s))
+                        SecondaryButton(
+                            text = stringResource(R.string.common_retry),
+                            onClick = callbacks.onRetry
+                        )
                     }
                 }
-                when (hcProbe) {
-                    HealthConnectManager.PermissionProbe.NotGranted -> {
-                        // D11 (decided silent 2026-12-08): no "denied"
-                        // state is shown at all — only the connect
-                        // button remains, same as the steps flow.
-                        MashyCard(modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = {
-                                    hcPermissionLauncher.launch(
-                                        HealthConnectManager.sleepPermissions()
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth().height(56.dp)
-                            ) {
-                                Text(
-                                    stringResource(R.string.slp_hc_connect),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                when (state.hcState) {
+                    SleepHcState.CONNECTED -> DesignCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Outlined.Bedtime,
+                                contentDescription = null,
+                                tint = colors.metricSleep,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.size(MashySpacing.m))
+                            Column(Modifier.weight(1f)) {
+                                FitText(
+                                    text = stringResource(
+                                        R.string.slp_hc_connected
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface
+                                )
+                                FitText(
+                                    text = stringResource(
+                                        R.string.slp_hc_connected_body
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    minScale = 0.6f
                                 )
                             }
+                            SourceTag(MetricSource.HEALTH_CONNECT)
                         }
                     }
-                    HealthConnectManager.PermissionProbe.ProviderBroken -> {
-                        MashyCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = stringResource(R.string.slp_hc_unavailable),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    else -> { /* Granted, or still probing: no card. */ }
-                }
-                // ---- 7-night chart ---------------------------------
-                SectionTitle(
-                    text = stringResource(R.string.slp_chart_title),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = stringResource(
-                        R.string.slp_goal_fmt,
-                        formatSleepDuration(safeGoalMin, arabic)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                if (mergedNights.none { it.durationMin != null }) {
-                    Text(
-                        text = stringResource(R.string.slp_no_sleep),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    SleepChart(
-                        nights = mergedNights,
-                        goalMin = safeGoalMin,
-                        arabic = arabic
-                    )
-                }
-                // ---- sleep goal ------------------------------------
-                MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = goalText,
-                        onValueChange = {
-                            goalText = it.filter { c ->
-                                isNormalisableDigit(c) || c == '.' || c == '٫'
-                            }
-                            goalError = false
-                            goalStatus = null
-                        },
-                        label = {
-                            Text(
-                                stringResource(R.string.slp_goal),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.slp_goal_hint),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { saveGoal() },
-                        enabled = !goalBusy,
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
-                    ) {
-                        if (goalBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(
-                            stringResource(R.string.common_save),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                    SleepHcState.NOT_CONNECTED -> DesignCard {
+                        SecondaryButton(
+                            text = stringResource(R.string.slp_hc_connect),
+                            onClick = callbacks.onConnectHc
                         )
                     }
-                    if (goalError) {
-                        Spacer(Modifier.height(4.dp))
-                        ErrorText(stringResource(R.string.slp_goal_error))
-                    }
-                    if (goalStatus == "saved") {
-                        Spacer(Modifier.height(4.dp))
-                        SuccessText(stringResource(R.string.slp_goal_saved))
-                    }
-                    if (goalStatus == "error") {
-                        Spacer(Modifier.height(4.dp))
-                        ErrorText(stringResource(R.string.dt2_prof_save_error))
-                    }
-                }
-                // ---- manual log form -------------------------------
-                SectionTitle(
-                    text = stringResource(R.string.slp_log_sleep),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.slp_bedtime_date),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = { showDatePicker(context, bedDate) { bedDate = it } },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
-                    ) {
-                        Text(
-                            text = formatDisplayDate(bedDate, arabic),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.slp_bedtime_time),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = { showTimePicker(context, bedTime) { bedTime = it } },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
-                    ) {
-                        Text(
-                            text = formatDisplayTime(bedTime, arabic),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.slp_wake_time),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = { showTimePicker(context, wakeTime) { wakeTime = it } },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
-                    ) {
-                        Text(
-                            text = formatDisplayTime(wakeTime, arabic),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    // The wake time is the next morning whenever it is
-                    // not later than bedtime — say so, so 23:00 → 07:00
-                    // is never misread as a 16-hour backwards sleep.
-                    if (Dates.minutesOf(wakeTime) <= Dates.minutesOf(bedTime)) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.slp_wake_next_day),
+                    SleepHcState.UNAVAILABLE -> DesignCard {
+                        FitText(
+                            text = stringResource(R.string.slp_hc_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            color = colors.onSurfaceVariant,
+                            minScale = 0.6f
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        enabled = !logging,
-                        onClick = { saveSleep() },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
-                    ) {
-                        if (logging) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(
-                            stringResource(R.string.common_save),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (logError) {
-                        Spacer(Modifier.height(4.dp))
-                        ErrorText(stringResource(R.string.slp_sleep_error))
-                    }
-                    if (logStatus == "saved") {
-                        Spacer(Modifier.height(4.dp))
-                        SuccessText(stringResource(R.string.slp_saved))
-                    }
-                    if (logStatus == "error") {
-                        Spacer(Modifier.height(4.dp))
-                        ErrorText(stringResource(R.string.dt2_prof_save_error))
-                    }
+                    SleepHcState.PROBING -> Unit
                 }
-                // ---- history ---------------------------------------
-                SectionTitle(
+
+                // Manual history with delete-behind-confirm.
+                FitText(
                     text = stringResource(R.string.slp_history),
-                    modifier = Modifier.fillMaxWidth()
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
                 )
-                if (entries.isEmpty()) {
-                    Text(
+                if (state.history.isEmpty()) {
+                    FitText(
                         text = stringResource(R.string.slp_no_history),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth()
+                        color = colors.onSurfaceVariant
                     )
                 } else {
-                    entries.sortedByDescending { it.bedtimeMs }.forEach { entry ->
-                        SleepHistoryRow(
-                            entry = entry,
-                            arabic = arabic,
-                            isDeleting = entry.id in deletingIds.value,
-                            deleteError = entry.id in deleteErrorIds.value,
-                            onDelete = { deleteEntry = entry },
-                            onRetryDelete = { deleteEntryNow(entry) }
-                        )
-                        Spacer(Modifier.height(8.dp))
+                    DesignCard {
+                        state.history.forEachIndexed { index, item ->
+                            if (index > 0) {
+                                Spacer(Modifier.height(MashySpacing.s))
+                            }
+                            SleepHistoryRow(
+                                item = item,
+                                arabic = arabic,
+                                isDeleting = item.id in state.deletingIds,
+                                deleteError = item.id in state.deleteErrorIds,
+                                onDelete = { deleteItem = item },
+                                onRetryDelete = {
+                                    callbacks.onRetryDelete(item.id)
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(MashySectionGap))
     }
 
-    deleteEntry?.let { entry ->
-        ConfirmSheet(
+    if (showLogSheet && state.isSample) {
+        // Screenshot sample: ModalBottomSheet is a separate
+        // dialog window the capture cannot see, so the sample
+        // renders the same sheet content inline in a card.
+        DesignCard {
+            LogSleepSheetContent(
+                state = state,
+                onDismiss = { showLogSheet = false },
+                onSave = { bedDateIso, bedTime, wakeTime ->
+                    callbacks.onSaveSleep(bedDateIso, bedTime, wakeTime)
+                }
+            )
+        }
+    }
+    if (showLogSheet && !state.isSample) {
+        LogSleepSheet(
+            state = state,
+            onDismiss = { showLogSheet = false },
+            onSave = { bedDateIso, bedTime, wakeTime ->
+                callbacks.onSaveSleep(bedDateIso, bedTime, wakeTime)
+            }
+        )
+    }
+    if (showGoalSheet) {
+        SleepGoalSheet(
+            state = state,
+            onDismiss = { showGoalSheet = false },
+            onSave = { callbacks.onSaveGoal(it) }
+        )
+    }
+    deleteItem?.let { item ->
+        DesignConfirmSheet(
             title = stringResource(R.string.slp_delete_title),
-            message = stringResource(R.string.slp_delete_msg),
+            body = stringResource(R.string.slp_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
+            cancelLabel = stringResource(R.string.common_cancel),
+            destructive = true,
             onConfirm = {
-                deleteEntryNow(entry)
-                deleteEntry = null
+                callbacks.onDeleteEntry(item.id)
+                deleteItem = null
             },
-            onDismiss = { deleteEntry = null }
+            onDismiss = { deleteItem = null }
+        )
+    }
+}
+
+@Composable
+private fun SleepTimeRow(label: String, value: String) {
+    val colors = LocalMashyColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FitText(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        FitText(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurface
         )
     }
 }
 
 @Composable
 private fun SleepHistoryRow(
-    entry: SleepEntryEntity,
+    item: SleepHistoryItem,
     arabic: Boolean,
-    isDeleting: Boolean = false,
-    deleteError: Boolean = false,
+    isDeleting: Boolean,
+    deleteError: Boolean,
     onDelete: () -> Unit,
-    onRetryDelete: () -> Unit = {}
+    onRetryDelete: () -> Unit
 ) {
-    // Deliberate list-row card — 20dp corners, soft 1dp elevation,
-    // 16dp padding, like WeightScreen's history rows: a long history
-    // list stays compact, while content cards keep the shared system.
-    Card(
-        modifier = Modifier.fillMaxWidth().alpha(if (isDeleting) 0.6f else 1f),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatDisplayDate(entry.nightDate, arabic),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+    val colors = LocalMashyColors.current
+    Column(Modifier.alpha(if (isDeleting) 0.6f else 1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                FitText(
+                    text = formatDisplayDate(item.night.nightDate, arabic),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface
                 )
-                Text(
-                    text = formatSleepDuration(
-                        ((entry.wakeMs - entry.bedtimeMs) / 60_000L).toInt().coerceAtLeast(0),
-                        arabic
+                FitText(
+                    text = formatDisplayTime(
+                        Dates.timeOfDay(item.night.bedtimeMs), arabic
+                    ) + " – " + formatDisplayTime(
+                        Dates.timeOfDay(item.night.wakeMs), arabic
                     ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    minScale = 0.6f
                 )
-                IconButton(
-                    enabled = !isDeleting,
-                    onClick = onDelete
-                ) {
-                    if (isDeleting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                    } else {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.common_delete)
-                        )
-                    }
-                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = formatDisplayTime(Dates.timeOfDay(entry.bedtimeMs), arabic) +
-                    " – " + formatDisplayTime(Dates.timeOfDay(entry.wakeMs), arabic),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+            FitText(
+                text = formatSleepMinutes(
+                    item.night.durationMin ?: 0, arabic
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.metricSleep
             )
-            // The delete error is attached to its row, not a global
-            // banner — the user sees which entry failed, and Retry
-            // re-attempts the delete directly (already confirmed once).
-            if (deleteError) {
-                Spacer(Modifier.height(8.dp))
-                ErrorText(stringResource(R.string.dt2_prof_save_error))
-                TextButton(
-                    onClick = onRetryDelete,
-                    enabled = !isDeleting
-                ) {
-                    Text(
-                        stringResource(R.string.common_retry),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            IconButton(onClick = onDelete, enabled = !isDeleting) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.common_delete),
+                    tint = colors.onSurfaceVariant
+                )
             }
+        }
+        if (deleteError) {
+            InlineBanner(
+                stringResource(R.string.dt2_prof_save_error),
+                tone = BannerTone.ERROR
+            )
+            TextButton(
+                text = stringResource(R.string.common_retry),
+                onClick = onRetryDelete,
+                enabled = !isDeleting
+            )
         }
     }
 }
 
 /**
- * Bar chart of the last 7 nights, adapted from WeightScreen's
- * WeightChart: pill-rounded bars, each night's duration drawn above
- * its bar, day numbers centred under their bar. Two sleep-specific
- * differences: the bars scale 0..max(goal, longest night) with a goal
- * line across the chart, and a night with no data draws NO bar at
- * all — a gap, never a zero bar, because a missing night is not a
- * 0-minute night.
+ * Log-sleep sheet (design 5.11): bedtime + wake only. The night
+ * date is derived (bedtime − 12 h) and shown read-only; the bed
+ * date itself is editable only via the explicit "another night"
+ * control. Defaults: last night 23:00 → 07:00.
  */
 @Composable
-private fun SleepChart(nights: List<MergedNight>, goalMin: Int, arabic: Boolean) {
-    if (nights.isEmpty()) return
-    val values = nights.map { it.durationMin }
-    if (values.none { it != null }) return
-    val maxValue = maxOf(goalMin, values.filterNotNull().maxOrNull() ?: goalMin)
-    val barColor = MaterialTheme.colorScheme.primary
-    val goalColor = MaterialTheme.colorScheme.tertiary
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val labelColorInt = labelColor.toArgb()
+private fun LogSleepSheet(
+    state: SleepState,
+    onDismiss: () -> Unit,
+    onSave: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit
+) {
+    AppBottomSheet(onDismiss = onDismiss) {
+        LogSleepSheetContent(state, onDismiss, onSave)
+    }
+}
+
+@Composable
+private fun LogSleepSheetContent(
+    state: SleepState,
+    onDismiss: () -> Unit,
+    onSave: (bedDateIso: String, bedTime: String, wakeTime: String) -> Unit
+) {
+    val colors = LocalMashyColors.current
+    val context = LocalContext.current
+    val arabic = state.arabic
+    var bedDate by rememberSaveable {
+        mutableStateOf(Dates.format(state.today.minusDays(1)))
+    }
+    var bedTime by rememberSaveable { mutableStateOf("23:00") }
+    var wakeTime by rememberSaveable { mutableStateOf("07:00") }
+    var showDate by rememberSaveable { mutableStateOf(false) }
+    val draft = deriveSleepLog(bedDate, bedTime, wakeTime)
+    val nightLabel = draft?.let { d ->
+        val date = parseStrictIsoDate(d.nightDate)
+        val weekday = date?.dayOfWeek?.getDisplayName(
+            TextStyle.FULL, if (arabic) Locale("ar", "EG") else Locale.US
+        ) ?: ""
+        stringResource(
+            R.string.slp_night_fmt,
+            weekday + " " + formatDisplayDate(d.nightDate, arabic)
+        )
+    }
     Column {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-        ) {
-            // Bars use only the bottom 88% of the canvas: the top 12% is
-            // headroom so a value label always sits ABOVE its bar.
-            val plotH = size.height * 0.88f
-            val slotW = size.width / values.size
-            val barWidth = slotW * 0.6f
-            val gap = slotW * 0.4f
-            fun fraction(minutes: Int): Float = minutes.toFloat() / maxValue
-            // Goal line across the chart, at the goal's height.
-            val goalY = size.height - plotH * fraction(goalMin)
-            drawLine(
-                color = goalColor,
-                start = Offset(0f, goalY),
-                end = Offset(size.width, goalY),
-                strokeWidth = 2f
+        FitText(
+            text = stringResource(R.string.slp_log_sleep),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(MashySpacing.l))
+        FitText(
+            text = stringResource(R.string.slp_bedtime_time),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        SecondaryButton(
+            text = formatDisplayTime(bedTime, arabic),
+            onClick = { showTimePicker(context, bedTime) { bedTime = it } }
+        )
+        Spacer(Modifier.height(MashySpacing.m))
+        FitText(
+            text = stringResource(R.string.slp_wake_time),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(MashySpacing.xs))
+        SecondaryButton(
+            text = formatDisplayTime(wakeTime, arabic),
+            onClick = { showTimePicker(context, wakeTime) { wakeTime = it } }
+        )
+        if (draft?.wakeNextDay == true) {
+            Spacer(Modifier.height(MashySpacing.s))
+            FitText(
+                text = stringResource(R.string.slp_wake_next_day),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
             )
-            values.forEachIndexed { index, minutes ->
-                // No data for this night: no bar, a gap.
-                if (minutes != null) {
-                    val h = plotH * fraction(minutes)
-                    val x = index * slotW + gap / 2f
-                    // Defect 8: pill-rounded bars, like Samsung Health's
-                    // weekly chart — same values, same scale.
-                    drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(x, size.height - h),
-                        size = Size(barWidth, h),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-                    )
-                }
-            }
-            // Baseline axis.
-            drawLine(
-                color = labelColor,
-                start = Offset(0f, size.height - 1f),
-                end = Offset(size.width, size.height - 1f),
-                strokeWidth = 2f
-            )
-            // Value labels above the bars.
-            val paint = android.graphics.Paint().apply {
-                color = labelColorInt
-                textSize = 11.sp.toPx()
-                textAlign = android.graphics.Paint.Align.CENTER
-            }
-            values.forEachIndexed { index, minutes ->
-                if (minutes != null) {
-                    val h = plotH * fraction(minutes)
-                    val x = index * slotW + gap / 2f + barWidth / 2f
-                    val y = (size.height - h - 8f).coerceAtLeast(paint.textSize)
-                    val label = formatSleepDuration(minutes, arabic)
-                    val halfW = paint.measureText(label) / 2f
-                    val cx = x.coerceIn(halfW, size.width - halfW)
-                    drawContext.canvas.nativeCanvas.drawText(
-                        label,
-                        cx,
-                        y,
-                        paint
-                    )
-                }
-            }
         }
-        // One label slot per night, each the same width as a bar slot
-        // and centred under its bar. Day numbers, like the WeightChart
-        // month view.
-        Row(modifier = Modifier.fillMaxWidth()) {
-            nights.forEach { night ->
-                Text(
-                    text = parseStrictIsoDate(night.nightDate)?.dayOfMonth
-                        ?.let { formatNum(it, arabic) } ?: night.nightDate,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = labelColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+        Spacer(Modifier.height(MashySpacing.m))
+        if (nightLabel != null) {
+            LabelChip(nightLabel)
+        }
+        Spacer(Modifier.height(MashySpacing.s))
+        if (!showDate) {
+            TextButton(
+                text = stringResource(R.string.slp_another_night),
+                onClick = { showDate = true }
+            )
+        } else {
+            FitText(
+                text = stringResource(R.string.slp_bedtime_date),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(MashySpacing.xs))
+            SecondaryButton(
+                text = formatDisplayDate(bedDate, arabic),
+                onClick = { showDatePicker(context, bedDate) { bedDate = it } }
+            )
+        }
+        if (state.logError || draft == null) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.slp_sleep_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        if (state.logStatus == "error") {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.dt2_prof_save_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        Spacer(Modifier.height(MashySpacing.l))
+        PrimaryButton(
+            text = stringResource(R.string.common_save),
+            onClick = { onSave(bedDate, bedTime, wakeTime) },
+            enabled = draft != null,
+            loading = state.logging
+        )
+        Spacer(Modifier.height(MashySpacing.s))
+        SecondaryButton(
+            text = stringResource(R.string.common_cancel),
+            onClick = onDismiss
+        )
+    }
+}
+
+@Composable
+private fun SleepGoalSheet(
+    state: SleepState,
+    onDismiss: () -> Unit,
+    onSave: (hoursText: String) -> Unit
+) {
+    val colors = LocalMashyColors.current
+    var goalText by rememberSaveable {
+        mutableStateOf(formatGoalHours(state.goalMin))
+    }
+    AppBottomSheet(onDismiss = onDismiss) {
+        FitText(
+            text = stringResource(R.string.slp_goal),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.onSurface
+        )
+        Spacer(Modifier.height(MashySpacing.l))
+        OutlinedTextField(
+            value = goalText,
+            onValueChange = {
+                goalText = it.filter { c ->
+                    isNormalisableDigit(c) || c == '.' || c == '٫'
+                }
+            },
+            label = {
+                FitText(
+                    text = stringResource(R.string.slp_goal),
+                    style = MaterialTheme.typography.bodyMedium
                 )
-            }
+            },
+            placeholder = {
+                FitText(
+                    text = stringResource(R.string.slp_goal_hint),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (state.goalError) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.slp_goal_error),
+                tone = BannerTone.ERROR
+            )
         }
+        if (state.goalStatus == "saved") {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(stringResource(R.string.slp_goal_saved))
+        }
+        if (state.goalStatus == "error") {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.dt2_prof_save_error),
+                tone = BannerTone.ERROR
+            )
+        }
+        Spacer(Modifier.height(MashySpacing.l))
+        PrimaryButton(
+            text = stringResource(R.string.common_save),
+            onClick = { onSave(goalText) },
+            loading = state.goalBusy
+        )
+        Spacer(Modifier.height(MashySpacing.s))
+        SecondaryButton(
+            text = stringResource(R.string.common_cancel),
+            onClick = onDismiss
+        )
     }
 }
 
-/** Sleep duration as "7h 20m" ("7h" when the minutes are 0), locale digits in AR. */
-private fun formatSleepDuration(totalMin: Int, arabic: Boolean): String {
-    val h = totalMin / 60
-    val m = totalMin % 60
-    val hText = formatNum(h, arabic)
-    return if (m == 0) {
-        if (arabic) "$hText س" else "$hText h"
-    } else {
-        val mText = formatNum(m, arabic)
-        if (arabic) "$hText س $mText د" else "$hText h $mText m"
-    }
-}
+/** Goal minutes as the hours the user types, e.g. 480 → "8". */
+private fun formatGoalHours(goalMin: Int): String =
+    if (goalMin % 60 == 0) (goalMin / 60).toString()
+    else "%.1f".format(Locale.US, goalMin / 60.0)
 
-/** Goal minutes as the hours the user types, e.g. 480 → "8", 450 → "7.5". */
-private fun formatGoalHours(goalMin: Int): String {
-    return if (goalMin % 60 == 0) {
-        (goalMin / 60).toString()
-    } else {
-        "%.1f".format(Locale.US, goalMin / 60.0)
-    }
-}
-
-/** Digits normaliseDigits actually converts: ASCII, Arabic-Indic and
- * Extended Arabic-Indic. Any other Unicode digit is NOT converted, so
- * the input filter must reject it at the door — Char.isDigit() accepts
- * it, normaliseDigits leaves it, and toDoubleOrNull() then fails. */
 private fun isNormalisableDigit(c: Char): Boolean =
     c in '0'..'9' || c in '٠'..'٩' || c in '۰'..'۹'
 
-/** Convert Arabic-Indic / Extended Arabic-Indic digits to Latin digits. */
 private fun normaliseDigits(text: String): String {
     val sb = StringBuilder()
     for (c in text) {
@@ -1152,17 +1056,15 @@ private fun normaliseDigits(text: String): String {
     return sb.toString()
 }
 
-// ND-1 (round 18): both pickers emit machine-readable ISO values
-// (yyyy-MM-dd / HH:mm) that Dates.parse / Dates.minutesOf read as
-// ASCII-only, so the digits must be locale-independent: Locale.US in
-// both .format calls, like formatNum/formatKm already do. Without it
-// an Arabic-default-locale device emits Arabic-Indic digits
-// ("٢٠٢٦-١٢-٠١" / "١٨:٠٠"), misread as past / immediately expired.
-// Same helpers as BuddyScreen's — private copies, because those are
-// private to BuddyScreen.
-private fun showDatePicker(context: Context, current: String, onPicked: (String) -> Unit) {
+// Pickers emit machine-readable ISO values (Locale.US digits).
+private fun showDatePicker(
+    context: Context,
+    current: String,
+    onPicked: (String) -> Unit
+) {
     val parts = current.split("-")
-    val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+    val y = parts.getOrNull(0)?.toIntOrNull()
+        ?: Calendar.getInstance().get(Calendar.YEAR)
     val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
     val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
     DatePickerDialog(context, { _, year, month, day ->
@@ -1170,11 +1072,60 @@ private fun showDatePicker(context: Context, current: String, onPicked: (String)
     }, y, m, d).show()
 }
 
-private fun showTimePicker(context: Context, current: String, onPicked: (String) -> Unit) {
+private fun showTimePicker(
+    context: Context,
+    current: String,
+    onPicked: (String) -> Unit
+) {
     val parts = current.split(":")
     val h = parts.getOrNull(0)?.toIntOrNull() ?: 18
     val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
     TimePickerDialog(context, { _, hour, minute ->
         onPicked("%02d:%02d".format(Locale.US, hour, minute))
     }, h, m, true).show()
+}
+
+/** Screenshot sample states, clearly labelled مثال/Example. */
+internal fun sleepSampleState(
+    arabic: Boolean,
+    withData: Boolean = true,
+    hcState: SleepHcState = SleepHcState.CONNECTED,
+    showLogSheet: Boolean = false
+): SleepState {
+    val today = LocalDate.of(2026, 12, 12)
+    fun night(offset: Long, durationMin: Int?, manual: Boolean): SleepNight {
+        val date = today.minusDays(offset)
+        if (durationMin == null) return SleepNight(Dates.format(date))
+        val bed = date.atTime(23, 15).atZone(Dates.CAIRO)
+            .toInstant().toEpochMilli()
+        return SleepNight(
+            nightDate = Dates.format(date),
+            bedtimeMs = bed,
+            wakeMs = bed + durationMin * 60_000L,
+            durationMin = durationMin,
+            manual = manual
+        )
+    }
+    return SleepState(
+        arabic = arabic,
+        loaded = true,
+        nights = if (withData) listOf(
+            night(6, 420, true),
+            night(5, null, false),
+            night(4, 465, false),
+            night(3, 390, true),
+            night(2, 510, false),
+            night(1, 455, false),
+            night(0, null, false)
+        ) else emptyList(),
+        history = if (withData) listOf(
+            SleepHistoryItem(2L, night(2, 510, true)),
+            SleepHistoryItem(1L, night(3, 390, true))
+        ) else emptyList(),
+        goalMin = 480,
+        hcState = hcState,
+        today = today,
+        showLogSheet = showLogSheet,
+        isSample = true
+    )
 }

@@ -192,7 +192,8 @@ class RoutePolicyTest {
     fun everyRegisteredRouteIsKnown() {
         // Guards Nav.kt/policy drift: the policy set is the
         // checklist a new destination must be added to.
-        assertEquals(19, RoutePolicy.registeredRoutes.size)
+        assertEquals(20, RoutePolicy.registeredRoutes.size)
+        assertTrue(Routes.ACTIVE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.HEALTH in RoutePolicy.registeredRoutes)
         assertTrue(Routes.BUDDY_ROUTE in RoutePolicy.registeredRoutes)
         assertTrue(Routes.PROFILE_ROUTE in RoutePolicy.registeredRoutes)

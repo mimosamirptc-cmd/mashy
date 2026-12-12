@@ -415,9 +415,11 @@ fun PeriodBarChart(
     goal: Int?,
     modifier: Modifier = Modifier,
     goalLabel: String? = null,
-    labelStep: Int = 1
+    labelStep: Int = 1,
+    color: Color = Color.Unspecified
 ) {
     val colors = LocalMashyColors.current
+    val accent = if (color == Color.Unspecified) colors.primary else color
     if (bars.isEmpty()) return
     val maxValue = max(
         goal ?: 0,
@@ -460,6 +462,7 @@ fun PeriodBarChart(
                                 bar = bar,
                                 maxValue = maxValue,
                                 barWidth = barWidth,
+                                accent = accent,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -508,6 +511,7 @@ fun PeriodBarChart(
                         text = goalLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
+                        minScale = 0.55f,
                         modifier = Modifier.padding(
                             horizontal = 8.dp, vertical = 2.dp
                         )
@@ -523,6 +527,7 @@ private fun PeriodBarColumn(
     bar: PeriodBar,
     maxValue: Int,
     barWidth: Dp,
+    accent: Color,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalMashyColors.current
@@ -550,15 +555,15 @@ private fun PeriodBarColumn(
                     val barHeight = max(size.height * fraction, size.width)
                     val top = size.height - barHeight
                     drawRoundRect(
-                        color = if (bar.goalMet) colors.primary
-                        else colors.primary.copy(alpha = 0.35f),
+                        color = if (bar.goalMet) accent
+                        else accent.copy(alpha = 0.35f),
                         topLeft = Offset(0f, top),
                         size = Size(size.width, barHeight),
                         cornerRadius = radius
                     )
                     if (bar.isToday) {
                         drawRoundRect(
-                            color = colors.primary,
+                            color = accent,
                             topLeft = Offset(0f, top),
                             size = Size(size.width, barHeight),
                             cornerRadius = radius,
