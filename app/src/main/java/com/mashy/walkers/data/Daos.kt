@@ -43,6 +43,9 @@ interface DailyStepDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(day: DailyStepEntity)
 
+    @Query("SELECT COUNT(*) FROM daily_steps")
+    suspend fun count(): Int
+
     @Query("DELETE FROM daily_steps")
     suspend fun clearAll()
 }
@@ -64,8 +67,17 @@ interface WalkDao {
     @Query("SELECT * FROM walks ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<WalkEntity>>
 
-    @Query("SELECT COUNT(*) FROM walks")
+    /**
+     * B1: walk count for XP (+50/walk) and walk badges — only
+     * non-detected FINISHED walks. A saved detected walk earns its
+     * distance XP through the daily steps, never the +50.
+     */
+    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0")
     suspend fun count(): Int
+
+    /** Every walk row, detected included (local-data detection). */
+    @Query("SELECT COUNT(*) FROM walks")
+    suspend fun countAll(): Int
 
     @Query("SELECT COUNT(*) FROM walks WHERE startedAt >= :from")
     suspend fun countSince(from: Long): Int
@@ -137,6 +149,9 @@ interface WalkRequestDao {
     @Query("SELECT COUNT(*) FROM walk_requests WHERE kind = 'NOW' AND status IN ('OPEN', 'ACCEPTED')")
     suspend fun countOpenNow(): Int
 
+    @Query("SELECT COUNT(*) FROM walk_requests")
+    suspend fun count(): Int
+
     @Query("DELETE FROM walk_requests")
     suspend fun clearAll()
 }
@@ -154,6 +169,9 @@ interface MessageDao {
 
     @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND isGroup = :isGroup")
     suspend fun count(chatId: String, isGroup: Boolean): Int
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun countAll(): Int
 
     @Query("DELETE FROM messages")
     suspend fun clearAll()
@@ -178,6 +196,10 @@ interface PostDao {
 
     @Delete
     suspend fun delete(post: PostEntity)
+
+    /** The user's own posts only — seed posts are not user data. */
+    @Query("SELECT COUNT(*) FROM posts WHERE isMine = 1")
+    suspend fun countMine(): Int
 
     @Query("DELETE FROM posts")
     suspend fun clearAll()
@@ -227,6 +249,9 @@ interface ChallengeDao {
     @Delete
     suspend fun delete(ch: ChallengeEntity)
 
+    @Query("SELECT COUNT(*) FROM challenges")
+    suspend fun count(): Int
+
     @Query("DELETE FROM challenges")
     suspend fun clearAll()
 }
@@ -274,6 +299,9 @@ interface TrustedContactDao {
 
     @Query("SELECT * FROM trusted_contacts ORDER BY id ASC")
     suspend fun all(): List<TrustedContactEntity>
+
+    @Query("SELECT COUNT(*) FROM trusted_contacts")
+    suspend fun count(): Int
 
     @Delete
     suspend fun delete(contact: TrustedContactEntity)
@@ -341,6 +369,9 @@ interface HealthDayStepDao {
     @Query("SELECT * FROM health_day_steps WHERE date = :date")
     suspend fun get(date: String): HealthDayStepEntity?
 
+    @Query("SELECT COUNT(*) FROM health_day_steps")
+    suspend fun count(): Int
+
     @Query("DELETE FROM health_day_steps")
     suspend fun clearAll()
 }
@@ -359,6 +390,9 @@ interface BlockDao {
     @Query("SELECT EXISTS(SELECT 1 FROM blocks WHERE walkerId = :walkerId)")
     suspend fun isBlocked(walkerId: String): Boolean
 
+    @Query("SELECT COUNT(*) FROM blocks")
+    suspend fun count(): Int
+
     @Query("DELETE FROM blocks")
     suspend fun clearAll()
 }
@@ -370,6 +404,9 @@ interface LiveWalkSessionDao {
 
     @Query("SELECT * FROM live_walk_session WHERE id = 1")
     suspend fun get(): LiveWalkSessionEntity?
+
+    @Query("SELECT COUNT(*) FROM live_walk_session")
+    suspend fun count(): Int
 
     @Query("DELETE FROM live_walk_session WHERE id = 1")
     suspend fun clear()
@@ -391,6 +428,9 @@ interface WeightEntryDao {
     /** All entries, oldest first (backup export order). */
     @Query("SELECT * FROM weight_entries ORDER BY id ASC")
     suspend fun all(): List<WeightEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM weight_entries")
+    suspend fun count(): Int
 
     @Query("DELETE FROM weight_entries WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -424,6 +464,9 @@ interface WaterEntryDao {
     @Query("SELECT * FROM water_entries ORDER BY id ASC")
     suspend fun all(): List<WaterEntryEntity>
 
+    @Query("SELECT COUNT(*) FROM water_entries")
+    suspend fun count(): Int
+
     @Query("DELETE FROM water_entries WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -436,13 +479,27 @@ interface SleepEntryDao {
     @Insert
     suspend fun insert(entry: SleepEntryEntity): Long
 
-    /** The logged night for one date, if any. */
-    @Query("SELECT * FROM sleep_entries WHERE nightDate = :nightDate LIMIT 1")
+    /**
+     * The logged night for one date, if any. B1 / QA #6: the
+     * v13→v14 night recompute can leave two rows on one night
+     * (nothing is deleted) — the newest log time wins at read.
+     */
+    @Query("SELECT * FROM sleep_entries WHERE nightDate = :nightDate ORDER BY time DESC, id DESC LIMIT 1")
     suspend fun sleepEntryForNight(nightDate: String): SleepEntryEntity?
 
-    /** Nights in an inclusive date range, newest first. */
-    @Query("SELECT * FROM sleep_entries WHERE nightDate BETWEEN :from AND :to ORDER BY nightDate DESC")
+    /**
+     * Nights in an inclusive date range, newest first. Duplicate
+     * nights (see above) order newest-log-first within the night;
+     * the repository dedupes to one row per night.
+     */
+    @Query("SELECT * FROM sleep_entries WHERE nightDate BETWEEN :from AND :to ORDER BY nightDate DESC, time DESC, id DESC")
     suspend fun entriesInRange(from: String, to: String): List<SleepEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM sleep_entries")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM sleep_entries WHERE nightDate = :nightDate")
+    suspend fun deleteByNight(nightDate: String)
 
     /** All entries, oldest first (backup export order). */
     @Query("SELECT * FROM sleep_entries ORDER BY id ASC")
@@ -473,6 +530,9 @@ interface DetectedWorkoutDao {
 
     @Query("DELETE FROM detected_workouts WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM detected_workouts")
+    suspend fun count(): Int
 
     @Query("DELETE FROM detected_workouts")
     suspend fun clearAll()

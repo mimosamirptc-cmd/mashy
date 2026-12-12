@@ -88,12 +88,23 @@ object Streak {
      * no viewed period). Callers that want "no data at all → no streak
      * line" must check rows.isEmpty() themselves: an all-missed range
      * still returns a Result (0 days, freezes granted for its months).
+     *
+     * B1 / QA #4: [today] is still in progress, so it is NOT simulated
+     * as a missed day — the simulation runs up to yesterday, and today
+     * is added only when its goal is already met. This morning the
+     * streak therefore still shows yesterday's number and no freeze is
+     * spent on a day that has not finished. [periodEnd] (default
+     * [today]) is the last day of a viewed period: a period that ended
+     * before today is complete, so all of its days — including its
+     * last — are simulated normally; only a period reaching today
+     * gets the in-progress treatment.
      */
     fun fromDailySteps(
         rows: List<DailyStepEntity>,
         startingFreezes: Int = 1,
         today: LocalDate,
-        periodStart: LocalDate? = null
+        periodStart: LocalDate? = null,
+        periodEnd: LocalDate = today
     ): Result {
         // Round 24 LOW-4: a DB restored from a pre-round-22 backup can
         // still hold a daily_steps row whose date does not parse — the
@@ -117,13 +128,37 @@ object Streak {
         // callers: ReportScreen passes rows already range-filtered
         // to [periodStart, periodEnd], and computeStreak passes none.
         val first = periodStart ?: firstRow ?: today
+        // B1 / QA #4: complete days only. A period reaching today
+        // simulates up to yesterday; today joins only if already met.
+        // A period that ended before today simulates every day.
+        val reachesToday = !periodEnd.isBefore(today)
+        val lastComplete = if (reachesToday) today.minusDays(1) else periodEnd
         val days = mutableListOf<Pair<LocalDate, Boolean>>()
         var d = first
-        while (!d.isAfter(today)) {
+        while (!d.isAfter(lastComplete)) {
             days += d to (map[d] ?: false)
             d = d.plusDays(1)
         }
-        return simulate(days, startingFreezes)
+        val todayMet = reachesToday && !today.isBefore(first) && map[today] == true
+        if (todayMet) {
+            days += today to true
+        }
+        val result = simulate(days, startingFreezes)
+        // Today in progress must not consume a freeze or break the
+        // streak (above), but its monthly freeze grant is still due:
+        // on the 1st, the morning balance includes the new month's
+        // freeze, exactly as it will once today's goal is met (when
+        // simulate grants it for today's month). Without this the
+        // balance would jump by one mid-day for no reason.
+        val grantDue = reachesToday && !todayMet && !today.isBefore(first) &&
+            (days.isEmpty() || Dates.monthOf(days.last().first) != Dates.monthOf(today))
+        return if (grantDue) {
+            result.copy(
+                freezesLeft = minOf(Constants.MAX_STREAK_FREEZES, result.freezesLeft + 1)
+            )
+        } else {
+            result
+        }
     }
 
     /**

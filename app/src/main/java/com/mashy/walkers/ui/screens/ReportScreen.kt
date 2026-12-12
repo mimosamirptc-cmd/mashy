@@ -237,8 +237,13 @@ fun ReportScreen(navController: NavController, period: String = "week") {
             periodStreak = if (rows.isEmpty() || rows.sumOf { it.steps.coerceAtLeast(0) } == 0) null else Streak.fromDailySteps(
                 rows,
                 startingFreezes = 1,
-                today = periodEnd,
-                periodStart = periodStart
+                // B1 / QA #4: today is the real today (in progress,
+                // never a missed day); periodEnd is the viewed
+                // period's last day, so a past period still
+                // simulates its final day as complete.
+                today = today,
+                periodStart = periodStart,
+                periodEnd = periodEnd
             )
             // Success clears a stale error: a cancelled earlier effect's
             // catch could land after this effect's start-clear, so the
@@ -532,8 +537,8 @@ fun ReportScreen(navController: NavController, period: String = "week") {
                 // Google Fit's "Your daily goals" card.
                 MashyCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // A3-2 (R17): periodStreak is simulated with today =
-                    // periodEnd, so on a past month/year the streak is
+                    // A3-2 (R17): periodStreak is simulated with
+                    // periodEnd = the period's last day, so on a past month/year the streak is
                     // the streak AS OF the end of the viewed period, not
                     // the user's live current streak. "Current streak"
                     // is only correct when the viewed period contains

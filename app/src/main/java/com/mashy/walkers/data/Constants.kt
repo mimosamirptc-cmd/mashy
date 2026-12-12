@@ -54,10 +54,10 @@ object Constants {
  * Bucket labels for the per-source step breakdown on a day row
  * (DailyStepEntity: liveWalkSteps / healthSteps / manualSteps /
  * backgroundSteps). Used when crediting steps — addSteps (BUILTIN
- * live-walk steps), healthSync (HEALTH imported delta), addManualSteps
+ * live-walk steps), healthSync (HEALTH reconciled bucket), addManualSteps
  * (MANUAL added steps) — never as a mode switch: D17 makes Built-in
- * always on, Health Connect an additional delta-only import on top of
- * it, and Manual an additional add-on. ProfileEntity.stepSource keeps
+ * always on, Health Connect an additional import reconciled by
+ * max(builtIn + manual, HC total) (B1), and Manual an add-on. ProfileEntity.stepSource keeps
  * the same names as a stored column for backup compat only; it no
  * longer selects a counting source.
  */

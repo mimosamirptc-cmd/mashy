@@ -24,12 +24,14 @@ import kotlinx.coroutines.CancellationException
  * its steps to Health Connect). Google Fit is NOT linkable: Google closed
  * Fit to new sign-ups in 2024 and discontinued its APIs.
  *
- * The sync is delta-only and delegates to
- * [com.mashy.walkers.data.MashyRepository.healthSync], so steps already
- * counted by live walks or a previous import are never counted twice:
- * a 9,000-step day total synced AFTER a 3,600-step live walk has
- * finished adds exactly 5,400 (the finished walk already banked its
- * 3,600 into the day total, so the delta is 9,000 − 3,600).
+ * The sync delegates to
+ * [com.mashy.walkers.data.MashyRepository.healthSync], which
+ * reconciles by max(builtIn + manual, HC total) (B1 / QA #1), so
+ * steps already counted by live walks or a previous import are
+ * never counted twice: a 9,000-step day total synced AFTER a
+ * 3,600-step live walk has finished adds exactly 5,400, and a later
+ * sensor catch-up of imported steps absorbs into the health bucket
+ * instead of counting again.
  *
  * Major 2 (D18): a sync is SKIPPED while a live walk is in progress
  * ([syncTodayDetailed] returns [SyncResult.NoNewSteps] without reading
@@ -412,6 +414,18 @@ object HealthConnectManager {
     data class SleepSession(val bedtimeMs: Long, val wakeMs: Long, val durationMin: Int)
 
     /**
+     * B1 / QA #5+#16 (and #18): what a sleep read actually did.
+     * [Failure] is distinct from a successful empty read — the old
+     * code returned an empty list on any error, so the screen showed
+     * "no sleep" when the read had actually failed (no silent
+     * failure). The screen shows an error state with retry.
+     */
+    sealed interface SleepReadResult {
+        data class Success(val sessions: List<SleepSession>) : SleepReadResult
+        object Failure : SleepReadResult
+    }
+
+    /**
      * Stage types that count as sleep. connect-client 1.1.0-alpha11 has
      * no SLEEPING_IN_BED stage type (the record's stage constants are
      * UNKNOWN / AWAKE / SLEEPING / OUT_OF_BED / LIGHT / DEEP / REM /
@@ -436,12 +450,12 @@ object HealthConnectManager {
      * stage sum is capped at the session length, so overlapping or
      * malformed stage intervals can never report more sleep than the
      * session itself lasted. Never throws except on cancellation —
-     * any other error returns an empty list, so the UI shows an honest
-     * empty state instead of invented data. Sessions are never
-     * invented: only records Health Connect actually returns are
-     * listed.
+     * any other error returns [SleepReadResult.Failure], never an
+     * empty success, so the UI shows an error state instead of a
+     * fake "no sleep". Sessions are never invented: only records
+     * Health Connect actually returns are listed.
      */
-    suspend fun readSleepSessions(context: Context, from: Instant, to: Instant): List<SleepSession> {
+    suspend fun readSleepSessions(context: Context, from: Instant, to: Instant): SleepReadResult {
         return try {
             val client = HealthConnectClient.getOrCreate(context)
             val response = client.readRecords(
@@ -450,7 +464,7 @@ object HealthConnectManager {
                     timeRangeFilter = TimeRangeFilter.between(from, to)
                 )
             )
-            response.records.map { record ->
+            SleepReadResult.Success(response.records.map { record ->
                 val bedtimeMs = record.startTime.toEpochMilli()
                 val wakeMs = record.endTime.toEpochMilli()
                 val sessionMin = ((wakeMs - bedtimeMs) / 60_000L).toInt().coerceAtLeast(0)
@@ -463,11 +477,11 @@ object HealthConnectManager {
                     ((sleepMs / 60_000L).toInt()).coerceIn(0, sessionMin)
                 }
                 SleepSession(bedtimeMs, wakeMs, durationMin)
-            }.sortedBy { it.bedtimeMs }
+            }.sortedBy { it.bedtimeMs })
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyList()
+            SleepReadResult.Failure
         }
     }
 }

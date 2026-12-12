@@ -69,7 +69,17 @@ data class ProfileEntity(
      * Daily sleep goal in minutes (Phase 2 health). Sensible default
      * 480 min (8 h), editable in Profile. Added in v13.
      */
-    val sleepGoalMin: Int = 480
+    val sleepGoalMin: Int = 480,
+    /**
+     * B1 / QA #12: the last Firebase UID this local data was linked
+     * to (v14). Unlike [firebaseUid] it is NOT cleared on sign-out,
+     * so signing in as a DIFFERENT account while local data exists
+     * can be detected and put to the user as a choice instead of
+     * silently publishing the previous account's name/city under the
+     * new UID. "" = never linked (or data cleared for a fresh
+     * account, which then sets it to that account).
+     */
+    val lastLinkedUid: String = ""
 )
 
 /** One row per calendar day. THE single source of truth for steps/km/kcal. */
@@ -284,7 +294,8 @@ data class HealthDayStepEntity(
     val app: String = "",
     /** total the Health app reported for the day */
     val reportedSteps: Int = 0,
-    /** steps actually added to daily_steps (delta only) */
+    /** net change this sync made to the day total (B1: may be
+     * negative when a re-sync shrinks the health bucket) */
     val countedSteps: Int = 0
 )
 
@@ -361,16 +372,20 @@ data class WaterEntryEntity(
 
 /**
  * One manual sleep log entry (Phase 2 health, v13). One row per
- * night: [nightDate] is the Cairo date of bedtime, derived from
- * [bedtimeMs] inside [MashyRepository.logSleepEntry] — never passed
+ * night: [nightDate] is the night the bedtime belongs to — the
+ * Cairo date of (bedtime − 12 h), [Dates.nightDateOf] (B1 / QA #6:
+ * 00:30 on Dec 12 is the night of Dec 11) — derived from
+ * [bedtimeMs] inside [MashyRepository.logSleepEntry], never passed
  * in by callers, so the two can never disagree. Health Connect sleep
  * sessions are read live and NEVER stored here: [source] is always
- * "manual".
+ * "manual". The v13→v14 migration recomputes [nightDate] for
+ * existing rows and deletes nothing, so two rows can transiently
+ * share a night; reads then take the newest [time] (see Daos).
  */
 @Entity(tableName = "sleep_entries")
 data class SleepEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** yyyy-MM-dd (Africa/Cairo) of bedtime */
+    /** yyyy-MM-dd night key: Cairo date of (bedtime − 12 h) */
     val nightDate: String,
     /** epoch ms of bedtime */
     val bedtimeMs: Long,

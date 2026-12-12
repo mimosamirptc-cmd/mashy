@@ -55,6 +55,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * EXISTS and the profile column only ADDs; existing profiles keep
  * everything, with the 8 h sleep goal. No table is dropped and no
  * existing row is touched. See MIGRATION_12_13.
+ * v13 -> v14 (B1): [ProfileEntity.lastLinkedUid] (QA #12, backfilled
+ * from the currently linked firebaseUid) and the sleep night key
+ * recompute (QA #6: nightDate = Cairo date of bedtime − 12 h for
+ * every existing sleep row). Recompute only — no row is deleted,
+ * even when two rows land on the same night (reads take the newest
+ * log time). See MIGRATION_13_14.
  *
  * Every migration below is defensive: each ALTER TABLE runs only when
  * PRAGMA table_info shows the column missing. There is no v1 schema
@@ -290,6 +296,49 @@ val MIGRATION_12_13: Migration = object : Migration(12, 13) {
     }
 }
 
+val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // B1 / QA #12: last-linked UID, backfilled from the current
+        // link so an already-linked user's data is recognised as
+        // theirs if a different account signs in later. A profile
+        // signed out at upgrade time has no link to backfill from
+        // (firebaseUid is "") and keeps "" — there is no other
+        // record of which account the local data belonged to.
+        if (db.addColumnIfMissing("profile", "lastLinkedUid", "TEXT NOT NULL DEFAULT ''")) {
+            db.execSQL(
+                "UPDATE profile SET lastLinkedUid = firebaseUid WHERE firebaseUid <> ''"
+            )
+        }
+        // B1 / QA #6: recompute every sleep row's night key as the
+        // Cairo date of (bedtime − 12 h). Done in Kotlin, not SQL:
+        // Cairo's UTC offset changes with DST, and Dates.nightDateOf
+        // is the single derivation every other path uses. DELETE
+        // NOTHING: two rows may land on one night (e.g. 00:30 and
+        // the previous 23:30 were both stored under the old rule);
+        // reads resolve duplicates newest-log-time-first. A row
+        // whose bedtime cannot be converted (corrupt hand-edited
+        // value) keeps its stored nightDate rather than failing the
+        // whole upgrade.
+        val rows = mutableListOf<Pair<Long, Long>>()
+        db.query("SELECT id, bedtimeMs FROM sleep_entries").use { c ->
+            while (c.moveToNext()) {
+                rows += c.getLong(0) to c.getLong(1)
+            }
+        }
+        for ((id, bedtimeMs) in rows) {
+            val nightDate = try {
+                Dates.nightDateOf(bedtimeMs)
+            } catch (_: Exception) {
+                continue
+            }
+            db.execSQL(
+                "UPDATE sleep_entries SET nightDate = ? WHERE id = ?",
+                arrayOf<Any>(nightDate, id)
+            )
+        }
+    }
+}
+
 // R17: the @Database annotation must sit directly on the database
 // class — at the top of the file it attached to the top-level
 // addColumnIfMissing function below it instead ("annotation is not
@@ -319,8 +368,8 @@ val MIGRATION_12_13: Migration = object : Migration(12, 13) {
         SleepEntryEntity::class,
         DetectedWorkoutEntity::class
     ],
-    version = 13,
-    exportSchema = false
+    version = 14,
+    exportSchema = true
 )
 abstract class MashyDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao

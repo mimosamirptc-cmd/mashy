@@ -137,8 +137,9 @@ class TrackingService : Service(), SensorEventListener {
 
     /**
      * Phase 2, automatic workout detection: the stateful bout tracker.
-     * Fed every banked step delta (live-walk AND background) in
-     * [onSensorChanged], and ticked for idleness by the auto-pause
+     * Fed only banked BACKGROUND step deltas in
+     * [onSensorChanged] (live-walk deltas never feed it — B1), and
+     * ticked for idleness by the auto-pause
      * checker. Guarded by [detectorMutex]: the sensor coroutine and
      * the checker coroutine touch it from different threads, and a
      * bout must never be reset mid-feed. It never touches step
@@ -146,6 +147,10 @@ class TrackingService : Service(), SensorEventListener {
      */
     private val workoutDetector = WorkoutDetector()
     private val detectorMutex = Mutex()
+    /** Last detector-reset stamp seen (account-switch clear / backup
+     * import, Repository.resetDetectorBout). Guarded by detectorMutex
+     * after onCreate seeds it. */
+    private var lastDetectorResetAt: Long = 0L
 
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
@@ -204,6 +209,7 @@ class TrackingService : Service(), SensorEventListener {
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         lastSensorValue = prefs.getLong(KEY_LAST_VALUE, 0L)
         lastStepAt = System.currentTimeMillis()
+        lastDetectorResetAt = prefs.getLong(KEY_WDT_RESET_AT, 0L)
         restoreWorkoutDetectorState()
     }
 
@@ -1351,68 +1357,101 @@ class TrackingService : Service(), SensorEventListener {
     // ------------------------------------------------------------------ workout detection
 
     /**
-     * Phase 2, automatic workout detection (build 36). Feeds one
-     * banked step delta to [workoutDetector] and persists the bout
-     * state, so a service restart does not lose an in-progress bout.
-     * When the detector emits a bout (10 continuous minutes), the
-     * suggestion is written once via
-     * [com.mashy.walkers.data.Repository.createDetectedWorkout] —
-     * the detector's emitted-once flag is the first guard against a
-     * duplicate, the repository's dedupe on startedAtMs the second.
-     * The write is best-effort like the other fire-and-forget posts
-     * in this service: a failed write is logged, never retried, and
-     * never blocks step counting. Detection never auto-logs a walk —
-     * the suggestion only ever becomes a walk when the user taps
-     * Save on the History screen.
+     * B1 / QA #7 + #8: feed one banked BACKGROUND step delta to
+     * [workoutDetector] and persist the bout state, so a service
+     * restart does not lose an in-progress bout. Live-walk deltas
+     * never reach here (see onSensorChanged). The detector emits
+     * exactly one suggestion per bout, only when the bout ends — so
+     * a non-null return here is the PREVIOUS bout, ended by this
+     * event's >60 s gap, covering its whole duration/steps. The
+     * suggestion write is best-effort like the other fire-and-forget
+     * posts in this service: a failed write is logged, never
+     * retried, and never blocks step counting. Detection never
+     * auto-logs a walk — the suggestion only ever becomes a walk
+     * when the user taps Save on the History screen.
      */
+    /**
+     * B1 re-test fix: an account-switch clear or backup import
+     * stamps KEY_WDT_RESET_AT (Repository.resetDetectorBout) and
+     * removes the persisted bout, but this running service still
+     * holds the old bout in memory. Honour the stamp before any
+     * feed/idle tick so the old data's bout can never emit into
+     * the fresh/restored data. Caller must hold [detectorMutex].
+     */
+    private fun checkDetectorResetLocked() {
+        val resetAt = try {
+            prefs.getLong(KEY_WDT_RESET_AT, 0L)
+        } catch (_: Exception) {
+            0L
+        }
+        if (resetAt != lastDetectorResetAt) {
+            lastDetectorResetAt = resetAt
+            workoutDetector.restore(null)
+            persistWorkoutDetectorStateLocked()
+        }
+    }
+
     private suspend fun feedWorkoutDetector(delta: Int, eventAtMs: Long) {
         val bout = detectorMutex.withLock {
+            checkDetectorResetLocked()
             val emitted = workoutDetector.onSteps(eventAtMs, delta)
             persistWorkoutDetectorStateLocked()
             emitted
         }
-        if (bout != null) {
-            scope.launch {
-                try {
-                    AppContainer.repository.createDetectedWorkout(
-                        bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
-                    )
-                } catch (e: CancellationException) {
-                    // R8-4: never swallow cancellation.
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("TrackingService", "Detected workout not saved", e)
-                }
+        if (bout != null) saveDetectedBout(bout)
+    }
+
+    /** Persist one emitted bout as a pending suggestion (deduped by
+     * startedAtMs in the repository, so a re-emission after a restart
+     * cannot stack a duplicate card). */
+    private fun saveDetectedBout(bout: WorkoutDetector.DetectedBout) {
+        scope.launch {
+            try {
+                AppContainer.repository.createDetectedWorkout(
+                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
+                )
+            } catch (e: CancellationException) {
+                // R8-4: never swallow cancellation.
+                throw e
+            } catch (e: Exception) {
+                Log.w("TrackingService", "Detected workout not saved", e)
             }
         }
     }
 
     /**
-     * Phase 2: end a bout that has been step-free for longer than the
-     * gap (the detector's rule 6). Called by the auto-pause checker
-     * every 10 s, even with no live walk — detection runs on
-     * background steps too, and the checker is the only ticker that
-     * runs without step events. Never emits a suggestion; only ends
-     * a stale bout. The persisted state is rewritten only when a
-     * bout was actually ended.
+     * B1 / QA #7: end a bout that has been step-free for longer than
+     * the gap (the detector's rule 7) and save its one suggestion
+     * when it qualifies. Called by the auto-pause checker every
+     * 10 s, even with no live walk — detection runs on background
+     * steps too, and the checker is the only ticker that runs
+     * without step events. The persisted state is rewritten only
+     * when a bout was actually ended.
      */
     private suspend fun checkWorkoutDetectorIdle(nowMs: Long) {
-        detectorMutex.withLock {
-            if (workoutDetector.onIdle(nowMs)) {
+        val bout = detectorMutex.withLock {
+            checkDetectorResetLocked()
+            val wasOpen = workoutDetector.hasBout
+            val emitted = workoutDetector.onIdle(nowMs)
+            if (wasOpen && !workoutDetector.hasBout) {
                 persistWorkoutDetectorStateLocked()
             }
+            emitted
         }
+        if (bout != null) saveDetectedBout(bout)
     }
 
     /**
-     * Phase 2: restore an in-progress bout persisted in
-     * "mashy_tracking" (bout start ms, steps, last-step ms,
-     * suggested flag). Runs in onCreate, before any coroutine can
-     * touch the detector, so no lock is needed here. A bout that has
-     * been idle since before the restart is already over — end it
-     * now instead of leaving a stale bout persisted. Corrupt or
-     * absent state restores to no bout (the detector's rule 7):
-     * a fresh start, never an invented one.
+     * Restore an in-progress bout persisted in "mashy_tracking"
+     * (bout start ms, steps, last-step ms). Runs in onCreate, before
+     * any coroutine can touch the detector, so no lock is needed
+     * here. B1: a bout that has been idle since before the restart
+     * is already over — ending it now emits its one suggestion
+     * (saved like any other) instead of discarding it, so a walk
+     * finished while the service was dead is not lost. A bout still
+     * within the gap survives and continues with the next steps.
+     * Corrupt or absent state restores to no bout (the detector's
+     * rule 8): a fresh start, never an invented one.
      */
     private fun restoreWorkoutDetectorState() {
         try {
@@ -1420,41 +1459,44 @@ class TrackingService : Service(), SensorEventListener {
                 WorkoutDetector.BoutState(
                     startedAtMs = prefs.getLong(KEY_WDT_BOUT_START, 0L),
                     steps = prefs.getInt(KEY_WDT_BOUT_STEPS, 0),
-                    lastStepMs = prefs.getLong(KEY_WDT_BOUT_LAST_STEP, 0L),
-                    suggested = prefs.getBoolean(KEY_WDT_SUGGESTED, false)
+                    lastStepMs = prefs.getLong(KEY_WDT_BOUT_LAST_STEP, 0L)
                 )
             )
-            if (workoutDetector.onIdle(System.currentTimeMillis())) {
+            val wasOpen = workoutDetector.hasBout
+            val bout = workoutDetector.onIdle(System.currentTimeMillis())
+            if (wasOpen && !workoutDetector.hasBout) {
                 persistWorkoutDetectorStateLocked()
             }
+            if (bout != null) saveDetectedBout(bout)
         } catch (_: Exception) {
             workoutDetector.restore(null)
         }
     }
 
     /**
-     * Phase 2: write the detector's current bout to "mashy_tracking"
-     * (or clear the keys when no bout is open). Caller must hold
+     * Write the detector's current bout to "mashy_tracking" (or
+     * clear the keys when no bout is open). Caller must hold
      * [detectorMutex], except for [restoreWorkoutDetectorState],
      * which runs in onCreate before any other thread can reach the
      * detector. A prefs failure is swallowed: detection is inert
      * without persisted state — the in-memory bout still works until
-     * a restart, and counting is never affected.
+     * a restart, and counting is never affected. The legacy
+     * suggested-flag key (pre-B1 emission-at-10-minutes) is removed
+     * whenever state is written; it is never read again.
      */
     private fun persistWorkoutDetectorStateLocked() {
         try {
             val state = workoutDetector.snapshot()
             val edit = prefs.edit()
+            edit.remove(KEY_WDT_SUGGESTED)
             if (state == null) {
                 edit.remove(KEY_WDT_BOUT_START)
                     .remove(KEY_WDT_BOUT_STEPS)
                     .remove(KEY_WDT_BOUT_LAST_STEP)
-                    .remove(KEY_WDT_SUGGESTED)
             } else {
                 edit.putLong(KEY_WDT_BOUT_START, state.startedAtMs)
                     .putInt(KEY_WDT_BOUT_STEPS, state.steps)
                     .putLong(KEY_WDT_BOUT_LAST_STEP, state.lastStepMs)
-                    .putBoolean(KEY_WDT_SUGGESTED, state.suggested)
             }
             edit.apply()
         } catch (_: Exception) {
@@ -1602,8 +1644,8 @@ class TrackingService : Service(), SensorEventListener {
                     // been step-free for > 60 s, even with no live walk
                     // running — detection runs on background steps too,
                     // and this checker is the only ticker that runs
-                    // without step events. Never emits; only ends a
-                    // stale bout.
+                    // without step events. Ending a qualifying bout
+                    // here emits its one suggestion (B1).
                     checkWorkoutDetectorIdle(System.currentTimeMillis())
                     val session = AppContainer.repository.getLiveSession()
                     if (session == null) {
@@ -1931,13 +1973,15 @@ class TrackingService : Service(), SensorEventListener {
         private const val KEY_CACHED_PAUSED = "cached_paused"
         private const val KEY_CACHED_WALKING = "cached_walking"
         // Phase 2, workout detection: persisted in-progress bout
-        // (start ms, steps, last-step ms, suggested flag) — see
-        // WorkoutDetector rule 7. A restart restores the bout instead
-        // of losing it; corrupt/absent state restores to no bout.
+        // (start ms, steps, last-step ms) — see WorkoutDetector
+        // rule 8. A restart restores the bout instead of losing it;
+        // corrupt/absent state restores to no bout. KEY_WDT_SUGGESTED
+        // is the pre-B1 emission flag: never read, removed on write.
         private const val KEY_WDT_BOUT_START = "wdt_bout_start_ms"
         private const val KEY_WDT_BOUT_STEPS = "wdt_bout_steps"
         private const val KEY_WDT_BOUT_LAST_STEP = "wdt_bout_last_step_ms"
         private const val KEY_WDT_SUGGESTED = "wdt_bout_suggested"
+        private const val KEY_WDT_RESET_AT = "wdt_reset_at"
 
         /** Intent extra: this start is for a running live walk, so
          * the `location` type may be claimed when its prerequisites

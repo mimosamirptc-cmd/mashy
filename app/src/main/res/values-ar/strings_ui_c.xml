@@ -34,4 +34,14 @@
     <string name="slp_source_hc">Health Connect</string>
     <string name="slp_card_title">النوم</string>
     <string name="slp_no_sleep_short">مفيش نوم متسجل</string>
+    <string name="slp_hc_read_error">مقدرناش نقرا النوم من Health Connect. سجلاتك اليدوية لسه موجودة — حاول تاني.</string>
+    <!-- Account switch choice (B1 / QA #12) -->
+    <string name="acct_switch_title">حساب مختلف</string>
+    <string name="acct_switch_msg">الموبايل ده عليه بيانات من حساب مختلف. لسه ما اتبعتش أي حاجة للحساب الجديد. اختار هتعمل إيه في البيانات اللي على الموبايل:</string>
+    <string name="acct_switch_keep">خلّي البيانات للحساب ده</string>
+    <string name="acct_switch_export">صدّر نسخة احتياطية وابدأ من جديد</string>
+    <string name="acct_switch_exported_msg">النسخة الاحتياطية اتصدّرت. احفظها في مكان آمن، وبعدين أكّد عشان تمسح بيانات الموبايل وتبدأ من جديد للحساب الجديد. ده ما بيترجعش من غير النسخة الاحتياطية.</string>
+    <string name="acct_switch_clear">حفظت النسخة — امسح وابدأ من جديد</string>
+    <string name="acct_switch_not_now">مش دلوقتي</string>
+    <string name="acct_switch_error">حصلت مشكلة. ما اتمسحش أي حاجة — حاول تاني.</string>
 </resources>

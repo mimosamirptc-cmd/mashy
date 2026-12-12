@@ -34,4 +34,14 @@
     <string name="slp_source_hc">Health Connect</string>
     <string name="slp_card_title">Sleep</string>
     <string name="slp_no_sleep_short">No sleep recorded</string>
+    <string name="slp_hc_read_error">Could not read sleep from Health Connect. Your manual entries are still here — try again.</string>
+    <!-- Account switch choice (B1 / QA #12) -->
+    <string name="acct_switch_title">Different account</string>
+    <string name="acct_switch_msg">This phone has data from a different account. Nothing has been shared with the new account yet. Choose what to do with the data on this phone:</string>
+    <string name="acct_switch_keep">Keep data for this account</string>
+    <string name="acct_switch_export">Export backup, then start fresh</string>
+    <string name="acct_switch_exported_msg">Backup exported. Save it somewhere safe, then confirm to clear this phone\'s data and start fresh for the new account. This cannot be undone without the backup.</string>
+    <string name="acct_switch_clear">I saved the backup — clear and start fresh</string>
+    <string name="acct_switch_not_now">Not now</string>
+    <string name="acct_switch_error">Something went wrong. Nothing was deleted — try again.</string>
 </resources>

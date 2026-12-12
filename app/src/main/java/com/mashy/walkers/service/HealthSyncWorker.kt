@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 /**
  * Background Health Connect sync. Runs every 6 hours while Health Connect
  * is linked: imports the day total through
- * [HealthConnectManager] (delta-only, computed after any live walk has
+ * [HealthConnectManager] (max-reconciled, computed after any live walk has
  * finished) and posts a visible notification only when steps were
  * actually added.
  * Major 2 (D18): a run that lands while a live walk is in progress is

@@ -382,10 +382,11 @@ class MashyRepository(
     // ------------------------------------------------------------------ Phase 2 health
     /**
      * Log one night's sleep manually. [nightDate] is computed here
-     * from [bedtimeMs] in Africa/Cairo — the single place that
-     * derives it, so the stored night can never disagree with the
-     * bedtime (mirroring how [Dates.dateOf] derives a walk's date
-     * from its start). The duration must be 30 min..20 h — anything
+     * from [bedtimeMs] via [Dates.nightDateOf] (B1 / QA #6: Cairo
+     * date of bedtime − 12 h, so 00:30 belongs to the previous
+     * night) — the single place that derives it, so the stored
+     * night can never disagree with the bedtime. The duration must
+     * be 30 min..20 h — anything
      * else is a caller bug, not a night's sleep, so it throws
      * instead of storing a nonsense row (mirroring [logWeight] /
      * [logWater]). Health Connect sessions are read live and never
@@ -398,17 +399,20 @@ class MashyRepository(
         require(wakeMs > bedtimeMs) { "wakeMs must be after bedtimeMs" }
         val durationMs = wakeMs - bedtimeMs
         require(durationMs in 30L * 60 * 1000..20L * 60 * 60 * 1000) { "sleep duration must be 30 min..20 h" }
-        val nightDate = Dates.dateOf(bedtimeMs)
+        val nightDate = Dates.nightDateOf(bedtimeMs)
         return pauseMutex.withLock {
             db.withTransaction {
-                // One row per night: delete any entry already logged
-                // for this night before inserting the new one. The
-                // delete + insert run under [pauseMutex] inside one
-                // Room transaction, so two concurrent logs for the
-                // same night cannot both read "absent" and both
-                // insert. (No UNIQUE index: this replace is the
-                // enforcement, and it needs no migration.)
-                sleepDao.sleepEntryForNight(nightDate)?.let { sleepDao.deleteById(it.id) }
+                // One row per night: delete any entries already
+                // logged for this night before inserting the new one
+                // (deleteByNight, plural: the v13→v14 recompute may
+                // have left two rows on this night, and re-logging
+                // the night replaces both with the user's explicit
+                // new entry). The delete + insert run under
+                // [pauseMutex] inside one Room transaction, so two
+                // concurrent logs for the same night cannot both
+                // read "absent" and both insert. (No UNIQUE index:
+                // this replace is the enforcement.)
+                sleepDao.deleteByNight(nightDate)
                 val entry = SleepEntryEntity(
                     nightDate = nightDate,
                     bedtimeMs = bedtimeMs,
@@ -426,9 +430,15 @@ class MashyRepository(
     suspend fun sleepEntryForNight(nightDate: String): SleepEntryEntity? =
         sleepDao.sleepEntryForNight(nightDate)
 
-    /** Logged nights in an inclusive date range, newest first. */
+    /**
+     * Logged nights in an inclusive date range, newest first, one
+     * row per night. B1 / QA #6: the v13→v14 recompute deletes
+     * nothing, so a night can hold two rows until it is re-logged;
+     * the DAO orders newest-log-first within a night and this keeps
+     * only that first row per night (newest time wins at read).
+     */
     suspend fun sleepEntriesInRange(from: String, to: String): List<SleepEntryEntity> =
-        sleepDao.entriesInRange(from, to)
+        sleepDao.entriesInRange(from, to).distinctBy { it.nightDate }
 
     suspend fun deleteSleepEntry(id: Long) = sleepDao.deleteById(id)
 
@@ -568,14 +578,48 @@ class MashyRepository(
         )
     }
 
+    /**
+     * B1 / QA #1: a day row as [DayStepMath.Buckets], buckets clamped
+     * at 0. A legacy bucket-inconsistent row (only possible from a
+     * hand-edited backup: live writers keep steps == sum of buckets)
+     * keeps its excess total as manual steps, so converting can
+     * never silently drop counted steps; the next write then stores
+     * a consistent row again.
+     */
+    private fun DailyStepEntity.toBuckets(): DayStepMath.Buckets {
+        val buckets = DayStepMath.Buckets(
+            live = liveWalkSteps.coerceAtLeast(0),
+            background = backgroundSteps.coerceAtLeast(0),
+            manual = manualSteps.coerceAtLeast(0),
+            health = healthSteps.coerceAtLeast(0)
+        )
+        val excess = steps.coerceAtLeast(0) - buckets.total
+        return if (excess > 0) buckets.copy(manual = buckets.manual + excess) else buckets
+    }
+
+    /** Store [buckets] back onto this row: total is the bucket sum. */
+    private fun DailyStepEntity.withBuckets(buckets: DayStepMath.Buckets): DailyStepEntity =
+        copy(
+            steps = buckets.total,
+            liveWalkSteps = buckets.live,
+            healthSteps = buckets.health,
+            manualSteps = buckets.manual,
+            backgroundSteps = buckets.background
+        )
+
     suspend fun addManualSteps(date: String, steps: Int) {
         if (steps <= 0) return
         // Same read-modify-write race as recordBackgroundSteps (a sensor
         // background step landing during a manual add loses one delta):
-        // serialise under pauseMutex.
+        // serialise under pauseMutex. B1: the delta absorbs into the
+        // health bucket first (DayStepMath), so manual steps added
+        // after an HC sync are never counted twice.
         pauseMutex.withLock {
             val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
-            dayDao.upsert(row.copy(steps = row.steps + steps, manualSteps = row.manualSteps + steps))
+            val updated = DayStepMath.addDelta(
+                row.toBuckets(), steps, DayStepMath.DeltaBucket.MANUAL
+            )
+            dayDao.upsert(row.withBuckets(updated))
         }
     }
 
@@ -589,7 +633,13 @@ class MashyRepository(
         pauseMutex.withLock {
             val date = Dates.today()
             val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
-            dayDao.upsert(row.copy(steps = row.steps + steps, backgroundSteps = row.backgroundSteps + steps))
+            // B1 / QA #1: sensor catch-up absorbs into healthSteps
+            // first — steps HC already imported must not count again
+            // when the built-in counter delivers them late.
+            val updated = DayStepMath.addDelta(
+                row.toBuckets(), steps, DayStepMath.DeltaBucket.BACKGROUND
+            )
+            dayDao.upsert(row.withBuckets(updated))
         }
     }
 
@@ -603,12 +653,20 @@ class MashyRepository(
     private suspend fun addSteps(date: String, steps: Int, source: StepSource) {
         if (steps <= 0) return
         val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
+        // B1 / QA #1: live-walk banking absorbs into healthSteps
+        // first, like background deltas — a walk whose steps HC
+        // already imported (sync skipped mid-walk, imported after a
+        // previous finish, …) must not bank them a second time.
+        // HEALTH has no caller here any more (healthSync recomputes
+        // the bucket via DayStepMath.sync); it maps to a plain
+        // health-bucket add for completeness.
+        val buckets = row.toBuckets()
         val updated = when (source) {
-            StepSource.BUILTIN -> row.copy(steps = row.steps + steps, liveWalkSteps = row.liveWalkSteps + steps)
-            StepSource.HEALTH -> row.copy(steps = row.steps + steps, healthSteps = row.healthSteps + steps)
-            StepSource.MANUAL -> row.copy(steps = row.steps + steps, manualSteps = row.manualSteps + steps)
+            StepSource.BUILTIN -> DayStepMath.addDelta(buckets, steps, DayStepMath.DeltaBucket.LIVE)
+            StepSource.HEALTH -> buckets.copy(health = buckets.health + steps)
+            StepSource.MANUAL -> DayStepMath.addDelta(buckets, steps, DayStepMath.DeltaBucket.MANUAL)
         }
-        dayDao.upsert(updated)
+        dayDao.upsert(row.withBuckets(updated))
     }
 
     // Round 25 LOW-4 residual: a SQL SUM cannot exclude
@@ -1000,53 +1058,53 @@ class MashyRepository(
 
     suspend fun walksPage(limit: Int, offset: Int): List<WalkEntity> = walkDao.page(limit, offset)
 
-    /** Total finished walks, uncapped (L-24): COUNT(*) instead of
-     * paging 10,000 rows and counting them. ProfileScreen already
-     * uses this (ProfileScreen.kt:138), not walksPage(10_000, 0).size. */
+    /**
+     * Walk count for XP (+50/walk) and walk badges, uncapped (L-24):
+     * COUNT(*) instead of paging 10,000 rows. B1: only non-detected
+     * FINISHED walks count (see WalkDao.count) — a saved detected
+     * walk earns distance XP via daily steps, never the +50, and
+     * does not advance walk badges. History/reports still list it.
+     */
     suspend fun totalWalks(): Int = walkDao.count()
 
     /** Walks started at or after [fromMillis] (epoch ms). */
     suspend fun countWalksSince(fromMillis: Long): Int = walkDao.countSince(fromMillis)
 
-    // ------------------------------------------------------------------ Health Connect (delta-only)
+    // ------------------------------------------------------------------ Health Connect (max, never sum)
     /**
-     * Import the day total the Health app reports. Only the delta over what is
-     * already counted (live-walk + previously imported steps) is added, so a
-     * 9,000-step import after a 3,600-step live walk adds 5,400 — never double.
-     * Returns the number of steps actually added.
+     * Import the day total the Health app reports. B1 / QA #1: the
+     * built-in counter and Health Connect count the same steps, so
+     * the day total becomes max(builtIn + manual, reportedTotal) —
+     * never their sum. healthSteps is recomputed from scratch as
+     * max(0, reported − (live + background + manual)) on every sync
+     * (it may shrink), and later sensor/live deltas absorb into it
+     * first (DayStepMath), so a late sensor catch-up cannot count
+     * imported steps a second time. Returns the net change to the
+     * day total (negative when a re-sync shrinks the health bucket,
+     * 0 when the built-in counter is already ahead).
      */
     suspend fun healthSync(app: String, reportedTotalToday: Int, date: String = Dates.today()): Int {
-        // The day-row read-modify-write (read row, compute the delta over
-        // what is already counted, write health_day_steps, add the delta
-        // to daily_steps) runs under pauseMutex: two concurrent syncs
-        // (periodic HealthSyncWorker vs a Profile syncNow / Onboarding
-        // Finish) used to compute the same delta from the same
-        // stored total and both add it — double-count. The Health
-        // Connect permission/client calls stay outside the lock (the
-        // caller does them before calling here); only the DB section is
-        // locked. The profile link update below runs after the lock is
-        // released, via updateProfileAtomically.
+        // The day-row read-modify-write runs under pauseMutex: two
+        // concurrent syncs (periodic HealthSyncWorker vs a Profile
+        // syncNow / Onboarding Finish) must not both recompute from
+        // the same stored row. The Health Connect permission/client
+        // calls stay outside the lock (the caller does them before
+        // calling here); only the DB section is locked. The profile
+        // link update below runs after the lock is released, via
+        // updateProfileAtomically.
         val delta = pauseMutex.withLock {
             val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
-            // Baseline is the stored day total, clamped at 0 — NOT the raw
-            // bucket sum. A legacy bucket-inconsistent row (only possible
-            // from a hand-edited backup: live writers always add a matched
-            // delta to the total and one bucket) must not be amplified:
-            // e.g. steps=100 with liveWalkSteps=-5, reported=100 — the
-            // bucket sum (-5) would give delta 105 and inflate the total
-            // to 205, while the total-based delta is 0 and the total stays
-            // 100. The stored total is the authority for what was already
-            // counted; the inconsistency is preserved, never amplified.
-            val delta = (reportedTotalToday - maxOf(row.steps, 0)).coerceAtLeast(0)
-            // Round 46: countedSteps is the delta added by THIS sync
-            // (see the entity KDoc: "steps actually added to
-            // daily_steps (delta only)") — not the cumulative health
-            // bucket, which is already derivable from healthSteps.
+            val before = row.toBuckets()
+            val after = DayStepMath.sync(before, reportedTotalToday)
+            val delta = after.total - before.total
+            // countedSteps is the net change THIS sync made to the
+            // day total — not the cumulative health bucket, which is
+            // already derivable from healthSteps.
             healthDao.upsert(
                 HealthDayStepEntity(date = date, app = app, reportedSteps = reportedTotalToday, countedSteps = delta)
             )
-            if (delta > 0) {
-                dayDao.upsert(row.copy(steps = row.steps + delta, healthSteps = row.healthSteps + delta))
+            if (after != before) {
+                dayDao.upsert(row.withBuckets(after))
             }
             delta
         }
@@ -1056,7 +1114,8 @@ class MashyRepository(
         // stamped when steps were actually imported. A 0-step sync must not
         // present as a fresh import. D17: no step source is switched here
         // (or anywhere) — Built-in is always on and this import only ever
-        // adds on top of it, so there is no "active source" to set.
+        // tops the total up to the HC figure, so there is no "active
+        // source" to set.
         if (delta > 0) {
             updateProfileAtomically { it.copy(healthLastSync = System.currentTimeMillis(), healthApp = app, healthConnected = true) }
         } else {
@@ -1067,7 +1126,7 @@ class MashyRepository(
 
     // D17: setStepSource is deleted — there is no step-source mode to
     // switch any more. Built-in is always on, Health Connect is an
-    // additional import on top of it (healthSync, delta-only), and
+    // additional import reconciled by max (healthSync), and
     // Manual is an additional add-on (addManualSteps). The stepSource
     // column stays for backup compat only; see the restore fallback
     // below, which maps a stored MANUAL back to BUILTIN.
@@ -1078,6 +1137,136 @@ class MashyRepository(
         // alone: it no longer selects a counting source (D17), so there
         // is nothing to reset here.
         updateProfileAtomically { it.copy(healthConnected = false, healthApp = null, healthLastSync = 0L) }
+    }
+
+    // ------------------------------------------------------------------ account switch (QA #12)
+    /**
+     * True when this device holds local user data worth protecting
+     * on an account switch: a named/city profile, onboarding done,
+     * or any recorded steps/walks/sleep/weight/water/contacts. A
+     * blank fresh-install profile with no rows is not local data —
+     * signing in then links without asking.
+     */
+    suspend fun hasLocalUserData(): Boolean {
+        val profile = getProfile()
+        if (profile.name.isNotBlank() || profile.city.isNotBlank() || profile.onboardingDone ||
+            !profile.avatarUri.isNullOrBlank() || profile.avatarIndex != -1 ||
+            profile.heightCm != null || profile.weightKg != Constants.DEFAULT_WEIGHT_KG ||
+            profile.healthConnected
+        ) {
+            return true
+        }
+        return dayDao.count() > 0 || walkDao.countAll() > 0 ||
+            sleepDao.count() > 0 || weightDao.count() > 0 ||
+            waterDao.count() > 0 || contactDao.count() > 0 ||
+            requestDao.count() > 0 || detectedDao.count() > 0 ||
+            blockDao.count() > 0 || sessionDao.count() > 0 ||
+            healthDao.count() > 0 || msgDao.countAll() > 0 ||
+            challengeDao.count() > 0 || postDao.countMine() > 0 ||
+            notifDao.count() > 0
+    }
+
+    /**
+     * B1 re-test fix: the workout detector's in-progress bout lives
+     * in "mashy_tracking" SharedPreferences (and in the running
+     * TrackingService's memory), not in Room — clearing/importing
+     * the DB alone would let a bout started under the previous
+     * account/data emit a suggestion into the fresh data. Removing
+     * the persisted bout covers a dead service; the reset stamp is
+     * what a running service checks before its next feed/idle tick
+     * (TrackingService.checkDetectorResetLocked). The sensor
+     * baseline key is deliberately untouched: clearing it would
+     * lose the delta since the last reading.
+     */
+    private fun resetDetectorBout() {
+        try {
+            context.getSharedPreferences("mashy_tracking", Context.MODE_PRIVATE)
+                .edit()
+                .remove("wdt_bout_start_ms")
+                .remove("wdt_bout_steps")
+                .remove("wdt_bout_last_step_ms")
+                .remove("wdt_bout_suggested")
+                // Cached notification steps/km/walking hint are the
+                // old data's too — the next refresh recomputes them.
+                .remove("cached_steps")
+                .remove("cached_km")
+                .remove("cached_paused")
+                .remove("cached_walking")
+                .putLong("wdt_reset_at", System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {
+            // Best effort: detection state is not step counting.
+        }
+    }
+
+    /**
+     * B1 / QA #12 option (a): clear ALL local data and start fresh
+     * for [newUid]. Call ONLY after the user explicitly chose this
+     * AND a backup export has already been produced for them (the
+     * dialog enforces export-then-confirm; nothing here deletes on
+     * its own). The fresh profile keeps only the UI language (not
+     * personal data) and is linked to the new account, with
+     * lastLinkedUid set to it so the next switch is detected too.
+     * Onboarding runs again for the new account.
+     */
+    suspend fun clearAllLocalDataForNewAccount(newUid: String, method: AuthMethod) {
+        // Before the DB clear, so a detector tick landing during it
+        // resets instead of emitting the old account's bout into
+        // the fresh data.
+        resetDetectorBout()
+        pauseMutex.withLock {
+            db.withTransaction {
+                val language = getProfile().language
+                dayDao.clearAll()
+                walkDao.clearAll()
+                requestDao.clearAll()
+                msgDao.clearAll()
+                postDao.clearAll()
+                commentDao.clearAll()
+                challengeDao.clearAll()
+                walkerDao.clearAll()
+                ratingDao.clearAll()
+                contactDao.clearAll()
+                notifDao.clearAll()
+                groupDao.clearAll()
+                routeDao.clearAll()
+                healthDao.clearAll()
+                weightDao.clearAll()
+                waterDao.clearAll()
+                sleepDao.clearAll()
+                detectedDao.clearAll()
+                blockDao.clearAll()
+                sessionDao.clear()
+                profileDao.upsert(
+                    ProfileEntity(
+                        language = language,
+                        authMethod = method.name,
+                        authId = newUid,
+                        firebaseUid = newUid,
+                        lastLinkedUid = newUid,
+                        onboardingDone = false
+                    )
+                )
+            }
+        }
+        // Non-Room local data: the pre-import auto-backup file (a
+        // full copy of the old data — Undo would restore it under
+        // the new account) and avatar photos. Best effort per file;
+        // the exported backup the user just saved via the share
+        // sheet is theirs and is not touched.
+        try {
+            Backup.autoBackupFile(context).delete()
+        } catch (_: Exception) {
+        }
+        try {
+            File(context.filesDir, "avatars").listFiles()?.forEach { file ->
+                try {
+                    if (file.isFile) file.delete()
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     // ------------------------------------------------------------------ backup
@@ -1217,7 +1406,7 @@ class MashyRepository(
                 Backup.DailyStepJson(it.date, it.steps, it.goal, it.liveWalkSteps, it.healthSteps, it.manualSteps, it.backgroundSteps)
             },
             walks = allWalks().map {
-                Backup.WalkJson(it.startedAt, it.endedAt, it.durationSec, it.steps, it.gpsKm, it.routeJson, it.kind, it.buddyId, it.date, it.status, it.requestId, it.id)
+                Backup.WalkJson(it.startedAt, it.endedAt, it.durationSec, it.steps, it.gpsKm, it.routeJson, it.kind, it.buddyId, it.date, it.status, it.requestId, it.id, it.isDetected)
             },
             walkRequests = allWalkRequests().map {
                 Backup.WalkRequestJson(it.kind, it.date, it.time, it.area, it.durationMin, it.rangeKm, it.status, it.acceptedBy, it.fallbackEnabled, it.fallbackDate, it.fallbackTime, it.createdAt, it.id, it.lookupFailed)
@@ -1339,6 +1528,9 @@ class MashyRepository(
                     val snapshot = db.withTransaction { exportBackupJsonUnchecked() }
                     Backup.writeAutoBackup(context, snapshot)
                 }
+                // A detector bout from before the restore must not
+                // emit into the restored data (see resetDetectorBout).
+                resetDetectorBout()
                 // Atomic: the whole replace runs in one Room transaction, so a
                 // crash mid-import cannot leave a half-replaced database.
                 db.withTransaction {
@@ -1431,6 +1623,18 @@ class MashyRepository(
         blockDao.clearAll()
         sessionDao.clear()
 
+        // B1 / QA #12: a backup carries no account link (export
+        // strips it), so the CURRENT link state is preserved across
+        // the restore instead of reset to blank. Resetting
+        // lastLinkedUid to "" would make the next sign-in link
+        // without a choice (AccountSwitchPolicy: never linked =
+        // LINK) and publish the restored name under whatever
+        // account signs in next. Preserving it means: signed in as
+        // B and importing is B's explicit adoption (the observer
+        // upserts under B); signed out with lastLinkedUid = A, a
+        // later B sign-in still gets the choice dialog; a pending
+        // switch stays pending (firebaseUid stays blank).
+        val currentLink = getProfile()
         val restoredProfile = ProfileEntity(
             name = profile.name, city = profile.city,
             // Round 24 LOW-1: a hand-edited backup can carry out-of-range
@@ -1468,7 +1672,10 @@ class MashyRepository(
             reminderTime = profile.reminderTime,
             muteFriendNotifications = profile.muteFriendNotifications,
             muteRequestNotifications = profile.muteRequestNotifications,
-            authMethod = AuthMethod.NONE.name, authId = "", avatarUri = profile.avatarUri,
+            authMethod = currentLink.authMethod, authId = currentLink.authId,
+            firebaseUid = currentLink.firebaseUid,
+            lastLinkedUid = currentLink.lastLinkedUid,
+            avatarUri = profile.avatarUri,
             avatarIndex = profile.avatarIndex,
             // Phase 1 health (v12): height restores verbatim when set
             // (null = unset, never invented); a hand-edited out-of-range
@@ -1590,7 +1797,7 @@ class MashyRepository(
             // value in a backup is by construction hand-edited or stale
             // (no live session exists to resume after a restore), and a
             // restored RUNNING walk is a finished walk by definition.
-            val newId = walkDao.insert(WalkEntity(startedAt = w.startedAt, endedAt = w.endedAt, durationSec = w.durationSec, steps = w.steps, gpsKm = w.gpsKm?.coerceAtLeast(0.0), routeJson = w.routeJson, kind = runCatching { WalkKind.valueOf(w.kind) }.getOrDefault(WalkKind.SOLO).name, buddyId = w.buddyId, requestId = remappedRequestId, date = w.date, status = runCatching { WalkStatus.valueOf(w.status) }.getOrDefault(WalkStatus.FINISHED).let { if (it == WalkStatus.RUNNING) WalkStatus.FINISHED else it }.name))
+            val newId = walkDao.insert(WalkEntity(startedAt = w.startedAt, endedAt = w.endedAt, durationSec = w.durationSec, steps = w.steps, gpsKm = w.gpsKm?.coerceAtLeast(0.0), routeJson = w.routeJson, kind = runCatching { WalkKind.valueOf(w.kind) }.getOrDefault(WalkKind.SOLO).name, buddyId = w.buddyId, requestId = remappedRequestId, date = w.date, status = runCatching { WalkStatus.valueOf(w.status) }.getOrDefault(WalkStatus.FINISHED).let { if (it == WalkStatus.RUNNING) WalkStatus.FINISHED else it }.name, isDetected = w.isDetected))
             if (w.id != 0L) {
                 oldWalkIdToNewId[w.id] = newId
             } else if (pureOldWalks) {
@@ -1744,39 +1951,46 @@ class MashyRepository(
             if (w.ml !in 1..2000) continue
             waterDao.insert(WaterEntryEntity(date = w.date, ml = w.ml, time = w.time))
         }
-        // Phase 2 health (v13): manual sleep logs restore like the
-        // other dated tables — bad dates are skipped, and rows with
-        // no live meaning are skipped too (an end at or before the
-        // start, a duration outside the live 30 min..20 h range
-        // logSleepEntry enforces, or a nightDate that is not the
-        // Cairo date of the bedtime — nightDate is derived from
-        // bedtimeMs on the live path, so a mismatch can only come
-        // from a hand-edited backup). Only "manual" is ever stored:
-        // Health Connect sessions are read live, never stored. The
-        // dateOf check is guarded so one absurd bedtimeMs cannot
-        // throw and fail the whole restore.
-        // The table was cleared above, so a well-formed backup
-        // cannot duplicate a night — but a hand-edited one can list
-        // the same night twice, and the live path keeps one row per
-        // night, so the restore keeps the first row for a night and
-        // skips later duplicates of it (same replace semantics as
-        // logSleepEntry, without a second table scan per row).
-        val seenSleepNights = mutableSetOf<String>()
+        // Phase 2 health (v13, B1 / QA #6): manual sleep logs
+        // restore like the other dated tables — rows with no live
+        // meaning are skipped (an end at or before the start, or a
+        // duration outside the live 30 min..20 h range logSleepEntry
+        // enforces). The stored nightDate is NOT trusted and NOT
+        // validated against the bedtime: it is recomputed with the
+        // current rule (Dates.nightDateOf, bedtime − 12 h). That
+        // accepts old backups written under the pre-B1 rule (Cairo
+        // date of bedtime) and repairs their nights on import,
+        // exactly like the v13→v14 migration does in place. Only
+        // "manual" is ever stored: Health Connect sessions are read
+        // live, never stored. The recompute is guarded so one absurd
+        // bedtimeMs cannot throw and fail the whole restore.
+        // Recomputing can land two rows on one night (an old backup
+        // holding both 00:30 and the previous 23:30 under different
+        // stored dates, or a hand-edited duplicate): keep the
+        // newest log time per night, matching the read rule, and
+        // insert only that row. An invalid row never blocks a valid
+        // row for the same night — validation happens before the
+        // per-night winner is chosen.
+        val sleepByNight = mutableMapOf<String, SleepEntryEntity>()
         for (s in parsed.sleepEntries) {
-            if (!isValidBackupDate(s.nightDate)) continue
-            val nightOk = try {
-                s.nightDate == Dates.dateOf(s.bedtimeMs)
-            } catch (_: Exception) {
-                false
-            }
-            if (!nightOk) continue
             if (s.wakeMs <= s.bedtimeMs) continue
             if (s.wakeMs - s.bedtimeMs !in 30L * 60 * 1000..20L * 60 * 60 * 1000) continue
-            // Mark the night only for a row that actually restores:
-            // an invalid first row for a night must not block a
-            // valid second row for the same night.
-            if (!seenSleepNights.add(s.nightDate)) continue
-            sleepDao.insert(SleepEntryEntity(nightDate = s.nightDate, bedtimeMs = s.bedtimeMs, wakeMs = s.wakeMs, source = "manual", time = s.time))
+            val nightDate = try {
+                Dates.nightDateOf(s.bedtimeMs)
+            } catch (_: Exception) {
+                continue
+            }
+            val candidate = SleepEntryEntity(
+                nightDate = nightDate, bedtimeMs = s.bedtimeMs,
+                wakeMs = s.wakeMs, source = "manual", time = s.time
+            )
+            val existing = sleepByNight[nightDate]
+            if (existing == null || candidate.time >= existing.time) {
+                sleepByNight[nightDate] = candidate
+            }
+        }
+        for (entry in sleepByNight.values.sortedBy { it.bedtimeMs }) {
+            sleepDao.insert(entry)
         }
         for (b in parsed.blocks) blockDao.block(BlockEntity(b))
         return Result.success(restoredProfile)

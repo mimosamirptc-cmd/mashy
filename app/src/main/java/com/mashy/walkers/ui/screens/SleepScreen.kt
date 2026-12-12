@@ -105,8 +105,9 @@ private const val MAX_SLEEP_MIN = 20 * 60
  * One night's sleep, merged from both sources.
  *
  * Merge rule: for each night, a MANUAL entry wins; Health Connect
- * fills nights with no manual entry. Night date = date of bedtime in
- * Africa/Cairo. HC sessions are read live on screen open (and on
+ * fills nights with no manual entry. Night date = Cairo date of
+ * (bedtime − 12 h) (B1 / QA #6, Dates.nightDateOf). HC sessions are
+ * read live on screen open (and on
  * manual refresh / reload token); they are never stored. A night with
  * no data at all has durationMin == null — a missing night is not a
  * 0-minute night, and the chart draws a gap for it, never a zero bar.
@@ -152,6 +153,8 @@ fun SleepScreen(navController: NavController) {
     var reloadToken by remember { mutableIntStateOf(0) }
     // Health Connect probe state: null = not probed yet.
     var hcProbe by remember { mutableStateOf<HealthConnectManager.PermissionProbe?>(null) }
+    // B1: a failed HC sleep read is an error state, not "no sleep".
+    var hcReadError by remember { mutableStateOf(false) }
     var deleteEntry by remember { mutableStateOf<SleepEntryEntity?>(null) }
     // Per-row delete state (WeightScreen shape): a SET of ids, so a
     // second failed delete never overwrites the first row's error.
@@ -234,15 +237,26 @@ fun SleepScreen(navController: NavController) {
                 val today = Dates.todayLocalDate()
                 val from = today.minusDays((CHART_NIGHTS - 1).toLong())
                     .atStartOfDay(Dates.CAIRO).toInstant()
-                hcSessions = HealthConnectManager.readSleepSessions(context, from, Instant.now())
+                when (val result = HealthConnectManager.readSleepSessions(context, from, Instant.now())) {
+                    is HealthConnectManager.SleepReadResult.Success -> {
+                        hcSessions = result.sessions
+                        hcReadError = false
+                    }
+                    HealthConnectManager.SleepReadResult.Failure -> {
+                        hcSessions = emptyList()
+                        hcReadError = true
+                    }
+                }
             } else {
                 hcSessions = emptyList()
+                hcReadError = false
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             hcProbe = HealthConnectManager.PermissionProbe.ProviderBroken
             hcSessions = emptyList()
+            hcReadError = false
         }
     }
 
@@ -252,9 +266,14 @@ fun SleepScreen(navController: NavController) {
     // shows one sleep, not a sum of fragments.
     val mergedNights: List<MergedNight> = remember(entries, hcSessions, todayDate) {
         val nights = (CHART_NIGHTS - 1 downTo 0).map { todayDate.minusDays(it.toLong()) }
-        val manualByNight = entries.associateBy { it.nightDate }
+        // Newest log wins if a night somehow holds two manual rows
+        // (v13→v14 recompute); the repository already dedupes, this
+        // keeps the merge correct regardless of entry order.
+        val manualByNight = entries
+            .groupBy { it.nightDate }
+            .mapValues { (_, list) -> list.maxWithOrNull(compareBy({ it.time }, { it.id }))!! }
         val hcByNight = hcSessions
-            .groupBy { Dates.dateOf(it.bedtimeMs) }
+            .groupBy { Dates.nightDateOf(it.bedtimeMs) }
             .mapValues { (_, list) -> list.maxByOrNull { it.durationMin }!! }
         nights.map { night ->
             val dateStr = Dates.format(night)
@@ -601,6 +620,23 @@ fun SleepScreen(navController: NavController) {
                 // cannot be reached. When granted, the sessions simply
                 // appear in the card and chart above, labelled by
                 // source — no extra card is needed.
+                if (hcReadError) {
+                    // B1: the HC read failed — say so (error text may
+                    // wrap) and offer retry; manual entries above and
+                    // below still render. Never a fake empty state.
+                    MashyCard(modifier = Modifier.fillMaxWidth()) {
+                        ErrorText(stringResource(R.string.slp_hc_read_error))
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { hcReadError = false; reloadToken++ }) {
+                            Text(
+                                stringResource(R.string.common_retry),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 when (hcProbe) {
                     HealthConnectManager.PermissionProbe.NotGranted -> {
                         // D11 (decided silent 2026-12-08): no "denied"

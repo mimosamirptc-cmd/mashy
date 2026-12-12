@@ -26,6 +26,12 @@ import java.util.concurrent.TimeUnit
  * sign-in links the profile ([ProfileEntity.firebaseUid] +
  * [ProfileEntity.authMethod]) and upserts the Firestore profile doc.
  *
+ * B1 / QA #12: when a DIFFERENT account signs in while local data
+ * from the previous account exists, linking and upserting wait for
+ * the user's explicit choice ([pendingAccountSwitch],
+ * [AccountSwitchPolicy]): export-then-clear-fresh, or keep the data
+ * for the new account. No choice = no upsert, no deletion.
+ *
  * Honest limits:
  * - Session persistence is FirebaseAuth's own (automatic across
  *   restarts). There is no second session store here — do not build one.
@@ -67,6 +73,19 @@ class AuthRepository(
         _currentUser.value = firebaseAuth.currentUser
     }
 
+    /** A sign-in that must wait for the user's account-switch choice. */
+    data class PendingAccountSwitch(val newUid: String, val method: AuthMethod)
+
+    private val _pendingAccountSwitch = MutableStateFlow<PendingAccountSwitch?>(null)
+
+    /**
+     * Non-null while a different account is signed in over existing
+     * local data and the user has not chosen yet. The UI shows the
+     * choice dialog; until then nothing is linked or upserted.
+     */
+    val pendingAccountSwitch: StateFlow<PendingAccountSwitch?> =
+        _pendingAccountSwitch.asStateFlow()
+
     /** App-lifetime scope for the cloud-sync observer below. The
      * repository is a singleton held by AppContainer, so this scope
      * lives as long as the app process; it never touches the UI. */
@@ -104,8 +123,15 @@ class AuthRepository(
                     }
                 }
                 .collect { profile ->
-                    val linked = profile?.takeIf { it.firebaseUid.isNotBlank() }
-                        ?: return@collect
+                    // B1 / QA #12: only ever upsert under the account
+                    // actually signed in. While an account switch
+                    // awaits the user's choice the profile is unlinked
+                    // or still carries the previous UID — either way
+                    // the previous account's name must not be written
+                    // under the new UID.
+                    val linked = profile?.takeIf {
+                        AccountSwitchPolicy.canUpsert(it.firebaseUid, auth.currentUser?.uid)
+                    } ?: return@collect
                     try {
                         firestoreRepository.upsertMyProfile(linked)
                     } catch (e: CancellationException) {
@@ -115,7 +141,26 @@ class AuthRepository(
                     }
                 }
         }
+        // B1 / QA #12: a session restored at launch (app killed
+        // before the choice, or account switched elsewhere) goes
+        // through the same gate as a fresh sign-in, so the choice
+        // reappears instead of the link silently following the new
+        // account. A normally linked returning user re-links as a
+        // no-op (and backfills lastLinkedUid if it was blank).
+        auth.currentUser?.let { user ->
+            cloudSyncScope.launch {
+                linkProfile(user.uid, methodFromProvider(user))
+            }
+        }
     }
+
+    /** Best-effort sign-in method for a restored session. */
+    private fun methodFromProvider(user: FirebaseUser): AuthMethod =
+        when {
+            user.providerData.any { it.providerId == "google.com" } -> AuthMethod.GOOGLE
+            user.providerData.any { it.providerId == "phone" } -> AuthMethod.PHONE
+            else -> AuthMethod.EMAIL
+        }
 
     /** Firebase UID of the signed-in user, null when signed out. */
     fun currentUid(): String? = auth.currentUser?.uid
@@ -131,7 +176,7 @@ class AuthRepository(
             val result = auth.signInWithCredential(credential).awaitTask()
             val user = result.user
                 ?: return Result.failure(IllegalStateException("Google sign-in returned no user"))
-            linkProfile(user, AuthMethod.GOOGLE)
+            linkProfile(user.uid, AuthMethod.GOOGLE)
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
@@ -147,7 +192,7 @@ class AuthRepository(
             val result = auth.signInWithEmailAndPassword(email, password).awaitTask()
             val user = result.user
                 ?: return Result.failure(IllegalStateException("Email sign-in returned no user"))
-            linkProfile(user, AuthMethod.EMAIL)
+            linkProfile(user.uid, AuthMethod.EMAIL)
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
@@ -163,7 +208,7 @@ class AuthRepository(
             val result = auth.createUserWithEmailAndPassword(email, password).awaitTask()
             val user = result.user
                 ?: return Result.failure(IllegalStateException("Account creation returned no user"))
-            linkProfile(user, AuthMethod.EMAIL)
+            linkProfile(user.uid, AuthMethod.EMAIL)
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
@@ -204,7 +249,7 @@ class AuthRepository(
             val result = auth.signInWithCredential(credential).awaitTask()
             val user = result.user
                 ?: return Result.failure(IllegalStateException("Phone sign-in returned no user"))
-            linkProfile(user, AuthMethod.PHONE)
+            linkProfile(user.uid, AuthMethod.PHONE)
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
@@ -228,7 +273,7 @@ class AuthRepository(
             val result = auth.signInWithCredential(credential).awaitTask()
             val user = result.user
                 ?: return Result.failure(IllegalStateException("Phone sign-in returned no user"))
-            linkProfile(user, AuthMethod.PHONE)
+            linkProfile(user.uid, AuthMethod.PHONE)
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
@@ -240,7 +285,10 @@ class AuthRepository(
 
     /**
      * Sign out of Firebase AND unlink the local profile (firebaseUid
-     * back to "", authMethod back to NONE, authId cleared too). Suspends
+     * back to "", authMethod back to NONE, authId cleared too).
+     * [ProfileEntity.lastLinkedUid] is deliberately KEPT (B1 / QA
+     * #12): it is how a later sign-in as a different account is
+     * detected. Suspends
      * until the local unlink has been written, so Profile never briefly
      * shows a linked state after the user signed out. The local
      * profile's name, city, goal, steps and walks are untouched — only
@@ -256,6 +304,7 @@ class AuthRepository(
      */
     suspend fun signOut(): Boolean {
         auth.signOut()
+        _pendingAccountSwitch.value = null
         return try {
             repository.updateProfileAtomically {
                 it.copy(firebaseUid = "", authMethod = AuthMethod.NONE.name, authId = "")
@@ -270,38 +319,139 @@ class AuthRepository(
     }
 
     /**
-     * Link the local profile to [user]: store the UID + [method], then
-     * upsert the Firestore profile doc. The legacy [ProfileEntity.authId]
-     * column is set to the UID as well — Profile displays authId as the
-     * account identifier, and it was always blank before Firebase, so
-     * mirroring the UID there is what makes the signed-in line show an
-     * id. A Firestore failure is logged and does NOT fail the sign-in
-     * (see the class KDoc); a local-DB failure is logged the same way —
-     * the Firebase session is the authority, and the link is
-     * re-attempted on the next sign-in.
+     * Choice (b): keep the local data for the new account. Links the
+     * profile to the pending UID and upserts it — now with the
+     * user's explicit consent to publish this data under the new
+     * account. Returns false when there is no pending switch, the
+     * session no longer matches it, or the local link write failed
+     * (pending stays, so the user can retry; nothing was upserted).
      */
-    private suspend fun linkProfile(user: FirebaseUser, method: AuthMethod) {
-        try {
-            // The read-modify-write runs INSIDE updateProfileAtomically:
-            // a pre-read snapshot upserted here could clobber a
-            // concurrent profile edit (name/city Save racing sign-in).
+    suspend fun resolvePendingKeepData(): Boolean {
+        val pending = _pendingAccountSwitch.value ?: return false
+        if (auth.currentUser?.uid != pending.newUid) return false
+        return try {
             var updated: ProfileEntity? = null
             repository.updateProfileAtomically { profile ->
-                profile.copy(firebaseUid = user.uid, authMethod = method.name, authId = user.uid)
-                    .also { updated = it }
+                profile.copy(
+                    firebaseUid = pending.newUid,
+                    lastLinkedUid = pending.newUid,
+                    authMethod = pending.method.name,
+                    authId = pending.newUid
+                ).also { updated = it }
             }
-            val linked = updated ?: return
-            try {
-                firestoreRepository.upsertMyProfile(linked)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Firestore profile upsert failed after sign-in (uid=${user.uid})", e)
-            }
+            val linked = updated ?: return false
+            _pendingAccountSwitch.value = null
+            upsertIfAllowed(linked)
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Local profile link failed after sign-in (uid=${user.uid})", e)
+            Log.w(TAG, "Keep-data account switch failed (uid=${pending.newUid})", e)
+            false
+        }
+    }
+
+    /**
+     * Choice (a): clear all local data and start fresh for the new
+     * account. The UI must have produced a backup export for the
+     * user BEFORE calling this and the user must have confirmed the
+     * clear after that export — this function is the deletion step
+     * only, never called on sign-in or by default. Returns false
+     * when there is no pending switch, the session no longer
+     * matches it, or the clear failed (pending stays; the dialog
+     * reports the error instead of claiming a fresh start).
+     */
+    suspend fun resolvePendingClearFresh(): Boolean {
+        val pending = _pendingAccountSwitch.value ?: return false
+        if (auth.currentUser?.uid != pending.newUid) return false
+        return try {
+            repository.clearAllLocalDataForNewAccount(pending.newUid, pending.method)
+            _pendingAccountSwitch.value = null
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Clear-fresh account switch failed (uid=${pending.newUid})", e)
+            false
+        }
+    }
+
+    /** Upsert only when the profile is linked to the signed-in account. */
+    private suspend fun upsertIfAllowed(profile: ProfileEntity) {
+        if (!AccountSwitchPolicy.canUpsert(profile.firebaseUid, auth.currentUser?.uid)) {
+            return
+        }
+        try {
+            firestoreRepository.upsertMyProfile(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Firestore profile upsert failed (uid=${profile.firebaseUid})", e)
+        }
+    }
+
+    /**
+     * Link the local profile to [uid] via [method], gated by
+     * [AccountSwitchPolicy] (B1 / QA #12):
+     * - Same account / never linked / no local data: link (store UID
+     *   + lastLinkedUid + method, mirror UID into the legacy authId
+     *   Profile displays) and upsert the Firestore profile doc.
+     * - Different account + local data: do NOT link, do NOT upsert,
+     *   do NOT delete anything. Unlink the local profile (keeping
+     *   lastLinkedUid and all data) and publish
+     *   [pendingAccountSwitch] for the UI choice dialog.
+     * A Firestore failure is logged and does NOT fail the sign-in
+     * (see the class KDoc); a local-DB failure is logged the same
+     * way — the Firebase session is the authority, and the link is
+     * re-attempted on the next sign-in / launch.
+     */
+    private suspend fun linkProfile(uid: String, method: AuthMethod) {
+        try {
+            val hasLocalData = repository.hasLocalUserData()
+            // The decision and the write run INSIDE
+            // updateProfileAtomically, on the current row: deciding
+            // from a pre-read snapshot could link over a profile
+            // whose lastLinkedUid changed between the read and the
+            // write (e.g. a backup import preserving the old link),
+            // and a pre-read snapshot upserted here could clobber a
+            // concurrent profile edit (name/city Save racing sign-in).
+            var decision = AccountSwitchPolicy.Decision.LINK
+            var updated: ProfileEntity? = null
+            repository.updateProfileAtomically { current ->
+                decision = AccountSwitchPolicy.decide(
+                    lastLinkedUid = current.lastLinkedUid,
+                    newUid = uid,
+                    hasLocalData = hasLocalData
+                )
+                if (decision == AccountSwitchPolicy.Decision.NEEDS_CHOICE) {
+                    current.copy(
+                        firebaseUid = "",
+                        authMethod = AuthMethod.NONE.name,
+                        authId = ""
+                        // lastLinkedUid and all local data untouched.
+                    )
+                } else {
+                    current.copy(
+                        firebaseUid = uid,
+                        lastLinkedUid = uid,
+                        authMethod = method.name,
+                        authId = uid
+                    ).also { updated = it }
+                }
+            }
+            if (decision == AccountSwitchPolicy.Decision.NEEDS_CHOICE) {
+                _pendingAccountSwitch.value = PendingAccountSwitch(uid, method)
+                return
+            }
+            if (_pendingAccountSwitch.value?.newUid == uid) {
+                _pendingAccountSwitch.value = null
+            }
+            val linked = updated ?: return
+            upsertIfAllowed(linked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Local profile link failed after sign-in (uid=$uid)", e)
         }
     }
 

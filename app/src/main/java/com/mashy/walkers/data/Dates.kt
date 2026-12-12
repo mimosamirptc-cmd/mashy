@@ -45,6 +45,20 @@ object Dates {
     fun dateOf(epochMs: Long): String =
         Instant.ofEpochMilli(epochMs).atZone(CAIRO).toLocalDate().format(DATE_FMT)
 
+    /**
+     * B1 / QA #6: the night a bedtime belongs to — the Cairo date of
+     * (bedtime − 12 h). Going to bed at 00:30 on Dec 12 is the night
+     * of Dec 11; going to bed at 23:30 on Dec 12 is the night of
+     * Dec 12. The old rule (Cairo date of bedtime) put both on
+     * Dec 12, so logging the second night deleted the first. Noon is
+     * the boundary: a bedtime before noon belongs to the previous
+     * night, from noon on to that evening's night. Single derivation
+     * used by manual logging, Health Connect grouping, the v13→v14
+     * migration and backup import, so they can never disagree.
+     */
+    fun nightDateOf(bedtimeMs: Long): String =
+        dateOf(bedtimeMs - 12L * 60 * 60 * 1000)
+
     fun timeOfDay(epochMs: Long): String {
         val cal = Calendar.getInstance(TimeZone.getTimeZone(CAIRO))
         cal.timeInMillis = epochMs

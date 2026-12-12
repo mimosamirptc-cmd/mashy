@@ -7,6 +7,10 @@
     <!-- Health Connect: read daily steps (declared here so the
          permission request can actually be granted) -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <!-- Health Connect: read sleep sessions (B1 / QA #5 — without
+         this declaration Health Connect silently ignores the sleep
+         permission request and the connect button does nothing) -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <!-- Location for GPS walks -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -97,6 +101,21 @@
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Health Connect on Android 14+ (B1 / QA #16): the system
+             health-permissions screen opens this alias to show what
+             Mashy reads. Guarded by START_VIEW_PERMISSION_USAGE so
+             only the system can start it. -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
 

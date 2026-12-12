@@ -1,6 +1,11 @@
 package com.mashy.walkers.ui.navigation
 
+import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,21 +15,29 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +52,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.navigation.navArgument
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
@@ -618,4 +635,197 @@ fun MashyNavHost(
             }
         }
     }
+    // B1 / QA #12: account-switch choice, above every destination.
+    AccountSwitchDialog(navController)
+}
+
+/**
+ * B1 / QA #12: shown when a different account signed in over
+ * existing local data. Until the user chooses, nothing is linked,
+ * upserted or deleted (AuthRepository gate). Choices:
+ * (a) export a backup first, then — only after a second explicit
+ *     confirm — clear and start fresh for the new account;
+ * (b) keep the local data for the new account;
+ * Not now: dismiss for this launch only; the pending switch (and
+ * the no-upsert gate) remains and the dialog returns next launch.
+ */
+@Composable
+private fun AccountSwitchDialog(navController: NavHostController) {
+    val pending by AppContainer.authRepository.pendingAccountSwitch.collectAsState()
+    // All remembers run unconditionally, before any early return.
+    var dismissedUid by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exported by remember(pending?.newUid) { mutableStateOf(false) }
+    var busy by remember(pending?.newUid) { mutableStateOf(false) }
+    var error by remember(pending?.newUid) { mutableStateOf(false) }
+    val current = pending ?: return
+    if (dismissedUid == current.newUid) return
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) dismissedUid = current.newUid },
+        title = {
+            Text(
+                text = stringResource(R.string.acct_switch_title),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column {
+                // Body / error text may wrap (D12 exception).
+                Text(
+                    text = stringResource(
+                        if (exported) R.string.acct_switch_exported_msg
+                        else R.string.acct_switch_msg
+                    )
+                )
+                if (error) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = stringResource(R.string.acct_switch_error))
+                }
+                Spacer(Modifier.height(16.dp))
+                if (!exported) {
+                    Button(
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (busy) return@Button
+                            busy = true
+                            error = false
+                            scope.launch {
+                                try {
+                                    AppContainer.authRepository
+                                        .resolvePendingKeepData()
+                                        .also { if (!it) error = true }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    error = true
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.acct_switch_keep),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (busy) return@Button
+                            busy = true
+                            error = false
+                            scope.launch {
+                                try {
+                                    // Export FIRST: the clear option only
+                                    // appears after the backup file exists
+                                    // and the share sheet was offered.
+                                    val file = withContext(Dispatchers.IO) {
+                                        val json = AppContainer.repository.exportBackupJson()
+                                        val dir = File(context.cacheDir, "backup")
+                                            .apply { mkdirs() }
+                                        File(dir, "mashy-backup.json")
+                                            .apply { writeText(json) }
+                                    }
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        file
+                                    )
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            intent,
+                                            context.getString(R.string.prof_export_share_title)
+                                        )
+                                    )
+                                    exported = true
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    error = true
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.acct_switch_export),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Button(
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (busy) return@Button
+                            busy = true
+                            error = false
+                            scope.launch {
+                                try {
+                                    val cleared = AppContainer.authRepository
+                                        .resolvePendingClearFresh()
+                                    if (cleared) {
+                                        navController.navigate(Routes.ONBOARDING) {
+                                            popUpTo(navController.graph.startDestinationId) {
+                                                inclusive = true
+                                            }
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        error = true
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    error = true
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.acct_switch_clear),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = { dismissedUid = current.newUid }
+            ) {
+                Text(
+                    text = stringResource(R.string.acct_switch_not_now),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    )
 }
