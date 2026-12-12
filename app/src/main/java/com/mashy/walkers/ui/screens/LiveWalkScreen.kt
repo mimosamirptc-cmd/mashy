@@ -107,8 +107,9 @@ private fun sendServiceAction(context: Context, action: String) {
 // only READS it — the writer stays BuddyScreen. The link is trusted
 // only when its stored start time matches this session's startedAt.
 private const val LIVE_CLOUD_REQUEST_PREFS = "mashy_prefs"
-private const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
-private const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
+// KEY_LIVE_CLOUD_REQUEST_ID / KEY_LIVE_CLOUD_REQUEST_STARTED_AT are the
+// shared internal constants declared in BuddyScreen.kt (same package,
+// same values) — redeclaring them here is a conflicting declaration.
 
 @Composable
 fun LiveWalkScreen(
