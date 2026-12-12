@@ -1922,9 +1922,33 @@ private fun QuickTab(
     // location" button. A grant does not auto-send — the user taps Send
     // again and the gate re-runs. B0: this Walk Now gate is
     // where location is asked — never at app launch.
+    var locationAsking by remember { mutableStateOf(false) }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* result handled on the next Send tap (see above) */ }
+    ) { locationAsking = false }
+    // R6: one-line location explainer before the system prompt
+    // on the Walk Now retry path (the gate dialog already
+    // explains before its own Allow).
+    var locationExplainer by remember { mutableStateOf(false) }
+    if (locationExplainer) {
+        PermissionExplainerSheet(
+            permission = MashyPermission.LOCATION,
+            onAllow = {
+                locationExplainer = false
+                if (!locationAsking) {
+                    locationAsking = true
+                    try {
+                        locationPermissionLauncher.launch(
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        )
+                    } catch (_: Exception) {
+                        locationAsking = false
+                    }
+                }
+            },
+            onLater = { locationExplainer = false }
+        )
+    }
     val myNowRequests = myRequests.filter { it.kind == RequestKind.NOW.name }
     // ALL accepted Walk Now rows, not just the first: a second ACCEPTED
     // row is reachable via race/restore, and firstOrNull would leave it
@@ -2438,9 +2462,7 @@ private fun QuickTab(
                                 context, Manifest.permission.ACCESS_FINE_LOCATION
                             ) != PackageManager.PERMISSION_GRANTED
                         ) {
-                            locationPermissionLauncher.launch(
-                                Manifest.permission.ACCESS_FINE_LOCATION
-                            )
+                            locationExplainer = true
                         }
                         onRetryViewerLocation()
                     }) {
@@ -3403,10 +3425,33 @@ private fun ScheduledTab(
     // Location permission for the people's-requests retry
     // below — same rule as Quick: retry cannot grant
     // permission by itself, so ask first when it is missing.
+    var locationAsking by remember { mutableStateOf(false) }
     val locationPermissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) { /* result handled on the next Retry tap */ }
+        ) { locationAsking = false }
+    // R6: one-line location explainer before the system prompt
+    // on this retry path.
+    var locationExplainer by remember { mutableStateOf(false) }
+    if (locationExplainer) {
+        PermissionExplainerSheet(
+            permission = MashyPermission.LOCATION,
+            onAllow = {
+                locationExplainer = false
+                if (!locationAsking) {
+                    locationAsking = true
+                    try {
+                        locationPermissionLauncher.launch(
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        )
+                    } catch (_: Exception) {
+                        locationAsking = false
+                    }
+                }
+            },
+            onLater = { locationExplainer = false }
+        )
+    }
     // Accept guard/error live in BuddySignedIn, shared with
     // Quick (M3/M8) — rotation/tab-switch safe there.
 
@@ -3918,10 +3963,7 @@ private fun ScheduledTab(
                                         .ACCESS_FINE_LOCATION
                                 ) != PackageManager.PERMISSION_GRANTED
                             ) {
-                                locationPermissionLauncher.launch(
-                                    Manifest.permission
-                                        .ACCESS_FINE_LOCATION
-                                )
+                                locationExplainer = true
                             }
                             onRetryViewerLocation()
                         }) {

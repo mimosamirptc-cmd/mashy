@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -304,6 +305,20 @@ fun SettingsContent(
                 }
 
                 SettingsGroup(stringResource(R.string.r5_group_privacy)) {
+                    SettingsRow(
+                        icon = Icons.Outlined.Lock,
+                        title = stringResource(
+                            R.string.r6_permissions_title
+                        ),
+                        subtitle = stringResource(
+                            R.string.r6_permissions_sub
+                        ),
+                        onClick = {
+                            callbacks.onOpenSection(
+                                Routes.SECTION_PERMISSIONS
+                            )
+                        }
+                    )
                     SettingsRow(
                         icon = Icons.Outlined.Block,
                         title = stringResource(

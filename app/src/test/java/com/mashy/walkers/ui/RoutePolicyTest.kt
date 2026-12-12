@@ -255,7 +255,7 @@ class RoutePolicyTest {
                 RoutePolicy.profileSectionRedirect(section)
             )
         }
-        assertEquals(10, Routes.ALL_SECTIONS.size)
+        assertEquals(11, Routes.ALL_SECTIONS.size)
         assertEquals(
             Routes.ALL_SECTIONS.size,
             Routes.ALL_SECTIONS.toSet().size

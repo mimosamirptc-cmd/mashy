@@ -208,6 +208,9 @@ fun LiveWalkScreen(
     var startError by remember { mutableStateOf("") }
     var needsStartConfirm by remember { mutableStateOf(false) }
     var sosOpen by remember { mutableStateOf(false) }
+    // R6: one-line location explainer before the system prompt
+    // at the first live walk.
+    var locationExplainer by remember { mutableStateOf(false) }
     // R4-7: hoisted out of SosCard (rememberSaveable at screen level) —
     // it used to live inside SosCard, so closing/reopening the card
     // cleared the flag and the denied-permission error vanished until
@@ -1306,14 +1309,7 @@ fun LiveWalkScreen(
                 },
                 onAllowLocation = {
                     if (!locationPermissionBusy) {
-                        locationPermissionBusy = true
-                        try {
-                            locationPermissionLauncher.launch(
-                                Manifest.permission.ACCESS_FINE_LOCATION
-                            )
-                        } catch (_: Exception) {
-                            locationPermissionBusy = false
-                        }
+                        locationExplainer = true
                     }
                 },
                 onOpenLocationSettings = {
@@ -1535,6 +1531,25 @@ fun LiveWalkScreen(
                 }
             }
         )
+        if (locationExplainer) {
+            PermissionExplainerSheet(
+                permission = MashyPermission.LOCATION,
+                onAllow = {
+                    locationExplainer = false
+                    if (!locationPermissionBusy) {
+                        locationPermissionBusy = true
+                        try {
+                            locationPermissionLauncher.launch(
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            )
+                        } catch (_: Exception) {
+                            locationPermissionBusy = false
+                        }
+                    }
+                },
+                onLater = { locationExplainer = false }
+            )
+        }
     } else {
     Column(
         modifier = Modifier

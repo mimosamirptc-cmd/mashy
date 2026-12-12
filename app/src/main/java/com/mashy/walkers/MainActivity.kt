@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,7 @@ import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
 import com.mashy.walkers.ui.navigation.RoutePolicy
 import com.mashy.walkers.ui.navigation.navigateToTab
+import com.mashy.walkers.ui.screens.SplashContent
 import com.mashy.walkers.ui.screens.TodayPermissionState
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.CancellationException
@@ -422,9 +422,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        // R6 splash: logo while the profile loads
+                        // and the start destination is decided.
+                        SplashContent()
                     }
                 } else {
                     val navController = rememberNavController()
@@ -527,6 +527,22 @@ class MainActivity : ComponentActivity() {
                             }
                         else -> TodayPermissionState.NONE
                     }
+                    // R6: the start destination is decided ONCE,
+                    // from the first loaded profile, and never
+                    // recomputed — onboarding finishing (or any
+                    // later profile emission) must not swap it
+                    // under the live NavHost and flicker. The
+                    // remember key only flips when the profile
+                    // first loads; a recreation re-decides from
+                    // the then-current profile, which is the
+                    // correct start for the fresh NavHost.
+                    val startDestination = remember(profile != null) {
+                        if (profile?.onboardingDone == true) {
+                            Routes.HOME
+                        } else {
+                            Routes.login(Routes.LOGIN_MODE_SIGNUP)
+                        }
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         MashyNavHost(
                             navController = navController,
@@ -553,7 +569,7 @@ class MainActivity : ComponentActivity() {
                             // profile goes straight to Home either way
                             // (signed in or signed out); sign-in stays
                             // available in Profile → Account.
-                            startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.login(Routes.LOGIN_MODE_SIGNUP)
+                            startDestination = startDestination
                         )
                         if (seedFailed) {
                             if (seedBannerDismissed) {

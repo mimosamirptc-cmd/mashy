@@ -172,6 +172,9 @@ object Routes {
     const val SECTION_CONTACTS = "contacts"
     const val SECTION_NOTIFICATIONS = "notifications"
     const val SECTION_PRIVACY_BLOCKED = "privacy_blocked"
+
+    /** R6 Settings → Permissions (real status + Open settings). */
+    const val SECTION_PERMISSIONS = "permissions"
     const val SECTION_BACKUP = "backup"
     const val SECTION_LANGUAGE_THEME = "language_theme"
     const val SECTION_ABOUT = "about"
@@ -185,6 +188,7 @@ object Routes {
         SECTION_CONTACTS,
         SECTION_NOTIFICATIONS,
         SECTION_PRIVACY_BLOCKED,
+        SECTION_PERMISSIONS,
         SECTION_BACKUP,
         SECTION_LANGUAGE_THEME,
         SECTION_ABOUT

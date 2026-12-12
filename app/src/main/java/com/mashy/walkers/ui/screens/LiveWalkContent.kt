@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -659,8 +660,9 @@ fun LiveWalkContent(
  * Red SOS button: 2 s long-press with a visible progress
  * ring, then the existing SOS flow opens. TalkBack gets a
  * click action with the hold label. With no trusted contacts
- * the hint says to add one — the card it opens is where the
- * contact is added; nobody is ever invented.
+ * the button is disabled and says to add one (R6) — it never
+ * opens a send flow with nobody to alert, and nobody is ever
+ * invented.
  */
 @Composable
 private fun SosLongPressButton(
@@ -673,6 +675,8 @@ private fun SosLongPressButton(
     var heldMs by remember { mutableLongStateOf(0L) }
     var triggered by remember { mutableStateOf(false) }
     val holdLabel = stringResource(R.string.live_sos_hold)
+    val enabled = sosButtonEnabled(contactsCount)
+    val addContactLabel = stringResource(R.string.r6_sos_add_contact_first)
 
     LaunchedEffect(pressing) {
         if (!pressing) {
@@ -698,27 +702,39 @@ private fun SosLongPressButton(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(colors.error)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            pressing = true
-                            try {
-                                tryAwaitRelease()
-                            } finally {
-                                pressing = false
-                            }
+                .background(
+                    if (enabled) colors.error else colors.surfaceContainer
+                )
+                .then(
+                    if (enabled) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    pressing = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        pressing = false
+                                    }
+                                }
+                            )
                         }
-                    )
-                }
+                    } else {
+                        Modifier
+                    }
+                )
                 .semantics {
                     role = Role.Button
-                    contentDescription = holdLabel
-                    // TalkBack: same deliberate hold, no tap
-                    // bypass (double-tap-and-hold).
-                    onLongClick(label = holdLabel) {
-                        onTrigger()
-                        true
+                    contentDescription =
+                        if (enabled) holdLabel else addContactLabel
+                    if (!enabled) disabled()
+                    if (enabled) {
+                        // TalkBack: same deliberate hold, no tap
+                        // bypass (double-tap-and-hold).
+                        onLongClick(label = holdLabel) {
+                            onTrigger()
+                            true
+                        }
                     }
                 },
             contentAlignment = Alignment.Center
@@ -726,15 +742,18 @@ private fun SosLongPressButton(
             CircularProgressIndicator(
                 progress = { SosLongPress.progress(heldMs) },
                 modifier = Modifier.size(72.dp),
-                color = colors.onError,
-                trackColor = colors.onError.copy(alpha = 0.35f),
+                color = if (enabled) colors.onError
+                else colors.onSurfaceVariant,
+                trackColor = (if (enabled) colors.onError
+                else colors.onSurfaceVariant).copy(alpha = 0.35f),
                 strokeWidth = 5.dp
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     imageVector = Icons.Filled.Warning,
                     contentDescription = null,
-                    tint = colors.onError,
+                    tint = if (enabled) colors.onError
+                    else colors.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
                 )
                 FitText(
@@ -742,13 +761,14 @@ private fun SosLongPressButton(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold
                     ),
-                    color = colors.onError
+                    color = if (enabled) colors.onError
+                    else colors.onSurfaceVariant
                 )
             }
         }
         if (contactsCount == 0) {
             Spacer(Modifier.height(MashySpacing.xs))
-            LabelChip(stringResource(R.string.live_sos_add_contact_hint))
+            LabelChip(stringResource(R.string.r6_sos_add_contact_first))
         }
     }
 }

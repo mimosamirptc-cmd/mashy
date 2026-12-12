@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,6 +82,7 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
+import com.mashy.walkers.data.Backup
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.InvalidBackupException
@@ -110,6 +112,8 @@ import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.formatPlainInt
 import com.mashy.walkers.ui.parseStrictIsoDate
+import com.mashy.walkers.ui.design.AppBottomSheet
+import com.mashy.walkers.ui.design.FitText
 import com.mashy.walkers.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -660,6 +664,38 @@ private fun ProfileHost(
     // older build is normalised to it on the next sync.
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    // R6 Health Connect screen: sleep switch reflects the real
+    // sleep read permission (probed, never invented). Turning it
+    // on explains first, then asks Health Connect; returning
+    // without granting changes nothing (D11 silent). Turning it
+    // off cannot revoke in-app, so it shows where to revoke.
+    var hcSleepOn by remember { mutableStateOf(false) }
+    var hcSleepRevokeNote by remember { mutableStateOf(false) }
+    val hcSleepLauncher = rememberLauncherForActivityResult(
+        HealthConnectManager.permissionContract()
+    ) { granted ->
+        hcSleepOn = HealthConnectManager.hasSleepPermission(granted)
+        if (hcSleepOn) hcSleepRevokeNote = false
+    }
+    LaunchedEffect(detailSection) {
+        if (detailSection == Routes.SECTION_HEALTH_CONNECT) {
+            hcSleepOn = HealthConnectManager.sleepPermissionProbe(context) ==
+                HealthConnectManager.PermissionProbe.Granted
+        }
+    }
+    // Re-probe on resume too: the user may have revoked (or
+    // granted) sleep in Health Connect itself while away — the
+    // switch must follow the real permission, never a stale one.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (detailSection == Routes.SECTION_HEALTH_CONNECT) {
+            scope.launch {
+                hcSleepOn =
+                    HealthConnectManager.sleepPermissionProbe(context) ==
+                        HealthConnectManager.PermissionProbe.Granted
+                if (!hcSleepOn) hcSleepRevokeNote = false
+            }
+        }
+    }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
     var disconnectStatus by rememberSaveable { mutableStateOf<String?>(null) }
     // Set on the last link attempt, so error states can offer a retry.
@@ -983,6 +1019,43 @@ private fun ProfileHost(
     // S1: SOS channel choice lives with trusted contacts. Unset by
     // default; SEND_SMS is requested ONLY when SMS is picked here (or
     // in the SOS card) — WhatsApp needs no permission.
+    // R6 permission-in-time explainer: one sheet at a time,
+    // shown before the system prompt it explains. Denied mode
+    // states the reason and offers Open settings; it never
+    // re-launches the prompt in a loop. Health Connect never
+    // gets a denied sheet (D11).
+    var explainerPermission by remember {
+        mutableStateOf<MashyPermission?>(null)
+    }
+    var explainerDenied by remember { mutableStateOf(false) }
+    var explainerAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun showExplainer(permission: MashyPermission, action: () -> Unit) {
+        explainerDenied = false
+        explainerAction = action
+        explainerPermission = permission
+    }
+    fun showDeniedSheet(permission: MashyPermission) {
+        explainerDenied = true
+        explainerAction = null
+        explainerPermission = permission
+    }
+    fun openAppSettingsR6() {
+        try {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+            )
+        } catch (_: Exception) {
+        }
+    }
+    // R6 Permissions section: re-read real grant state on resume
+    // (a grant may have happened in system Settings).
+    var permissionsTick by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        permissionsTick++
+    }
     var sosChannel by remember { mutableStateOf(SosHelper.channel(context)) }
     var sosSmsPermissionBusy by remember { mutableStateOf(false) }
     val sosSmsPermissionLauncher = rememberLauncherForActivityResult(
@@ -999,15 +1072,147 @@ private fun ProfileHost(
             ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            sosSmsPermissionBusy = true
-            try {
-                sosSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-            } catch (_: Exception) {
-                sosSmsPermissionBusy = false
+            // R6: one-line explainer before the SMS system prompt,
+            // asked here in the contacts screen only.
+            showExplainer(MashyPermission.SMS) {
+                sosSmsPermissionBusy = true
+                try {
+                    sosSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                } catch (_: Exception) {
+                    sosSmsPermissionBusy = false
+                }
             }
         }
     }
     var contactDeleteError by rememberSaveable { mutableStateOf(false) }
+    // R6 SOS contacts: drill preview (sends nothing), system
+    // contact picker and the add flow. The picker only fills the
+    // drafts from the real picked contact — the user still taps
+    // Add, and nobody is ever invented.
+    var sosDrill by remember { mutableStateOf<SosDrillPreview?>(null) }
+    var sosDrillBusy by remember { mutableStateOf(false) }
+    var sosDrillError by remember { mutableStateOf(false) }
+    var contactPickError by rememberSaveable { mutableStateOf(false) }
+    val contactPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val picked = context.contentResolver.query(
+                uri,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0) to cursor.getString(1)
+                } else {
+                    null
+                }
+            }
+            val pickedName = picked?.first?.trim().orEmpty()
+            val pickedPhone = picked?.second?.trim().orEmpty()
+            if (pickedName.isNotEmpty() && pickedPhone.isNotEmpty()) {
+                contactName = pickedName
+                contactPhone = pickedPhone
+                contactStatus = null
+                contactPickError = false
+            } else {
+                contactPickError = true
+            }
+        } catch (_: Exception) {
+            contactPickError = true
+        }
+    }
+    fun pickContactFromPhone() {
+        contactPickError = false
+        try {
+            contactPickerLauncher.launch(
+                Intent(
+                    Intent.ACTION_PICK,
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                )
+            )
+        } catch (_: Exception) {
+            contactPickError = true
+        }
+    }
+    fun runSosDrill() {
+        if (sosDrillBusy) return
+        sosDrillBusy = true
+        sosDrillError = false
+        scope.launch {
+            try {
+                // Existing drill: lists who would be alerted, on
+                // which channel, with the exact preview. It sends
+                // and opens nothing.
+                val drill = SosHelper.drill(context)
+                sosDrill = sosDrillPreview(
+                    names = drill.names,
+                    channel = drill.channel,
+                    messagePreview = drill.messagePreview
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sosDrill = null
+                sosDrillError = true
+            } finally {
+                sosDrillBusy = false
+            }
+        }
+    }
+    fun addTrustedContact() {
+        // Synchronous guard: the enabled flag alone does not stop
+        // a second tap landing before recomposition.
+        if (contactBusy) return
+        contactBusy = true
+        val wasFirstContact = contacts.isEmpty()
+        scope.launch {
+            try {
+                val result = features.addContact(contactName, contactPhone)
+                if (result.isSuccess) {
+                    contactName = ""
+                    contactPhone = ""
+                    contactStatus = "added"
+                    // The previewed drill predates this contact.
+                    sosDrill = null
+                    // R6: SMS is asked at the first trusted
+                    // contact (explainer first), unless WhatsApp
+                    // was already chosen as the channel.
+                    if (wasFirstContact &&
+                        sosChannel != SosChannel.WHATSAPP &&
+                        !sosSmsPermissionBusy &&
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.SEND_SMS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        showExplainer(MashyPermission.SMS) {
+                            sosSmsPermissionBusy = true
+                            try {
+                                sosSmsPermissionLauncher.launch(
+                                    Manifest.permission.SEND_SMS
+                                )
+                            } catch (_: Exception) {
+                                sosSmsPermissionBusy = false
+                            }
+                        }
+                    }
+                } else {
+                    contactStatus = "error"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                contactStatus = "error"
+            } finally {
+                contactBusy = false
+            }
+        }
+    }
 
     // ---- blocked walkers -----------------------------------------------------------
     var blockedIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1095,6 +1300,134 @@ private fun ProfileHost(
     // so a second tap cannot re-apply the import.
     var undoBusy by remember { mutableStateOf(false) }
     var undoDone by rememberSaveable { mutableStateOf(false) }
+    // R6 Backup screen (UI layer only): last successful export
+    // date in SharedPreferences, the post-import summary counts
+    // read from the parsed backup file, the corrupt-file flag
+    // and the typed import confirm word. Backup/import data
+    // logic itself is untouched.
+    var lastBackupMs by remember {
+        mutableStateOf(
+            try {
+                context.getSharedPreferences(
+                    "mashy_backup_ui", Context.MODE_PRIVATE
+                ).getLong("last_export_ms", 0L)
+            } catch (_: Exception) {
+                0L
+            }
+        )
+    }
+    var importSummary by remember {
+        mutableStateOf<ImportSummaryCounts?>(null)
+    }
+    var importCorrupt by rememberSaveable { mutableStateOf(false) }
+    var importTyped by rememberSaveable { mutableStateOf("") }
+
+    fun exportBackup() {
+        // Disabled while an import, an undo or a walk delete runs
+        // too (round 10): import/undo replace the whole database,
+        // so an export running concurrently would read torn data;
+        // a delete in flight changes the rows being exported.
+        // Synchronous guard: the enabled flag alone does not stop
+        // a second tap landing before recomposition — two rapid
+        // taps used to launch two concurrent exports and two
+        // share sheets.
+        if (backupBusy || importBusy || undoBusy || deleteWalkBusy) return
+        backupBusy = true
+        scope.launch {
+            try {
+                // JSON encode + file write off Main: the whole
+                // export (DAO reads dispatch internally, the
+                // encode and writeText do not) runs on IO.
+                val file = withContext(Dispatchers.IO) {
+                    val json = repository.exportBackupJson()
+                    // Share a real file (EXTRA_STREAM via the
+                    // FileProvider), not the whole JSON as intent
+                    // text — the text form is truncated by some
+                    // share targets and has no success feedback.
+                    val dir = File(context.cacheDir, "backup").apply { mkdirs() }
+                    File(dir, "mashy-backup.json")
+                        .apply { writeText(json) }
+                }
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    Intent.createChooser(
+                        intent,
+                        context.getString(R.string.prof_export_share_title)
+                    )
+                )
+                backupStatus = "export_ready"
+                importCorrupt = false
+                // R6: remember when the last backup was made.
+                lastBackupMs = System.currentTimeMillis()
+                try {
+                    context.getSharedPreferences(
+                        "mashy_backup_ui", Context.MODE_PRIVATE
+                    ).edit().putLong("last_export_ms", lastBackupMs).apply()
+                } catch (_: Exception) {
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupStatus = "export_error"
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    fun undoImport() {
+        // Same four-way guard as Export / Import-confirm, plus
+        // undoDone (round 29 LOW-3). Synchronous guard: the
+        // enabled flag alone does not stop a second tap landing
+        // before recomposition.
+        if (undoBusy || importBusy || backupBusy || deleteWalkBusy || undoDone) return
+        undoBusy = true
+        scope.launch {
+            try {
+                // JSON decode + auto-backup file read + DB replace
+                // off Main: the undo runs on Dispatchers.IO.
+                val result = withContext(Dispatchers.IO) {
+                    repository.undoLastImport()
+                }
+                backupStatus = when {
+                    result.isSuccess -> "undo_done"
+                    // Only "no auto-backup exists" gets the "no
+                    // backup to undo to" text: a corrupt
+                    // auto-backup or a DB error mid-undo is a
+                    // failed restore, not an absent backup.
+                    result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
+                    else -> "undo_failed"
+                }
+                if (result.isSuccess) {
+                    // Round 29 LOW-3: a successful undo consumes
+                    // the one undo — disable until the next import.
+                    undoDone = true
+                    importSummary = null
+                    statsVersion += 1
+                    loadHistory(reset = true)
+                    // Seed from the restored profile directly — do
+                    // not wait on the flow emission timing.
+                    result.getOrNull()?.let { seedSettings(it) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                backupStatus = "undo_failed"
+            } finally {
+                undoBusy = false
+            }
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -1118,8 +1451,30 @@ private fun ProfileHost(
                     backupStatus = "import_failed"
                 } else if (text.isBlank()) {
                     backupStatus = "import_error"
+                    importCorrupt = true
                 } else {
-                    pendingImport = text
+                    // R6: read-only pre-parse with the same parser
+                    // and profile check the import itself uses, so
+                    // a corrupt / not-a-Mashy file gets its reason
+                    // at once instead of after the typed confirm.
+                    // Nothing is changed by parsing.
+                    val parsed = withContext(Dispatchers.IO) {
+                        try {
+                            Backup.fromJson(text)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    if (parsed == null || parsed.profile == null) {
+                        backupStatus = "import_error"
+                        importCorrupt = true
+                        importSummary = null
+                    } else {
+                        importCorrupt = false
+                        importSummary = null
+                        importTyped = ""
+                        pendingImport = text
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1514,7 +1869,7 @@ private fun ProfileHost(
                                 )
                             )
                         }
-                        Text(
+                        FitText(
                             text = stringResource(
                                 when (section) {
                                     Routes.SECTION_HEALTH_CONNECT ->
@@ -1531,6 +1886,8 @@ private fun ProfileHost(
                                         R.string.prof_notifications
                                     Routes.SECTION_PRIVACY_BLOCKED ->
                                         R.string.r5_privacy_blocked
+                                    Routes.SECTION_PERMISSIONS ->
+                                        R.string.r6_permissions_title
                                     Routes.SECTION_BACKUP ->
                                         R.string.prof_backup
                                     Routes.SECTION_LANGUAGE_THEME ->
@@ -1538,11 +1895,8 @@ private fun ProfileHost(
                                     else -> R.string.r5_about
                                 }
                             ),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.headlineMedium
+                                .copy(fontWeight = FontWeight.Bold)
                         )
                     }
                     if (offline) {
@@ -1576,6 +1930,83 @@ private fun ProfileHost(
                     }
                 } else when (section) {
                     Routes.SECTION_HEALTH_CONNECT -> {
+                item(key = "hc_status") {
+                    // R6 status card: connected / not connected /
+                    // needs update / not on this phone, last sync,
+                    // the larger-of-the-two line and the sleep
+                    // switch. D11: no denied state, ever.
+                    val hcProvider = remember(permissionsTick) {
+                        HealthConnectManager.providerState(context)
+                    }
+                    HcStatusContent(
+                        state = HcStatusState(
+                            status = hcLinkStatus(
+                                hcProvider,
+                                profile?.healthConnected == true
+                            ),
+                            lastSyncText =
+                                if (profile?.healthConnected == true &&
+                                    (profile?.healthLastSync ?: 0L) > 0L
+                                ) {
+                                    formatDateTimeLocal(
+                                        profile?.healthLastSync ?: 0L,
+                                        arabic
+                                    )
+                                } else {
+                                    null
+                                },
+                            sleepOn = hcSleepOn,
+                            sleepRevokeNoteVisible = hcSleepRevokeNote
+                        ),
+                        onSleepToggle = { want ->
+                            if (want) {
+                                // No provider to ask: report the
+                                // reason (with its Install/Update
+                                // action below) instead of an
+                                // explainer leading to a dead launch.
+                                when (
+                                    HealthConnectManager
+                                        .providerState(context)
+                                ) {
+                                    HealthConnectManager.ProviderState
+                                        .AVAILABLE -> showExplainer(
+                                        MashyPermission.HEALTH_CONNECT
+                                    ) {
+                                        try {
+                                            hcSleepLauncher.launch(
+                                                HealthConnectManager
+                                                    .sleepPermissions()
+                                            )
+                                        } catch (_: Exception) {
+                                            syncStatus = "failed"
+                                        }
+                                    }
+                                    HealthConnectManager.ProviderState
+                                        .UPDATE_REQUIRED -> {
+                                        lastAttemptKey = HEALTH_APP_KEY
+                                        syncStatus = "hc_update_required"
+                                    }
+                                    HealthConnectManager.ProviderState
+                                        .NOT_INSTALLED -> {
+                                        lastAttemptKey = HEALTH_APP_KEY
+                                        syncStatus = "hc_not_installed"
+                                    }
+                                    HealthConnectManager.ProviderState
+                                        .UNSUPPORTED -> {
+                                        lastAttemptKey = HEALTH_APP_KEY
+                                        syncStatus = "hc_unsupported"
+                                    }
+                                }
+                            } else {
+                                // Revoking lives in Health Connect;
+                                // say so instead of faking an off
+                                // state the permission does not have.
+                                hcSleepRevokeNote = true
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 item(key = "health_connect") {
             // Defect 8: 24dp soft card.
             MashyCard(modifier = Modifier.fillMaxWidth()) {
@@ -1656,7 +2087,15 @@ private fun ProfileHost(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 modifier = Modifier.height(56.dp),
-                                enabled = !syncBusy, onClick = { connectApp() }) {
+                                enabled = !syncBusy,
+                                onClick = {
+                                    // R6: one-line explainer before
+                                    // the Health Connect prompt, from
+                                    // its own screen only.
+                                    showExplainer(
+                                        MashyPermission.HEALTH_CONNECT
+                                    ) { connectApp() }
+                                }) {
                                 Text(
                                     stringResource(R.string.prof_connect_short),
                                     maxLines = 1,
@@ -1778,7 +2217,13 @@ private fun ProfileHost(
                         }
                         OutlinedButton(
                             enabled = lastAttemptKey != null && !syncBusy,
-                            onClick = { connectApp() }
+                            // R6: explainer before any prompt
+                            // the retry may launch.
+                            onClick = {
+                                showExplainer(
+                                    MashyPermission.HEALTH_CONNECT
+                                ) { connectApp() }
+                            }
                         ) {
                             Text(
                                 stringResource(R.string.common_retry),
@@ -1800,7 +2245,11 @@ private fun ProfileHost(
                         // pair member like the Install/Retry one above.
                         modifier = Modifier.height(56.dp),
                         enabled = lastAttemptKey != null && !syncBusy,
-                        onClick = { connectApp() }
+                        onClick = {
+                            showExplainer(
+                                MashyPermission.HEALTH_CONNECT
+                            ) { connectApp() }
+                        }
                     ) {
                         // D12: one line, no wrap, Ellipsis — like the
                         // Install/Retry pair above.
@@ -2584,148 +3033,51 @@ private fun ProfileHost(
                     }
                     Routes.SECTION_CONTACTS -> {
                 item(key = "contacts") {
-            // S1 channel choice (default unset).
-            Text(
-                stringResource(R.string.sos_channel_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (sosChannel == null) {
-                Text(stringResource(R.string.sos_channel_unset))
-            }
-            // Full-width stacked: the exact channel labels are long
-            // and must not squeeze/wrap inside half-width chips (D12).
-            FilterChip(
-                selected = sosChannel == SosChannel.SMS,
-                onClick = { pickSosChannel(SosChannel.SMS) },
-                label = { Text(stringResource(R.string.sos_channel_sms), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            FilterChip(
-                selected = sosChannel == SosChannel.WHATSAPP,
-                onClick = { pickSosChannel(SosChannel.WHATSAPP) },
-                label = { Text(stringResource(R.string.sos_channel_whatsapp), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(12.dp))
-            if (contacts.isEmpty()) {
-                Text(
-                    stringResource(R.string.prof_no_contacts),
-                )
-            }
-            for (contact in contacts) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        // D12: name/phone share the row with the Delete
-                        // button — one line each, no wrap, Ellipsis, so a
-                        // long name can never squeeze into a narrow column.
-                        Text(
-                            contact.name,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                    // R6 SOS contacts: channel, real list, system
+                    // picker / manual add, drill preview. SMS is
+                    // asked here only (explainer first).
+                    SosContactsContent(
+                        state = SosContactsState(
+                            arabic = arabic,
+                            contacts = contacts.map {
+                                SosContactRow(it.name, it.phone)
+                            },
+                            channel = sosChannel,
+                            draftName = contactName,
+                            draftPhone = contactPhone,
+                            addBusy = contactBusy,
+                            addError = contactStatus == "error",
+                            added = contactStatus == "added",
+                            pickError = contactPickError,
+                            deleteError = contactDeleteError,
+                            drill = sosDrill,
+                            drillBusy = sosDrillBusy,
+                            drillError = sosDrillError
+                        ),
+                        callbacks = SosContactsCallbacks(
+                            onPickChannel = {
+                                // A drill preview names the old
+                                // channel: clear it, never show stale.
+                                sosDrill = null
+                                pickSosChannel(it)
+                            },
+                            onPickFromPhone = { pickContactFromPhone() },
+                            onDraftNameChange = {
+                                contactName = it; contactStatus = null
+                            },
+                            onDraftPhoneChange = {
+                                contactPhone = it; contactStatus = null
+                            },
+                            onAdd = { addTrustedContact() },
+                            onDelete = { row ->
+                                deleteContact = contacts.firstOrNull {
+                                    it.name == row.name &&
+                                        it.phone == row.phone
+                                }
+                            },
+                            onDrill = { runSosDrill() }
                         )
-                        Text(
-                            contact.phone,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(onClick = { deleteContact = contact }) {
-                        Text(
-                            stringResource(R.string.common_delete),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            if (contactDeleteError) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.dt2_prof_delete_error),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = contactName,
-                onValueChange = { contactName = it; contactStatus = null },
-                label = { Text(stringResource(R.string.prof_contact_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = contactPhone,
-                onValueChange = { contactPhone = it; contactStatus = null },
-                label = { Text(stringResource(R.string.prof_contact_phone)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(
-                // D-L7 (round 4): 56dp high like the other primary actions.
-                modifier = Modifier.height(56.dp),
-                enabled = !contactBusy,
-                onClick = {
-                    // Synchronous guard: the enabled flag alone does not stop
-                    // a second tap landing before recomposition.
-                    if (contactBusy) return@Button
-                    contactBusy = true
-                    scope.launch {
-                        try {
-                            val result = features.addContact(contactName, contactPhone)
-                            if (result.isSuccess) {
-                                contactName = ""
-                                contactPhone = ""
-                                contactStatus = "added"
-                            } else {
-                                contactStatus = "error"
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            contactStatus = "error"
-                        } finally {
-                            contactBusy = false
-                        }
-                    }
-                }
-            ) {
-                Text(
-                    if (contactBusy) stringResource(R.string.prof_adding)
-                    else stringResource(R.string.prof_add),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (contactStatus == "error") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.prof_contact_error),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (contactStatus == "added") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.prof_contact_added),
-                )
-            }
+                    )
                 }
                     }
                     Routes.SECTION_NOTIFICATIONS -> {
@@ -2874,13 +3226,17 @@ private fun ProfileHost(
                 Button(
                     onClick = {
                         if (notificationsPermissionBusy) return@Button
-                        notificationsPermissionBusy = true
-                        try {
-                            notificationsPermissionLauncher.launch(
-                                Manifest.permission.POST_NOTIFICATIONS
-                            )
-                        } catch (_: Exception) {
-                            notificationsPermissionBusy = false
+                        // R6: one-line explainer before the
+                        // notifications system prompt.
+                        showExplainer(MashyPermission.NOTIFICATIONS) {
+                            notificationsPermissionBusy = true
+                            try {
+                                notificationsPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } catch (_: Exception) {
+                                notificationsPermissionBusy = false
+                            }
                         }
                     },
                     enabled = !notificationsPermissionBusy,
@@ -3014,235 +3370,151 @@ private fun ProfileHost(
             }
                 }
                     }
+                    Routes.SECTION_PERMISSIONS -> {
+                item(key = "permissions") {
+                    // R6 Settings → Permissions: real status of
+                    // each permission + Open settings. A
+                    // not-allowed row opens the denied sheet
+                    // (reason + settings, never a re-prompt loop);
+                    // Health Connect reports connected / not
+                    // connected and opens its own screen (D11).
+                    // Keyed on permissionsTick so a resume
+                    // re-check recomposes the rows with fresh
+                    // grant state.
+                    val grantStates = remember(permissionsTick) {
+                        fun grantedNow(permission: String): Boolean =
+                            ContextCompat.checkSelfPermission(
+                                context, permission
+                            ) == PackageManager.PERMISSION_GRANTED
+                        listOf(
+                            Build.VERSION.SDK_INT <
+                                Build.VERSION_CODES.Q ||
+                                grantedNow(
+                                    Manifest.permission
+                                        .ACTIVITY_RECOGNITION
+                                ),
+                            grantedNow(
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            ) || grantedNow(
+                                Manifest.permission
+                                    .ACCESS_COARSE_LOCATION
+                            ),
+                            Build.VERSION.SDK_INT <
+                                Build.VERSION_CODES.TIRAMISU ||
+                                grantedNow(
+                                    Manifest.permission
+                                        .POST_NOTIFICATIONS
+                                ),
+                            grantedNow(Manifest.permission.SEND_SMS)
+                        )
+                    }
+                    val activityGrantedNow = grantStates[0]
+                    val locationGrantedNow = grantStates[1]
+                    val notificationsGrantedNow = grantStates[2]
+                    val smsGrantedNow = grantStates[3]
+                    PermissionsContent(
+                        state = PermissionsState(
+                            activityGranted = activityGrantedNow,
+                            locationGranted = locationGrantedNow,
+                            notificationsGranted = notificationsGrantedNow,
+                            smsGranted = smsGrantedNow,
+                            healthConnected =
+                                profile?.healthConnected == true
+                        ),
+                        callbacks = PermissionsCallbacks(
+                            onRowTap = { permission ->
+                                when (permission) {
+                                    MashyPermission.HEALTH_CONNECT ->
+                                        navController.navigate(
+                                            Routes.settingsDetail(
+                                                Routes
+                                                    .SECTION_HEALTH_CONNECT
+                                            )
+                                        )
+                                    MashyPermission.ACTIVITY ->
+                                        if (!activityGrantedNow) {
+                                            showDeniedSheet(permission)
+                                        }
+                                    MashyPermission.LOCATION ->
+                                        if (!locationGrantedNow) {
+                                            showDeniedSheet(permission)
+                                        }
+                                    MashyPermission.NOTIFICATIONS ->
+                                        if (!notificationsGrantedNow) {
+                                            showDeniedSheet(permission)
+                                        }
+                                    MashyPermission.SMS ->
+                                        if (!smsGrantedNow) {
+                                            showDeniedSheet(permission)
+                                        }
+                                }
+                            },
+                            onOpenSettings = { openAppSettingsR6() }
+                        )
+                    )
+                }
+                    }
                     Routes.SECTION_BACKUP -> {
                 item(key = "backup") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    // Disabled while an import, an undo or a walk delete
-                    // runs too (round 10): import/undo replace the whole
-                    // database, so an export running concurrently would
-                    // read torn data; a delete in flight changes the rows
-                    // being exported. Same guard on Export /
-                    // Import-confirm / Undo.
-                    // D-L7 (round 4): 56dp high like the other primary
-                    // actions.
-                    modifier = Modifier.height(56.dp),
-                    enabled = !backupBusy && !importBusy && !undoBusy && !deleteWalkBusy,
-                    onClick = {
-                        // Synchronous guard: the enabled flag alone does not
-                        // stop a second tap landing before recomposition —
-                        // two rapid taps used to launch two concurrent
-                        // exports and two share sheets.
-                        if (backupBusy || importBusy || undoBusy || deleteWalkBusy) return@Button
-                        backupBusy = true
-                        scope.launch {
-                            try {
-                                // JSON encode + file write off Main: the whole
-                                // export (DAO reads dispatch internally, the
-                                // encode and writeText do not) runs on IO.
-                                val file = withContext(Dispatchers.IO) {
-                                    val json = repository.exportBackupJson()
-                                    // Share a real file (EXTRA_STREAM via the
-                                    // FileProvider), not the whole JSON as intent
-                                    // text — the text form is truncated by some
-                                    // share targets and has no success feedback.
-                                    val dir = File(context.cacheDir, "backup").apply { mkdirs() }
-                                    File(dir, "mashy-backup.json")
-                                        .apply { writeText(json) }
-                                }
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    file
-                                )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        intent,
-                                        context.getString(R.string.prof_export_share_title)
-                                    )
-                                )
-                                backupStatus = "export_ready"
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                backupStatus = "export_error"
-                            } finally {
-                                backupBusy = false
-                            }
-                        }
-                    }
-                ) {
-                    // D12: button labels are one line, no wrap, Ellipsis.
-                    if (backupBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .padding(end = 8.dp)
-                        )
-                        Text(
-                            stringResource(R.string.prof_exporting),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            stringResource(R.string.prof_export),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                OutlinedButton(
-                    // Disabled while an import, an undo, an export or a
-                    // walk delete runs (L-22): import replaces the whole
-                    // database, export reads it, and a delete in flight
-                    // changes the rows being imported. Also disabled while
-                    // a picked file is still being read.
-                    // D-L7 (round 4): 56dp high like the other primary
-                    // actions.
-                    modifier = Modifier.height(56.dp),
-                    enabled = !importBusy && !undoBusy && !importReading && !backupBusy && !deleteWalkBusy,
-                    onClick = { importLauncher.launch("application/json") }
-                ) {
-                    // While a picked backup file is still being read the
-                    // button is disabled but must still show busy feedback
-                    // (spinner + importing label), like the importBusy state
-                    // — not a plain "Import" that looks like a dead tap.
-                    // D12: button labels are one line, no wrap, Ellipsis.
-                    if (importBusy || importReading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .padding(end = 8.dp)
-                        )
-                        Text(
-                            stringResource(R.string.prof_importing),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            stringResource(R.string.prof_import),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            backupStatus?.let {
-                // Unknown / empty status renders nothing at all (no Spacer,
-                // no empty Text): the old else -> "" still emitted both.
-                val backupText = when (it) {
-                        "import_error" -> stringResource(R.string.prof_import_error)
-                        "import_failed" -> stringResource(R.string.prof_restore_failed)
-                        "import_done" -> stringResource(R.string.prof_import_done)
-                        "undo_done" -> stringResource(R.string.prof_undo_done)
-                        "undo_error" -> stringResource(R.string.prof_undo_error)
-                        "undo_failed" -> stringResource(R.string.prof_restore_failed)
-                        "export_error" -> stringResource(R.string.dt2_prof_export_error)
-                        "export_ready" -> stringResource(R.string.prof_export_ready)
+                    // R6 Backup: last backup date or none yet,
+                    // Export / Import, corrupt reason, post-import
+                    // summary counts and Undo. Import is gated by
+                    // the typed-word confirm sheet below.
+                    val backupText = when (backupStatus) {
+                        "import_error" ->
+                            stringResource(R.string.prof_import_error)
+                        "import_failed" ->
+                            stringResource(R.string.prof_restore_failed)
+                        "import_done" ->
+                            stringResource(R.string.prof_import_done)
+                        "undo_done" ->
+                            stringResource(R.string.prof_undo_done)
+                        "undo_error" ->
+                            stringResource(R.string.prof_undo_error)
+                        "undo_failed" ->
+                            stringResource(R.string.prof_restore_failed)
+                        "export_error" ->
+                            stringResource(R.string.dt2_prof_export_error)
+                        "export_ready" ->
+                            stringResource(R.string.prof_export_ready)
                         else -> null
                     }
-                if (backupText != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        backupText,
-                        color = if (it == "import_error" || it == "import_failed" ||
-                            it == "undo_error" || it == "undo_failed" || it == "export_error") {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                    BackupContent(
+                        state = BackupState(
+                            arabic = arabic,
+                            lastBackupText = if (lastBackupMs > 0L) {
+                                formatDateTimeLocal(lastBackupMs, arabic)
+                            } else {
+                                null
+                            },
+                            exportBusy = backupBusy,
+                            importBusy = importBusy || importReading,
+                            undoBusy = undoBusy,
+                            undoDone = undoDone,
+                            statusText = backupText,
+                            statusIsError = backupStatus in setOf(
+                                "import_error", "import_failed",
+                                "undo_error", "undo_failed",
+                                "export_error"
+                            ),
+                            summary = importSummary,
+                            corrupt = importCorrupt
+                        ),
+                        callbacks = BackupCallbacks(
+                            onExport = { exportBackup() },
+                            onImport = {
+                                if (!importBusy && !undoBusy &&
+                                    !importReading && !backupBusy &&
+                                    !deleteWalkBusy
+                                ) {
+                                    importLauncher.launch(
+                                        "application/json"
+                                    )
+                                }
+                            },
+                            onUndo = { undoImport() }
+                        )
                     )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                // Same four-way guard as Export / Import-confirm:
-                // an undo launched while an import, an export or
-                // a walk delete runs would have its pre-import auto-backup
-                // capture already-replaced data, silently destroying the
-                // undo chain (or export/delete torn data). Round 29 LOW-3:
-                // also disabled after a successful undo (undoDone) until
-                // the next successful import — a second Undo would
-                // otherwise re-apply the import and still report success.
-                // D-L7 (round 4): 56dp high like the other primary actions.
-                modifier = Modifier.height(56.dp),
-                enabled = !undoBusy && !importBusy && !backupBusy && !deleteWalkBusy && !undoDone,
-                onClick = {
-                    // Synchronous guard: the enabled flag alone does not stop
-                    // a second tap landing before recomposition. It checks
-                    // all four flags (see enabled above), plus undoDone.
-                    if (undoBusy || importBusy || backupBusy || deleteWalkBusy || undoDone) return@OutlinedButton
-                    undoBusy = true
-                    scope.launch {
-                        try {
-                            // JSON decode + auto-backup file read + DB replace
-                            // off Main: the undo runs on Dispatchers.IO.
-                            val result = withContext(Dispatchers.IO) {
-                                repository.undoLastImport()
-                            }
-                            backupStatus = when {
-                                result.isSuccess -> "undo_done"
-                                // Only "no auto-backup exists" gets the
-                                // "no backup to undo to" text: a corrupt
-                                // auto-backup or a DB error mid-undo is a
-                                // failed restore, not an absent backup.
-                                result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
-                                else -> "undo_failed"
-                            }
-                            if (result.isSuccess) {
-                                // Round 29 LOW-3: a successful undo consumes
-                                // the one undo — disable until the next import.
-                                undoDone = true
-                                statsVersion += 1
-                                loadHistory(reset = true)
-                                // Seed from the restored profile directly —
-                                // do not wait on the flow emission timing.
-                                result.getOrNull()?.let { seedSettings(it) }
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            backupStatus = "undo_failed"
-                        } finally {
-                            undoBusy = false
-                        }
-                    }
-                }
-            ) {
-                // D12: button label is one line, no wrap, Ellipsis.
-                if (undoBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .padding(end = 8.dp)
-                    )
-                    Text(
-                        stringResource(R.string.prof_undoing),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.prof_undo_import),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
                 }
                     }
                     Routes.SECTION_LANGUAGE_THEME -> {
@@ -3497,6 +3769,8 @@ private fun ProfileHost(
                     try {
                         features.deleteContact(contact)
                         contactDeleteError = false
+                        // The previewed drill named this contact.
+                        sosDrill = null
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -3509,11 +3783,16 @@ private fun ProfileHost(
         )
     }
     pendingImport?.let { raw ->
-        ConfirmSheet(
-            title = stringResource(R.string.prof_import_confirm_title),
-            message = stringResource(R.string.prof_import_confirm_msg),
-            confirmLabel = stringResource(R.string.common_confirm),
-            onConfirm = {
+        // R6: import replaces everything, so the confirm asks
+        // for the typed word (استبدال / REPLACE) before the
+        // existing import path runs. Dismissing imports nothing.
+        AppBottomSheet(onDismiss = { pendingImport = null }) {
+            ImportConfirmContent(
+                arabic = arabic,
+                typed = importTyped,
+                onTypedChange = { importTyped = it },
+                onDismiss = { pendingImport = null },
+                onConfirm = {
                 // Defense-in-depth alongside the shared ConfirmSheet
                 // one-shot fix: a second confirm before recomposition
                 // must not launch a second concurrent import. Checks
@@ -3534,7 +3813,7 @@ private fun ProfileHost(
                     // busy branch above, which reports through its own
                     // status. import_failed renders prof_restore_failed.
                     backupStatus = "import_failed"
-                    return@ConfirmSheet
+                    return@ImportConfirmContent
                 }
                 pendingImport = null
                 importBusy = true
@@ -3545,6 +3824,9 @@ private fun ProfileHost(
                         val result = withContext(Dispatchers.IO) {
                             repository.importBackupJson(raw)
                         }
+                        importCorrupt =
+                            result.exceptionOrNull() is
+                                InvalidBackupException
                         backupStatus = when {
                             result.isSuccess -> "import_done"
                             // Only a parse/validation failure gets the
@@ -3554,6 +3836,19 @@ private fun ProfileHost(
                             else -> "import_failed"
                         }
                         if (result.isSuccess) {
+                            // R6 summary: real counts read from the
+                            // parsed backup file that was restored.
+                            importSummary = try {
+                                val parsed = Backup.fromJson(raw)
+                                ImportSummaryCounts(
+                                    walks = parsed.walks.size,
+                                    stepDays = parsed.dailySteps.size,
+                                    weights = parsed.weightEntries.size,
+                                    contacts = parsed.trustedContacts.size
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
                             // Round 29 LOW-3: a new successful import
                             // creates a fresh undo — re-enable the button.
                             undoDone = false
@@ -3571,8 +3866,30 @@ private fun ProfileHost(
                         importBusy = false
                     }
                 }
+                }
+            )
+        }
+    }
+    // R6 permission explainer / denied sheet (one at a time).
+    explainerPermission?.let { permission ->
+        PermissionExplainerSheet(
+            permission = permission,
+            denied = explainerDenied,
+            onAllow = {
+                val action = explainerAction
+                explainerPermission = null
+                explainerAction = null
+                action?.invoke()
             },
-            onDismiss = { pendingImport = null }
+            onLater = {
+                explainerPermission = null
+                explainerAction = null
+            },
+            onOpenSettings = {
+                explainerPermission = null
+                explainerAction = null
+                openAppSettingsR6()
+            }
         )
     }
     // The import result is reported through backupStatus above.
