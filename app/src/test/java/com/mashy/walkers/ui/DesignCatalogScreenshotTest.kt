@@ -44,7 +44,10 @@ import java.util.Locale
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34])
+// Plain Application, not MashyApp: MashyApp.onCreate builds the
+// Firebase-backed repositories, which throw under Robolectric
+// (no default FirebaseApp). Same pattern as the migration test.
+@Config(sdk = [34], application = android.app.Application::class)
 class DesignCatalogScreenshotTest {
 
     @get:Rule
