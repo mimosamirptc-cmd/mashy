@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BZ2: معلومات القبول الخاصة + المحادثة المقفولة. -->
+<resources>
+    <string name="bz2_approx_distance_fmt">حوالي %1$s كم</string>
+    <string name="bz2_match_line_fmt">%1$s · %2$s</string>
+    <string name="chat_locked">المحادثة دي مقفولة</string>
+    <string name="chat_locked_body">إنت حاظر رفيق المشي ده، فمش هينفع تبعت رسايل من هنا. تقدر تلغي الحظر من الملف الشخصي.</string>
+</resources>

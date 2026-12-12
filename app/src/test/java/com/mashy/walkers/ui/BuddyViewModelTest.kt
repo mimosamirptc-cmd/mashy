@@ -2,6 +2,7 @@ package com.mashy.walkers.ui
 
 import com.mashy.walkers.data.FirestoreRepository.AcceptRequestResult
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
+import com.mashy.walkers.data.FirestoreRepository.MatchInfo
 import com.mashy.walkers.data.GeoHash
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
@@ -27,10 +28,18 @@ class BuddyViewModelTest {
     ) : BuddyRepository {
         var acceptCalls = 0
         var expireCalls = 0
+        var lastDistrict: String? = null
+        var lastCell: String? = null
         override suspend fun acceptRequest(
-            requestId: String, accepterUid: String, accepterName: String
+            requestId: String,
+            accepterUid: String,
+            accepterName: String,
+            accepterDistrict: String,
+            accepterGeohash6: String
         ): AcceptRequestResult {
             acceptCalls++
+            lastDistrict = accepterDistrict
+            lastCell = accepterGeohash6
             if (acceptThrows) throw IllegalStateException("fake")
             return acceptResult
         }
@@ -414,5 +423,85 @@ class BuddyViewModelTest {
                 "تمام", 1_000L, emptyList()
             )
         )
+    }
+
+    @Test
+    fun acceptPassesDistrictAndCellForMatchDoc() = runBlocking {
+        val fake = FakeRepository()
+        BuddyViewModel(fake).accept(
+            request(), "me", "محمود", now,
+            myDistrict = "الدقي", myGeohash6 = myCell
+        )
+        assertEquals("الدقي", fake.lastDistrict)
+        assertEquals(myCell, fake.lastCell)
+    }
+
+    @Test
+    fun acceptedMatchLineWithAndWithoutDoc() {
+        val match = MatchInfo(
+            acceptorDistrict = "المعادي", approxDistanceKm = 1.5
+        )
+        // Creator viewing: accepter district from the doc.
+        val mine = request(
+            creatorUid = "me",
+            status = RequestStatus.ACCEPTED.name,
+            accepterUid = "other",
+            district = "الدقي", area = "الدقي"
+        )
+        val line = BuddyViewModel.acceptedMatchLine(
+            mine, "me", match
+        )
+        assertEquals("المعادي", line?.district)
+        assertEquals(1.5, line!!.approxDistanceKm, 0.0)
+        // Accepter viewing: creator district from the request.
+        val theirs = request(
+            creatorUid = "other",
+            status = RequestStatus.ACCEPTED.name,
+            accepterUid = "me",
+            district = "الدقي", area = "الدقي"
+        )
+        // Distinct from the match doc's المعادي: proves the
+        // accepter sees the CREATOR district from the request.
+        assertEquals(
+            "الدقي",
+            BuddyViewModel.acceptedMatchLine(theirs, "me", match)
+                ?.district
+        )
+        // Malformed distance / non-participant: name only.
+        assertNull(
+            BuddyViewModel.acceptedMatchLine(
+                mine, "me", MatchInfo("المعادي", 1.3)
+            )
+        )
+        assertNull(
+            BuddyViewModel.acceptedMatchLine(
+                mine, "me", MatchInfo("المعادي", Double.NaN)
+            )
+        )
+        assertNull(
+            BuddyViewModel.acceptedMatchLine(mine, "third", match)
+        )
+        // Missing doc (old request): name only, never invented.
+        assertNull(
+            BuddyViewModel.acceptedMatchLine(mine, "me", null)
+        )
+        // Blank accepter district: distance part only.
+        val blank = BuddyViewModel.acceptedMatchLine(
+            mine, "me", MatchInfo("", 0.5)
+        )
+        assertNull(blank?.district)
+        assertEquals(0.5, blank!!.approxDistanceKm, 0.0)
+    }
+
+    @Test
+    fun blockedChatLockedState() {
+        assertTrue(
+            BuddyViewModel.isChatLocked("bad", setOf("bad"))
+        )
+        assertFalse(
+            BuddyViewModel.isChatLocked("good", setOf("bad"))
+        )
+        assertFalse(BuddyViewModel.isChatLocked(null, setOf("bad")))
+        assertFalse(BuddyViewModel.isChatLocked("", setOf("")))
     }
 }

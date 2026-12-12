@@ -687,19 +687,100 @@ class FirestoreRepository(context: Context) {
     enum class AcceptRequestResult { ACCEPTED, TAKEN, EXPIRED, FAILED }
 
     /**
+     * BZ2 private match info (`walkRequests/{id}/private/match`),
+     * written by the accepter in the accept transaction and
+     * readable by the two participants only. The accepter's own
+     * geohash cell is NEVER stored — only their district text
+     * and the centre-to-centre distance rounded to 0.5 km.
+     * Null for old (pre-BZ2) requests: the UI then shows the
+     * name only, never an invented district/distance.
+     */
+    data class MatchInfo(
+        val acceptorDistrict: String = "",
+        val approxDistanceKm: Double = 0.0
+    )
+
+    private fun DocumentSnapshot.toMatchInfo(): MatchInfo = MatchInfo(
+        acceptorDistrict = getString("acceptorDistrict").orEmpty(),
+        // Missing distance = malformed doc: NaN makes the
+        // mapping show name only, never an invented 0.0.
+        approxDistanceKm = getDouble("approxDistanceKm")
+            ?: Double.NaN
+    )
+
+    /**
+     * BZ2: live private match info for one request. A missing
+     * doc (old request, or not accepted yet) emits success
+     * null; a listener error emits [Result.failure] and the UI
+     * falls back to name-only rather than inventing values.
+     */
+    fun observeMatchInfo(requestId: String): Flow<Result<MatchInfo?>> =
+        callbackFlow {
+            if (requestId.isBlank()) {
+                trySend(Result.success(null))
+                awaitClose { }
+                return@callbackFlow
+            }
+            val registration = db.collection(COLLECTION_REQUESTS)
+                .document(requestId)
+                .collection(COLLECTION_PRIVATE)
+                .document(DOC_MATCH)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "observeMatchInfo failed", error)
+                        trySend(Result.failure(error))
+                        return@addSnapshotListener
+                    }
+                    trySend(
+                        Result.success(
+                            if (snapshot?.exists() == true) {
+                                snapshot.toMatchInfo()
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+            awaitClose { registration.remove() }
+        }
+
+    /**
      * Accept a request. Transactional: only a request still OPEN is
-     * accepted. [AcceptRequestResult.TAKEN] = the doc is gone or
-     * no longer OPEN (accepted/cancelled/completed by someone
-     * else); [AcceptRequestResult.EXPIRED] = past expiry (or
-     * pre-BZ, no expiry); [AcceptRequestResult.FAILED] = the
-     * transaction itself failed (network, rules, blank ids) and
-     * nothing is known about the request's state.
+     * accepted, and the BZ2 private match doc (accepter district
+     * + rounded distance, computed here from [accepterGeohash6]
+     * centre to the request cell centre — the accepter cell
+     * itself is never written) lands in the SAME transaction, so
+     * an accepted request can never exist without its match doc
+     * or vice versa. [AcceptRequestResult.TAKEN] = the doc is
+     * gone or no longer OPEN (accepted/cancelled/completed by
+     * someone else); [AcceptRequestResult.EXPIRED] = past expiry
+     * (or pre-BZ, no expiry); [AcceptRequestResult.FAILED] = the
+     * transaction itself failed (network, blank ids, no valid
+     * accepter cell) and nothing is known about the state.
+     *
+     * BZ2 read narrowing: once someone else accepts, this caller
+     * may no longer read the request at all, so the transaction
+     * read is PERMISSION_DENIED — that maps to TAKEN (see
+     * [AcceptErrorMapping]), which also keeps a creator's block
+     * of this caller indistinguishable from a lost race.
      */
     suspend fun acceptRequest(
-        requestId: String, accepterUid: String, accepterName: String
+        requestId: String,
+        accepterUid: String,
+        accepterName: String,
+        accepterDistrict: String,
+        accepterGeohash6: String
     ): AcceptRequestResult {
-        if (requestId.isBlank() || accepterUid.isBlank()) {
+        val cell = accepterGeohash6.trim().lowercase()
+        if (requestId.isBlank() || accepterUid.isBlank() ||
+            accepterName.isBlank() ||
+            cell.length != 6 || !GeoHash.isValid(cell)
+        ) {
             return AcceptRequestResult.FAILED
+        }
+        val district = accepterDistrict.trim().let {
+            if (it.codePointCount(0, it.length) <= 60) it
+            else it.substring(0, it.offsetByCodePoints(0, 60))
         }
         return try {
             db.runTransaction { transaction ->
@@ -722,15 +803,42 @@ class FirestoreRepository(context: Context) {
                         System.currentTimeMillis()
                     ) -> AcceptRequestResult.EXPIRED
                     else -> {
-                        transaction.update(
-                            ref,
-                            mapOf(
-                                "status" to RequestStatus.ACCEPTED.name,
-                                "accepterUid" to accepterUid,
-                                "accepterName" to accepterName.take(120)
+                        val requestCell =
+                            snapshot.getString("geohash6").orEmpty()
+                        val deleteAt = snapshot
+                            .getTimestamp("deleteAt")
+                        if (requestCell.length != 6 ||
+                            !GeoHash.isValid(requestCell) ||
+                            deleteAt == null
+                        ) {
+                            // No honest distance / deleteAt
+                            // exists; refuse rather than store
+                            // an invented one (rules require
+                            // deleteAt == the request's).
+                            AcceptRequestResult.FAILED
+                        } else {
+                            transaction.set(
+                                ref.collection(COLLECTION_PRIVATE)
+                                    .document(DOC_MATCH),
+                                mapOf(
+                                    "acceptorDistrict" to district,
+                                    "approxDistanceKm" to
+                                        GeoHash.roundedApproxDistanceKm(
+                                            cell, requestCell
+                                        ),
+                                    "deleteAt" to deleteAt
+                                )
                             )
-                        )
-                        AcceptRequestResult.ACCEPTED
+                            transaction.update(
+                                ref,
+                                mapOf(
+                                    "status" to RequestStatus.ACCEPTED.name,
+                                    "accepterUid" to accepterUid,
+                                    "accepterName" to accepterName.take(120)
+                                )
+                            )
+                            AcceptRequestResult.ACCEPTED
+                        }
                     }
                 }
             }.awaitTask()
@@ -738,7 +846,7 @@ class FirestoreRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "acceptRequest failed (requestId=$requestId)", e)
-            AcceptRequestResult.FAILED
+            AcceptErrorMapping.resultFor(e)
         }
     }
 
@@ -1000,6 +1108,8 @@ class FirestoreRepository(context: Context) {
         private const val KEY_BLOCK_OUTBOX = "bz_block_outbox"
         /** Doc id holding the FCM token inside [COLLECTION_PRIVATE]. */
         private const val DOC_TOKEN = "token"
+        /** BZ2 doc id of the private match info under a request. */
+        private const val DOC_MATCH = "match"
     }
 }
 
@@ -1019,4 +1129,26 @@ internal suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { 
             cont.resumeWithException(task.exception ?: IllegalStateException("Task failed with no exception"))
         }
     }
+}
+
+/**
+ * BZ2: accept-transaction failure mapping. With read narrowing
+ * (OPEN or participant only), a request someone else accepted
+ * — or the creator cancelled — is no longer readable by this
+ * caller, so the transaction fails PERMISSION_DENIED instead
+ * of returning a non-OPEN status: that is a lost race, TAKEN.
+ * A creator who blocked this caller produces the same code
+ * and stays indistinguishable, which is deliberate (a block
+ * is never revealed). Every other failure (offline, aborted,
+ * unknown) is FAILED: nothing is known about the request.
+ */
+internal object AcceptErrorMapping {
+    fun resultFor(error: Throwable): FirestoreRepository.AcceptRequestResult =
+        if (error is FirebaseFirestoreException &&
+            error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        ) {
+            FirestoreRepository.AcceptRequestResult.TAKEN
+        } else {
+            FirestoreRepository.AcceptRequestResult.FAILED
+        }
 }

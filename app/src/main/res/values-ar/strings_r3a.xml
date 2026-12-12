@@ -18,7 +18,6 @@
     <string name="live_finish_confirm_body">المشية هتتحفظ بخطواتها ومسافتها ووقتها.</string>
     <string name="live_map_placeholder">الخريطة</string>
     <string name="walknow_range_real_fmt">بندوّر في نطاق %1$s كم حواليك — الحي والمسافة التقريبية بس، من غير موقعك الدقيق أبدًا.</string>
-    <string name="walknow_approx_distance_fmt">تقريبًا %1$s كم منك</string>
     <string name="walknow_searching_for_fmt">بندوّر من %1$s</string>
     <string name="walknow_offline_title">إنت أوفلاين</string>
     <string name="walknow_offline_body">الطلب ما يقدرش يتحمّل ولا يتبعت من غير اتصال. اتأكد من الاتصال وحاول تاني.</string>

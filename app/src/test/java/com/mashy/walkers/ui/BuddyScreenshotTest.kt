@@ -2,7 +2,6 @@ package com.mashy.walkers.ui
 
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -126,12 +125,14 @@ class BuddyScreenshotTest {
         arabic: Boolean,
         fontScale: Float = 1f,
         pendingFailed: Boolean = false,
-        blockConfirm: Boolean = false
+        blockConfirm: Boolean = false,
+        blockedChat: Boolean = false
     ) = capture(name, if (arabic) "ar" else "en", arabic, fontScale) {
         ChatSampleContent(
             arabic = arabic,
             withPendingFailed = pendingFailed,
-            blockConfirm = blockConfirm
+            blockConfirm = blockConfirm,
+            blockedChat = blockedChat
         )
     }
 
@@ -234,4 +235,26 @@ class BuddyScreenshotTest {
     @Config(qualifiers = "en-w411dp-h2400dp")
     fun chatBlockConfirmEnglishLight() =
         chat("chat-block-en-light", false, blockConfirm = true)
+
+    // BZ2: accepted card with district + distance, blocked
+    // chat with no composer — AR dark + EN light.
+    @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
+    fun buddyAcceptedArabicDark() =
+        buddy("bz2-accepted-ar-dark", true, BuddySampleKind.ACCEPTED)
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
+    fun buddyAcceptedEnglishLight() =
+        buddy("bz2-accepted-en-light", false, BuddySampleKind.ACCEPTED)
+
+    @Test
+    @Config(qualifiers = "ar-w411dp-h2400dp")
+    fun chatBlockedArabicDark() =
+        chat("bz2-chat-blocked-ar-dark", true, blockedChat = true)
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h2400dp")
+    fun chatBlockedEnglishLight() =
+        chat("bz2-chat-blocked-en-light", false, blockedChat = true)
 }

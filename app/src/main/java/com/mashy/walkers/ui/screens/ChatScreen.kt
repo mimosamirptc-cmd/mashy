@@ -889,12 +889,69 @@ fun ChatScreen(
         }
     }
 
+    // BZ2 blocked-chat gate: other party in my local block
+    // list locks the chat (no composer), including direct /
+    // deep-link entry. Re-read when the partner resolves and
+    // on resume (unblock happens in Profile). The reverse
+    // direction is rules-enforced on send (their block list
+    // is owner-only and unreadable here by design).
+    // Tri-state: null = not known yet. The composer stays
+    // disabled until the block read resolves, so a blocked
+    // partner's chat never briefly offers a live composer
+    // (deep-link entry included); reset on partner change.
+    var otherBlocked by remember(chatId, isGroup) {
+        mutableStateOf<Boolean?>(null)
+    }
+    LaunchedEffect(otherUid) {
+        val target = otherUid
+        otherBlocked = null
+        otherBlocked = if (target.isNullOrBlank()) {
+            false
+        } else {
+            try {
+                features.isBlocked(target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val target = otherUid
+        if (!target.isNullOrBlank()) {
+            scope.launch {
+                try {
+                    otherBlocked = features.isBlocked(target)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+    val blockedChat = isCloudChat && otherBlocked == true &&
+        BuddyViewModel.isChatLocked(
+            otherUid,
+            otherUid?.let { setOf(it) } ?: emptySet()
+        )
+    // BZ2 private match info for the pinned card.
+    val matchInfo = rememberMatchInfo(
+        chatId,
+        enabled = isCloudChat && cloudRequest != null
+    )
+    val matchLine = cloudRequest?.let { req ->
+        BuddyViewModel.acceptedMatchLine(req, myUid ?: "", matchInfo)
+    }
+
     // R3b: one send path for the Send button and the failed
     // bubble's إعادة. Pending bubble shows while the write is
     // in flight (offline = queued ⏳); failure keeps the text
     // in a failed bubble with retry, never faked as sent.
     fun sendChatText(rawText: String) {
-        if (sending || !isCloudChat) return
+        if (sending || !isCloudChat || blockedChat ||
+            otherBlocked != false
+        ) return
         val uid = myUid ?: return
         if (!AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
             return
@@ -913,6 +970,19 @@ fun ChatScreen(
         pendingSendAt = System.currentTimeMillis()
         scope.launch {
             try {
+                // Re-check the block list at send time: a block
+                // made after this screen opened (or whose mirror
+                // is still queued) must still stop the send.
+                val target = otherUid
+                if (!target.isNullOrBlank() &&
+                    features.isBlocked(target)
+                ) {
+                    otherBlocked = true
+                    pendingSendText = null
+                    failedText = text
+                    sendError = "failed"
+                    return@launch
+                }
                 val messageId = firestore.sendMessage(
                     chatId, uid, myName, text
                 )
@@ -983,6 +1053,8 @@ fun ChatScreen(
             pinnedUnavailable = isCloudChat &&
                 cloudRequest == null && cloudRequestLoaded &&
                 !cloudRequestError,
+            matchLine = matchLine,
+            blockedChat = blockedChat,
             startEnabled = !startingTogether,
             startError = startError,
             endError = endError,
@@ -1028,9 +1100,12 @@ fun ChatScreen(
             sendError = sendError,
             readOnlyNote = chatKindLoaded && !isCloudChat,
             input = input,
-            composerEnabled = chatKindLoaded && isCloudChat,
+            composerEnabled = chatKindLoaded && isCloudChat &&
+                !blockedChat && otherBlocked == false,
             showKindSpinner = !isGroup && !chatKindLoaded,
-            sendEnabled = !sending && chatKindLoaded && isCloudChat
+            sendEnabled = !sending && chatKindLoaded &&
+                isCloudChat && !blockedChat &&
+                otherBlocked == false
         ),
         callbacks = ChatContentCallbacks(
             onBack = onBack,
@@ -1427,6 +1502,12 @@ internal data class ChatContentState(
     val pinnedRequest: CloudWalkRequest? = null,
     val pinnedError: Boolean = false,
     val pinnedUnavailable: Boolean = false,
+    // BZ2: private match line on the pinned card; null =
+    // missing doc, name only.
+    val matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    // BZ2: other party is in my block list — locked chat,
+    // no composer (deep-link entry included).
+    val blockedChat: Boolean = false,
     val startEnabled: Boolean = true,
     val startError: String = "",
     val endError: Boolean = false,
@@ -1597,7 +1678,10 @@ internal fun ChatContent(
             ChatWalkCard(
                 request = pinned,
                 arabic = state.arabic,
-                startEnabled = state.startEnabled,
+                startEnabled = state.startEnabled &&
+                    !state.blockedChat,
+                matchLine = state.matchLine,
+                actionsEnabled = !state.blockedChat,
                 onStartTogether = callbacks.onStartTogether,
                 onEndCancel = callbacks.onEndCancelRequest
             )
@@ -1835,6 +1919,27 @@ internal fun ChatContent(
             "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
         }
 
+        // BZ2 blocked chat: locked note, NO composer.
+        if (state.blockedChat) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                FitText(
+                    text = stringResource(R.string.chat_locked),
+                    style = MaterialTheme.typography.titleMedium
+                        .copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = stringResource(R.string.chat_locked_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            return@Column
+        }
+
         // Input + Send (real composer, also in screenshots).
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             if (state.readOnlyNote) {
@@ -1956,6 +2061,8 @@ internal fun ChatWalkCard(
     request: CloudWalkRequest,
     arabic: Boolean,
     startEnabled: Boolean = true,
+    matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    actionsEnabled: Boolean = true,
     onStartTogether: () -> Unit = {},
     onEndCancel: () -> Unit = {}
 ) {
@@ -1993,6 +2100,8 @@ internal fun ChatWalkCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface
         )
+        // BZ2: "المعادي · حوالي ١٫٥ كم" from private/match.
+        AcceptedMatchLineText(line = matchLine, arabic = arabic)
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
@@ -2016,9 +2125,9 @@ internal fun ChatWalkCard(
                         }
                     ),
                     onClick = onEndCancel,
-                    enabled = request.status ==
+                    enabled = actionsEnabled && (request.status ==
                         RequestStatus.ACCEPTED.name ||
-                        request.status == RequestStatus.OPEN.name
+                        request.status == RequestStatus.OPEN.name)
                 )
             }
         }
@@ -2088,7 +2197,8 @@ internal fun ChatStatusBubble(
 internal fun ChatSampleContent(
     arabic: Boolean,
     withPendingFailed: Boolean = false,
-    blockConfirm: Boolean = false
+    blockConfirm: Boolean = false,
+    blockedChat: Boolean = false
 ) {
     val name = if (arabic) "سارة" else "Sara"
     val now = System.currentTimeMillis()
@@ -2109,6 +2219,17 @@ internal fun ChatSampleContent(
                         status = RequestStatus.ACCEPTED.name,
                         createdAt = now - 5 * 60_000L
                     ),
+                    // BZ2 sample match line (مثال/Example).
+                    matchLine = BuddyViewModel.Companion
+                        .AcceptedMatchLine(
+                            district = if (arabic) {
+                                "المعادي"
+                            } else {
+                                "Maadi"
+                            },
+                            approxDistanceKm = 1.5
+                        ),
+                    blockedChat = blockedChat,
                     bodyState = ChatBodyState.LIST,
                     rows = buildRows(
                         listOf(

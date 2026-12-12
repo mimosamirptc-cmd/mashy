@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BZ2: private match info + blocked chat. -->
+<resources>
+    <string name="bz2_approx_distance_fmt">About %1$s km</string>
+    <string name="bz2_match_line_fmt">%1$s · %2$s</string>
+    <string name="chat_locked">This chat is locked</string>
+    <string name="chat_locked_body">You blocked this walker, so messages cannot be sent here. You can unblock them in Profile.</string>
+</resources>

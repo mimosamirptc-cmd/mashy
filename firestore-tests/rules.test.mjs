@@ -1,4 +1,4 @@
-// BZ Firestore rules tests — @firebase/rules-unit-testing against the
+// BZ/BZ2 Firestore rules tests — @firebase/rules-unit-testing against the
 // Firestore emulator. Run with `npm test` in this folder (see README).
 // Covers Claude's BZ list: create without geohash denied; extra
 // lat/lng key denied; bad deleteAt denied; accept expired denied;
@@ -15,8 +15,8 @@ import {
   assertFails,
 } from "@firebase/rules-unit-testing";
 import {
-  doc, setDoc, updateDoc, deleteDoc, getDoc, collection, addDoc,
-  Timestamp,
+  doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where,
+  collection, addDoc, runTransaction, Timestamp,
 } from "firebase/firestore";
 
 const CREATOR = "creator-uid";
@@ -307,5 +307,302 @@ describe("legacy + merge shapes (BZ round 2)", () => {
     }));
     const anon = testEnv.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anon, "walkRequests", "r1")));
+  });
+});
+
+// ---- BZ2: private match doc, read narrowing, block gate ----
+
+const THIRD = "third-uid";
+
+function validMatch(request, overrides = {}) {
+  return {
+    acceptorDistrict: "المعادي",
+    approxDistanceKm: 1.5,
+    deleteAt: request.deleteAt,
+    ...overrides,
+  };
+}
+
+// The exact app shape: accept update + private/match create in
+// ONE transaction (rules see the accept via getAfter).
+async function acceptWithMatch(db, id, uid, match) {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "walkRequests", id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("missing");
+    tx.update(ref, {
+      status: "ACCEPTED", accepterUid: uid, accepterName: "Other",
+    });
+    if (match !== null) {
+      tx.set(doc(db, "walkRequests", id, "private", "match"), match);
+    }
+  });
+}
+
+describe("BZ2 private/match", () => {
+  it("allows match create in the same transaction as accept", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(
+      acceptWithMatch(db, "r1", OTHER, validMatch(data))
+    );
+    // Both participants can read it.
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    await assertSucceeds(
+      getDoc(doc(creator, "walkRequests", "r1", "private", "match"))
+    );
+    await assertSucceeds(
+      getDoc(doc(db, "walkRequests", "r1", "private", "match"))
+    );
+  });
+
+  it("allows empty district and 0 / 10 km boundaries", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(acceptWithMatch(db, "r1", OTHER,
+      validMatch(data, { acceptorDistrict: "", approxDistanceKm: 0 })));
+    const data2 = validNow();
+    await seedRequest("r2", data2);
+    await assertSucceeds(acceptWithMatch(db, "r2", OTHER,
+      validMatch(data2, { approxDistanceKm: 10 })));
+  });
+
+  it("denies match create without an accept (not accepted)", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    // Plain create while the request stays OPEN.
+    await assertFails(setDoc(
+      doc(db, "walkRequests", "r1", "private", "match"),
+      validMatch(data)
+    ));
+  });
+
+  it("denies match create by the wrong user", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    // Creator tries to plant a match doc on their own request.
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    await assertFails(setDoc(
+      doc(creator, "walkRequests", "r1", "private", "match"),
+      validMatch(data)
+    ));
+    // Third user accepts as OTHER (impersonation) + match.
+    const third = testEnv.authenticatedContext(THIRD).firestore();
+    await assertFails(
+      acceptWithMatch(third, "r1", OTHER, validMatch(data))
+    );
+  });
+
+  it("denies extra keys (accepter cell / coordinates never stored)", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    await assertFails(acceptWithMatch(db, "r1", OTHER,
+      validMatch(data, { geohash6: "stq4y7" })));
+    await seedRequest("r2", data);
+    await assertFails(acceptWithMatch(db, "r2", OTHER,
+      validMatch(data, { lat: 30.05 })));
+  });
+
+  it("denies non-0.5-multiple, over-10, negative distance", async () => {
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    for (const [id, km] of [["r1", 1.3], ["r2", 10.5], ["r3", -0.5]]) {
+      const data = validNow();
+      await seedRequest(id, data);
+      await assertFails(acceptWithMatch(db, id, OTHER,
+        validMatch(data, { approxDistanceKm: km })));
+    }
+  });
+
+  it("denies district over 60 chars and deleteAt mismatch", async () => {
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    const data = validNow();
+    await seedRequest("r1", data);
+    await assertFails(acceptWithMatch(db, "r1", OTHER,
+      validMatch(data, { acceptorDistrict: "x".repeat(61) })));
+    const data2 = validNow();
+    await seedRequest("r2", data2);
+    await assertFails(acceptWithMatch(db, "r2", OTHER,
+      validMatch(data2, {
+        deleteAt: Timestamp.fromMillis(
+          data2.deleteAt.toMillis() + 1000),
+      })));
+  });
+
+  it("third user cannot read match; no update/delete", async () => {
+    const data = validNow();
+    await seedRequest("r1", data);
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(
+      acceptWithMatch(db, "r1", OTHER, validMatch(data))
+    );
+    const third = testEnv.authenticatedContext(THIRD).firestore();
+    await assertFails(
+      getDoc(doc(third, "walkRequests", "r1", "private", "match"))
+    );
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await assertFails(
+      getDoc(doc(anon, "walkRequests", "r1", "private", "match"))
+    );
+    // Participants still cannot update or delete it.
+    await assertFails(updateDoc(
+      doc(db, "walkRequests", "r1", "private", "match"),
+      { approxDistanceKm: 0 }
+    ));
+    await assertFails(deleteDoc(
+      doc(db, "walkRequests", "r1", "private", "match")
+    ));
+    // Other private doc ids are denied outright.
+    await assertFails(setDoc(
+      doc(db, "walkRequests", "r1", "private", "other"),
+      validMatch(data)
+    ));
+  });
+});
+
+describe("BZ2 walkRequests read narrowing", () => {
+  it("third user reads OPEN, cannot read ACCEPTED/CANCELLED", async () => {
+    await seedRequest("open1", validNow());
+    await seedRequest("acc1", validNow({
+      status: "ACCEPTED", accepterUid: OTHER,
+      accepterName: "Other",
+    }));
+    await seedRequest("can1", validNow({ status: "CANCELLED" }));
+    const third = testEnv.authenticatedContext(THIRD).firestore();
+    await assertSucceeds(getDoc(doc(third, "walkRequests", "open1")));
+    await assertFails(getDoc(doc(third, "walkRequests", "acc1")));
+    await assertFails(getDoc(doc(third, "walkRequests", "can1")));
+    // Participants read their accepted request.
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(getDoc(doc(creator, "walkRequests", "acc1")));
+    await assertSucceeds(getDoc(doc(other, "walkRequests", "acc1")));
+  });
+
+  it("queries: OPEN query allowed, unfiltered query denied", async () => {
+    await seedRequest("open1", validNow());
+    await seedRequest("acc1", validNow({
+      status: "ACCEPTED", accepterUid: OTHER,
+      accepterName: "Other",
+    }));
+    const third = testEnv.authenticatedContext(THIRD).firestore();
+    await assertSucceeds(getDocs(query(
+      collection(third, "walkRequests"),
+      where("status", "==", "OPEN")
+    )));
+    // Rules are not filters: a query that could return a
+    // non-OPEN third-party doc is denied as a whole.
+    await assertFails(getDocs(collection(third, "walkRequests")));
+    // Mine queries (creatorUid == me / accepterUid == me).
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    await assertSucceeds(getDocs(query(
+      collection(creator, "walkRequests"),
+      where("creatorUid", "==", CREATOR)
+    )));
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(getDocs(query(
+      collection(other, "walkRequests"),
+      where("accepterUid", "==", OTHER)
+    )));
+  });
+});
+
+describe("BZ2 blocked message gate", () => {
+  beforeEach(async () => {
+    await seedRequest("r1", validNow({
+      status: "ACCEPTED", accepterUid: OTHER,
+      accepterName: "Other",
+    }));
+  });
+
+  async function seedBlock(owner, blocked) {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), "profiles", owner, "blocked", blocked),
+        { createdAt: Timestamp.now() }
+      );
+    });
+  }
+
+  function send(db, uid) {
+    return addDoc(collection(db, "walkRequests", "r1", "messages"), {
+      senderUid: uid, senderName: "X", text: "hi",
+      time: Date.now(),
+    });
+  }
+
+  it("denies send when creator blocked accepter (both senders)", async () => {
+    await seedBlock(CREATOR, OTHER);
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertFails(send(creator, CREATOR));
+    await assertFails(send(other, OTHER));
+  });
+
+  it("denies send when accepter blocked creator (both senders)", async () => {
+    await seedBlock(OTHER, CREATOR);
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertFails(send(creator, CREATOR));
+    await assertFails(send(other, OTHER));
+  });
+
+  it("allows send again when nobody is blocked", async () => {
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    await assertSucceeds(send(creator, CREATOR));
+  });
+});
+
+describe("BZ2 private/match extra shapes", () => {
+  it("district exactly 60 allowed; missing key / wrong types denied", async () => {
+    const db = testEnv.authenticatedContext(OTHER).firestore();
+    const data = validNow();
+    await seedRequest("r1", data);
+    await assertSucceeds(acceptWithMatch(db, "r1", OTHER,
+      validMatch(data, { acceptorDistrict: "x".repeat(60) })));
+    const missing = validMatch(data);
+    delete missing.approxDistanceKm;
+    await seedRequest("r2", data);
+    await assertFails(acceptWithMatch(db, "r2", OTHER, missing));
+    await seedRequest("r3", data);
+    await assertFails(acceptWithMatch(db, "r3", OTHER,
+      validMatch(data, { approxDistanceKm: "1.5" })));
+    await seedRequest("r4", data);
+    await assertFails(acceptWithMatch(db, "r4", OTHER,
+      validMatch(data, { acceptorDistrict: 5 })));
+    await seedRequest("r5", data);
+    await assertFails(acceptWithMatch(db, "r5", OTHER,
+      validMatch(data, { deleteAt: Date.now() })));
+  });
+
+  it("standalone match create after ACCEPTED by accepter only", async () => {
+    const data = validNow({
+      status: "ACCEPTED", accepterUid: OTHER,
+      accepterName: "Other",
+    });
+    await seedRequest("r1", data);
+    const third = testEnv.authenticatedContext(THIRD).firestore();
+    await assertFails(setDoc(
+      doc(third, "walkRequests", "r1", "private", "match"),
+      validMatch(data)
+    ));
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertSucceeds(setDoc(
+      doc(other, "walkRequests", "r1", "private", "match"),
+      validMatch(data)
+    ));
+  });
+
+  it("creator message on own OPEN request still allowed (pre-existing)", async () => {
+    await seedRequest("r1", validNow());
+    const creator = testEnv.authenticatedContext(CREATOR).firestore();
+    await assertSucceeds(addDoc(
+      collection(creator, "walkRequests", "r1", "messages"),
+      { senderUid: CREATOR, senderName: "Mahmoud",
+        text: "hi", time: Date.now() }
+    ));
   });
 });

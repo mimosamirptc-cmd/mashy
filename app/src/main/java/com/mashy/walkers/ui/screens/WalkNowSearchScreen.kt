@@ -290,12 +290,17 @@ fun WalkNowSearchScreen(
             WalkNowCardState.GONE -> WalkNowPhase.GONE
         }
     }
-    // R3a re-test H3: req.geohash6/district are the
-    // CREATOR's (this screen is the creator's) and accept
-    // writes no accepter cell/district, so the accepted card
-    // must not present them as the accepter's. District +
-    // approximate distance stay hidden until a schema batch
-    // writes accepter geohash6/district on accept.
+    // BZ2: accepter district + rounded distance come from
+    // the participants-only private/match doc, never from
+    // req.geohash6/district (the creator's own). Missing doc
+    // (old request) = name only.
+    val matchInfo = rememberMatchInfo(
+        requestId,
+        enabled = req?.status == RequestStatus.ACCEPTED.name
+    )
+    val matchLine = req?.let {
+        BuddyViewModel.acceptedMatchLine(it, myUid ?: "", matchInfo)
+    }
     WalkNowContent(
         state = WalkNowState(
             arabic = arabic,
@@ -309,8 +314,8 @@ fun WalkNowSearchScreen(
             accepterName = req?.otherDisplayName(
                 myUid ?: "", walkerFallback
             ) ?: "",
-            district = "",
-            approxDistanceKm = null,
+            district = matchLine?.district ?: "",
+            approxDistanceKm = matchLine?.approxDistanceKm,
             pushOptedIn = pushOptedIn,
             pushConfigured = PushPolicy.isPushConfigured(
                 BuildConfig.PUSH_WORKER_URL

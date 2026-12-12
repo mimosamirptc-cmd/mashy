@@ -341,22 +341,18 @@ private fun WalkNowCardBody(
                     color = colors.onSurface,
                     minScale = 0.6f
                 )
-                if (state.district.isNotBlank()) {
-                    FitText(
-                        text = state.district,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onSurfaceVariant
-                    )
-                }
+                // BZ2: "المعادي · حوالي ١٫٥ كم" from the
+                // private match doc; missing doc = name only.
                 val approx = state.approxDistanceKm
                 if (approx != null) {
-                    FitText(
-                        text = stringResource(
-                            R.string.walknow_approx_distance_fmt,
-                            formatApproxDistanceKm(approx, arabic)
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onSurfaceVariant
+                    AcceptedMatchLineText(
+                        line = BuddyViewModel.Companion
+                            .AcceptedMatchLine(
+                                district = state.district
+                                    .takeIf { it.isNotBlank() },
+                                approxDistanceKm = approx
+                            ),
+                        arabic = arabic
                     )
                 }
                 PrimaryButton(
@@ -457,10 +453,9 @@ internal fun walkNowSampleState(
     rangeKm = 3,
     searchingElapsedSec = 95L,
     accepterName = if (arabic) "سارة" else "Sara",
-    // Real accepted card: no district/distance until a
-    // schema batch writes accepter cell (H3).
-    district = "",
-    approxDistanceKm = null,
+    // BZ2 sample match line, labelled مثال/Example above.
+    district = if (arabic) "المعادي" else "Maadi",
+    approxDistanceKm = 1.5,
     pushOptedIn = false,
     pushConfigured = false,
     isSample = true

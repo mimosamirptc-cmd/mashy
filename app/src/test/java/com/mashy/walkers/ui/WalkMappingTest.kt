@@ -132,7 +132,10 @@ class WalkMappingTest {
     fun approxDistanceLabelLocalized() {
         assertEquals("١٫٤", formatApproxDistanceKm(1.44, true))
         assertEquals("1.4", formatApproxDistanceKm(1.44, false))
-        assertEquals("٠٫٠٠", formatApproxDistanceKm(0.0, true))
+        assertEquals("٠٫٠", formatApproxDistanceKm(0.0, true))
+        // BZ2 0.5 multiples render one decimal, never 0.50.
+        assertEquals("١٫٥", formatApproxDistanceKm(1.5, true))
+        assertEquals("0.5", formatApproxDistanceKm(0.5, false))
     }
 
     @Test

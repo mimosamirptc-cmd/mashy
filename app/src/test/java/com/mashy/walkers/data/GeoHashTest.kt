@@ -165,4 +165,26 @@ class GeoHashTest {
             GeoHash.cellsCoveringRadius("xbpbpb", 5.0)
         )
     }
+
+    @Test
+    fun bz2DistanceRoundingAndCap() {
+        // Nearest 0.5, capped at 10, never negative.
+        assertEquals(0.0, GeoHash.roundApproxDistanceKm(0.0), 0.0)
+        assertEquals(0.0, GeoHash.roundApproxDistanceKm(0.24), 0.0)
+        assertEquals(0.5, GeoHash.roundApproxDistanceKm(0.25), 0.0)
+        assertEquals(1.5, GeoHash.roundApproxDistanceKm(1.44), 0.0)
+        assertEquals(1.5, GeoHash.roundApproxDistanceKm(1.74), 0.0)
+        assertEquals(2.0, GeoHash.roundApproxDistanceKm(1.75), 0.0)
+        assertEquals(10.0, GeoHash.roundApproxDistanceKm(10.4), 0.0)
+        assertEquals(10.0, GeoHash.roundApproxDistanceKm(42.0), 0.0)
+        assertEquals(0.0, GeoHash.roundApproxDistanceKm(-3.0), 0.0)
+        assertEquals(0.0, GeoHash.roundApproxDistanceKm(Double.NaN), 0.0)
+        // Cell-centre form is always a 0.5 multiple in 0..10.
+        val a = GeoHash.encode(30.038, 31.211, 6)
+        val b = GeoHash.encode(29.9602, 31.2569, 6)
+        val stored = GeoHash.roundedApproxDistanceKm(a, b)
+        assertTrue(stored in 0.0..10.0)
+        assertEquals(stored * 2, kotlin.math.floor(stored * 2), 0.0)
+        assertEquals(0.0, GeoHash.roundedApproxDistanceKm(a, a), 0.0)
+    }
 }

@@ -121,7 +121,7 @@ fun BuddyContent(
 /** Screenshot sample kinds for Buddy (labelled مثال/Example). */
 enum class BuddySampleKind {
     NOW_REQUESTS, NOW_EMPTY, SIGNED_OUT, ERROR,
-    SCHEDULED, CHATS
+    SCHEDULED, CHATS, ACCEPTED
 }
 
 /**
@@ -272,6 +272,40 @@ fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
                         previewTimeMs =
                             System.currentTimeMillis() - 5 * 60_000L,
                         onOpenChat = {}
+                    )
+                }
+                BuddySampleKind.ACCEPTED -> {
+                    // BZ2 accepted card with match line
+                    // (labelled مثال/Example by the shell).
+                    CloudAcceptedRequestCard(
+                        request = sampleOwnPlanned(arabic).copy(
+                            kind = RequestKind.NOW.name,
+                            status = RequestStatus.ACCEPTED.name,
+                            accepterUid = "sample",
+                            accepterName = if (arabic) {
+                                "سارة"
+                            } else {
+                                "Sara"
+                            },
+                            createdAt = System.currentTimeMillis() -
+                                5 * 60_000L
+                        ),
+                        myUid = "sample-me",
+                        arabic = arabic,
+                        routes = emptyList(),
+                        onMessage = { _, _ -> },
+                        onStartWalk = {},
+                        onCancel = {},
+                        matchLineOverride =
+                            BuddyViewModel.Companion
+                                .AcceptedMatchLine(
+                                    district = if (arabic) {
+                                        "المعادي"
+                                    } else {
+                                        "Maadi"
+                                    },
+                                    approxDistanceKm = 1.5
+                                )
                     )
                 }
                 BuddySampleKind.SIGNED_OUT -> Unit

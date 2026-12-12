@@ -3,8 +3,8 @@ package com.mashy.walkers.ui.screens
 import com.mashy.walkers.data.GeoHash
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkRequestTiming
-import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatPace
+import com.mashy.walkers.ui.toArabicDigits
 
 /**
  * R3a pure mapping helpers for Live walk + Walk Now — no
@@ -62,9 +62,21 @@ fun approxDistanceKmOrNull(
     return GeoHash.approxDistanceKm(myGeohash6, requestGeohash6)
 }
 
-/** Approximate distance value text, localized digits. */
-fun formatApproxDistanceKm(km: Double, arabic: Boolean): String =
-    formatKm(km.coerceAtLeast(0.0), arabic)
+/**
+ * Approximate distance value text, localized digits, always
+ * one decimal: BZ2 distances are 0.5 multiples, so "١٫٥" /
+ * "٠٫٥" — never "0.50" (formatKm's sub-km two decimals).
+ */
+fun formatApproxDistanceKm(km: Double, arabic: Boolean): String {
+    val text = "%.1f".format(
+        java.util.Locale.US, km.coerceAtLeast(0.0)
+    )
+    return if (arabic) {
+        toArabicDigits(text.replace('.', '٫'))
+    } else {
+        text
+    }
+}
 
 /**
  * Pace in minutes per km, or null until the walk has covered

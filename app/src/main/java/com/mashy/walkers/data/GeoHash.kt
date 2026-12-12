@@ -196,6 +196,22 @@ object GeoHash {
         return haversineKm(a.centreLat, a.centreLng, b.centreLat, b.centreLng)
     }
 
+    /**
+     * BZ2: the only distance ever stored (private/match doc) —
+     * centre-to-centre, rounded to the nearest 0.5 km and capped
+     * at 10 km, so the stored number can never triangulate a
+     * cell more precisely than half a kilometre. Negative/NaN
+     * input (never from [approxDistanceKm]) clamps to 0.
+     */
+    fun roundApproxDistanceKm(km: Double): Double {
+        if (km.isNaN() || km <= 0.0) return 0.0
+        return (kotlin.math.round(km * 2.0) / 2.0).coerceIn(0.0, 10.0)
+    }
+
+    /** BZ2 stored distance between two geohash6 cells. */
+    fun roundedApproxDistanceKm(hashA: String, hashB: String): Double =
+        roundApproxDistanceKm(approxDistanceKm(hashA, hashB))
+
     /** Distance from a point to the closest point of [cell]. */
     private fun nearestDistanceKm(lat: Double, lng: Double, cell: Cell): Double {
         // Longitude difference must wrap at the antimeridian: a cell

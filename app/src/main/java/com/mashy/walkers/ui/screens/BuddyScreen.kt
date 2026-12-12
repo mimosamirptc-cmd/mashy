@@ -153,8 +153,11 @@ internal const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_start
 //   firestoreRepository.createRequest(CloudWalkRequest):
 //     CreateRequestResult (Success(id) / ClockSkew / Failed —
 //     always checked here, BP)
-//   firestoreRepository.acceptRequest(requestId, accepterUid, accepterName):
-//     AcceptRequestResult (ACCEPTED/TAKEN/EXPIRED/FAILED — M2)
+//   firestoreRepository.acceptRequest(requestId, accepterUid,
+//     accepterName, accepterDistrict, accepterGeohash6):
+//     AcceptRequestResult (ACCEPTED/TAKEN/EXPIRED/FAILED — M2;
+//     BZ2 writes private/match in the same transaction, the
+//     accepter cell itself is never stored)
 //   firestoreRepository.cancelRequest(requestId, uid): Boolean
 //   authRepository.currentUser: StateFlow<FirebaseUser?> — collected
 //     live, so a sign-out while Buddy is on the back stack shows the
@@ -373,6 +376,11 @@ private fun BuddySignedIn(
     // off, GPS off, or no fix yet): incoming stays empty with an
     // honest note instead of showing far-away requests.
     var viewerGeohash6 by remember { mutableStateOf<String?>(null) }
+    // BZ2: my district from the same fix, for the private
+    // match doc written when I accept. Resolved on-device
+    // (geocoder, profile-city fallback); only the district
+    // text is ever stored, in the participants-only doc.
+    var viewerDistrict by remember { mutableStateOf("") }
     var viewerLocationUnavailable by remember { mutableStateOf(false) }
     var viewerLocationNonce by remember { mutableStateOf(0) }
     // Minute tick so requests expiring while Buddy is open drop out
@@ -396,6 +404,18 @@ private fun BuddySignedIn(
         if (fix != null) {
             val cell6 = GeoHash.encode(fix.latitude, fix.longitude, 6)
             viewerGeohash6 = cell6
+            // Blank on city fallback: accept substitutes the
+            // then-current profile city instead of a stale one.
+            val resolved = DistrictResolver.resolve(
+                context, fix.latitude, fix.longitude, myCity
+            )
+            viewerDistrict = if (
+                resolved.source == DistrictResolver.SOURCE_GEOCODER
+            ) {
+                resolved.name
+            } else {
+                ""
+            }
             // BP: foreground fresh fix moves the opt-in topic
             // subscription to this cell (no-op when opted out or
             // no Worker is configured; cell stays on-device).
@@ -985,7 +1005,14 @@ private fun BuddySignedIn(
             try {
                 when (
                     buddyViewModel.accept(
-                        req, myUid, myName, System.currentTimeMillis()
+                        req, myUid, myName, System.currentTimeMillis(),
+                        // Blank is honest (rules allow 0..60);
+                        // a default city would invent a district.
+                        myDistrict = viewerDistrict.ifBlank {
+                            profile?.city?.takeIf { it.isNotBlank() }
+                                ?: ""
+                        },
+                        myGeohash6 = viewerGeohash6.orEmpty()
                     )
                 ) {
                     BuddyAcceptOutcome.ACCEPTED -> {
@@ -2868,14 +2895,18 @@ private fun CloudCancelConfirmSheet(
 }
 
 @Composable
-private fun CloudAcceptedRequestCard(
+internal fun CloudAcceptedRequestCard(
     request: CloudWalkRequest,
     myUid: String,
     arabic: Boolean,
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onMessage: (String, String) -> Unit,
     onStartWalk: (String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    // Screenshot sample only (labelled مثال/Example): shows
+    // the match line without a Firestore read.
+    matchLineOverride:
+        BuddyViewModel.Companion.AcceptedMatchLine? = null
 ) {
     // Localised fallback: a blank name must never reach "Accepted by…" /
     // "Start the walk with…". The name comes straight from the cloud
@@ -2889,6 +2920,16 @@ private fun CloudAcceptedRequestCard(
     }
     val name = request.otherName(myUid, fallbackName)
     val partnerUid = request.otherUid(myUid)
+    // BZ2: private match doc (other party's district + rounded
+    // distance). Missing doc = no line, name only.
+    val matchInfo = rememberMatchInfo(
+        request.id,
+        enabled = matchLineOverride == null
+    )
+    val matchLine = matchLineOverride
+        ?: BuddyViewModel.acceptedMatchLine(
+            request, myUid, matchInfo
+        )
     // Suggested meeting points: request.area is the profile CITY ("Giza")
     // while routes are stored by DISTRICT ("Zamalek"/"Dokki"/"Haram"), so
     // match through the district→city map — never a raw area equality
@@ -2940,6 +2981,8 @@ private fun CloudAcceptedRequestCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minScale = 0.55f
             )
+            // BZ2: "المعادي · حوالي ١٫٥ كم" from private/match.
+            AcceptedMatchLineText(line = matchLine, arabic = arabic)
             if (request.kind == RequestKind.PLANNED.name) {
                 // The 45-minute default (and any chosen duration) is a real
                 // commitment — shown on the card, never hidden.

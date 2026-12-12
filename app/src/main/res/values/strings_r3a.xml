@@ -18,7 +18,6 @@
     <string name="live_finish_confirm_body">The walk will be saved with its steps, distance and time.</string>
     <string name="live_map_placeholder">Map</string>
     <string name="walknow_range_real_fmt">Searching within %1$s km around you — district and approximate distance only, never your exact location.</string>
-    <string name="walknow_approx_distance_fmt">About %1$s km away</string>
     <string name="walknow_searching_for_fmt">Searching for %1$s</string>
     <string name="walknow_offline_title">You are offline</string>
     <string name="walknow_offline_body">The request cannot be loaded or sent without a connection. Check your connection and try again.</string>

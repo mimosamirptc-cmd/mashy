@@ -29,7 +29,11 @@ import java.time.format.ResolverStyle
 /** The cloud calls Buddy needs, fakeable in tests. */
 interface BuddyRepository {
     suspend fun acceptRequest(
-        requestId: String, accepterUid: String, accepterName: String
+        requestId: String,
+        accepterUid: String,
+        accepterName: String,
+        accepterDistrict: String,
+        accepterGeohash6: String
     ): AcceptRequestResult
 
     suspend fun expireRequest(requestId: String): Boolean
@@ -40,9 +44,15 @@ class FirestoreBuddyRepository(
     private val firestore: FirestoreRepository
 ) : BuddyRepository {
     override suspend fun acceptRequest(
-        requestId: String, accepterUid: String, accepterName: String
-    ): AcceptRequestResult =
-        firestore.acceptRequest(requestId, accepterUid, accepterName)
+        requestId: String,
+        accepterUid: String,
+        accepterName: String,
+        accepterDistrict: String,
+        accepterGeohash6: String
+    ): AcceptRequestResult = firestore.acceptRequest(
+        requestId, accepterUid, accepterName,
+        accepterDistrict, accepterGeohash6
+    )
 
     override suspend fun expireRequest(requestId: String): Boolean =
         firestore.expireRequest(requestId)
@@ -79,7 +89,12 @@ class BuddyViewModel(
         request: CloudWalkRequest,
         myUid: String,
         myName: String,
-        nowMs: Long
+        nowMs: Long,
+        // BZ2: my district + own cell for the private match
+        // doc. The cell is used on-device for the rounded
+        // distance only and is never written anywhere.
+        myDistrict: String = "",
+        myGeohash6: String = ""
     ): BuddyAcceptOutcome {
         if (WalkRequestTiming.isExpired(request.expiresAt, nowMs)) {
             try {
@@ -94,7 +109,11 @@ class BuddyViewModel(
             // M2: TAKEN only when the transaction proved the
             // request is no longer OPEN; a network/rules failure
             // is FAILED and must never read as a lost race.
-            when (repository.acceptRequest(request.id, myUid, myName)) {
+            when (
+                repository.acceptRequest(
+                    request.id, myUid, myName, myDistrict, myGeohash6
+                )
+            ) {
                 AcceptRequestResult.ACCEPTED ->
                     BuddyAcceptOutcome.ACCEPTED
                 AcceptRequestResult.TAKEN -> BuddyAcceptOutcome.TAKEN
@@ -142,6 +161,61 @@ class BuddyViewModel(
                     )
                 )
         }
+
+        /**
+         * BZ2 accepted-card match line parts: the OTHER
+         * party's district + the rounded distance, from the
+         * private match doc. Creator viewing: accepter's
+         * district from the doc. Accepter viewing: creator's
+         * district from the request itself. Missing doc (old
+         * request) returns null — name only, never invented,
+         * even though the creator district is known. A blank
+         * district keeps the distance part only.
+         */
+        data class AcceptedMatchLine(
+            val district: String?,
+            val approxDistanceKm: Double
+        )
+
+        fun acceptedMatchLine(
+            request: CloudWalkRequest,
+            myUid: String,
+            match: FirestoreRepository.MatchInfo?
+        ): AcceptedMatchLine? {
+            if (match == null || myUid.isBlank()) return null
+            // Participant only, and only a rules-valid distance
+            // (0..10, 0.5 multiple): malformed data shows name
+            // only instead of an invented distance.
+            if (myUid != request.creatorUid &&
+                myUid != request.accepterUid
+            ) return null
+            val km = match.approxDistanceKm
+            if (km.isNaN() || km < 0.0 || km > 10.0 ||
+                km * 2 != kotlin.math.floor(km * 2)
+            ) return null
+            val district = if (request.creatorUid == myUid) {
+                match.acceptorDistrict
+            } else {
+                request.district.ifBlank { request.area }
+            }.takeIf { it.isNotBlank() }
+            return AcceptedMatchLine(
+                district = district,
+                approxDistanceKm = match.approxDistanceKm
+            )
+        }
+
+        /**
+         * BZ2 blocked-chat state: locked (no composer) when
+         * the other party is in my local block list. The
+         * reverse direction (they blocked me) is not readable
+         * by design — their block list is owner-only — and is
+         * enforced by the rules on send instead.
+         */
+        fun isChatLocked(
+            otherUid: String?,
+            blockedIds: Set<String>
+        ): Boolean =
+            !otherUid.isNullOrBlank() && otherUid in blockedIds
 
         /** District fallback: blank stays unknown, never invented. */
         fun requestRow(

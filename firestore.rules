@@ -20,12 +20,20 @@
 // owner-only `private/token` subcollection, never in the public
 // doc — rules cannot restrict reads to single fields, so a token in
 // the profile doc would be readable by every signed-in user.
-// Walk requests: readable by any signed-in user; creates only by
-// the creator, always OPEN with no accepter; updates only for the
-// legal transitions below, with only the named fields allowed to
-// change; client deletes are denied (TTL cleans up).
+// Walk requests (BZ2 read narrowing): readable only while OPEN
+// (discovery) or by a participant (creator/accepter) — accepted,
+// cancelled and completed requests are no longer readable by
+// everyone. Creates only by the creator, always OPEN with no
+// accepter; updates only for the legal transitions below, with
+// only the named fields allowed to change; client deletes are
+// denied (TTL cleans up).
+// BZ2 private match doc (walkRequests/{id}/private/match): the
+// accepter's district + rounded distance, written in the accept
+// transaction, readable by the two participants only, never
+// updated/deleted by clients. The accepter's cell is never stored.
 // Messages: readable/creatable only by the request's creator or
-// accepter, and a message's senderUid must be the caller's own uid.
+// accepter, a message's senderUid must be the caller's own uid,
+// and create is denied when either participant blocked the other.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -38,6 +46,40 @@ service cloud.firestore {
       let req = get(/databases/$(database)/documents/walkRequests/$(requestId)).data;
       return request.auth.uid == req.creatorUid
           || request.auth.uid == req.accepterUid;
+    }
+
+    // BZ2: has either participant blocked the other? Both
+    // directions deny message creation, so a blocked user who
+    // reaches the chat directly still cannot send, and the
+    // blocker cannot message the person they blocked either.
+    function eitherBlocked(requestId) {
+      let req = get(/databases/$(database)/documents/walkRequests/$(requestId)).data;
+      return req.accepterUid != ''
+          && (exists(/databases/$(database)/documents/profiles/$(req.creatorUid)/blocked/$(req.accepterUid))
+              || exists(/databases/$(database)/documents/profiles/$(req.accepterUid)/blocked/$(req.creatorUid)));
+    }
+
+    // BZ2 private/match create shape, judged against the
+    // post-transaction request (getAfter): ACCEPTED, writer is
+    // the accepter, exact keys, district 0..60, distance a
+    // 0.5 multiple in 0..10, deleteAt copied from the request.
+    function validMatchCreate(requestId) {
+      let reqAfter = getAfter(/databases/$(database)/documents/walkRequests/$(requestId)).data;
+      let d = request.resource.data;
+      return reqAfter.status == 'ACCEPTED'
+          && reqAfter.accepterUid == request.auth.uid
+          && d.keys().hasOnly(
+              ['acceptorDistrict', 'approxDistanceKm', 'deleteAt'])
+          && d.keys().hasAll(
+              ['acceptorDistrict', 'approxDistanceKm', 'deleteAt'])
+          && d.acceptorDistrict is string
+          && d.acceptorDistrict.size() <= 60
+          && d.approxDistanceKm is number
+          && d.approxDistanceKm >= 0
+          && d.approxDistanceKm <= 10
+          && d.approxDistanceKm * 2 == math.floor(d.approxDistanceKm * 2)
+          && d.deleteAt is timestamp
+          && d.deleteAt == reqAfter.deleteAt;
     }
 
     function isGeohash(s, n) {
@@ -149,7 +191,15 @@ service cloud.firestore {
     }
 
     match /walkRequests/{requestId} {
-      allow read: if isSignedIn();
+      // BZ2 read narrowing: OPEN requests are discoverable by
+      // any signed-in user; once accepted/cancelled/completed/
+      // expired only the participants may read. Every app query
+      // satisfies this: incoming filters status == 'OPEN',
+      // mine filters creatorUid/accepterUid == caller.
+      allow read: if isSignedIn()
+          && (resource.data.status == 'OPEN'
+              || request.auth.uid == resource.data.creatorUid
+              || request.auth.uid == resource.data.accepterUid);
       allow create: if isSignedIn()
           && request.auth.uid == request.resource.data.creatorUid
           && request.resource.data.status == 'OPEN'
@@ -202,6 +252,24 @@ service cloud.firestore {
       // messages subcollection. TTL on deleteAt is the cleanup.
       allow delete: if false;
 
+      // BZ2 private match info: accepter district + distance
+      // rounded to 0.5 km (cap 10), written in the SAME
+      // transaction as the accept. getAfter() judges the
+      // post-transaction request: it must be ACCEPTED and the
+      // writer must be its accepter, so the doc cannot be
+      // planted on an OPEN request or by a third user. Exact
+      // keys only — the accepter's geohash cell (or any
+      // coordinate) can never be added. Participants read;
+      // no client update/delete (TTL on deleteAt cleans up,
+      // same deleteAt as the request).
+      match /private/{docId} {
+        allow read: if isSignedIn() && docId == 'match'
+            && isRequestParticipant(requestId);
+        allow create: if isSignedIn() && docId == 'match'
+            && validMatchCreate(requestId);
+        allow update, delete: if false;
+      }
+
       match /messages/{messageId} {
         // senderUid must be the caller's own uid: a participant
         // cannot post as the other side (impersonation). senderName
@@ -211,7 +279,9 @@ service cloud.firestore {
         // run), so enforcing equality would deny legitimate sends.
         // BZ: text is 1..1000 chars, exact field whitelist.
         allow read: if isSignedIn() && isRequestParticipant(requestId);
+        // BZ2 block gate: either direction blocked denies send.
         allow create: if isSignedIn() && isRequestParticipant(requestId)
+            && !eitherBlocked(requestId)
             && request.resource.data.keys().hasOnly(
                 ['senderUid', 'senderName', 'text', 'time'])
             && request.resource.data.keys().hasAll(
