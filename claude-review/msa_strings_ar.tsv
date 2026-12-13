@@ -1,0 +1,115 @@
+login_signed_in_via_fmt	تم تسجيل الدخول عبر %1$s
+login_signed_in	تم تسجيل الدخول
+login_sign_out_tap_again	اضغط مرة أخرى لتأكيد تسجيل الخروج
+buddy_cloud_no_walkers	لا يوجد مشاة بعد — كن أول من يدعو صديقًا إلى ماشي.
+buddy_cloud_published	تم نشر الطلب. ستراه بالأسفل أثناء انتظار قبول أحدهم.
+buddy_cloud_scheduled	تم إرسال الطلب. مشيتك الاحتياطية مجدولة ليوم %1$s الساعة %2$s.
+chat_not_real_user	هذا المشاة ليس مستخدمًا حقيقيًا في ماشي، لذا لا يمكنك إرسال الرسائل هنا. رسائلك السابقة ما زالت ظاهرة أعلاه.
+live_sos_hold	طوارئ — اضغط مطوّل ثانيتين
+loading	جارٍ التحميل…
+setup_trusted_contact_desc	شخص يمكننا تنبيهه إذا احتجت مساعدة أثناء المشي.
+hc_offer_body	ماشي بيعدّ خطواتك بالفعل. اربط Samsung Health عبر Health Connect عشان تجيب الخطوات من ساعتك أو تطبيقات الصحة التانية كمان.
+live_finishing	جارٍ الإنهاء…
+live_finish_error	ما قدرناش ننهي المشية. خطواتك محفوظة والمشية لسه شغّالة — اضغط «إنهاء» وحاول تاني.
+live_finish_done	تم حفظ المشي.
+live_still_walking_body	توقف المشي لأنّه لم تُسجَّل خطوات منذ فترة. هل ما زلت تمشي؟
+live_still_walking_yes	نعم، أكمل المشي
+live_still_walking_no	لا، أنهِ المشي
+live_sos_would_alert	سيتم تنبيه:
+live_sos_drill_result	تجربة فقط — لم يتم تنبيه أحد. كان سيتم تنبيه: %1$s.
+live_no_session	لا يوجد مشي جارٍ. ابدأ مشياً لرؤيته هنا.
+buddy_sending	جارٍ الإرسال…
+buddy_getting_location	جارٍ تحديد موقعك…
+buddy_blocked	تم حظر %1$s.
+buddy_publishing	جارٍ النشر…
+dt2_buddy_walk_busy	يوجد مشي جارٍ بالفعل. أنهِه قبل بدء مشي آخر.
+dt2_live_sos_sending	جارٍ إرسال SOS…
+dt2_live_sos_sent_fmt	تم إرسال SOS برسالة نصية إلى %1$s.
+dt2_live_sos_already_sent	تم إرسال SOS بالفعل في هذه المشية.
+live_summary_rated	شكراً — تم حفظ تقييمك.
+live_share_error	تعذّر فتح المشاركة. لا يوجد تطبيق على هذا الهاتف يمكنه المشاركة.
+live_start_confirm_body	لا يوجد مشي جارٍ بعد. ابدأ مشياً فردياً جديداً أو ارجع.
+live_discard	تجاهل المشي
+live_discard_title	تجاهل هذا المشي؟
+live_discard_message	سيتم تجاهل المشي ولن تُحفظ خطواته. لا يمكن التراجع عن ذلك.
+live_discard_error	تعذّر تجاهل المشي. حاول تاني.
+live_gps_no_permission_body	لا يمكن لمشي استخدام GPS دون إذن الموقع، لذا المسافة تقديرية من خطواتك.
+live_no_sensor_title	لا يوجد مستشعر خطوات في هذا الهاتف
+live_no_sensor_body	لا يوجد مستشعر لعدّ الخطوات في هذا الهاتف، لذا لا يمكن عدّ الخطوات تلقائياً أثناء المشي.
+live_sos_skipped_fmt	تم التخطي (لا يوجد رقم صالح): %1$s
+live_sos_unknown_fmt	حالة الرسالة غير معروفة لـ %1$s — تم الإرسال لكن الهاتف لم يؤكد ذلك.
+live_sos_unknown_retry	حالة الرسالة ما زالت غير معروفة. اضغط «إرسال SOS» مرة أخرى لإعادة المحاولة.
+live_autoresume_failed	الكمّال التلقائي ما نفعش. اضغط «كمّل» وحاول تاني.
+live_pausing	جارٍ الإيقاف المؤقت…
+live_resuming	جارٍ الاستئناف…
+home_walk_active	المشي جارٍ
+notif_still_walking_body	لا توجد خطوات منذ دقيقة — تم إيقاف مشيك مؤقتاً. اضغط «استئناف» إذا كنت ما زلت تمشي.
+buddy_search_title	جارٍ البحث عن مشاة
+buddy_search_cancelled	تم إلغاء هذا الطلب.
+buddy_search_completed	تم المشي.
+buddy_search_gone	هذا الطلب لم يعد متاحًا.
+buddy_walk_done	تم المشي
+chat_sent	تم الإرسال
+chat_loading	جارٍ تحميل الرسائل\u2026
+chat_reported	تم تسجيل الإبلاغ عن %1$s. شكرًا لإخبارنا.
+chat_member_blocked	تم حظر %1$s.
+chat_no_members	لا يوجد أعضاء بعد.
+chat_blocked_walker	تم حظر رفيق المشي هذا. يمكنك إلغاء الحظر من الملف الشخصي.
+live_discard_no_save	تجاهل من غير حفظ
+common_loading	جارٍ التحميل…
+ch_creating	جارٍ الإنشاء…
+ch_create_success	تم إنشاء التحدي.
+ch_delete_msg	سيتم حذف هذا التحدي. لا يمكن التراجع عن ذلك.
+ch_deleting	جارٍ حذف التحدي…
+ch_refreshing	جارٍ التحديث…
+com_posting	جارٍ النشر…
+com_posted	تم نشر منشورك.
+com_delete_comment_msg	سيتم حذف تعليقك.
+com_delete_post_msg	سيتم حذف منشورك.
+com_post_deleting	جارٍ حذف المنشور…
+com_comment_deleting	جارٍ حذف التعليق…
+wgt_no_weight	لم يتم تسجيل أي وزن بعد
+wgt_saved	تم حفظ الوزن
+wgt_delete_msg	سيتم حذف هذا القياس.
+prof_height_saved	تم حفظ الطول
+prof_delete_walk_msg	سيتم حذف المشية وخطواتها من إجمالياتك. لا يمكن التراجع عن ذلك.
+prof_walk_deleted	تم حذف المشية.
+prof_weight_saved	تم حفظ الوزن
+prof_hc_merged_note	تتم مزامنة خطوات Samsung Health عبر Health Connect.
+prof_syncing	جارٍ المزامنة…
+prof_sync_note	في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.
+prof_hc_denied	لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع ماشي قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.
+prof_hc_unavailable	تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.
+prof_hc_update_required	تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.
+prof_hc_samsung_hint	إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.
+prof_adding	جارٍ الإضافة…
+prof_contact_delete_msg	سيتم حذف جهة الاتصال الموثوقة هذه.
+prof_mute_requests	كتم إشعارات طلبات المشي والتذكيرات
+prof_no_blocks	لا يوجد أحد محظور.
+prof_unblocked_fmt	تم إلغاء حظر %1$s.
+prof_exporting	جارٍ تجهيز النسخة الاحتياطية…
+prof_importing	جارٍ الاستيراد…
+prof_import_done	تم استيراد النسخة الاحتياطية.
+prof_undoing	جارٍ التراجع…
+prof_undo_done	تم التراجع عن آخر استيراد.
+wtr_saved	تم حفظ المياه
+wtr_goal_saved	تم حفظ الهدف
+wtr_delete_msg	سيتم حذف هذا القياس.
+his_no_gps	لا يوجد مسار GPS لهذه المشية
+his_no_gps_single	كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.
+prof_disconnected	تم قطع الاتصال بـ Health Connect.
+prof_no_linked_app	لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.
+prof_hc_unsupported	لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.
+prof_hc_unreachable	تطبيق Health Connect by Android مثبّت، لكن ماشي لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول تاني.
+notif_planned_accepted_title	تم قبول المشي المجدول
+notif_planned_no_walker_title	لم يتم العثور على مشّاء
+notif_planned_no_walker_body	لم يقبل أحد مشيك يوم %1$s الساعة %2$s، فانتهت صلاحية الطلب — لم يتم العثور على مشّاء.
+notif_planned_expired_body	لم يتم قبول مشيك يوم %1$s الساعة %2$s في الوقت المناسب، فانتهت صلاحية الطلب.
+notif_walk_expired_lookup_failed_body	تعذّر إكمال مشيك ليوم %1$s الساعة %2$s لأنّه لم يتسنّ الوصول إلى رفيق المشي.
+notif_walk_cancelled_title	تم إلغاء طلب المشي
+notif_walk_cancelled_body	تم إلغاء طلب مشيك ليوم %1$s الساعة %2$s.
+steps_legend_goal_met	تم تحقيق الهدف
+steps_legend_goal_missed	لم يتحقق الهدف
+wdt_saved	تم الحفظ في سجلّك.
+wdt_discard_title	تجاهل هذا الاقتراح؟
+wdt_discard_error	تعذّر تجاهل هذا الاقتراح. حاول تاني.
