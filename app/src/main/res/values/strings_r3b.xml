@@ -55,7 +55,7 @@
     <string name="chat_msg_retry">Retry</string>
     <string name="chat_menu">Chat options</string>
     <string name="chat_block_confirm_title">Block %1$s?</string>
-    <string name="chat_block_confirm_body">You will no longer see this person's requests or chats, and any accepted walk with them will be cancelled.</string>
+    <string name="chat_block_confirm_body">You will no longer see this person\'s requests or chats, and any accepted walk with them will be cancelled.</string>
     <string name="walknow_title_signin">Sign in</string>
     <string name="walknow_title_error">Something went wrong</string>
     <string name="walknow_title_loading">Loading…</string>
