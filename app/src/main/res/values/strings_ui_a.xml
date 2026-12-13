@@ -126,7 +126,7 @@
     <string name="buddy_tab_quick">Now</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
     <string name="buddy_walk_now">Now</string>
-    <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
+    <string name="buddy_fallback">Also post a scheduled walk now (in case no one accepts)</string>
     <string name="buddy_fallback_date">Fallback date</string>
     <string name="buddy_fallback_time">Fallback time</string>
     <string name="buddy_send_request">Send Walk Now request</string>

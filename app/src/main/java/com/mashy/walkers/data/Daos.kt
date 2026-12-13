@@ -72,7 +72,11 @@ interface WalkDao {
      * non-detected FINISHED walks. A saved detected walk earns its
      * distance XP through the daily steps, never the +50.
      */
-    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0")
+    // Claude QA B22: an empty walk (Start -> End with no movement)
+    // used to count too, so Start/End repeatedly farmed +50 XP and
+    // the walk badges. A walk counts only with >= 100 steps or
+    // >= 0.1 km of GPS distance.
+    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0 AND (steps >= 100 OR COALESCE(gpsKm, 0) >= 0.1)")
     suspend fun count(): Int
 
     /** Every walk row, detected included (local-data detection). */

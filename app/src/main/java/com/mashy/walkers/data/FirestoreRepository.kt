@@ -324,7 +324,10 @@ class FirestoreRepository(context: Context) {
      * entries queued while a drain was in flight are never erased. */
     suspend fun drainBlockOutbox(uid: String): Int {
         if (uid.isBlank()) return 0
-        return blockOutboxMutex.withLock {
+        // Claude QA (StrictMode on the emulator): this ran on the main
+        // thread from Buddy's resume effect — SharedPreferences reads
+        // + a synchronous commit() per drain. Off the main thread now.
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { blockOutboxMutex.withLock {
             val prefs = blockOutboxPrefs()
             val snapshot = (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
             val completed = mutableSetOf<String>()
@@ -349,7 +352,7 @@ class FirestoreRepository(context: Context) {
             current.removeAll(completed)
             prefs.edit().putStringSet(KEY_BLOCK_OUTBOX, current).commit()
             current.count { it.startsWith("$uid|") }
-        }
+        } }
     }
 
     /**

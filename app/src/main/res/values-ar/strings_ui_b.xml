@@ -38,7 +38,7 @@
          label, splash and headers all read this; one-line revert. -->
     <string name="app_name">ماشي</string>
     <string name="ob_welcome_title">أهلاً بيك في ماشي</string>
-    <string name="ob_welcome_sub">امشِ أكتر، وكمّل على طول، واتعرّف على ناس تمشي معاك.</string>
+    <string name="ob_welcome_sub">امشي أكتر، وكمّل على طول، واتعرّف على ناس تمشي معاك.</string>
     <string name="ob_lang_title">اختار لغتك</string>
     <string name="ob_lang_ar">العربية</string>
     <string name="ob_lang_en">English</string>
@@ -328,7 +328,7 @@
     <string name="prof_connected_fmt">متصل · آخر مزامنة %1$s</string>
     <!-- D13/D14: خيار Health Connect المدمج الوحيد — تتم مزامنة Samsung Health عبر Health Connect. -->
     <string name="prof_hc_merged_label">Samsung Health (Health Connect)</string>
-    <string name="prof_hc_merged_note">تتم مزامنة خطوات Samsung Health عبر Health Connect.</string>
+    <string name="prof_hc_merged_note">خطوات Samsung Health بتوصل لماشي عن طريق Health Connect.</string>
     <string name="prof_connect_short">ربط</string>
     <string name="prof_sync_now">مزامنة الآن</string>
     <string name="prof_syncing">جارٍ المزامنة…</string>
@@ -346,11 +346,11 @@
     <string name="prof_disconnect">قطع الاتصال</string>
     <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
     <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع ماشي قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
-    <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="prof_hc_unavailable">تطبيق Health Connect مش متثبّت على الموبايل ده (وده تطبيق تاني غير Samsung Health). نزّله من Play وبعدين دوس «ربط» تاني.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
     <string name="prof_hc_update_required">تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.</string>
     <string name="prof_hc_update">تحديث Health Connect</string>
-    <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
+    <string name="prof_hc_samsung_hint">لو Samsung Health لسه مش بيشارك الخطوات: افتح Samsung Health ← الإعدادات ← Health Connect، وفعّل مشاركة الخطوات، وبعدين زامن تاني.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
     <string name="prof_contact_name">الاسم</string>
@@ -358,7 +358,7 @@
     <string name="prof_add">إضافة</string>
     <string name="prof_adding">جارٍ الإضافة…</string>
     <string name="prof_contact_added">تمت إضافة جهة الاتصال.</string>
-    <string name="prof_contact_error">اكتب اسماً ورقم هاتف قابلاً للاتصال (7–15 رقماً).</string>
+    <string name="prof_contact_error">اكتب اسم ورقم موبايل صحيح (من ٧ لـ ١٥ رقم).</string>
     <string name="prof_contact_delete_title">إزالة جهة الاتصال؟</string>
     <string name="prof_contact_delete_msg">سيتم حذف جهة الاتصال الموثوقة هذه.</string>
     <string name="prof_notifications">الإشعارات</string>

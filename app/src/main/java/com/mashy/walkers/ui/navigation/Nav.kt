@@ -581,7 +581,15 @@ fun MashyNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.fillMaxSize().padding(innerPadding)
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            // Claude QA (M51 "3 s per tap"): navigation-compose 2.7's
+            // default is a 700 ms crossfade that keeps BOTH screens
+            // composed and drawing for the whole fade. 120 ms keeps a
+            // hint of motion without holding two heavy screens alive.
+            enterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) },
+            exitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) },
+            popEnterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) },
+            popExitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) }
         ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(navController) }
             composable(Routes.HOME) {

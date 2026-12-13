@@ -814,6 +814,23 @@ fun LiveWalkScreen(
                     TrackingService.start(context, liveWalk = true)
                     session = repository.getLiveSession()
                     needsStartConfirm = false
+                    // Claude QA B15: the first walk never asked for
+                    // location — the walk just started with the
+                    // "no GPS" card. Spec (R6 §18): explainer then the
+                    // system prompt on the first live walk. Shown once
+                    // per install; after that the in-walk card and
+                    // "السماح بالموقع" button remain.
+                    val fine = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val coarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val prefs = context.getSharedPreferences("mashy_live_walk_ui", Context.MODE_PRIVATE)
+                    if (!fine && !coarse && !prefs.getBoolean("location_explainer_shown", false)) {
+                        prefs.edit().putBoolean("location_explainer_shown", true).apply()
+                        locationExplainer = true
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1178,7 +1195,10 @@ fun LiveWalkScreen(
     // finish actually succeeds (finishDone hides it).
     val autoPauseAt by TrackingService.lastAutoPauseAt.collectAsState()
     val showStillWalking = s != null && s.paused && !finishDone && finishedWalk == null &&
-        autoPauseAt > 0L && stillWalkingDismissedFor != autoPauseAt
+        autoPauseAt > 0L && stillWalkingDismissedFor != autoPauseAt &&
+        // Claude QA B17: never stack this dialog on top of another
+        // modal (location explainer / system prompt, SOS, discard).
+        !locationExplainer && !locationPermissionBusy && !sosOpen && !showDiscardConfirm
 
     // R10-3: a walk ended externally (notification Stop) while this
     // screen is open leaves sessionLoaded=true, s=null,
