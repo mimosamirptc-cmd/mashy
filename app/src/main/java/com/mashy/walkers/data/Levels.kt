@@ -51,9 +51,9 @@ object Levels {
         val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
         if (!arabic) return grouped
         val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-        // Arabic grouping separator is ٫, not the Latin "," from Locale.US.
+        // Arabic grouping separator is ٬ (U+066C), not ٫ (decimal) or the Latin "," from Locale.US.
         return grouped.map { if (it in '0'..'9') digits[it - '0'] else it }
-            .joinToString("").replace(',', '٫')
+            .joinToString("").replace(',', '٬')
     }
 
     /**
