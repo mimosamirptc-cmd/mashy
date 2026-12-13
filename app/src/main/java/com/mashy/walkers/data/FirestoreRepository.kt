@@ -324,7 +324,7 @@ class FirestoreRepository(context: Context) {
      * entries queued while a drain was in flight are never erased. */
     suspend fun drainBlockOutbox(uid: String): Int {
         if (uid.isBlank()) return 0
-        return blockOutboxMutex.withLock {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { blockOutboxMutex.withLock {
             val prefs = blockOutboxPrefs()
             val snapshot = (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet()) ?: emptySet())
             val completed = mutableSetOf<String>()
@@ -349,7 +349,7 @@ class FirestoreRepository(context: Context) {
             current.removeAll(completed)
             prefs.edit().putStringSet(KEY_BLOCK_OUTBOX, current).commit()
             current.count { it.startsWith("$uid|") }
-        }
+        } }
     }
 
     /**
@@ -679,12 +679,22 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
-     * Accept outcome (R3b re-test M2): a lost race, an expired
-     * request and a network/rules failure are three different
-     * facts and the UI must not report one as another — offline
-     * must never read as "someone else beat you to it".
+     * Accept outcome (R3b re-test M2, BZ2.1): a lost race, an
+     * unavailable request, an expired request, a missing
+     * approximate location and a network/rules failure are
+     * different facts and the UI must not report one as
+     * another — offline or a rules refusal must never read as
+     * "someone else beat you to it". [AcceptRequestResult.TAKEN]
+     * is only for a transaction that actually read a status
+     * other than OPEN; PERMISSION_DENIED (the request may have
+     * been accepted/cancelled, the creator may have blocked
+     * this caller, or the rules may be stale) is
+     * [AcceptRequestResult.UNAVAILABLE] — "الطلب ده مبقاش متاح".
      */
-    enum class AcceptRequestResult { ACCEPTED, TAKEN, EXPIRED, FAILED }
+    enum class AcceptRequestResult {
+        ACCEPTED, TAKEN, UNAVAILABLE, EXPIRED,
+        NEEDS_LOCATION, FAILED
+    }
 
     /**
      * BZ2 private match info (`walkRequests/{id}/private/match`),
@@ -751,18 +761,25 @@ class FirestoreRepository(context: Context) {
      * centre to the request cell centre — the accepter cell
      * itself is never written) lands in the SAME transaction, so
      * an accepted request can never exist without its match doc
-     * or vice versa. [AcceptRequestResult.TAKEN] = the doc is
-     * gone or no longer OPEN (accepted/cancelled/completed by
-     * someone else); [AcceptRequestResult.EXPIRED] = past expiry
-     * (or pre-BZ, no expiry); [AcceptRequestResult.FAILED] = the
-     * transaction itself failed (network, blank ids, no valid
-     * accepter cell) and nothing is known about the state.
+     * or vice versa. [AcceptRequestResult.TAKEN] = the
+     * transaction read a status other than OPEN
+     * (accepted/cancelled/completed by someone else) — the only
+     * lost-race proof (M2); [AcceptRequestResult.UNAVAILABLE] =
+     * the doc is gone, or the read was PERMISSION_DENIED, so
+     * nothing specific is known (accepted/cancelled, a creator
+     * block, or stale rules all look the same and a block is
+     * never revealed); [AcceptRequestResult.EXPIRED] = past
+     * expiry (or pre-BZ, no expiry);
+     * [AcceptRequestResult.NEEDS_LOCATION] = no valid accepter
+     * cell, so no honest distance exists;
+     * [AcceptRequestResult.FAILED] = the transaction itself
+     * failed (network, blank ids) and nothing is known about
+     * the state.
      *
      * BZ2 read narrowing: once someone else accepts, this caller
      * may no longer read the request at all, so the transaction
-     * read is PERMISSION_DENIED — that maps to TAKEN (see
-     * [AcceptErrorMapping]), which also keeps a creator's block
-     * of this caller indistinguishable from a lost race.
+     * read is PERMISSION_DENIED — BZ2.1 maps that to
+     * UNAVAILABLE, never TAKEN (see [AcceptErrorMapping]).
      */
     suspend fun acceptRequest(
         requestId: String,
@@ -773,10 +790,15 @@ class FirestoreRepository(context: Context) {
     ): AcceptRequestResult {
         val cell = accepterGeohash6.trim().lowercase()
         if (requestId.isBlank() || accepterUid.isBlank() ||
-            accepterName.isBlank() ||
-            cell.length != 6 || !GeoHash.isValid(cell)
+            accepterName.isBlank()
         ) {
             return AcceptRequestResult.FAILED
+        }
+        // BZ2.1: a blank/invalid own cell is its own outcome —
+        // the UI asks for the approximate location and offers
+        // the location settings, never a generic failure.
+        if (cell.length != 6 || !GeoHash.isValid(cell)) {
+            return AcceptRequestResult.NEEDS_LOCATION
         }
         val district = accepterDistrict.trim().let {
             if (it.codePointCount(0, it.length) <= 60) it
@@ -787,12 +809,14 @@ class FirestoreRepository(context: Context) {
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
                 val status = snapshot.getString("status")
+                // BZ2.1/M2: TAKEN only when this read proved a
+                // status other than OPEN; a missing doc is
+                // UNAVAILABLE, not a lost race.
+                val readResult = AcceptErrorMapping.resultForRead(
+                    snapshot.exists(), status
+                )
                 when {
-                    !snapshot.exists() -> AcceptRequestResult.TAKEN
-                    status == RequestStatus.EXPIRED.name ->
-                        AcceptRequestResult.EXPIRED
-                    status != RequestStatus.OPEN.name ->
-                        AcceptRequestResult.TAKEN
+                    readResult != null -> readResult
                     // BZ / QA #10: an expired request is never
                     // acceptable, even if it is still OPEN in the
                     // list the user saw. Pre-BZ docs have no
@@ -1074,18 +1098,40 @@ class FirestoreRepository(context: Context) {
      * this is a backstop, never a silent truncation). Returns the
      * new message doc id only when the server write succeeded
      * (BP: the id is what the push Worker verifies), "" otherwise.
+     *
+     * The message always carries deleteAt aligned with
+     * firestore.rules validMessageDeleteAt: the parent request's
+     * own deleteAt when it has one, else now + 29 days (inside
+     * the rules' 30-day bound) for a pre-BZ parent. The parent
+     * doc is read first; if that read fails the send fails ("")
+     * rather than storing a message with no deletion date that
+     * would outlive its request (parent TTL does not cascade
+     * into the messages subcollection). NOTE: these rules must
+     * be published before this client ships — older rules whose
+     * message whitelist has no deleteAt would reject every send.
      */
     suspend fun sendMessage(requestId: String, senderUid: String, senderName: String, text: String): String {
         if (requestId.isBlank() || text.isBlank() || text.codePointCount(0, text.length) > 1000) return ""
         return try {
+            val requestRef = db.collection(COLLECTION_REQUESTS)
+                .document(requestId)
+            val parentDeleteAtMs = requestRef.get().awaitTask()
+                .getTimestamp("deleteAt")?.toDate()?.time
+            val nowMs = System.currentTimeMillis()
             val fields = mapOf(
                 "senderUid" to senderUid,
                 "senderName" to senderName.take(120),
                 "text" to text,
-                "time" to System.currentTimeMillis()
+                "time" to nowMs,
+                "deleteAt" to Timestamp(
+                    Date(
+                        WalkRequestTiming.messageDeleteAtMs(
+                            parentDeleteAtMs, nowMs
+                        )
+                    )
+                )
             )
-            db.collection(COLLECTION_REQUESTS)
-                .document(requestId)
+            requestRef
                 .collection(COLLECTION_MESSAGES)
                 .add(fields).awaitTask().id
         } catch (e: CancellationException) {
@@ -1096,10 +1142,233 @@ class FirestoreRepository(context: Context) {
         }
     }
 
+    // ------------------------------------------------------------------ account deletion (FX)
+
+    /** Outcome of [cancelLiveRequestsForAccountDeletion]. */
+    data class RequestCancellationOutcome(
+        /** False when the enumeration query failed or a live
+         * request could not be cancelled — the caller must abort
+         * the deletion instead of orphaning a live request. */
+        val success: Boolean,
+        val cancelled: Int = 0,
+        /** Request documents that remain because the rules forbid
+         * client deletion (history + the cancelled ones). */
+        val retained: Int = 0
+    )
+
+    /**
+     * FX account deletion, step 1: cancel every still-live walk
+     * request of [uid] (OPEN as creator, ACCEPTED as either
+     * participant — the only transitions the rules allow), so no
+     * open/accepted request survives under a deleted account.
+     * The request documents themselves CANNOT be deleted by a
+     * client (`allow delete: if false`), and neither can their
+     * messages or private/match docs; they are counted in
+     * [RequestCancellationOutcome.retained], never claimed erased.
+     * Enumeration is two one-shot queries (creatorUid == uid,
+     * accepterUid == uid, no orderBy so no composite index is
+     * needed); both are readable under the participant read rule.
+     * Idempotent: a retry finds the requests already CANCELLED
+     * and simply counts them retained.
+     */
+    suspend fun cancelLiveRequestsForAccountDeletion(
+        uid: String
+    ): RequestCancellationOutcome {
+        if (uid.isBlank()) return RequestCancellationOutcome(success = false)
+        val requests = try {
+            val byCreator = db.collection(COLLECTION_REQUESTS)
+                .whereEqualTo("creatorUid", uid).get().awaitTask().documents
+            val byAccepter = db.collection(COLLECTION_REQUESTS)
+                .whereEqualTo("accepterUid", uid).get().awaitTask().documents
+            (byCreator + byAccepter).distinctBy { it.id }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "cancelLiveRequestsForAccountDeletion query failed", e)
+            return RequestCancellationOutcome(success = false)
+        }
+        var cancelled = 0
+        var failed = 0
+        for (doc in requests) {
+            val disposition = AccountDeletionPolicy.requestDisposition(
+                status = doc.getString("status").orEmpty(),
+                isCreator = doc.getString("creatorUid") == uid,
+                isAccepter = doc.getString("accepterUid") == uid
+            )
+            if (disposition ==
+                AccountDeletionPolicy.RequestDisposition.CANCEL
+            ) {
+                // Existing transactional cancel: re-reads the
+                // status, so a request completed/cancelled by the
+                // other participant in the meantime is untouched
+                // and reports false — the retry then recounts it
+                // as retained history instead of failing forever.
+                if (cancelRequest(doc.id, uid)) cancelled++ else failed++
+            }
+        }
+        return RequestCancellationOutcome(
+            success = failed == 0,
+            cancelled = cancelled,
+            retained = requests.size
+        )
+    }
+
+    /** Outcome of [deleteOwnProfileData]. */
+    data class ProfileDeletionOutcome(
+        val success: Boolean,
+        val deletedBlockedDocs: Int = 0,
+        val deletedPrivateDocs: Int = 0,
+        val profileDeleted: Boolean = false
+    )
+
+    /**
+     * FX account deletion, step 2: delete everything under
+     * `profiles/{uid}` that the rules let the owner delete —
+     * every `blocked/…` doc, every `private/…` doc (the FCM
+     * token), then the profile doc itself. Subcollections first:
+     * deleting a Firestore document does NOT cascade, so deleting
+     * the profile first would orphan the token/block docs under a
+     * uid nobody can sign in as again. Enumeration is by listing
+     * the subcollections (owner read is allowed), not by assuming
+     * doc ids, so a future private doc is deleted too. Batches
+     * are chunked under Firestore's 500-write limit and each
+     * chunk is atomic. Idempotent: deleting an already-gone doc
+     * succeeds, so a retry after a partial failure is safe.
+     * What this deliberately does NOT touch (rules forbid it):
+     * walkRequests, their messages and private/match docs, and
+     * other users' `blocked/{uid}` docs — see AccountDeletion.kt.
+     */
+    suspend fun deleteOwnProfileData(uid: String): ProfileDeletionOutcome {
+        if (uid.isBlank()) return ProfileDeletionOutcome(success = false)
+        val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
+        var deletedBlocked = 0
+        var deletedPrivate = 0
+        try {
+            val blocked = profileRef.collection(COLLECTION_BLOCKED)
+                .get().awaitTask().documents
+            deleteInBatches(blocked.map { it.reference })
+            deletedBlocked = blocked.size
+            val privateDocs = profileRef.collection(COLLECTION_PRIVATE)
+                .get().awaitTask().documents
+            deleteInBatches(privateDocs.map { it.reference })
+            deletedPrivate = privateDocs.size
+            profileRef.delete().awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteOwnProfileData failed", e)
+            return ProfileDeletionOutcome(
+                success = false,
+                deletedBlockedDocs = deletedBlocked,
+                deletedPrivateDocs = deletedPrivate,
+                profileDeleted = false
+            )
+        }
+        return ProfileDeletionOutcome(
+            success = true,
+            deletedBlockedDocs = deletedBlocked,
+            deletedPrivateDocs = deletedPrivate,
+            profileDeleted = true
+        )
+    }
+
+    /** Delete [refs] in atomic batches under the 500-write cap. */
+    private suspend fun deleteInBatches(
+        refs: List<com.google.firebase.firestore.DocumentReference>
+    ) {
+        for (chunk in refs.chunked(400)) {
+            val batch = db.batch()
+            for (ref in chunk) batch.delete(ref)
+            batch.commit().awaitTask()
+        }
+    }
+
+    /**
+     * FX account deletion, local prefs: forget the stored FCM
+     * token copy and this uid's queued block intents on this
+     * phone. (The cloud token doc is deleted by
+     * [deleteOwnProfileData]; the device FCM token itself is not
+     * invalidated here, and the nearby-push topic unsubscribe is
+     * handled by the auth-state listener when the session ends.)
+     * Best-effort: a prefs failure never blocks the deletion.
+     */
+    fun clearLocalAccountPrefs(uid: String) {
+        try {
+            val prefs = blockOutboxPrefs()
+            // Blank uid = local-only erase: the whole outbox goes.
+            val entries = if (uid.isBlank()) {
+                emptySet()
+            } else {
+                (prefs.getStringSet(KEY_BLOCK_OUTBOX, emptySet())
+                    ?: emptySet()).filterNot { it.startsWith("$uid|") }.toSet()
+            }
+            prefs.edit()
+                .remove("fcm_token")
+                .putStringSet(KEY_BLOCK_OUTBOX, entries)
+                .apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "clearLocalAccountPrefs failed", e)
+        }
+    }
+
+    /**
+     * Report the other participant of a walk request with a
+     * reason (spam / harassment / unsafe / other). Write-only
+     * `reports` collection: rules allow create only when the
+     * reporter is a participant of [requestId] and [reportedUid]
+     * is the other participant, and no client read/update/delete.
+     * The doc id is deterministic — `reporterUid_requestId` —
+     * and the rules enforce that exact id, so there is at most
+     * one report per reporter per request: a repeat report is
+     * an update to the existing doc, which the rules deny, and
+     * this returns false (the client cannot read the doc back to
+     * prove it was the earlier report, so it must not claim
+     * success). Returns false on any failure — the UI must not
+     * claim the report was sent when it was not (e.g. rules not
+     * yet published in the console).
+     */
+    suspend fun submitReport(
+        reporterUid: String,
+        reportedUid: String,
+        requestId: String,
+        reason: String
+    ): Boolean {
+        if (reporterUid.isBlank() || reporterUid.length > 128 ||
+            reportedUid.isBlank() || reportedUid.length > 128 ||
+            reporterUid == reportedUid ||
+            requestId.isBlank() || requestId.length > 200 ||
+            '/' in requestId ||
+            reason !in REPORT_REASONS
+        ) return false
+        return try {
+            db.collection(COLLECTION_REPORTS)
+                .document("${reporterUid}_$requestId")
+                .set(
+                    mapOf(
+                        "reporterUid" to reporterUid,
+                        "reportedUid" to reportedUid,
+                        "requestId" to requestId,
+                        "reason" to reason,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "submitReport failed", e)
+            false
+        }
+    }
+
     companion object {
+        val REPORT_REASONS = setOf(
+            "spam", "harassment", "unsafe", "other"
+        )
         private const val TAG = "FirestoreRepository"
         private const val COLLECTION_PROFILES = "profiles"
         private const val COLLECTION_REQUESTS = "walkRequests"
+        private const val COLLECTION_REPORTS = "reports"
         private const val COLLECTION_MESSAGES = "messages"
         /** Owner-only subcollection under `profiles/{uid}` (FCM token). */
         private const val COLLECTION_PRIVATE = "private"
@@ -1132,23 +1401,66 @@ internal suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { 
 }
 
 /**
- * BZ2: accept-transaction failure mapping. With read narrowing
- * (OPEN or participant only), a request someone else accepted
- * — or the creator cancelled — is no longer readable by this
- * caller, so the transaction fails PERMISSION_DENIED instead
- * of returning a non-OPEN status: that is a lost race, TAKEN.
- * A creator who blocked this caller produces the same code
- * and stays indistinguishable, which is deliberate (a block
- * is never revealed). Every other failure (offline, aborted,
- * unknown) is FAILED: nothing is known about the request.
+ * BZ2.1/M2: accept outcome mapping. TAKEN is only ever the
+ * result of a transaction that read a status other than OPEN
+ * ([resultForRead]). With read narrowing (OPEN or participant
+ * only), a request someone else accepted — or the creator
+ * cancelled — is no longer readable by this caller, so the
+ * transaction fails PERMISSION_DENIED instead of returning a
+ * non-OPEN status; a creator who blocked this caller and
+ * stale rules produce the same code. None of those is a
+ * proven lost race, so PERMISSION_DENIED is UNAVAILABLE
+ * ("الطلب ده مبقاش متاح") and a block stays indistinguishable,
+ * which is deliberate (a block is never revealed). Every
+ * other failure (offline, aborted, unknown) is FAILED:
+ * nothing is known about the request.
  */
 internal object AcceptErrorMapping {
     fun resultFor(error: Throwable): FirestoreRepository.AcceptRequestResult =
-        if (error is FirebaseFirestoreException &&
-            error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-        ) {
-            FirestoreRepository.AcceptRequestResult.TAKEN
+        resultForCode(
+            (error as? FirebaseFirestoreException)?.code?.name
+        )
+
+    /**
+     * Same mapping by Firestore error-code name, so unit
+     * tests can cover it without constructing (and thereby
+     * initializing) Firebase classes on the JVM.
+     */
+    fun resultForCode(
+        codeName: String?
+    ): FirestoreRepository.AcceptRequestResult =
+        // Literal, not Code.PERMISSION_DENIED.name: touching
+        // the enum would initialize Firebase classes, which
+        // is exactly what this seam exists to avoid in tests.
+        if (codeName == "PERMISSION_DENIED") {
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
         } else {
             FirestoreRepository.AcceptRequestResult.FAILED
         }
+
+    /**
+     * Outcome for the status the accept transaction actually
+     * read, or null when the request is still OPEN and the
+     * accept may proceed. A missing doc, a missing status or
+     * an unknown status is UNAVAILABLE (no known status was
+     * read, so no lost race is proven); EXPIRED stays
+     * EXPIRED; only a known accepted/cancelled/completed
+     * status is TAKEN.
+     */
+    fun resultForRead(
+        exists: Boolean,
+        status: String?
+    ): FirestoreRepository.AcceptRequestResult? = when {
+        !exists ->
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
+        status == RequestStatus.EXPIRED.name ->
+            FirestoreRepository.AcceptRequestResult.EXPIRED
+        status == RequestStatus.ACCEPTED.name ||
+            status == RequestStatus.CANCELLED.name ||
+            status == RequestStatus.COMPLETED.name ->
+            FirestoreRepository.AcceptRequestResult.TAKEN
+        status == RequestStatus.OPEN.name -> null
+        else ->
+            FirestoreRepository.AcceptRequestResult.UNAVAILABLE
+    }
 }

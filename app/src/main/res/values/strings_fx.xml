@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_auto_route_title">Record auto-walk routes</string>
+    <string name="fx_auto_route_sub">Uses GPS in the background during auto-detected walks. Off by default — tap to see how it works before turning it on.</string>
+    <string name="fx_theme_title">Appearance</string>
+    <string name="fx_theme_system">System</string>
+    <string name="fx_theme_light">Light</string>
+    <string name="fx_theme_dark">Dark</string>
+    <string name="fx_bedtime_reminder_title">Bedtime reminder</string>
+    <string name="fx_bedtime_reminder_sub">A nightly nudge at 11 pm</string>
+    <string name="fx_water_reminder_title">Water reminder</string>
+    <string name="fx_water_reminder_sub">Every 2 hours until you reach your goal</string>
+    <string name="fx_bedtime_title">Time to wind down</string>
+    <string name="fx_bedtime_body">It is 11 pm — get ready for sleep so tomorrow starts fresh.</string>
+    <string name="fx_water_title">Drink some water</string>
+    <string name="fx_water_body">You have not reached your water goal yet today.</string>
+    <string name="fx_privacy_title">Privacy policy</string>
+    <string name="fx_privacy_sub">What Mashy stores and why</string>
+    <string name="fx_delete_account_title">Delete account</string>
+    <string name="fx_delete_account_sub">Permanently delete your account and cloud data</string>
+    <string name="fx_report_reason_title">Why are you reporting?</string>
+    <string name="fx_report_spam">Spam</string>
+    <string name="fx_report_harassment">Harassment</string>
+    <string name="fx_report_unsafe">Unsafe behaviour</string>
+    <string name="fx_report_other">Other</string>
+    <string name="fx_report_failed">The report could not be sent. Try again.</string>
+    <string name="fx_auto_route_consent_title">Record auto-walk routes?</string>
+    <string name="fx_auto_route_consent_body">If you allow this, Mashy will use your precise location (GPS) in the background — even when the app is closed or your phone is locked — but only during an automatically detected walk, after it looks like a real walk (at least 300 steps or 3 minutes of continuous stepping). Recording runs through a foreground service with a visible notification while it is active. The route is stored only on your phone and is never uploaded. Mashy does not request Android\'s separate background-location permission. This needs location permission; without it, recording will not start. You can turn this off at any time in Settings; turning it off stops background route recording.</string>
+    <string name="fx_auto_route_consent_allow">Allow</string>
+    <string name="fx_auto_route_consent_cancel">Not now</string>
+    <string name="fx_privacy_web_title">Privacy policy (website)</string>
+    <string name="fx_privacy_web_sub">mashy1.firebaseapp.com/privacy</string>
+    <string name="fx_delete_web_title">Delete account (website)</string>
+    <string name="fx_delete_web_sub">mashy1.firebaseapp.com/delete-account</string>
+</resources>

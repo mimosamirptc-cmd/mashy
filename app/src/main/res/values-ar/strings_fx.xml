@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_auto_route_title">سجل مسار المشيات التلقائية</string>
+    <string name="fx_auto_route_sub">بيستخدم GPS في الخلفية أثناء المشيات المكتشفة تلقائيًا. مقفول افتراضيًا — دوس عشان تعرف بيشتغل إزاي قبل ما تشغّله.</string>
+    <string name="fx_theme_title">المظهر</string>
+    <string name="fx_theme_system">النظام</string>
+    <string name="fx_theme_light">فاتح</string>
+    <string name="fx_theme_dark">غامق</string>
+    <string name="fx_bedtime_reminder_title">تذكير النوم</string>
+    <string name="fx_bedtime_reminder_sub">تنبيه كل ليلة ١١ بالليل</string>
+    <string name="fx_water_reminder_title">تذكير المية</string>
+    <string name="fx_water_reminder_sub">كل ساعتين لحد ما توصل لهدفك</string>
+    <string name="fx_bedtime_title">وقت الهدوء</string>
+    <string name="fx_bedtime_body">الساعة ١١ بالليل — جهز نفسك للنوم عشان بكره يبدأ نشيط.</string>
+    <string name="fx_water_title">اشرب مية</string>
+    <string name="fx_water_body">لسه ما وصلتش لهدف المية النهاردة.</string>
+    <string name="fx_privacy_title">سياسة الخصوصية</string>
+    <string name="fx_privacy_sub">ماشي بيخزن إيه وليه</string>
+    <string name="fx_delete_account_title">حذف الحساب</string>
+    <string name="fx_delete_account_sub">احذف حسابك وبياناتك السحابية نهائيًا</string>
+    <string name="fx_report_reason_title">بتبلّغ ليه؟</string>
+    <string name="fx_report_spam">سبام</string>
+    <string name="fx_report_harassment">مضايقة</string>
+    <string name="fx_report_unsafe">تصرف غير آمن</string>
+    <string name="fx_report_other">سبب تاني</string>
+    <string name="fx_report_failed">البلاغ ما اتبعتش. حاول تاني.</string>
+    <string name="fx_auto_route_consent_title">تسجيل مسار المشيات التلقائية؟</string>
+    <string name="fx_auto_route_consent_body">لو وافقت، ماشي هيستخدم مكانك الدقيق (GPS) في الخلفية — حتى لو التطبيق مقفول أو موبايلك مقفول — بس أثناء مشية مكتشفة تلقائيًا، وبعد ما تبان مشية حقيقية (300 خطوة على الأقل أو 3 دقائق مشي متواصل). التسجيل بيشتغل عن طريق خدمة أمامية بإشعار ظاهر طول ما هو شغّال. المسار بيتخزن على موبايلك بس وعمره ما بيترفع. ماشي ما بيطلبش إذن «الموقع في الخلفية» المنفصل بتاع أندرويد. ده محتاج إذن المكان؛ من غيره التسجيل مش هيبدأ. تقدر تقفل الاختيار ده في أي وقت من الإعدادات؛ قفله بيوقف تسجيل المسارات في الخلفية.</string>
+    <string name="fx_auto_route_consent_allow">موافق</string>
+    <string name="fx_auto_route_consent_cancel">مش دلوقتي</string>
+    <string name="fx_privacy_web_title">سياسة الخصوصية (الموقع)</string>
+    <string name="fx_privacy_web_sub">mashy1.firebaseapp.com/privacy</string>
+    <string name="fx_delete_web_title">حذف الحساب (الموقع)</string>
+    <string name="fx_delete_web_sub">mashy1.firebaseapp.com/delete-account</string>
+</resources>

@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.data.AutoRoutePolicy
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.WorkoutDetector
 import com.mashy.walkers.ui.widget.MashyWidgetProvider
@@ -52,10 +53,13 @@ import kotlinx.coroutines.sync.withLock
  *   paused, so standing still never grows the route.
  * - When no step-counter sensor exists on the device the service still
  *   runs for GPS; it never invents steps.
- * - The service is NEVER stopped by a walk finishing: ACTION_STOP only
- *   ends the live walk, the sensor stays registered and background
- *   counting keeps going. (Previously STOP called stopSelf(), so every
- *   finished walk killed background counting until the next app launch.)
+ * - ACTION_STOP ends the live walk; the service then keeps running
+ *   for background counting ONLY when permanent counting is opted
+ *   in ([StepCountingOptIn]) and the activity permission is granted.
+ *   Without the opt-in it stops after the walk is saved — a live
+ *   walk the user started never turns into permanent counting they
+ *   did not agree to. (Previously STOP always kept counting, and
+ *   before that stopSelf() killed counting until the next launch.)
  * - The sensor listener is registered only when ACTIVITY_RECOGNITION is
  *   granted. Without that permission (Android 10+) TYPE_STEP_COUNTER
  *   delivers nothing and registerListener fails silently — so a failed
@@ -151,6 +155,10 @@ class TrackingService : Service(), SensorEventListener {
      * import, Repository.resetDetectorBout). Guarded by detectorMutex
      * after onCreate seeds it. */
     private var lastDetectorResetAt: Long = 0L
+    // Auto-walk route: only while a background bout is open and
+    // fine location + GPS are already on. Points are real fixes.
+    private var autoGpsTracker: GpsTracker? = null
+    private val autoRoutePoints = mutableListOf<Triple<Double, Double, Double?>>()
 
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
@@ -237,6 +245,22 @@ class TrackingService : Service(), SensorEventListener {
         // session actually exists. With the flag clear, a sticky /
         // background start claims health only, as before.
         val action = intent?.action
+        if (action == ACTION_ACCOUNT_DELETED) {
+            stopForAccountDeletion(startId)
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_STOP_BACKGROUND_COUNTING) {
+            // Explicit opt-out (Settings toggle / notification
+            // Turn off): record it first, then stop unless a live
+            // walk is running — the walk the user started keeps
+            // its service, and ACTION_STOP will not resume
+            // background counting afterwards. Handled before any
+            // promotion so opting out never posts a fresh
+            // foreground notification.
+            StepCountingOptIn.setOptedIn(this, false)
+            stopBackgroundCounting(startId)
+            return START_NOT_STICKY
+        }
         val liveWalk = when (action) {
             ACTION_PAUSE, ACTION_RESUME -> true
             ACTION_STOP -> false
@@ -247,6 +271,27 @@ class TrackingService : Service(), SensorEventListener {
                 intent?.getBooleanExtra(EXTRA_LIVE_WALK, false) == true ||
                     walking ||
                     (intent == null && cachedWalkingHint())
+        }
+        // Permanent-counting opt-in gate: a background start (app
+        // launch, boot, sticky restart, notification refresh) with
+        // no live walk runs only when the user opted in. Walk
+        // controls (STOP/PAUSE/RESUME) always apply — they belong
+        // to a walk the user started. Checked before promotion so
+        // a refused start never posts the counting notification.
+        if (action != ACTION_STOP && action != ACTION_PAUSE &&
+            action != ACTION_RESUME &&
+            !StepCountingOptIn.canRunService(
+                liveWalk = liveWalk,
+                optedIn = StepCountingOptIn.isOptedIn(this)
+            )
+        ) {
+            Log.w(
+                "TrackingService",
+                "Not starting background counting: permanent " +
+                    "counting is not opted in"
+            )
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         // Keep the persisted proxy honest at the points where the
         // caller has already told us the truth: a live-walk start /
@@ -286,14 +331,16 @@ class TrackingService : Service(), SensorEventListener {
         }
         when (action) {
             ACTION_STOP -> {
-                // End the live walk only — the service itself keeps
-                // running so background step counting never stops
-                // (see endLiveWalk). The one exception is a GPS-only
-                // service (no ACTIVITY_RECOGNITION): once the walk
-                // ends it has no background type it may claim, so it
+                // End the live walk. The service keeps running for
+                // background counting only when permanent counting
+                // is opted in AND the activity permission is
+                // granted; otherwise (opted out, or a GPS-only
+                // service with no background type it may claim) it
                 // stops after the walk is saved instead of holding
-                // the location type with no walk running.
-                if (activityRecognitionGranted(this)) {
+                // a foreground claim with no walk running.
+                if (activityRecognitionGranted(this) &&
+                    StepCountingOptIn.isOptedIn(this)
+                ) {
                     endLiveWalk()
                 } else {
                     endLiveWalk { stopSelf(startId) }
@@ -594,6 +641,62 @@ class TrackingService : Service(), SensorEventListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Opt-out stop: stop the service unless a live walk session
+     * exists. The session check is async (Room is suspend-only);
+     * a failed read keeps the service when the persisted hint says
+     * a walk may be running (unknown is not "no walk"), and stops
+     * it otherwise. The opt-in is already recorded false by the
+     * caller, so even a kept service will not resume background
+     * counting when the walk ends.
+     */
+    private fun stopBackgroundCounting(startId: Int) {
+        scope.launch {
+            val sessionExists = try {
+                AppContainer.repository.getLiveSession() != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                cachedWalkingHint()
+            }
+            if (sessionExists) {
+                walking = true
+                refreshNotification(force = true)
+            } else {
+                persistWalkingHint(false)
+                stopSelf(startId)
+            }
+        }
+    }
+
+    private fun stopForAccountDeletion(startId: Int) {
+        walking = false
+        paused = false
+        lastSeenSessionStartedAt = 0L
+        persistWalkingHint(false)
+        clearAutoPause()
+        clearAutoResumeFailed()
+        _gpsState.value = GPS_UNKNOWN
+        autoPauseJob?.cancel()
+        sensorRetryJob?.cancel()
+        try { sensorManager?.unregisterListener(this) } catch (_: Exception) {}
+        listenerRegistered = false
+        stopGpsTracker()
+        try { autoGpsTracker?.stop() } catch (_: Exception) {}
+        autoGpsTracker = null
+        synchronized(autoRoutePoints) { autoRoutePoints.clear() }
+        Notifications.cancelAccountDeletionNotifications(this)
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION") stopForeground(true)
+            }
+        } catch (_: Exception) {}
+        Notifications.cancelAccountDeletionNotifications(this)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         isRunning = false
         foregroundTypes = ForegroundServicePolicy.TYPE_NONE
@@ -617,7 +720,6 @@ class TrackingService : Service(), SensorEventListener {
         }
         listenerRegistered = false
         stopGpsTracker()
-        SosHelper.clearOutcomes()
         scope.cancel()
         super.onDestroy()
     }
@@ -731,6 +833,15 @@ class TrackingService : Service(), SensorEventListener {
             // be claimed any more (permission revoked mid-walk),
             // stop honestly instead of running unpromoted; the
             // session row survives and the live screen shows why.
+            if (!walking && !StepCountingOptIn.isOptedIn(this@TrackingService)) {
+                // No live session and no permanent-counting
+                // opt-in (e.g. the user opted out while this start
+                // was in flight, or a refresh start raced the
+                // opt-out): do not run background counting.
+                stopGpsTracker()
+                stopSelf()
+                return@launch
+            }
             if (!promoteForeground(liveWalk = walking)) {
                 // No lawful claim (e.g. a GPS-only walk with
                 // location off): stop the tracker too, surface is
@@ -1398,17 +1509,63 @@ class TrackingService : Service(), SensorEventListener {
             persistWorkoutDetectorStateLocked()
             emitted
         }
-        if (bout != null) saveDetectedBout(bout)
+        if (bout != null) saveDetectedBout(bout) else ensureAutoGps()
+    }
+
+    private fun ensureAutoGps() {
+        // F14: opt-in only, and only once the bout is a real
+        // walk (300 steps / 3 min) — never GPS from the first
+        // step around the house. Turning the setting off stops
+        // a running recorder at the next step event.
+        if (!AutoRoutePolicy.isEnabled(this)) {
+            if (autoGpsTracker != null) takeAutoRoute()
+            return
+        }
+        val bout = workoutDetector.snapshot() ?: return
+        if (!AutoRoutePolicy.shouldStartGps(
+                optIn = true,
+                boutSteps = bout.steps,
+                boutDurationMs = bout.lastStepMs - bout.startedAtMs
+            )
+        ) return
+        if (autoGpsTracker != null || gpsTracker != null) return
+        if (!fineLocationGranted(this) || !locationServicesEnabled(this)) return
+        val tracker = GpsTracker(this)
+        synchronized(autoRoutePoints) { autoRoutePoints.clear() }
+        if (tracker.start { lat, lng, alt ->
+                synchronized(autoRoutePoints) { autoRoutePoints.add(Triple(lat, lng, alt)) }
+            }) {
+            autoGpsTracker = tracker
+        }
+    }
+
+    private fun takeAutoRoute(): Pair<String?, Double?> {
+        autoGpsTracker?.stop(); autoGpsTracker = null
+        val points = synchronized(autoRoutePoints) {
+            val copy = autoRoutePoints.toList(); autoRoutePoints.clear(); copy
+        }
+        if (points.size < 2) return null to null
+        var km = 0.0
+        for (i in 1 until points.size) {
+            val a = android.location.Location("").apply { latitude = points[i-1].first; longitude = points[i-1].second }
+            val b = android.location.Location("").apply { latitude = points[i].first; longitude = points[i].second }
+            km += a.distanceTo(b) / 1000.0
+        }
+        val json = points.joinToString(prefix = "[", postfix = "]") { (lat, lng, alt) ->
+            if (alt != null) "[$lat,$lng,$alt]" else "[$lat,$lng]"
+        }
+        return json to km.takeIf { it > 0.0 }
     }
 
     /** Persist one emitted bout as a pending suggestion (deduped by
      * startedAtMs in the repository, so a re-emission after a restart
      * cannot stack a duplicate card). */
     private fun saveDetectedBout(bout: WorkoutDetector.DetectedBout) {
+        val (routeJson, gpsKm) = takeAutoRoute()
         scope.launch {
             try {
                 AppContainer.repository.createDetectedWorkout(
-                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
+                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind, routeJson, gpsKm
                 )
             } catch (e: CancellationException) {
                 // R8-4: never swallow cancellation.
@@ -1439,6 +1596,7 @@ class TrackingService : Service(), SensorEventListener {
             emitted
         }
         if (bout != null) saveDetectedBout(bout)
+        else if (!workoutDetector.hasBout) takeAutoRoute()
     }
 
     /**
@@ -1907,6 +2065,16 @@ class TrackingService : Service(), SensorEventListener {
          */
         const val ACTION_REFRESH_NOTIFICATION = "REFRESH_NOTIFICATION"
 
+        /**
+         * Explicit permanent-counting opt-out (Settings toggle /
+         * idle notification Turn off action). Records the opt-in
+         * as off and stops the service unless a live walk is
+         * running. Never delivered to a non-running service.
+         */
+        const val ACTION_STOP_BACKGROUND_COUNTING =
+            "STOP_BACKGROUND_COUNTING"
+        const val ACTION_ACCOUNT_DELETED = "ACCOUNT_DELETED"
+
         /** GPS is working (or its state is not yet known at service start). */
         const val GPS_UNKNOWN = 0
         const val GPS_OK = 1
@@ -2125,6 +2293,22 @@ class TrackingService : Service(), SensorEventListener {
          */
         fun start(context: Context, liveWalk: Boolean = false): Boolean {
             val effectiveLiveWalk = liveWalk || persistedWalkingHint(context)
+            // Permanent-counting opt-in gate (see StepCountingOptIn):
+            // background starts (app launch, boot, permission grant)
+            // run only when opted in; a live walk the user started
+            // (or its persisted-hint recovery) always may run.
+            if (!StepCountingOptIn.canRunService(
+                    liveWalk = effectiveLiveWalk,
+                    optedIn = StepCountingOptIn.isOptedIn(context)
+                )
+            ) {
+                Log.w(
+                    "TrackingService",
+                    "Not starting background counting: permanent " +
+                        "counting is not opted in"
+                )
+                return false
+            }
             if (effectiveLiveWalk) persistWalkingHint(context, true)
             val intent = Intent(context, TrackingService::class.java)
                 .setAction(ACTION_START)
@@ -2163,14 +2347,63 @@ class TrackingService : Service(), SensorEventListener {
         }
 
         /**
-         * End the live walk (ACTION_STOP). The service itself keeps
-         * running so background step counting continues — this does
-         * not stop the service (except a GPS-only service, which
-         * stops itself after the save; see onStartCommand). Kept
-         * for the walk screens / notification Stop action.
+         * End the live walk (ACTION_STOP). Background counting
+         * continues afterwards only when permanent counting is
+         * opted in; otherwise the service stops after the save
+         * (see onStartCommand). Kept for the walk screens /
+         * notification Stop action.
          */
         fun stop(context: Context) {
             sendAction(context, ACTION_STOP)
+        }
+
+        /**
+         * Turn permanent counting off now (Settings toggle off):
+         * records the explicit opt-out and stops the service
+         * unless a live walk is running. When the service is not
+         * running there is nothing to stop — recording the
+         * decision is enough, and no service is created just to
+         * stop it.
+         */
+        fun stopBackgroundCounting(context: Context) {
+            StepCountingOptIn.setOptedIn(context, false)
+            if (!isRunning) return
+            try {
+                context.startService(
+                    Intent(context, TrackingService::class.java)
+                        .setAction(ACTION_STOP_BACKGROUND_COUNTING)
+                )
+            } catch (e: IllegalStateException) {
+                Log.w(
+                    "TrackingService",
+                    "Opt-out stop not delivered", e
+                )
+            } catch (e: SecurityException) {
+                Log.w(
+                    "TrackingService",
+                    "Opt-out stop refused", e
+                )
+            }
+        }
+
+        /** Stop counting/walk/GPS and clear walk notifications for deletion. */
+        fun stopForAccountDeletion(context: Context) {
+            persistWalkingHint(context, false)
+            clearAutoPause()
+            clearAutoResumeFailed()
+            _gpsState.value = GPS_UNKNOWN
+            Notifications.cancelAccountDeletionNotifications(context)
+            if (isRunning) {
+                try {
+                    context.startService(
+                        Intent(context, TrackingService::class.java)
+                            .setAction(ACTION_ACCOUNT_DELETED)
+                    )
+                } catch (_: Exception) {
+                    try { context.stopService(Intent(context, TrackingService::class.java)) } catch (_: Exception) {}
+                }
+            }
+            Notifications.cancelAccountDeletionNotifications(context)
         }
 
         /**
@@ -2195,11 +2428,22 @@ class TrackingService : Service(), SensorEventListener {
          * running service is left alone.
          */
         fun refreshNotification(context: Context): Boolean {
+            val liveWalk = persistedWalkingHint(context)
+            // Never start the service just to re-post when
+            // permanent counting is not opted in and no live walk
+            // is running (e.g. the notification-visibility toggle
+            // flipped while counting is off): the preference is
+            // saved and applies at the next lawful start.
+            if (!StepCountingOptIn.canRunService(
+                    liveWalk = liveWalk,
+                    optedIn = StepCountingOptIn.isOptedIn(context)
+                )
+            ) {
+                return false
+            }
             val intent = Intent(context, TrackingService::class.java)
                 .setAction(ACTION_REFRESH_NOTIFICATION)
-            return startGuarded(
-                context, intent, liveWalk = persistedWalkingHint(context)
-            )
+            return startGuarded(context, intent, liveWalk = liveWalk)
         }
     }
 }

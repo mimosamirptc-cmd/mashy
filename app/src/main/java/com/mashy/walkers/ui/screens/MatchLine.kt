@@ -49,28 +49,32 @@ internal fun rememberMatchInfo(
 }
 
 /**
- * BZ2 accepted match line: "المعادي · حوالي ١٫٥ كم" — other
- * party's district (when known) + rounded distance. Renders
- * nothing when [line] is null (missing doc = name only).
+ * BZ2.1 accepter line: "سارة · المعادي · حوالي ١٫٥ كم منك" —
+ * other party's name (when [includeName] and known) +
+ * district (when known) + rounded distance FROM THE VIEWER.
+ * Renders nothing when [line] is null (missing doc = the
+ * caller shows the name only, never an invented district or
+ * distance). The chat pinned card passes includeName=false:
+ * the name is already the chat title there.
  */
 @Composable
 internal fun AcceptedMatchLineText(
     line: BuddyViewModel.Companion.AcceptedMatchLine?,
-    arabic: Boolean
+    arabic: Boolean,
+    includeName: Boolean = true
 ) {
     if (line == null) return
     val distance = stringResource(
-        R.string.bz2_approx_distance_fmt,
+        R.string.bz2_approx_distance_from_you_fmt,
         formatApproxDistanceKm(line.approxDistanceKm, arabic)
     )
+    val parts = listOfNotNull(
+        line.name.takeIf { includeName },
+        line.district,
+        distance
+    )
     FitText(
-        text = if (line.district != null) {
-            stringResource(
-                R.string.bz2_match_line_fmt, line.district, distance
-            )
-        } else {
-            distance
-        },
+        text = parts.joinToString(" · "),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         minScale = 0.55f

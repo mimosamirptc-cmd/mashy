@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -478,7 +481,19 @@ fun SleepContent(
                     StateView(
                         kind = StateKind.EMPTY,
                         title = stringResource(R.string.slp_no_sleep),
-                        body = stringResource(R.string.slp_no_sleep_hint)
+                        // B12: never suggest Health Connect when it
+                        // is unavailable (or not yet probed) — the
+                        // manual log below is the honest next step.
+                        body = stringResource(
+                            if (state.hcState ==
+                                SleepHcState.NOT_CONNECTED ||
+                                state.hcState == SleepHcState.CONNECTED
+                            ) {
+                                R.string.slp_no_sleep_hint
+                            } else {
+                                R.string.qa_slp_no_sleep_hint_manual
+                            }
+                        )
                     )
                 } else {
                     val durationMin = lastNight.durationMin!!
@@ -578,21 +593,17 @@ fun SleepContent(
                     )
                 }
 
-                // 7-night chart: missing nights are gaps.
-                FitText(
-                    text = stringResource(R.string.slp_chart_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface
-                )
+                // B12: the chart section exists only when there
+                // is a night to chart — no orphan "Last 7 nights"
+                // title over an empty/absent chart. Missing
+                // nights inside it are gaps, never zero bars.
                 if (state.nights.any { it.durationMin != null }) {
-                DesignCard {
-                    if (false) {
-                        FitText(
-                            text = stringResource(R.string.slp_no_sleep),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
-                        )
-                    } else {
+                    FitText(
+                        text = stringResource(R.string.slp_chart_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
+                    )
+                    DesignCard {
                         PeriodBarChart(
                             bars = state.nights.map { night ->
                                 val date = parseStrictIsoDate(night.nightDate)
@@ -618,7 +629,6 @@ fun SleepContent(
                             color = colors.metricSleep
                         )
                     }
-                }
                 }
 
                 // Health Connect card (D11: never "denied").
@@ -693,33 +703,39 @@ fun SleepContent(
                 }
 
                 // Manual history with delete-behind-confirm.
-                FitText(
-                    text = stringResource(R.string.slp_history),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface
-                )
-                if (state.history.isEmpty()) {
+                // B12: hidden when there is no sleep at all (the
+                // empty state above already said so — no second
+                // "no entries" section). Older-than-7-nights
+                // history still shows via history.isNotEmpty().
+                if (state.history.isNotEmpty() || lastNight != null) {
                     FitText(
-                        text = stringResource(R.string.slp_no_history),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
+                        text = stringResource(R.string.slp_history),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
                     )
-                } else {
-                    DesignCard {
-                        state.history.forEachIndexed { index, item ->
-                            if (index > 0) {
-                                Spacer(Modifier.height(MashySpacing.s))
-                            }
-                            SleepHistoryRow(
-                                item = item,
-                                arabic = arabic,
-                                isDeleting = item.id in state.deletingIds,
-                                deleteError = item.id in state.deleteErrorIds,
-                                onDelete = { deleteItem = item },
-                                onRetryDelete = {
-                                    callbacks.onRetryDelete(item.id)
+                    if (state.history.isEmpty()) {
+                        FitText(
+                            text = stringResource(R.string.slp_no_history),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    } else {
+                        DesignCard {
+                            state.history.forEachIndexed { index, item ->
+                                if (index > 0) {
+                                    Spacer(Modifier.height(MashySpacing.s))
                                 }
-                            )
+                                SleepHistoryRow(
+                                    item = item,
+                                    arabic = arabic,
+                                    isDeleting = item.id in state.deletingIds,
+                                    deleteError = item.id in state.deleteErrorIds,
+                                    onDelete = { deleteItem = item },
+                                    onRetryDelete = {
+                                        callbacks.onRetryDelete(item.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -889,12 +905,40 @@ private fun LogSleepSheetContent(
         mutableStateOf(Dates.format(state.today.minusDays(1)))
     }
     var bedTime by remember { mutableStateOf("23:00") }
-    var wakeTime by remember { mutableStateOf("07:00") }
+    // B13: default wake is never in the future. Before 07:00 the
+    // old 07:00 default (today) had not happened yet, so Save
+    // was silently disabled on open; now it defaults to the
+    // current time, which is <= now and loggable. Samples keep
+    // the fixed 07:00 for deterministic screenshots.
+    val nowMs = remember { System.currentTimeMillis() }
+    var wakeTime by remember {
+        mutableStateOf(
+            if (state.isSample ||
+                deriveSleepLogForNight(nightDate, "23:00", "07:00", nowMs) != null
+            ) {
+                "07:00"
+            } else {
+                Dates.timeOfDay(nowMs)
+            }
+        )
+    }
     var showDate by remember { mutableStateOf(false) }
     // No error banner on first open: only after the user
     // changes a time/night or a save fails.
     var touched by remember { mutableStateOf(false) }
     val draft = deriveSleepLogForNight(nightDate, bedTime, wakeTime)
+    // B13: why Save is disabled, specifically. A draft that is
+    // valid ignoring "now" but whose wake is still ahead is a
+    // future wake — say so inline under the wake field instead
+    // of leaving a dead Save button (or the generic duration
+    // error, which would be wrong here).
+    val futureWake = draft == null && run {
+        val ignoringNow = deriveSleepLogForNight(
+            nightDate, bedTime, wakeTime, Long.MAX_VALUE
+        )
+        ignoringNow != null &&
+            ignoringNow.wakeMs > System.currentTimeMillis()
+    }
     val nightLabel = run {
         val date = parseStrictIsoDate(nightDate)
         val weekday = date?.dayOfWeek?.getDisplayName(
@@ -951,6 +995,13 @@ private fun LogSleepSheetContent(
                 color = colors.onSurfaceVariant
             )
         }
+        if (futureWake) {
+            Spacer(Modifier.height(MashySpacing.s))
+            InlineBanner(
+                stringResource(R.string.qa_slp_wake_future),
+                tone = BannerTone.ERROR
+            )
+        }
         Spacer(Modifier.height(MashySpacing.m))
         LabelChip(nightLabel)
         Spacer(Modifier.height(MashySpacing.s))
@@ -976,7 +1027,7 @@ private fun LogSleepSheetContent(
                 }
             )
         }
-        if (state.logError || (touched && draft == null)) {
+        if (!futureWake && (state.logError || (touched && draft == null))) {
             Spacer(Modifier.height(MashySpacing.s))
             InlineBanner(
                 stringResource(R.string.slp_sleep_error),
@@ -1016,6 +1067,7 @@ private fun SleepGoalSheet(
         mutableStateOf(formatGoalHours(state.goalMin))
     }
     AppBottomSheet(onDismiss = onDismiss) {
+      Column(Modifier.imePadding()) {
         FitText(
             text = stringResource(R.string.slp_goal),
             style = MaterialTheme.typography.headlineMedium,
@@ -1043,7 +1095,11 @@ private fun SleepGoalSheet(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (!state.goalBusy) onSave(goalText) }
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -1076,6 +1132,7 @@ private fun SleepGoalSheet(
             text = stringResource(R.string.common_cancel),
             onClick = onDismiss
         )
+      }
     }
 }
 

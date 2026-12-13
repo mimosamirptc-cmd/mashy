@@ -1,0 +1,42 @@
+package com.mashy.walkers.data
+
+import android.content.Context
+
+/**
+ * F14: when may the background auto-walk route recorder start GPS?
+ *
+ * Before this, GPS started on the first step of any bout whenever
+ * fine location was granted — moving around the house kept GPS on
+ * all day (battery + location indicator). Now:
+ *  - opt-in only ([isEnabled], default OFF): the user turns on
+ *    «سجل مسار المشيات التلقائية» in Settings;
+ *  - and only once the bout looks like a real walk: at least
+ *    [MIN_BOUT_STEPS] steps or [MIN_BOUT_MS] of continuous
+ *    stepping. The route then covers the walk from that point;
+ *    distance/steps before it still count via steps (F5 excess
+ *    only ever adds what GPS proves beyond steps).
+ */
+object AutoRoutePolicy {
+    const val MIN_BOUT_STEPS = 300
+    const val MIN_BOUT_MS = 180_000L
+
+    private const val PREFS = "mashy_auto_route"
+    private const val KEY_ENABLED = "auto_route_enabled"
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    /** Pure gate, unit-tested (F14). */
+    fun shouldStartGps(
+        optIn: Boolean,
+        boutSteps: Int,
+        boutDurationMs: Long
+    ): Boolean =
+        optIn && (boutSteps >= MIN_BOUT_STEPS || boutDurationMs >= MIN_BOUT_MS)
+}

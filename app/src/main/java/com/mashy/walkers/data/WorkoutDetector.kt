@@ -64,8 +64,10 @@ package com.mashy.walkers.data
 class WorkoutDetector {
 
     companion object {
-        /** A bout must step continuously for at least this long to suggest. */
+        /** Legacy minimum, kept for callers/tests; qualification is steps. */
         const val MIN_BOUT_MS = 600_000L
+        /** Mahmoud: a continuous bout over 500 steps is a walk. */
+        const val MIN_BOUT_STEPS = 501
         /** Average cadence floor: below this it is pottering, not a workout. */
         const val MIN_CADENCE_SPM = 60.0
         /** Cadence at/above which a bout is a run (steps per minute). */
@@ -159,7 +161,7 @@ class WorkoutDetector {
         val steps = boutSteps
         reset()
         val durationMs = endedAtMs - startedAtMs
-        if (durationMs < MIN_BOUT_MS) return null
+        if (steps < MIN_BOUT_STEPS || durationMs <= 0L) return null
         val cadence = steps / (durationMs / 60_000.0)
         if (cadence < MIN_CADENCE_SPM) return null
         return DetectedBout(

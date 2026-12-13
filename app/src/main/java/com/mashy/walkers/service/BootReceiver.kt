@@ -13,14 +13,17 @@ import kotlinx.coroutines.launch
  * Re-arms everything a reboot would otherwise kill:
  * - the daily end-of-day reminder,
  * - the periodic Health Connect sync,
- * - and the tracking service itself — always, not only when a live walk
- *   session survived the reboot. Background step counting runs all day,
- *   not only during walks, so a reboot must never leave the counter off
- *   until the user next opens the app. B0: the start is guarded inside
- *   TrackingService — after a reboot with no activity permission
- *   granted there is no claimable foreground-service type on
- *   Android 14+, so it does not start (and does not crash); counting
- *   begins when the permission is granted in the app.
+ * - and the tracking service itself — only when a live walk session
+ *   survived the reboot, or permanent step counting is explicitly
+ *   opted in ([StepCountingOptIn]; existing counting installs are
+ *   preserved ON by its migration). A reboot must never start
+ *   all-day counting the user did not agree to, and must never leave
+ *   an opted-in counter off until the user next opens the app. B0:
+ *   the start is also guarded inside TrackingService — after a reboot
+ *   with no activity permission granted there is no claimable
+ *   foreground-service type on Android 14+, so it does not start (and
+ *   does not crash); counting begins when the permission is granted
+ *   in the app.
  * - M4: a live walk session that survived the reboot is checked
  *   for real here (this receiver already runs on IO with goAsync,
  *   so the suspend DB read is safe): a GPS-only walk (no activity
@@ -47,7 +50,19 @@ class BootReceiver : BroadcastReceiver() {
                 } catch (_: Exception) {
                     false
                 }
-                TrackingService.start(context, liveWalk = liveWalk)
+                if (StepCountingOptIn.canRunService(
+                        liveWalk = liveWalk,
+                        optedIn = StepCountingOptIn.isOptedIn(context)
+                    )
+                ) {
+                    TrackingService.start(context, liveWalk = liveWalk)
+                } else {
+                    Log.i(
+                        "BootReceiver",
+                        "Permanent counting not opted in; " +
+                            "tracking not restarted after boot"
+                    )
+                }
             } catch (e: Exception) {
                 // Not silent: a failed re-arm leaves reminders / sync
                 // / counting off until the next launch, so log it.

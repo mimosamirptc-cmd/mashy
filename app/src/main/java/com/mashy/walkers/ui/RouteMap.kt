@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import java.io.File
 import java.net.HttpURLConnection
@@ -57,6 +58,8 @@ import kotlin.math.tan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -164,12 +167,54 @@ internal fun tileUrl(zoom: Int, x: Int, y: Int): String =
  * defect this exists to fix.
  */
 internal fun tileUrl(zoom: Int, x: Int, y: Int, dark: Boolean): String =
-    if (dark) "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/$zoom/$y/$x"
-    else "https://tile.openstreetmap.org/$zoom/$x/$y.png"
+    tileUrlFromTemplate(
+        if (dark) BuildConfig.MAP_TILE_URL_DARK
+        else BuildConfig.MAP_TILE_URL_LIGHT,
+        zoom, x, y
+    )
 
-/** Tile-server policy: a User-Agent identifying the app (OSM and Esri both want one). */
+/**
+ * Substitute {z}/{x}/{y} in a configured tile template. The
+ * provider is operator configuration (BuildConfig
+ * MAP_TILE_URL_LIGHT/DARK in app/build.gradle.kts), not a
+ * hardcoded entitlement: defaults are keyless OSM (light,
+ * {z}/{x}/{y}) and Esri World Dark Gray Base (dark, {z}/{y}/{x}
+ * — the template itself carries the axis order). No API key is
+ * invented here; a provider that needs one is configured by
+ * the operator with their own template, and the matching
+ * attribution (MAP_ATTRIBUTION_*) must be updated with it.
+ */
+internal fun tileUrlFromTemplate(
+    template: String,
+    zoom: Int,
+    x: Int,
+    y: Int
+): String = template
+    .replace("{z}", zoom.toString())
+    .replace("{x}", x.toString())
+    .replace("{y}", y.toString())
+
+/**
+ * Tile-server policy: a distinct User-Agent identifying the app
+ * with a contact URL (OSMF tile usage policy requires this;
+ * library defaults are blocked). Never impersonate a browser
+ * or another app.
+ */
 internal const val OSM_USER_AGENT =
-    "Mashy-Android/1.0 (https://github.com/mimosamirptc-cmd/mashy)"
+    "Mashy-Android/1.0 (com.mashy.walkers; " +
+        "+https://mashy1.firebaseapp.com/privacy)"
+
+/** OSMF tile policy: at most 2 concurrent tile downloads. */
+internal const val MAX_TILE_DOWNLOADS = 2
+
+/** OSMF tile policy: cache tiles at least 7 days. */
+internal const val TILE_CACHE_MIN_MS = 7L * 24 * 60 * 60 * 1000
+
+/** A cached tile younger than the policy minimum is served
+ * without any network request; older tiles are revalidated by
+ * refetch, with the stale copy as offline fallback. */
+internal fun isTileCacheFresh(ageMs: Long): Boolean =
+    ageMs in 0 until TILE_CACHE_MIN_MS
 
 /** Fractional tile x for [lon] at [zoom] (0 = -180°, just under 2^zoom at +180° — the result is clamped below 2^zoom so +180° still lands on the last tile). */
 internal fun lonToTileX(lon: Double, zoom: Int): Double {
@@ -347,11 +392,24 @@ private fun cleanLegacyTileCacheFiles(dir: File) {
 }
 
 /**
+ * Bounds concurrent tile downloads to the tile-policy maximum
+ * (2). Only the network fetch is gated; cache hits never wait.
+ */
+private val tileDownloadSemaphore = Semaphore(MAX_TILE_DOWNLOADS)
+
+/**
  * One tile bitmap, or null when it cannot be loaded. Memory cache
  * first, disk cache second, network last (plain HTTPS, explicit
- * User-Agent, 8 s timeouts). Any failure — offline, non-200,
- * undecodable bytes — returns null; the caller turns that into the
- * honest error state. Never throws (except cancellation).
+ * User-Agent, 8 s timeouts, no no-cache headers, at most
+ * [MAX_TILE_DOWNLOADS] concurrent downloads, only the tiles the
+ * visible map needs — no prefetch or bulk download). A disk tile
+ * younger than [TILE_CACHE_MIN_MS] (7 days, the OSMF tile-policy
+ * cache minimum) is served with no network request; an older
+ * tile is refetched, and the stale copy is the fallback if the
+ * refetch fails (offline map beats no map). Any other failure —
+ * offline with no cache, non-200, undecodable bytes — returns
+ * null; the caller turns that into the honest error state.
+ * Never throws (except cancellation).
  */
 private suspend fun getTileBitmap(
     context: Context,
@@ -363,50 +421,71 @@ private suspend fun getTileBitmap(
     val key = tileCacheKey(zoom, x, y, dark)
     memoryTileCache.get(key)?.let { return@withContext it }
     val file = tileCacheFile(context, zoom, x, y, dark)
+    var stale: Bitmap? = null
     if (file.exists() && file.length() > 0) {
-        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let {
-            memoryTileCache.put(key, it)
-            return@withContext it
+        val cached = runCatching {
+            BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+        if (cached != null) {
+            val ageMs = System.currentTimeMillis() - file.lastModified()
+            if (isTileCacheFresh(ageMs)) {
+                memoryTileCache.put(key, cached)
+                return@withContext cached
+            }
+            stale = cached
+        } else {
+            // Corrupt cache file: drop it so the fetch below runs.
+            runCatching { file.delete() }
         }
-        // Corrupt cache file: drop it so the network fetch below runs.
-        runCatching { file.delete() }
     }
     try {
-        val connection = URL(tileUrl(zoom, x, y, dark)).openConnection() as HttpURLConnection
-        try {
-            connection.setRequestProperty("User-Agent", OSM_USER_AGENT)
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.connect()
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-            val bytes = connection.inputStream.use { it.readBytes() }
-            if (bytes.isEmpty()) return@withContext null
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
-            memoryTileCache.put(key, bitmap)
-            // Best-effort disk write: a failure here must not fail the
-            // tile (it is already in memory). The cache dir is capped
-            // loosely — beyond 200 files new tiles stay memory-only
-            // so the disk cache cannot grow without bound. Legacy
-            // (pre-style) files are cleared first so dead files
-            // cannot eat the cap.
-            runCatching {
-                val dir = file.parentFile
-                if (dir != null) {
-                    cleanLegacyTileCacheFiles(dir)
-                    if (!dir.exists() || (dir.list()?.size ?: 0) < 200) {
-                        dir.mkdirs()
-                        file.writeBytes(bytes)
+        tileDownloadSemaphore.withPermit {
+            val connection = URL(tileUrl(zoom, x, y, dark))
+                .openConnection() as HttpURLConnection
+            try {
+                connection.setRequestProperty("User-Agent", OSM_USER_AGENT)
+                connection.connectTimeout = 8000
+                connection.readTimeout = 8000
+                connection.connect()
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    return@withPermit stale
+                }
+                val bytes = connection.inputStream.use { it.readBytes() }
+                if (bytes.isEmpty()) return@withPermit stale
+                val bitmap = BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size
+                ) ?: return@withPermit stale
+                memoryTileCache.put(key, bitmap)
+                // Best-effort disk write: a failure here must not
+                // fail the tile (it is already in memory). The
+                // cache dir is capped loosely — beyond 200 files
+                // new tiles stay memory-only so the disk cache
+                // cannot grow without bound. Legacy (pre-style)
+                // files are cleared first so dead files cannot
+                // eat the cap. Rewriting refreshes lastModified,
+                // restarting the 7-day freshness window.
+                runCatching {
+                    val dir = file.parentFile
+                    if (dir != null) {
+                        cleanLegacyTileCacheFiles(dir)
+                        if (!dir.exists() ||
+                            (dir.list()?.size ?: 0) < 200 ||
+                            file.exists()
+                        ) {
+                            dir.mkdirs()
+                            file.writeBytes(bytes)
+                        }
                     }
                 }
+                bitmap
+            } finally {
+                connection.disconnect()
             }
-            bitmap
-        } finally {
-            connection.disconnect()
         }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        null
+        stale
     }
 }
 
@@ -443,9 +522,18 @@ private fun BoxScope.OsmAttribution(
     dark: Boolean,
     alignment: Alignment = Alignment.BottomStart
 ) {
-    val text = stringResource(
+    // Attribution follows the configured provider
+    // (MAP_ATTRIBUTION_*); the string resources are the fallback
+    // for the default OSM/Esri providers and say the same thing.
+    val configured = if (dark) {
+        BuildConfig.MAP_ATTRIBUTION_DARK
+    } else {
+        BuildConfig.MAP_ATTRIBUTION_LIGHT
+    }
+    val fallback = stringResource(
         if (dark) R.string.his_map_attribution_dark else R.string.his_map_attribution
     )
+    val text = configured.ifBlank { fallback }
     // Shrink-to-fit state, keyed on the credit text so a theme flip
     // (different credit) starts again from full size. Compose 1.7 has
     // no platform auto-size, so this is the manual loop: each layout

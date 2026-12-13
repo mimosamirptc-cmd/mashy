@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup (API < 31): mashy_prefs holds consent decisions
+     (permanent step-counting opt-in, nearby-push opt-in, prompt
+     resolutions). Consent given on one phone must not silently
+     start permanent counting / push subscription on another, so
+     the file is excluded; language re-derives from the profile. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="mashy_prefs.xml" />
+</full-backup-content>

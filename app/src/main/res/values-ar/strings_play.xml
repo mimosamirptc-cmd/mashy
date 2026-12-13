@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prof_permanent_counting">عدّ الخطوات طول اليوم</string>
+    <string name="prof_permanent_counting_note">لما يكون شغّال، ماشي بيعدّ خطواتك في الخلفية طول اليوم، وبيظهر إشعار ثابت، وبيكمّل العدّ بعد إعادة تشغيل الموبايل. اقفله من هنا في أي وقت — والمشيات اللي تبدأها بنفسك هتفضل تتعدّ وانت ماشي.</string>
+    <string name="prof_permanent_counting_permission_note">شغّال، بس إذن النشاط البدني مقفول، فعدّ الخطوات طول اليوم مش هيقدر يشتغل دلوقتي. اسمح بيه من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+    <string name="notif_turn_off_counting">إيقاف</string>
+</resources>

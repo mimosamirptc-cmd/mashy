@@ -12,8 +12,11 @@ delete it before pushing).
 
 ```bash
 cd firestore-tests
-npm install
-npm test   # firebase emulators:exec --only firestore "node --test rules.test.mjs"
+npm ci
+npm test   # pretest copies ../firestore.rules + ../firestore.indexes.json
+           # here (firebase-tools refuses paths outside the project
+           # dir); copies are gitignored. Runs:
+           # firebase emulators:exec --only firestore "node --test rules.test.mjs rules_extra_final2.test.mjs"
 ```
 
 Requires Node 18+ and a JDK for the Firestore emulator. No Firebase
@@ -32,6 +35,13 @@ fake project id `mashy-rules-test`.
   participant message, owner profile + stats, owner-only blocked mirror
 - Profile whitelist: location/token/extra keys and negative stats denied
 - Legacy merge write deleting `fcmToken` allowed; pre-BZ doc creator-cancel allowed, accept/expire denied; accept-own and unauthenticated read denied
+- `rules_extra_final2.test.mjs` (final-2 review gaps): reports are
+  anti-fabrication (reporter must be a participant, `reportedUid`
+  the other participant, <= 128 chars), the doc id must be
+  `reporterUid_requestId` (dedupe; a repeat report is a denied
+  update), reports stay write-only; message `deleteAt` must be
+  absent, the parent request's `deleteAt`, or within
+  `(request.time, request.time + 30d]` (100-years-ahead denied)
 
 ## Release order (Mahmoud, console)
 

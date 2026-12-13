@@ -57,7 +57,7 @@
         <item quantity="one">%1$s min</item>
         <item quantity="other">%1$s min</item>
     </plurals>
-    <string name="home_calories">Calories</string>
+    <string name="home_calories">Walking burn</string>
     <string name="home_distance">Distance</string>
     <string name="home_week_chart">Last 7 days</string>
     <string name="home_exercise">Exercise</string>
@@ -116,7 +116,6 @@
     <string name="live_sos_drill">SOS drill</string>
     <string name="live_sos_drill_result">Drill only — nobody was alerted. SOS would alert: %1$s.</string>
     <string name="live_sos_drill_failed">Could not check your contacts. Try again.</string>
-    <string name="live_sos_send">Send SOS</string>
     <string name="live_share_title">Send your walk summary</string>
     <string name="live_no_session">No walk is running. Start a walk to see it here.</string>
     <string name="live_start">Start</string>
@@ -126,9 +125,9 @@
     <string name="buddy_tab_quick">Now</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
     <string name="buddy_walk_now">Now</string>
-    <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
-    <string name="buddy_fallback_date">Fallback date</string>
-    <string name="buddy_fallback_time">Fallback time</string>
+    <string name="buddy_fallback">Also post a scheduled walk now, even if someone accepts the Walk Now request</string>
+    <string name="buddy_fallback_date">Scheduled date</string>
+    <string name="buddy_fallback_time">Scheduled time</string>
     <string name="buddy_send_request">Send Walk Now request</string>
     <string name="buddy_sending">Sending…</string>
     <string name="buddy_send_error">Could not send the request. Try again.</string>
@@ -158,7 +157,6 @@
     <string name="buddy_block">Block</string>
     <string name="buddy_block_title">Block %1$s?</string>
     <string name="buddy_blocked">%1$s blocked.</string>
-    <string name="buddy_accepted_by">Accepted by %1$s</string>
     <string name="buddy_waiting">Waiting for someone to accept…</string>
     <string name="buddy_meeting_points">Suggested meeting points</string>
     <string name="buddy_meeting_suggestions">Route suggestions (outside your area)</string>
@@ -191,13 +189,7 @@
     <string name="dt2_buddy_action_error">We could not reach this walker. Try again.</string>
     <string name="dt2_buddy_block_error">Could not block this walker. Try again.</string>
     <string name="dt2_buddy_cancel_error">Could not cancel the request. Try again.</string>
-    <string name="dt2_live_sos_sending">Sending SOS…</string>
-    <string name="dt2_live_sos_sent_fmt">SOS sent by SMS to %1$s.</string>
-    <string name="dt2_live_sos_already_sent">SOS was already sent for this walk.</string>
-    <string name="dt2_live_sos_no_permission">SOS needs the SMS permission. Allow it in the app settings and try again.</string>
-    <string name="dt2_live_sos_failed">SOS could not be sent. Try again.</string>
-    <string name="live_sos_registration_failed">SOS could not be set up on this phone. Try again.</string>
-    <string name="dt2_live_sos_partial_fmt">SOS reached %1$s, but not everyone. Try again for the rest.</string>
+    <string name="dt2_live_sos_failed">SOS could not be prepared. Try again.</string>
     <!-- Fix batch: Home + Live Walk (2026-11-29) -->
     <string name="live_summary_title">Walk summary</string>
     <string name="live_summary_rate_title">Rate %1$s</string>
@@ -205,6 +197,8 @@
     <string name="live_summary_rated">Thanks — your rating was saved.</string>
     <string name="live_summary_rate_error">Could not save the rating. Try again.</string>
     <string name="live_summary_share">Share walk</string>
+    <!-- B18: short-walk encouragement in the summary. -->
+    <string name="live_summary_short_walk">Short walk — every step counts. Keep going, the next one can be longer.</string>
     <!-- R15 H-7: plurals — the walked-steps count (%1$s) governs. -->
     <plurals name="live_share_text_fmt">
         <item quantity="one">I walked %1$s step (%2$s km) in %3$s and burned %4$s kcal with Mashy.</item>
@@ -242,7 +236,6 @@
     <string name="live_no_step_permission_body">Mashy needs the activity permission to count your steps. Allow it to start counting.</string>
     <string name="live_allow_steps">Allow step counting</string>
     <string name="live_open_settings">Open app settings</string>
-    <string name="live_sos_request_sms">Allow SMS permission</string>
     <string name="live_sos_location_fmt">Location: %1$s</string>
     <string name="live_sos_location_unavailable">Location unavailable</string>
     <!-- R15 sweep: plurals — the age-in-minutes (%1$s) governs;
@@ -265,13 +258,10 @@
     <string name="live_sos_location_fresh_just_now_noacc">Fresh fix, just now</string>
     <string name="live_sos_location_just_now">just now</string>
     <string name="live_sos_skipped_fmt">Skipped (no usable number): %1$s</string>
-    <string name="live_sos_unknown_fmt">SMS status unknown for %1$s — it was sent, but the phone did not confirm it.</string>
-    <string name="live_sos_unknown_retry">The SMS status is still unknown. Tap Send SOS again to retry.</string>
-    <string name="live_sos_failed_fmt">SMS failed for %1$s — try again for them.</string>
     <!-- S1 two-channel SOS -->
     <string name="sos_channel_title">SOS channel</string>
     <string name="sos_channel_ask">How should SOS reach your trusted contacts?</string>
-    <string name="sos_channel_sms">SMS (sent automatically)</string>
+    <string name="sos_channel_sms">SMS (opens Messages ready, you tap Send)</string>
     <string name="sos_channel_whatsapp">WhatsApp (ready message, you tap Send)</string>
     <string name="sos_channel_unset">Not chosen yet — SOS will ask when you set it up.</string>
     <string name="sos_channel_current_fmt">Channel: %1$s</string>
@@ -287,6 +277,15 @@
     <string name="sos_location_approx_fmt">Approximate location (±%1$s m)</string>
     <string name="sos_location_approx_noacc">Approximate location</string>
     <string name="sos_preparing">Preparing SOS…</string>
+    <string name="sos_sms_note">SMS opens your Messages app with the SOS ready — you tap Send yourself for each contact. Mashy does not send it automatically.</string>
+    <string name="sos_send_sms">Open Messages SOS</string>
+    <string name="sos_sms_opened_fmt">Messages opened for %1$s — you must tap Send yourself there. Nothing was sent automatically.</string>
+    <string name="sos_sms_next_fmt">Next: %1$s</string>
+    <string name="sos_sms_stop">Stop here</string>
+    <string name="sos_sms_done_fmt">Messages was opened for %1$s. Remember: you tap Send yourself in each message.</string>
+    <string name="sos_sms_not_available">No Messages app was found on this phone. Use WhatsApp instead?</string>
+    <string name="sos_use_whatsapp_instead">Use WhatsApp instead</string>
+    <string name="sos_queue_expired">This SOS is over 30 minutes old, so its time and location are stale. Start SOS again.</string>
     <string name="live_pause_error">Could not pause the walk. Try again.</string>
     <string name="live_resume_error">Could not resume the walk. Try again.</string>
     <string name="live_autoresume_failed">Automatic resume failed. Tap Resume to try again.</string>
@@ -315,12 +314,11 @@
     <string name="buddy_duplicate">You already have a walk at that date and time.</string>
     <string name="buddy_load_error">Could not load walks</string>
     <string name="buddy_refresh">Refresh</string>
-    <string name="buddy_no_meeting_points">No meeting points in this area yet.</string>
+    <string name="buddy_no_meeting_points">No suggested meeting places here yet</string>
     <!-- D7: Walk Now searching screen + reaching it from a waiting card. -->
     <string name="buddy_open_search">View search</string>
     <string name="buddy_search_title">Searching for walkers</string>
     <string name="buddy_search_searching">Waiting for someone to accept your request…</string>
-    <string name="buddy_search_accepted">%1$s accepted your walk!</string>
     <string name="buddy_search_open_chat">Open chat</string>
     <string name="buddy_search_no_one_yet">No one has accepted yet.</string>
     <string name="buddy_search_cancelled">This request was cancelled.</string>

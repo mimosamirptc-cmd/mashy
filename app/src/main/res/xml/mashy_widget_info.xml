@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen widget: today's steps vs goal. Registered in
+     AndroidManifest.xml as .ui.widget.MashyWidgetProvider
+     (APPWIDGET_UPDATE + android.appwidget.provider meta-data).
+     updatePeriodMillis is the system minimum (30 min); live refreshes
+     come from TrackingService step commits via
+     MashyWidgetProvider.requestUpdate (60 s trailing-edge throttle).
+     targetCellWidth/Height + previewLayout are API 31+ picker hints;
+     older launchers ignore them and use minWidth/minHeight. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="180dp"
     android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/mashy_widget"
+    android:previewLayout="@layout/mashy_widget"
+    android:description="@string/fx_trust_widget_description"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

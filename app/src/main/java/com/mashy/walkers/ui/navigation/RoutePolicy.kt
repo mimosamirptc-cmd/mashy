@@ -5,6 +5,9 @@ package com.mashy.walkers.ui.navigation
  * policy and the notification deep-link parsing are unit-tested
  * without a NavController (RoutePolicyTest).
  *
+ * P3 adds «أكلي» (food) as a detail screen inside the Health
+ * hub — not a new bottom tab; Back pops to Health or Today.
+ *
  * Bottom navigation (Mahmoud 2026-12-12, design section 3):
  * Today / Health / Walk (centre action, not a destination) /
  * Buddy / Me. Community and Challenges leave the nav; their
@@ -114,9 +117,29 @@ object RoutePolicy {
         Routes.WATER,
         Routes.SLEEP,
         Routes.ACTIVE,
+        Routes.FOOD,
         Routes.LEVELS,
-        Routes.LOGIN_ROUTE
+        Routes.LOGIN_ROUTE,
+        Routes.SETTINGS,
+        Routes.PROGRESS,
+        Routes.BADGES,
+        Routes.SETTINGS_DETAIL
     )
+
+    /**
+     * R5 deep-link redirect: a profile?section=… value naming a
+     * known Settings section resolves to that section's own
+     * detail screen; null / unknown values stay on Me (null).
+     * The only pre-R5 value in the wild is health_connect; the
+     * other section keys redirect identically so future links
+     * behave the same way.
+     */
+    fun profileSectionRedirect(section: String?): String? =
+        if (section != null && section in Routes.ALL_SECTIONS) {
+            Routes.settingsDetail(section)
+        } else {
+            null
+        }
 
     /**
      * Notification / FCM destination string -> route to navigate

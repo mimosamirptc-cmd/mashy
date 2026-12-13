@@ -1,6 +1,7 @@
 package com.mashy.walkers.ui.design
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +77,13 @@ fun FitText(
             }
         }
         Text(
+            // F16: an explicit alignment needs the full width,
+            // else an English title in RTL hugs the left edge.
+            modifier = if (textAlign != null) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier
+            },
             text = text,
             style = if (scale == 1f) style else style.copy(
                 fontSize = style.fontSize * scale,

@@ -1,15 +1,23 @@
 package com.mashy.walkers.data
 
 import android.app.Activity
+import android.content.Context
 import android.util.Log
+import androidx.health.connect.client.HealthConnectClient
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.messaging.FirebaseMessaging
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.service.HealthReminderScheduler
 import com.mashy.walkers.service.PushTopics
+import com.mashy.walkers.service.StepCountingOptIn
+import com.mashy.walkers.service.TrackingService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /**
@@ -105,6 +114,16 @@ class AuthRepository(
      */
     val pendingAccountSwitch: StateFlow<PendingAccountSwitch?> =
         _pendingAccountSwitch.asStateFlow()
+
+    // FX account deletion: when this process last re-authenticated
+    // (uid + epoch ms). FirebaseUser metadata may not refresh its
+    // lastSignInTimestamp after a re-authentication, so the
+    // deletion pre-check consults this stamp too — otherwise a
+    // user who just re-authenticated could be told to do it again
+    // forever. In-memory only; a process restart simply re-checks
+    // against the sign-in metadata.
+    private var lastReauthenticatedUid: String? = null
+    private var lastReauthenticatedAtMs: Long = 0L
 
     /** App-lifetime scope for the cloud-sync observer below. The
      * repository is a singleton held by AppContainer, so this scope
@@ -511,7 +530,585 @@ class AuthRepository(
         }
     }
 
+    // ------------------------------------------------------------------ account deletion (FX)
+
+    /**
+     * FIX-M51 1: what the delete dialog can offer inline when
+     * [deleteAccount] answers REAUTH_REQUIRED — the re-auth
+     * methods this account actually has (see
+     * [AccountDeletionPolicy.reauthMethods]) plus the identifiers
+     * the UI needs (email for display, phone number to send the
+     * SMS code to). Empty methods = signed out, or no method the
+     * app can drive; the dialog must say so instead of showing a
+     * dead-end "sign in again" line.
+     */
+    data class DeleteReauthOptions(
+        val methods: List<AccountDeletionPolicy.ReauthMethod>,
+        val email: String?,
+        val phoneNumber: String?
+    )
+
+    fun deleteReauthOptions(): DeleteReauthOptions {
+        val user = auth.currentUser
+            ?: return DeleteReauthOptions(emptyList(), null, null)
+        val email = user.email?.takeIf { it.isNotBlank() }
+        val phone = user.phoneNumber?.takeIf { it.isNotBlank() }
+        return DeleteReauthOptions(
+            methods = AccountDeletionPolicy.reauthMethods(
+                providerIds = user.providerData.map { it.providerId },
+                hasEmail = email != null,
+                hasPhone = phone != null
+            ),
+            email = email,
+            phoneNumber = phone
+        )
+    }
+
+    /**
+     * FX: re-authenticate the signed-in email account with its
+     * password, ahead of account deletion (Firebase requires a
+     * recent sign-in for deletion). Deliberately does NOT link or
+     * upsert the profile — re-authenticating must never resurrect
+     * a profile doc that deletion is about to remove. Returns
+     * false when signed out, the account has no email, the uid
+     * changed underneath, or Firebase refused the password.
+     */
+    suspend fun reauthenticateWithEmail(password: String): Boolean {
+        val user = auth.currentUser ?: return false
+        val email = user.email?.takeIf { it.isNotBlank() } ?: return false
+        if (password.isEmpty()) return false
+        return reauthenticate(user, EmailAuthProvider.getCredential(email, password))
+    }
+
+    /**
+     * FX: re-authenticate the signed-in Google account with a
+     * fresh Google ID token (obtained by the UI exactly as for
+     * [signInWithGoogle]). Same no-link/no-upsert rule as
+     * [reauthenticateWithEmail].
+     */
+    suspend fun reauthenticateWithGoogle(idToken: String): Boolean {
+        val user = auth.currentUser ?: return false
+        if (idToken.isBlank()) return false
+        return reauthenticate(user, GoogleAuthProvider.getCredential(idToken, null))
+    }
+
+    /**
+     * FX: re-authenticate the signed-in phone account with the
+     * SMS code from a fresh [startPhoneVerification] round. Same
+     * no-link/no-upsert rule as [reauthenticateWithEmail].
+     */
+    suspend fun reauthenticateWithPhoneCode(
+        verificationId: String,
+        code: String
+    ): Boolean {
+        val user = auth.currentUser ?: return false
+        if (verificationId.isBlank() || code.isBlank()) return false
+        return reauthenticate(
+            user, PhoneAuthProvider.getCredential(verificationId, code)
+        )
+    }
+
+    /**
+     * FX: re-authenticate with an already-verified phone
+     * credential (instant verification during the delete
+     * dialog's SMS round: onVerificationCompleted fired without
+     * a code to type). Same no-link/no-upsert rule as
+     * [reauthenticateWithEmail].
+     */
+    suspend fun reauthenticateWithPhoneCredential(
+        credential: PhoneAuthCredential
+    ): Boolean {
+        val user = auth.currentUser ?: return false
+        return reauthenticate(user, credential)
+    }
+
+    private suspend fun reauthenticate(
+        user: FirebaseUser,
+        credential: com.google.firebase.auth.AuthCredential
+    ): Boolean {
+        return try {
+            user.reauthenticate(credential).awaitTask()
+            // The credential must prove the SAME account: if the
+            // session somehow became a different uid, this is not
+            // a re-authentication of the account being deleted.
+            if (auth.currentUser?.uid != user.uid) return false
+            lastReauthenticatedUid = user.uid
+            lastReauthenticatedAtMs = System.currentTimeMillis()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Re-authentication failed", e)
+            false
+        }
+    }
+
+    /**
+     * FX: delete the signed-in account end to end. NO UI wiring
+     * here — the caller must first show the warning (including
+     * what is retained, see [AccountDeletionPolicy.scopeFor]) and
+     * collect the typed confirmation; this function re-checks it
+     * and there is deliberately no default value, so deletion can
+     * never happen from a stray call.
+     *
+     * Order, chosen so every failure leaves a safe, retryable
+     * state and nothing live is orphaned:
+     *  1. Typed confirmation, signed-in check, local-data
+     *     ownership check ([AccountDeletionPolicy.localDataDecision]
+     *     — another account's local data is never wiped), and the
+     *     recent-sign-in pre-check. Any refusal here touches
+     *     nothing; [AccountDeletionStatus.REAUTH_REQUIRED] means
+     *     "re-authenticate, then call again".
+     *  2. Cancel live walk requests (the documents cannot be
+     *     deleted under the current rules — see AccountDeletion.kt
+     *     for the exact retained scope). A failure aborts before
+     *     anything else is deleted.
+     *  3. Unlink the local profile (keeping lastLinkedUid) so the
+     *     cloud-sync observer cannot re-upsert the profile doc
+     *     while it is being deleted.
+     *  4. Delete blocked/…, private/… (FCM token), then the
+     *     profile doc. A failure keeps the Auth user and local
+     *     data; the link is restored so the app keeps working.
+     *  5. Delete the Firebase Auth user. A recent-login refusal
+     *     here (metadata said fresh, Firebase disagreed) reports
+     *     REAUTH_REQUIRED with the cloud counts filled in; after
+     *     re-authenticating, calling again finishes idempotently.
+     *  6. Wipe ALL local data on this phone via the existing
+     *     clear-all path (every Room table, avatar files,
+     *     auto-backup file; language kept, onboarding re-runs),
+     *     forget the stored FCM token / block outbox, and clear
+     *     the deletion residue ([clearDeletionResidue]: local
+     *     settings/preferences, Health Connect permission revoke,
+     *     device FCM token deletion — each best-effort, so a
+     *     residue failure never reports a completed deletion as
+     *     failed). The auth-state listener clears the nearby-push
+     *     opt-in and topic when the session ends. If the wipe
+     *     itself fails, [wipeLocalDataOnly] is the recovery path
+     *     (residue is still cleared: the account is already gone).
+     *
+     * Never throws into the UI except [CancellationException].
+     */
+    suspend fun deleteAccount(
+        typedConfirmation: String
+    ): AccountDeletionResult {
+        if (!AccountDeletionPolicy.isConfirmed(typedConfirmation)) {
+            return AccountDeletionResult(AccountDeletionStatus.NOT_CONFIRMED)
+        }
+        val user = auth.currentUser
+            ?: return AccountDeletionResult(AccountDeletionStatus.NOT_SIGNED_IN)
+        val uid = user.uid
+        // Local-data ownership + reauth gates touch nothing.
+        val profile = try {
+            repository.getProfile()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Account deletion: profile read failed", e)
+            return AccountDeletionResult(
+                AccountDeletionStatus.ACCOUNT_MISMATCH, uid = uid
+            )
+        }
+        val decision = AccountDeletionPolicy.localDataDecision(
+            profileFirebaseUid = profile.firebaseUid,
+            lastLinkedUid = profile.lastLinkedUid,
+            currentUid = uid,
+            hasLocalData = try {
+                repository.hasLocalUserData()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Unknown ownership is treated as "not yours":
+                // never wipe data whose owner cannot be proven.
+                Log.w(TAG, "Account deletion: local-data check failed", e)
+                true
+            }
+        )
+        if (decision ==
+            AccountDeletionPolicy.LocalDataDecision.BLOCKED_OTHER_ACCOUNT
+        ) {
+            return AccountDeletionResult(
+                AccountDeletionStatus.ACCOUNT_MISMATCH, uid = uid
+            )
+        }
+        if (AccountDeletionPolicy.needsReauth(
+                lastSignInMs = user.metadata?.lastSignInTimestamp,
+                lastReauthenticatedMs = lastReauthenticatedAtMs
+                    .takeIf { lastReauthenticatedUid == uid },
+                nowMs = System.currentTimeMillis()
+            )
+        ) {
+            return AccountDeletionResult(
+                AccountDeletionStatus.REAUTH_REQUIRED, uid = uid
+            )
+        }
+        // Step 2: cancel live requests; abort before deleting
+        // anything if one cannot be cancelled.
+        val requests =
+            firestoreRepository.cancelLiveRequestsForAccountDeletion(uid)
+        if (!requests.success) {
+            return AccountDeletionResult(
+                status = AccountDeletionStatus.REQUEST_CANCEL_FAILED,
+                uid = uid,
+                cancelledRequests = requests.cancelled,
+                retainedRequests = requests.retained
+            )
+        }
+        // Step 3: unlink locally (lastLinkedUid kept) so the
+        // cloud-sync observer cannot resurrect the profile doc.
+        try {
+            repository.updateProfileAtomically {
+                if (it.firebaseUid == uid) {
+                    it.copy(
+                        firebaseUid = "",
+                        authMethod = AuthMethod.NONE.name,
+                        authId = ""
+                    )
+                } else {
+                    it
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Account deletion: local unlink failed", e)
+            return AccountDeletionResult(
+                status = AccountDeletionStatus.CLOUD_DELETE_FAILED,
+                uid = uid,
+                cancelledRequests = requests.cancelled,
+                retainedRequests = requests.retained
+            )
+        }
+        // Step 4: cloud profile docs.
+        val cloud = firestoreRepository.deleteOwnProfileData(uid)
+        if (!cloud.success) {
+            restoreLocalLink(
+                uid,
+                profile.authMethod.takeIf { it != AuthMethod.NONE.name }
+                    ?: methodFromProvider(user).name
+            )
+            return AccountDeletionResult(
+                status = AccountDeletionStatus.CLOUD_DELETE_FAILED,
+                uid = uid,
+                cancelledRequests = requests.cancelled,
+                retainedRequests = requests.retained,
+                deletedBlockedDocs = cloud.deletedBlockedDocs,
+                deletedPrivateDocs = cloud.deletedPrivateDocs,
+                profileDeleted = cloud.profileDeleted
+            )
+        }
+        _pendingAccountSwitch.value = null
+        // Step 5: the Auth user itself.
+        try {
+            user.delete().awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            Log.w(TAG, "Account deletion needs a recent sign-in", e)
+            return AccountDeletionResult(
+                status = AccountDeletionStatus.REAUTH_REQUIRED,
+                uid = uid,
+                cancelledRequests = requests.cancelled,
+                retainedRequests = requests.retained,
+                deletedBlockedDocs = cloud.deletedBlockedDocs,
+                deletedPrivateDocs = cloud.deletedPrivateDocs,
+                profileDeleted = true
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Account deletion: Auth user delete failed", e)
+            return AccountDeletionResult(
+                status = AccountDeletionStatus.AUTH_DELETE_FAILED,
+                uid = uid,
+                cancelledRequests = requests.cancelled,
+                retainedRequests = requests.retained,
+                deletedBlockedDocs = cloud.deletedBlockedDocs,
+                deletedPrivateDocs = cloud.deletedPrivateDocs,
+                profileDeleted = true
+            )
+        }
+        lastReauthenticatedUid = null
+        lastReauthenticatedAtMs = 0L
+        // Step 6: wipe this phone. The account is already gone,
+        // so a wipe failure is its own status with a recovery
+        // path, never reported as success. Residue cleanup runs
+        // either way and is best-effort (see clearDeletionResidue).
+        try { TrackingService.stopForAccountDeletion(AppContainer.appContext) } catch (_: Exception) {}
+        val wiped = try {
+            repository.clearAllLocalDataForNewAccount("", AuthMethod.NONE)
+            firestoreRepository.clearLocalAccountPrefs(uid)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Account deletion: local wipe failed", e)
+            false
+        }
+        clearDeletionResidue()
+        return AccountDeletionResult(
+            status = if (wiped) {
+                AccountDeletionStatus.SUCCESS
+            } else {
+                AccountDeletionStatus.LOCAL_WIPE_FAILED
+            },
+            uid = uid,
+            cancelledRequests = requests.cancelled,
+            retainedRequests = requests.retained,
+            deletedBlockedDocs = cloud.deletedBlockedDocs,
+            deletedPrivateDocs = cloud.deletedPrivateDocs,
+            profileDeleted = true,
+            authUserDeleted = true,
+            localDataWiped = wiped
+        )
+    }
+
+    /**
+     * FX recovery path: wipe local data only, after the account
+     * is already deleted ([AccountDeletionStatus.LOCAL_WIPE_FAILED])
+     * or for a local-only erase the UI explicitly offers. Same
+     * typed-confirmation guard as [deleteAccount], and refused
+     * while anyone is signed in — wiping under a live session
+     * could erase a different account's data and the cloud-sync
+     * observer could re-publish a blank profile under it.
+     */
+    suspend fun wipeLocalDataOnly(
+        typedConfirmation: String
+    ): AccountDeletionResult {
+        if (!AccountDeletionPolicy.isConfirmed(typedConfirmation)) {
+            return AccountDeletionResult(AccountDeletionStatus.NOT_CONFIRMED)
+        }
+        if (auth.currentUser != null) {
+            return AccountDeletionResult(
+                AccountDeletionStatus.ACCOUNT_MISMATCH,
+                uid = auth.currentUser?.uid.orEmpty()
+            )
+        }
+        try { TrackingService.stopForAccountDeletion(AppContainer.appContext) } catch (_: Exception) {}
+        val wiped = try {
+            repository.clearAllLocalDataForNewAccount("", AuthMethod.NONE)
+            firestoreRepository.clearLocalAccountPrefs("")
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Local-only wipe failed", e)
+            false
+        }
+        // Same residue as a full deletion: settings, Health
+        // Connect permissions and the device FCM token must not
+        // survive a local erase either. Best-effort.
+        clearDeletionResidue()
+        return AccountDeletionResult(
+            status = if (wiped) {
+                AccountDeletionStatus.SUCCESS
+            } else {
+                AccountDeletionStatus.LOCAL_WIPE_FAILED
+            },
+            localDataWiped = wiped
+        )
+    }
+
+    /**
+     * Deletion residue (final-3): what the Room clear-all does
+     * not reach. Every step is independent and best-effort — the
+     * account deletion has already completed by the time this
+     * runs, so nothing here may fail it or hang it (the two
+     * network/provider calls are time-boxed). Failures are
+     * logged, never swallowed silently into a success claim
+     * about the residue itself: the UI success text only claims
+     * the account and this phone's data were deleted.
+     *
+     * Cleared: SOS channel + persisted SOS hand-off queues
+     * (contact names/URLs/message), auto-route opt-in, monthly
+     * goal, bedtime/water reminders and their scheduled work,
+     * theme (back to SYSTEM, in-memory state included),
+     * step-notification toggle, permanent-counting opt-in (set
+     * explicitly OFF — merely removing it would let the
+     * existing-install preserve-migration turn it back on from
+     * the kept prompt/baseline evidence), nearby-push opt-in/cells,
+     * live-request link, last-backup stamp, one-time
+     * offer/explainer/quick-setup flags, Health Connect
+     * permissions (revoked), and the device FCM token (deleted;
+     * a fresh token Firebase later issues is not linked to the
+     * deleted account — no session exists to upload it under).
+     * Kept deliberately: the UI language cache (the fresh
+     * profile keeps the language), the permission-prompt
+     * resolution record (the OS permission state it describes
+     * is unchanged), the push topic cell5 retry record (the
+     * auth-state listener's unsubscribe owns it; deleting it
+     * early could orphan a topic subscription if deleteToken
+     * fails), and the step-sensor baseline in "mashy_tracking"
+     * (clearing it would corrupt step counting).
+     */
+    private suspend fun clearDeletionResidue() {
+        val context = try {
+            AppContainer.appContext
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: no app context", e)
+            return
+        }
+        try { TrackingService.stopForAccountDeletion(context) } catch (_: Exception) {}
+        clearLocalSettingsPrefs(context)
+        // Health Connect: revoke every permission Mashy holds.
+        // Only when the provider is actually available; an
+        // unavailable provider has nothing granted to revoke.
+        try {
+            if (HealthConnectClient.getSdkStatus(context) ==
+                HealthConnectClient.SDK_AVAILABLE
+            ) {
+                val revoked = withTimeoutOrNull(RESIDUE_TIMEOUT_MS) {
+                    HealthConnectClient.getOrCreate(context)
+                        .permissionController
+                        .revokeAllPermissions()
+                    true
+                }
+                if (revoked == null) {
+                    Log.w(TAG, "Deletion residue: Health Connect " +
+                        "revoke timed out")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: Health Connect revoke failed", e)
+        }
+        // Device FCM token: delete it so pushes addressed to the
+        // deleted account's token stop reaching this phone.
+        try {
+            val deleted = withTimeoutOrNull(RESIDUE_TIMEOUT_MS) {
+                FirebaseMessaging.getInstance().deleteToken().awaitTask()
+                true
+            }
+            if (deleted == null) {
+                Log.w(TAG, "Deletion residue: FCM deleteToken timed out")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: FCM deleteToken failed", e)
+        }
+    }
+
+    /**
+     * Local settings/preferences half of [clearDeletionResidue].
+     * Uses the owning objects' setters where they exist (so
+     * in-memory state and scheduled work stay consistent) and
+     * removes the remaining keys directly — the key names mirror
+     * the private constants in SosHelper / Notifications /
+     * BuddyScreen / LiveWalkScreen / TodayScreen, which expose
+     * no clear API. Each file is independent best-effort.
+     */
+    private fun clearLocalSettingsPrefs(context: Context) {
+        // Reminders off first, then re-sync the scheduler so the
+        // periodic work is cancelled, not just muted.
+        try {
+            AppPrefs.setBedtimeReminderEnabled(context, false)
+            AppPrefs.setWaterReminderEnabled(context, false)
+            HealthReminderScheduler.sync(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: reminders clear failed", e)
+        }
+        try {
+            AutoRoutePolicy.setEnabled(context, false)
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: auto-route clear failed", e)
+        }
+        try {
+            // Setter, not a key removal: AppPrefs.themeModeState
+            // is live Compose state and must follow the pref.
+            AppPrefs.setThemeMode(context, AppPrefs.ThemeMode.SYSTEM)
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: theme clear failed", e)
+        }
+        try {
+            // Nearby-push consent/cells (also unsubscribes the
+            // topic; cell5 stays as its retry record).
+            PushTopics.clearForAccountChange(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: push clear failed", e)
+        }
+        try {
+            StepCountingOptIn.setOptedIn(context, false)
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: counting opt-in clear failed", e)
+        }
+        try {
+            context.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .remove("sos_channel")
+                .remove("show_step_notification")
+                .remove("live_cloud_request_id")
+                .remove("live_cloud_request_started_at")
+                .apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: mashy_prefs clear failed", e)
+        }
+        try {
+            val home = context.getSharedPreferences(
+                MonthlyGoal.PREFS_NAME, Context.MODE_PRIVATE
+            )
+            val editor = home.edit()
+                .remove(MonthlyGoal.KEY)
+                .remove("hc_offer_shown")
+                .remove("quick_setup_dismissed")
+                .remove("live_location_explainer_shown")
+                .remove("live_sos_started_at")
+                .remove("live_sos_sent")
+                .remove("live_sos_confirmed_names")
+            // Persisted SOS hand-off queues ("sos_sms_*" /
+            // "sos_wa_*": contact names, URLs, message with the
+            // location snapshot) — remove by prefix so a future
+            // queue key cannot survive by being unlisted here.
+            for (key in home.all.keys) {
+                if (key.startsWith("sos_sms_") ||
+                    key.startsWith("sos_wa_")
+                ) {
+                    editor.remove(key)
+                }
+            }
+            editor.apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: mashy_home clear failed", e)
+        }
+        try {
+            context.getSharedPreferences(
+                "mashy_backup_ui", Context.MODE_PRIVATE
+            ).edit().clear().apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Deletion residue: backup prefs clear failed", e)
+        }
+    }
+
+    /** Undo the deletion unlink after a cloud-delete failure, so
+     * the still-existing account keeps working (and its profile
+     * re-upserts on the next sync). Only restores the exact link
+     * this attempt removed. Best-effort. */
+    private suspend fun restoreLocalLink(uid: String, authMethod: String) {
+        try {
+            repository.updateProfileAtomically {
+                if (it.firebaseUid.isBlank() && it.lastLinkedUid == uid) {
+                    it.copy(
+                        firebaseUid = uid,
+                        authMethod = authMethod
+                            .takeIf { m -> m != AuthMethod.NONE.name }
+                            ?: AuthMethod.NONE.name,
+                        authId = uid
+                    )
+                } else {
+                    it
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Account deletion: link restore failed", e)
+        }
+    }
+
     companion object {
         private const val TAG = "AuthRepository"
+
+        /** Time-box for each best-effort residue call (Health
+         * Connect revoke, FCM deleteToken) so a hung provider or
+         * network cannot hang a completed deletion's result. */
+        private const val RESIDUE_TIMEOUT_MS = 10_000L
     }
 }

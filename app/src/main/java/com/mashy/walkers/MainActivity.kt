@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,7 +25,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +36,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,12 +63,14 @@ import com.mashy.walkers.service.HealthSyncWorker
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.ReminderScheduler
+import com.mashy.walkers.service.StepCountingOptIn
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.navigation.MashyNavHost
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
 import com.mashy.walkers.ui.navigation.RoutePolicy
 import com.mashy.walkers.ui.navigation.navigateToTab
+import com.mashy.walkers.ui.screens.SplashContent
 import com.mashy.walkers.ui.screens.TodayPermissionState
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.CancellationException
@@ -250,6 +256,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Edge-to-edge on every API level (enforced at targetSdk
+        // 35+, no opt-out at 36): content draws behind the system
+        // bars and the root Scaffold (Nav.kt) pads it back with
+        // systemBars + displayCutout insets. The initial style
+        // follows the system theme; the composition below re-applies
+        // it for the in-app light/dark choice.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         // Notification-tap destination carried by the launch intent.
@@ -345,12 +358,14 @@ class MainActivity : ComponentActivity() {
         // first live walk / Walk Now, SMS at the SOS action.
         //
         // Start the tracking service (step sensor / GPS owner) at
-        // app start — no manual walk start required. The start is
-        // guarded inside TrackingService (B0/QA #2): with no
-        // claimable foreground-service type (fresh install, nothing
-        // granted yet) it does not start at all instead of crashing
-        // on Android 14+, and counting begins when the activity
-        // permission is granted from the explanation card.
+        // app start. The start is guarded inside TrackingService:
+        // permanent background counting runs only after the
+        // explicit opt-in (StepCountingOptIn — existing counting
+        // installs are preserved ON), a live walk always may run,
+        // and with no claimable foreground-service type (nothing
+        // granted yet) it does not start instead of crashing on
+        // Android 14+. Counting begins when the user opts in and
+        // grants the activity permission from the explanation card.
         TrackingService.start(this)
 
         // Arm the background work: daily end-of-day reminder and periodic
@@ -364,9 +379,29 @@ class MainActivity : ComponentActivity() {
             HealthSyncWorker.enqueuePeriodic(this)
         } catch (_: Exception) {
         }
+        try {
+            com.mashy.walkers.service.HealthReminderScheduler.sync(this)
+        } catch (_: Exception) {
+        }
+        com.mashy.walkers.data.AppPrefs.loadThemeMode(this)
 
         setContent {
-            MashyTheme {
+            val themeMode =
+                com.mashy.walkers.data.AppPrefs.themeModeState.value
+            val darkTheme = when (themeMode) {
+                com.mashy.walkers.data.AppPrefs.ThemeMode.LIGHT ->
+                    false
+                com.mashy.walkers.data.AppPrefs.ThemeMode.DARK ->
+                    true
+                com.mashy.walkers.data.AppPrefs.ThemeMode.SYSTEM ->
+                    androidx.compose.foundation
+                        .isSystemInDarkTheme()
+            }
+            // System-bar icon contrast follows the IN-APP theme
+            // (which may differ from the system theme), and updates
+            // live when Settings flips it.
+            LaunchedEffect(darkTheme) { applyEdgeToEdge(darkTheme) }
+            MashyTheme(darkTheme = darkTheme) {
                 val profile by AppContainer.repository.profileFlow()
                     .collectAsState(initial = null)
 
@@ -403,7 +438,10 @@ class MainActivity : ComponentActivity() {
                 if (profile == null) {
                     if (seedFailed) {
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            // Outside the root Scaffold: pad for the
+                            // system bars / cutout explicitly.
+                            modifier = Modifier.fillMaxSize()
+                                .safeDrawingPadding().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -422,9 +460,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        // R6 splash: logo while the profile loads
+                        // and the start destination is decided.
+                        SplashContent()
                     }
                 } else {
                     val navController = rememberNavController()
@@ -461,13 +499,23 @@ class MainActivity : ComponentActivity() {
                     val activityGranted = remember(
                         permissionTick, activityPromptResolved, activityDenied
                     ) { isActivityGranted() }
+                    // Permanent-counting opt-in decision (null =
+                    // never decided). Re-read on resume / prompt
+                    // resolution so Settings flips and card answers
+                    // recompose Today at once.
+                    val countingDecision = remember(
+                        permissionTick,
+                        activityPromptResolved,
+                        contextualResolvedThisSession
+                    ) { StepCountingOptIn.decision(this@MainActivity) }
                     val activityPromptSettled =
                         ForegroundServicePolicy.canShowHealthConnectOffer(
                             sdkInt = Build.VERSION.SDK_INT,
                             onboardingDone = onboardingDone,
                             activityRecognitionGranted = activityGranted,
                             activityPromptResolved = activityPromptResolved
-                        )
+                        ) && (countingDecision != null ||
+                            activityPromptResolved)
                     // R2: hoisted above the NavHost (pure reads, same
                     // values as the old overlay computation) so the
                     // B0 activity state can be handed to Today,
@@ -507,25 +555,59 @@ class MainActivity : ComponentActivity() {
                             resolvedPromptThisSession = contextualResolvedThisSession
                         )
                     val todayPermissionState = when {
+                        // Explicitly off (Settings / notification
+                        // Turn off): never nag on Today — Settings
+                        // is the way back on.
+                        countingDecision == false ->
+                            TodayPermissionState.NONE
                         nextPermission ==
                             ForegroundServicePolicy.ContextualPermission
                                 .ACTIVITY_RECOGNITION ->
                             TodayPermissionState.CARD
+                        // Permission granted (e.g. in system
+                        // Settings) but permanent counting never
+                        // decided: the same explanation card is the
+                        // opt-in — Allow records it and starts
+                        // counting, Later leaves the banner below.
+                        onboardingDone && countingDecision == null &&
+                            activityGranted && !activityPromptResolved &&
+                            !contextualResolvedThisSession ->
+                            TodayPermissionState.CARD
                         // Not while the notifications card overlay
                         // is up: pre-R2 the banner was the else-if
                         // of that card, so the two never stacked.
-                        onboardingDone && !activityGranted &&
+                        // Shows when counting cannot run (permission
+                        // missing) or was never decided (Later).
+                        onboardingDone &&
+                            (!activityGranted ||
+                                countingDecision == null) &&
                             !activityBannerSuppressedThisSession &&
                             !(nextPermission ==
                                 ForegroundServicePolicy.ContextualPermission
                                     .POST_NOTIFICATIONS &&
                                 !hcOfferPending) ->
-                            if (activityDenied) {
+                            if (activityDenied && !activityGranted) {
                                 TodayPermissionState.BANNER_SETTINGS
                             } else {
                                 TodayPermissionState.BANNER_ALLOW
                             }
                         else -> TodayPermissionState.NONE
+                    }
+                    // R6: the start destination is decided ONCE,
+                    // from the first loaded profile, and never
+                    // recomputed — onboarding finishing (or any
+                    // later profile emission) must not swap it
+                    // under the live NavHost and flicker. The
+                    // remember key only flips when the profile
+                    // first loads; a recreation re-decides from
+                    // the then-current profile, which is the
+                    // correct start for the fresh NavHost.
+                    val startDestination = remember(profile != null) {
+                        if (profile?.onboardingDone == true) {
+                            Routes.HOME
+                        } else {
+                            Routes.login(Routes.LOGIN_MODE_SIGNUP)
+                        }
                     }
                     Box(modifier = Modifier.fillMaxSize()) {
                         MashyNavHost(
@@ -533,6 +615,20 @@ class MainActivity : ComponentActivity() {
                             activityPromptSettled = activityPromptSettled,
                             todayPermissionState = todayPermissionState,
                             onAllowActivity = {
+                                // The card/banner copy states all-day
+                                // counting, the persistent
+                                // notification, the reboot restart
+                                // and the Settings off-switch: this
+                                // tap is the explicit opt-in. Record
+                                // it before the system dialog so a
+                                // denial keeps the decision (banner
+                                // offers Settings) and a grant —
+                                // including an already-granted
+                                // permission, which returns at once —
+                                // starts counting.
+                                StepCountingOptIn.setOptedIn(
+                                    this@MainActivity, true
+                                )
                                 launchContextualPermission(
                                     Manifest.permission.ACTIVITY_RECOGNITION
                                 )
@@ -553,7 +649,7 @@ class MainActivity : ComponentActivity() {
                             // profile goes straight to Home either way
                             // (signed in or signed out); sign-in stays
                             // available in Profile → Account.
-                            startDestination = if (profile?.onboardingDone == true) Routes.HOME else Routes.login(Routes.LOGIN_MODE_SIGNUP)
+                            startDestination = startDestination
                         )
                         if (seedFailed) {
                             if (seedBannerDismissed) {
@@ -567,6 +663,7 @@ class MainActivity : ComponentActivity() {
                                 // the banner (runSeed resets the flag).
                                 Surface(
                                     modifier = Modifier.align(Alignment.TopEnd)
+                                        .statusBarsPadding()
                                         .padding(12.dp)
                                         .clickable { seedBannerDismissed = false },
                                     color = MaterialTheme.colorScheme.errorContainer,
@@ -587,6 +684,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 Surface(
                                     modifier = Modifier.align(Alignment.TopCenter)
+                                        .statusBarsPadding()
                                         .fillMaxWidth().padding(12.dp),
                                     color = MaterialTheme.colorScheme.errorContainer,
                                     tonalElevation = 4.dp
@@ -677,10 +775,13 @@ class MainActivity : ComponentActivity() {
                         if (onHome && nextPermission ==
                             ForegroundServicePolicy.ContextualPermission
                                 .POST_NOTIFICATIONS &&
-                            !hcOfferPending
+                            !hcOfferPending &&
+                            todayPermissionState ==
+                            TodayPermissionState.NONE
                         ) {
                             Surface(
                                 modifier = Modifier.align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
                                     .fillMaxWidth()
                                     .padding(start = 12.dp, end = 12.dp, bottom = 92.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1009,6 +1110,29 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) {
             // A bad destination must never crash the launch; Today stays.
+        }
+    }
+
+    /**
+     * Edge-to-edge with system-bar styles matching the in-app
+     * theme: transparent bars (the Scaffold background shows
+     * through) and icon contrast for [darkTheme]. Safe to re-call
+     * when the theme flips in Settings.
+     */
+    private fun applyEdgeToEdge(darkTheme: Boolean) {
+        val transparent = android.graphics.Color.TRANSPARENT
+        if (darkTheme) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(transparent),
+                navigationBarStyle = SystemBarStyle.dark(transparent)
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle =
+                    SystemBarStyle.light(transparent, transparent),
+                navigationBarStyle =
+                    SystemBarStyle.light(transparent, transparent)
+            )
         }
     }
 

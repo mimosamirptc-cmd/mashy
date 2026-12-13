@@ -50,6 +50,54 @@ class RouteMapTest {
     }
 
     @Test
+    fun `tile template substitution keeps provider axis order`() {
+        assertEquals(
+            "https://tiles.example/15/123/456.png",
+            tileUrlFromTemplate(
+                "https://tiles.example/{z}/{x}/{y}.png", 15, 123, 456
+            )
+        )
+        assertEquals(
+            "https://tiles.example/15/456/123",
+            tileUrlFromTemplate(
+                "https://tiles.example/{z}/{y}/{x}", 15, 123, 456
+            )
+        )
+    }
+
+    @Test
+    fun `user agent identifies the app with a contact url`() {
+        // OSMF tile policy: distinct UA naming the app, optional
+        // contact URL; never a library default or a browser.
+        assertTrue(OSM_USER_AGENT.contains("Mashy"))
+        assertTrue(
+            OSM_USER_AGENT.contains(
+                "https://mashy1.firebaseapp.com/privacy"
+            )
+        )
+        assertFalse(OSM_USER_AGENT.contains("Mozilla"))
+        assertFalse(OSM_USER_AGENT.contains("okhttp"))
+    }
+
+    @Test
+    fun `tile cache freshness honours the seven day policy minimum`() {
+        val day = 24L * 60 * 60 * 1000
+        assertTrue(isTileCacheFresh(0))
+        assertTrue(isTileCacheFresh(6 * day))
+        assertFalse(isTileCacheFresh(7 * day))
+        assertFalse(isTileCacheFresh(30 * day))
+        assertFalse(isTileCacheFresh(-1))
+        assertEquals(2, MAX_TILE_DOWNLOADS)
+    }
+
+    @Test
+    fun `default tile urls carry no api key`() {
+        assertFalse(tileUrl(15, 123, 456, dark = false).contains("key"))
+        assertFalse(tileUrl(15, 123, 456, dark = true).contains("key"))
+        assertFalse(tileUrl(15, 123, 456, dark = true).contains("token"))
+    }
+
+    @Test
     fun `tile cache keys and filenames differ by style`() {
         // A cached light tile must never be served as a dark tile or
         // vice versa: the style is part of the key and the filename.

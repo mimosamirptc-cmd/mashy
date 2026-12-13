@@ -34,23 +34,28 @@ import java.util.Locale
  * tray. Safety alerts (SOS, permission, still-walking, sync) are never
  * muted. There is no friend/chat notification type and no switch for one.
  *
- * Step-counting notification toggle (Profile: "Show step-counting
- * notification"): the persistent foreground notification lives on
- * [CHANNEL_WALK]. A foreground service MUST show a notification, so the
- * toggle never cancels it and never calls stopForeground() — instead it
- * changes the channel's importance. OFF deletes CHANNEL_WALK and
- * recreates it with IMPORTANCE_NONE: the notification is still posted
- * (same id 1001, foreground requirement satisfied, step counting
- * untouched) but the system does not show it. ON deletes + recreates it
- * with IMPORTANCE_LOW and re-posts, so it comes back. Channel importance
- * can only change by delete + recreate, and only a re-post binds the
- * already-posted notification to the new channel — so every flip
- * recreates the channel AND re-posts (via
- * [TrackingService.refreshNotification]). [createChannels] reads the
- * toggle on every call, so a reboot / app restart / service restart can
- * never silently reset the channel to LOW. CHANNEL_ALERTS is never
- * touched by this toggle: reminders, walk requests, SOS and sync keep
- * working exactly as before.
+ * Step-counting notification toggle (Settings: "Show step-counting
+ * notification", default ON): the persistent foreground notification
+ * lives on [CHANNEL_WALK]. A foreground service MUST show a
+ * notification, so the toggle never cancels it and never calls
+ * stopForeground() — instead it changes the channel's importance.
+ * OFF deletes CHANNEL_WALK and recreates it with IMPORTANCE_NONE for
+ * the IDLE permanent-counting notification: it is still posted (same
+ * id 1001, foreground requirement satisfied, counting untouched) but
+ * the system does not show it. A LIVE WALK notification is always
+ * visible (IMPORTANCE_LOW) whatever the toggle says — the user
+ * started that walk and its Pause/Stop controls must stay reachable.
+ * ON deletes + recreates it with IMPORTANCE_LOW and re-posts, so it
+ * comes back. Channel importance can only change by delete +
+ * recreate, and only a re-post binds the already-posted notification
+ * to the new channel — so every flip recreates the channel AND
+ * re-posts (via [TrackingService.refreshNotification]).
+ * [createChannels] takes the live-walk state from its caller, so a
+ * reboot / restart / alert post can never silently reset the channel
+ * either way. CHANNEL_ALERTS is never touched by this toggle:
+ * reminders, walk requests, SOS and sync keep working as before.
+ * The idle notification also carries a Turn off action that opts
+ * out of permanent counting entirely ([StepCountingOptIn]).
  *
  * Deep links: every notification carries an extra
  * [EXTRA_DESTINATION] ("buddy", "livewalk", or
@@ -72,6 +77,19 @@ object Notifications {
     const val NOTIF_SYNC_ID = 1005
     const val NOTIF_STILL_WALKING_ID = 1006
     const val NOTIF_PERMISSION_ID = 1007
+
+    /** Notifications that must not survive account deletion. */
+    val accountDeletionNotificationIds: List<Int> = listOf(
+        NOTIF_WALK_ID, NOTIF_STILL_WALKING_ID
+    )
+
+    fun cancelAccountDeletionNotifications(context: Context) {
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            accountDeletionNotificationIds.forEach(manager::cancel)
+        } catch (_: Exception) {
+        }
+    }
 
     /** Intent extra carrying the in-app destination a tap should open. */
     const val EXTRA_DESTINATION = "mashy_destination"
@@ -167,10 +185,22 @@ object Notifications {
                 .edit().putBoolean(KEY_SHOW_STEP_NOTIFICATION, shown).apply()
         } catch (_: Exception) {
         }
-        createChannels(context)
+        // liveWalk = null: flipping the toggle must not change a
+        // live walk's always-visible notification; the refresh
+        // re-post that follows applies the toggle to the idle
+        // notification (and walk end re-applies it via
+        // walkNotification(walking = false)).
+        createChannels(context, liveWalk = null)
     }
 
-    fun createChannels(context: Context) {
+    /**
+     * [liveWalk]: true forces the walk channel visible
+     * (IMPORTANCE_LOW), false applies the step-notification toggle,
+     * null keeps the existing channel's importance (alert posts,
+     * toggle flips, service creation — callers that do not know the
+     * walk state must not flip it either way).
+     */
+    fun createChannels(context: Context, liveWalk: Boolean? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         // Channel names/descriptions resolve in the profile language,
         // not the device locale: they used to be hardcoded English even
@@ -190,12 +220,19 @@ object Notifications {
         // any user customisation on it for no reason. CHANNEL_ALERTS
         // is never deleted: the toggle must not touch reminders, walk
         // requests, SOS or sync.
-        val walkImportance = if (isStepNotificationShown(ctx)) {
-            NotificationManager.IMPORTANCE_LOW
-        } else {
-            NotificationManager.IMPORTANCE_NONE
-        }
         val existingWalk = manager.getNotificationChannel(CHANNEL_WALK)
+        val walkImportance = when {
+            liveWalk == true -> NotificationManager.IMPORTANCE_LOW
+            liveWalk == false && !isStepNotificationShown(ctx) ->
+                NotificationManager.IMPORTANCE_NONE
+            liveWalk == false -> NotificationManager.IMPORTANCE_LOW
+            else -> existingWalk?.importance
+                ?: if (isStepNotificationShown(ctx)) {
+                    NotificationManager.IMPORTANCE_LOW
+                } else {
+                    NotificationManager.IMPORTANCE_NONE
+                }
+        }
         if (existingWalk == null || existingWalk.importance != walkImportance) {
             if (existingWalk != null) manager.deleteNotificationChannel(CHANNEL_WALK)
             manager.createNotificationChannel(
@@ -280,7 +317,7 @@ object Notifications {
         paused: Boolean,
         walking: Boolean
     ): Notification {
-        createChannels(context)
+        createChannels(context, liveWalk = walking)
         // Profile locale, not the device locale: the service context
         // resolves in the device language, so wrap it like
         // showStillWalkingAlert does. This function is not suspend, so the
@@ -329,6 +366,18 @@ object Notifications {
             builder.addAction(
                 0, ctx.getString(R.string.notif_stop),
                 serviceActionIntent(context, TrackingService.ACTION_STOP, 13)
+            )
+        } else {
+            // Idle permanent counting: one tap opts out entirely
+            // (records the decision and stops the service), so the
+            // persistent notification is never a dead end.
+            builder.addAction(
+                0, ctx.getString(R.string.notif_turn_off_counting),
+                serviceActionIntent(
+                    context,
+                    TrackingService.ACTION_STOP_BACKGROUND_COUNTING,
+                    14
+                )
             )
         }
         return builder.build()

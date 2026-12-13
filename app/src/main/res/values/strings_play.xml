@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Permanent step-counting opt-in (Play foreground-service
+         declaration): clear all-day counting, persistent
+         notification, reboot restart, Settings off-switch. -->
+    <string name="prof_permanent_counting">Count steps all day</string>
+    <string name="prof_permanent_counting_note">When on, Mashy counts your steps in the background all day, shows a persistent notification, and restarts counting after a reboot. Turn it off here any time — walks you start yourself still count while you walk.</string>
+    <string name="prof_permanent_counting_permission_note">On, but the Physical activity permission is off, so all-day counting cannot run yet. Allow it in Settings → Apps → Mashy → Permissions.</string>
+    <string name="notif_turn_off_counting">Turn off</string>
+</resources>

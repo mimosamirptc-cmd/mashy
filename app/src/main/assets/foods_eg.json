@@ -1,0 +1,1232 @@
+[
+  {
+    "name_ar": "فول مدمس",
+    "name_en": "Ful medames (fava beans, cooked)",
+    "units": [
+      {
+        "label_ar": "طبق (١٧٠ جم)",
+        "label_en": "bowl (170 g)",
+        "kcal": 185
+      },
+      {
+        "label_ar": "نصف طبق (٨٥ جم)",
+        "label_en": "half bowl (85 g)",
+        "kcal": 95
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 110
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173753, broadbeans (fava beans), mature seeds, cooked, boiled, without salt, 110 kcal/100g; unit kcal = 110 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "طعمية",
+    "name_en": "Taameya (falafel, home-prepared)",
+    "units": [
+      {
+        "label_ar": "قرص (١٧ جم)",
+        "label_en": "patty (17 g)",
+        "kcal": 55
+      },
+      {
+        "label_ar": "٣ أقراص (٥١ جم)",
+        "label_en": "3 patties (51 g)",
+        "kcal": 170
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 335
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172455, falafel, home-prepared, 333 kcal/100g; unit kcal = 333 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عيش بلدي",
+    "name_en": "Baladi bread (white pita)",
+    "units": [
+      {
+        "label_ar": "رغيف كبير (٦٠ جم)",
+        "label_en": "large loaf (60 g)",
+        "kcal": 165
+      },
+      {
+        "label_ar": "رغيف صغير (٢٨ جم)",
+        "label_en": "small loaf (28 g)",
+        "kcal": 75
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 275
+      }
+    ],
+    "source": "USDA FoodData Central FDC 174915, bread, pita, white, enriched, 275 kcal/100g; unit kcal = 275 x grams/100, rounded to nearest 5. USDA white pita is the closest public match for baladi bread; treat as an approximation."
+  },
+  {
+    "name_ar": "حمص بالطحينة",
+    "name_en": "Hummus",
+    "units": [
+      {
+        "label_ar": "معلقتين كبار (٣٠ جم)",
+        "label_en": "2 tbsp (30 g)",
+        "kcal": 70
+      },
+      {
+        "label_ar": "طبق صغير (١٠٠ جم)",
+        "label_en": "small bowl (100 g)",
+        "kcal": 235
+      }
+    ],
+    "source": "USDA FoodData Central FDC 174289, hummus, commercial, 237 kcal/100g; unit kcal = 237 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "طحينة",
+    "name_en": "Tahini",
+    "units": [
+      {
+        "label_ar": "معلقة كبيرة (١٥ جم)",
+        "label_en": "1 tbsp (15 g)",
+        "kcal": 90
+      },
+      {
+        "label_ar": "معلقة صغيرة (٥ جم)",
+        "label_en": "1 tsp (5 g)",
+        "kcal": 30
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170189, seeds, sesame butter, tahini, from roasted and toasted kernels, 595 kcal/100g; unit kcal = 595 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "رز أبيض مطبوخ",
+    "name_en": "White rice, cooked",
+    "units": [
+      {
+        "label_ar": "كوب (١٥٨ جم)",
+        "label_en": "cup (158 g)",
+        "kcal": 205
+      },
+      {
+        "label_ar": "نصف كوب (٧٩ جم)",
+        "label_en": "half cup (79 g)",
+        "kcal": 105
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 130
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168878, rice, white, long-grain, regular, enriched, cooked, 130 kcal/100g; unit kcal = 130 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "مكرونة مطبوخة",
+    "name_en": "Pasta, cooked",
+    "units": [
+      {
+        "label_ar": "كوب (١٢٤ جم)",
+        "label_en": "cup (124 g)",
+        "kcal": 195
+      },
+      {
+        "label_ar": "طبق (٢٠٠ جم)",
+        "label_en": "plate (200 g)",
+        "kcal": 315
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 160
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169737, pasta, cooked, enriched, without added salt, 158 kcal/100g; unit kcal = 158 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بيض مسلوق",
+    "name_en": "Boiled egg",
+    "units": [
+      {
+        "label_ar": "بيضة (٥٠ جم)",
+        "label_en": "egg (50 g)",
+        "kcal": 80
+      },
+      {
+        "label_ar": "بيضتين (١٠٠ جم)",
+        "label_en": "2 eggs (100 g)",
+        "kcal": 155
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173424, egg, whole, cooked, hard-boiled, 155 kcal/100g; unit kcal = 155 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "لبن كامل الدسم",
+    "name_en": "Whole milk",
+    "units": [
+      {
+        "label_ar": "كوب (٢٤٤ جم)",
+        "label_en": "cup (244 g)",
+        "kcal": 150
+      },
+      {
+        "label_ar": "كوباية صغيرة (٢٠٠ جم)",
+        "label_en": "small glass (200 g)",
+        "kcal": 120
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 60
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171265, milk, whole, 3.25% milkfat, 61 kcal/100g; unit kcal = 61 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "زبادي بلدي",
+    "name_en": "Plain yogurt (whole milk)",
+    "units": [
+      {
+        "label_ar": "علبة (١٥٠ جم)",
+        "label_en": "pot (150 g)",
+        "kcal": 90
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 60
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171284, yogurt, plain, whole milk, 61 kcal/100g; unit kcal = 61 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "جبنة فيتا",
+    "name_en": "Feta cheese",
+    "units": [
+      {
+        "label_ar": "قطعة (٢٨ جم)",
+        "label_en": "piece (28 g)",
+        "kcal": 75
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 265
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173420, cheese, feta, 265 kcal/100g; unit kcal = 265 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "صدر فراخ مشوي",
+    "name_en": "Chicken breast, roasted",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 165
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 250
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171477, chicken, broiler or fryers, breast, meat only, cooked, roasted, 165 kcal/100g; unit kcal = 165 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "لحمة مفرومة مطبوخة",
+    "name_en": "Ground beef, cooked (85% lean)",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 250
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 375
+      }
+    ],
+    "source": "USDA FoodData Central FDC 174032, beef, ground, 85% lean meat / 15% fat, cooked, 250 kcal/100g; unit kcal = 250 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عدس مطبوخ",
+    "name_en": "Lentils, cooked",
+    "units": [
+      {
+        "label_ar": "طبق (١٨٠ جم)",
+        "label_en": "bowl (180 g)",
+        "kcal": 210
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 115
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172421, lentils, mature seeds, cooked, boiled, without salt, 116 kcal/100g; unit kcal = 116 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "حمص مطبوخ",
+    "name_en": "Chickpeas, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 165
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 245
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173757, chickpeas (garbanzo beans), mature seeds, cooked, boiled, without salt, 164 kcal/100g; unit kcal = 164 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عيش قمح كامل",
+    "name_en": "Whole-wheat bread",
+    "units": [
+      {
+        "label_ar": "شريحة (٣٢ جم)",
+        "label_en": "slice (32 g)",
+        "kcal": 80
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 250
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172688, bread, whole-wheat, commercially prepared, 252 kcal/100g; unit kcal = 252 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "رز بني مطبوخ",
+    "name_en": "Brown rice, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 125
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "plate (150 g)",
+        "kcal": 185
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169704, rice, brown, long-grain, cooked, 123 kcal/100g; unit kcal = 123 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "شوفان جاف",
+    "name_en": "Oats, dry",
+    "units": [
+      {
+        "label_ar": "٤٠ جم",
+        "label_en": "40 g",
+        "kcal": 150
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 380
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173904, oats, raw, 379 kcal/100g; unit kcal = 379 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "برغل مطبوخ",
+    "name_en": "Bulgur, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 85
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "plate (150 g)",
+        "kcal": 125
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170287, bulgur, cooked, 83 kcal/100g; unit kcal = 83 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "كينوا مطبوخة",
+    "name_en": "Quinoa, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 120
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "plate (150 g)",
+        "kcal": 180
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168917, quinoa, cooked, 120 kcal/100g; unit kcal = 120 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "دقيق أبيض",
+    "name_en": "White flour",
+    "units": [
+      {
+        "label_ar": "كوب (١٢٥ جم)",
+        "label_en": "cup (125 g)",
+        "kcal": 455
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 365
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168894, wheat flour, white, all-purpose, enriched, bleached, 364 kcal/100g; unit kcal = 364 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بيض مقلي",
+    "name_en": "Fried egg",
+    "units": [
+      {
+        "label_ar": "بيضة (٤٦ جم)",
+        "label_en": "egg (46 g)",
+        "kcal": 90
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 195
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173423, egg, whole, cooked, fried, 196 kcal/100g; unit kcal = 196 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بيض مخفوق",
+    "name_en": "Scrambled egg",
+    "units": [
+      {
+        "label_ar": "بيضة (٦١ جم)",
+        "label_en": "egg (61 g)",
+        "kcal": 90
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 150
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172187, egg, whole, cooked, scrambled, 149 kcal/100g; unit kcal = 149 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "زبادي يوناني",
+    "name_en": "Greek yogurt (nonfat)",
+    "units": [
+      {
+        "label_ar": "علبة (١٥٠ جم)",
+        "label_en": "pot (150 g)",
+        "kcal": 90
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 60
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170894, yogurt, Greek, plain, nonfat, 59 kcal/100g; unit kcal = 59 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "جبنة قريش (كوتيج)",
+    "name_en": "Cottage cheese (areesh-style)",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 80
+      },
+      {
+        "label_ar": "قطعة (٥٠ جم)",
+        "label_en": "piece (50 g)",
+        "kcal": 40
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172182, cheese, cottage, lowfat, 2% milkfat, 81 kcal/100g; unit kcal = 81 x grams/100, rounded to nearest 5. USDA cottage cheese is the closest public match for areesh; treat as an approximation."
+  },
+  {
+    "name_ar": "موتزاريلا",
+    "name_en": "Mozzarella",
+    "units": [
+      {
+        "label_ar": "شريحة (٢٨ جم)",
+        "label_en": "slice (28 g)",
+        "kcal": 85
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 300
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170845, cheese, mozzarella, whole milk, 299 kcal/100g; unit kcal = 299 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "جبنة شيدر",
+    "name_en": "Cheddar cheese",
+    "units": [
+      {
+        "label_ar": "شريحة (٢٨ جم)",
+        "label_en": "slice (28 g)",
+        "kcal": 115
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 405
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173414, cheese, cheddar, 403 kcal/100g; unit kcal = 403 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بارميزان",
+    "name_en": "Parmesan",
+    "units": [
+      {
+        "label_ar": "قطعة صغيرة (٢٠ جم)",
+        "label_en": "small piece (20 g)",
+        "kcal": 80
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 390
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170848, cheese, parmesan, grated, 392 kcal/100g; unit kcal = 392 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "ورك فراخ مشوي",
+    "name_en": "Chicken thigh, roasted",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 180
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 270
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172388, chicken, broiler or fryers, thigh, meat only, cooked, roasted, 179 kcal/100g; unit kcal = 179 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "صدر ديك رومي مشوي",
+    "name_en": "Turkey breast, roasted",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 145
+      },
+      {
+        "label_ar": "شريحة (٥٠ جم)",
+        "label_en": "slice (50 g)",
+        "kcal": 75
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171496, turkey, breast, meat only, cooked, roasted, 147 kcal/100g; unit kcal = 147 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "برجر لحم",
+    "name_en": "Beef burger patty (80% lean)",
+    "units": [
+      {
+        "label_ar": "قطعة (١٠٠ جم)",
+        "label_en": "patty (100 g)",
+        "kcal": 245
+      },
+      {
+        "label_ar": "قطعة كبيرة (١٥٠ جم)",
+        "label_en": "large patty (150 g)",
+        "kcal": 370
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171798, beef, ground, 80% lean meat / 20% fat, patty, cooked, pan-broiled, 246 kcal/100g; unit kcal = 246 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "تونة في مياه",
+    "name_en": "Tuna, canned in water",
+    "units": [
+      {
+        "label_ar": "علبة مصفاة (١٠٠ جم)",
+        "label_en": "drained can (100 g)",
+        "kcal": 115
+      },
+      {
+        "label_ar": "نصف علبة (٥٠ جم)",
+        "label_en": "half can (50 g)",
+        "kcal": 60
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171986, fish, tuna, light, canned in water, drained solids, 116 kcal/100g; unit kcal = 116 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "سردين بزيت",
+    "name_en": "Sardines, canned in oil",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 210
+      },
+      {
+        "label_ar": "علبة صغيرة (٧٥ جم)",
+        "label_en": "small can (75 g)",
+        "kcal": 155
+      }
+    ],
+    "source": "USDA FoodData Central FDC 175139, fish, sardine, Atlantic, canned in oil, drained solids with bone, 208 kcal/100g; unit kcal = 208 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "جمبري مطبوخ",
+    "name_en": "Shrimp, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 100
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "plate (150 g)",
+        "kcal": 150
+      }
+    ],
+    "source": "USDA FoodData Central FDC 175180, crustaceans, shrimp, cooked, 99 kcal/100g; unit kcal = 99 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "ماكريل مطبوخ",
+    "name_en": "Mackerel, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 260
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 395
+      }
+    ],
+    "source": "USDA FoodData Central FDC 175120, fish, mackerel, Atlantic, cooked, dry heat, 262 kcal/100g; unit kcal = 262 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "سمك أبيض مطبوخ",
+    "name_en": "White fish (cod), cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 105
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 160
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171956, fish, cod, Atlantic, cooked, dry heat, 105 kcal/100g; unit kcal = 105 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "سلمون مطبوخ",
+    "name_en": "Salmon, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 205
+      },
+      {
+        "label_ar": "قطعة (١٥٠ جم)",
+        "label_en": "piece (150 g)",
+        "kcal": 310
+      }
+    ],
+    "source": "USDA FoodData Central FDC 175168, fish, salmon, Atlantic, farmed, cooked, dry heat, 206 kcal/100g; unit kcal = 206 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "فاصوليا بيضاء مطبوخة",
+    "name_en": "White beans, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 140
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 210
+      }
+    ],
+    "source": "USDA FoodData Central FDC 175203, beans, white, mature seeds, cooked, boiled, without salt, 139 kcal/100g; unit kcal = 139 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "فاصوليا سوداء مطبوخة",
+    "name_en": "Black beans, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 130
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 200
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173735, beans, black, mature seeds, cooked, boiled, without salt, 132 kcal/100g; unit kcal = 132 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "فاصوليا حمراء مطبوخة",
+    "name_en": "Kidney beans, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 125
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 190
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173740, beans, kidney, all types, mature seeds, cooked, boiled, without salt, 127 kcal/100g; unit kcal = 127 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بسلة مطبوخة",
+    "name_en": "Green peas, cooked",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 80
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 115
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170017, peas, green, frozen, cooked, boiled, drained, without salt, 78 kcal/100g; unit kcal = 78 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "طماطم",
+    "name_en": "Tomato, raw",
+    "units": [
+      {
+        "label_ar": "حبة متوسطة (١٢٣ جم)",
+        "label_en": "medium tomato (123 g)",
+        "kcal": 20
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 20
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170457, tomatoes, red, ripe, raw, year round average, 18 kcal/100g; unit kcal = 18 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "خيار",
+    "name_en": "Cucumber, raw",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 15
+      },
+      {
+        "label_ar": "قطعة كبيرة (٢٠٠ جم)",
+        "label_en": "large piece (200 g)",
+        "kcal": 30
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168409, cucumber, with peel, raw, 15 kcal/100g; unit kcal = 15 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بصل",
+    "name_en": "Onion, raw",
+    "units": [
+      {
+        "label_ar": "حبة متوسطة (١١٠ جم)",
+        "label_en": "medium onion (110 g)",
+        "kcal": 45
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 40
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170000, onions, raw, 40 kcal/100g; unit kcal = 40 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "جزر",
+    "name_en": "Carrot, raw",
+    "units": [
+      {
+        "label_ar": "جزرة متوسطة (٦١ جم)",
+        "label_en": "medium carrot (61 g)",
+        "kcal": 25
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 40
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170393, carrots, raw, 41 kcal/100g; unit kcal = 41 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "سبانخ",
+    "name_en": "Spinach, raw",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 25
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 35
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168462, spinach, raw, 23 kcal/100g; unit kcal = 23 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بروكلي",
+    "name_en": "Broccoli, raw",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 35
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 50
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170379, broccoli, raw, 34 kcal/100g; unit kcal = 34 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بطاطس مسلوقة",
+    "name_en": "Boiled potato",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 85
+      },
+      {
+        "label_ar": "حبة متوسطة (١٥٠ جم)",
+        "label_en": "medium potato (150 g)",
+        "kcal": 130
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170438, potatoes, boiled, cooked in skin, flesh, without salt, 87 kcal/100g; unit kcal = 87 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بطاطا مشوية",
+    "name_en": "Baked sweet potato",
+    "units": [
+      {
+        "label_ar": "حبة متوسطة (١١٤ جم)",
+        "label_en": "medium sweet potato (114 g)",
+        "kcal": 105
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 90
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168483, sweet potato, cooked, baked in skin, flesh, without salt, 90 kcal/100g; unit kcal = 90 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "خس روماني",
+    "name_en": "Romaine lettuce",
+    "units": [
+      {
+        "label_ar": "حفنة (٥٠ جم)",
+        "label_en": "handful (50 g)",
+        "kcal": 10
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 15
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169247, lettuce, cos or romaine, raw, 17 kcal/100g; unit kcal = 17 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "كرفس",
+    "name_en": "Celery, raw",
+    "units": [
+      {
+        "label_ar": "عود (٤٠ جم)",
+        "label_en": "stalk (40 g)",
+        "kcal": 5
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 15
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169988, celery, raw, 14 kcal/100g; unit kcal = 14 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "كوسة",
+    "name_en": "Zucchini, raw",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 15
+      },
+      {
+        "label_ar": "حبة (١٥٠ جم)",
+        "label_en": "zucchini (150 g)",
+        "kcal": 25
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169291, squash, summer, zucchini, includes skin, raw, 17 kcal/100g; unit kcal = 17 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "موز",
+    "name_en": "Banana",
+    "units": [
+      {
+        "label_ar": "موزة متوسطة (١١٨ جم)",
+        "label_en": "medium banana (118 g)",
+        "kcal": 105
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 90
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173944, bananas, raw, 89 kcal/100g; unit kcal = 89 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "تفاح",
+    "name_en": "Apple",
+    "units": [
+      {
+        "label_ar": "تفاحة متوسطة (١٨٢ جم)",
+        "label_en": "medium apple (182 g)",
+        "kcal": 95
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 50
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171688, apples, raw, with skin, 52 kcal/100g; unit kcal = 52 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "برتقال",
+    "name_en": "Orange",
+    "units": [
+      {
+        "label_ar": "برتقالة (١٣١ جم)",
+        "label_en": "orange (131 g)",
+        "kcal": 60
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 45
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169097, oranges, raw, all commercial varieties, 47 kcal/100g; unit kcal = 47 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عنب",
+    "name_en": "Grapes",
+    "units": [
+      {
+        "label_ar": "كوب (١٥١ جم)",
+        "label_en": "cup (151 g)",
+        "kcal": 105
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 70
+      }
+    ],
+    "source": "USDA FoodData Central FDC 174683, grapes, red or green (European type, such as Thompson seedless), raw, 69 kcal/100g; unit kcal = 69 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "خوخ",
+    "name_en": "Peach",
+    "units": [
+      {
+        "label_ar": "خوخة متوسطة (١٥٠ جم)",
+        "label_en": "medium peach (150 g)",
+        "kcal": 60
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 40
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169928, peaches, yellow, raw, 39 kcal/100g; unit kcal = 39 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "أناناس",
+    "name_en": "Pineapple",
+    "units": [
+      {
+        "label_ar": "كوب قطع (١٦٥ جم)",
+        "label_en": "cup of chunks (165 g)",
+        "kcal": 85
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 50
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169124, pineapple, raw, all varieties, 50 kcal/100g; unit kcal = 50 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "بطيخ",
+    "name_en": "Watermelon",
+    "units": [
+      {
+        "label_ar": "شريحة (٢٨٦ جم)",
+        "label_en": "wedge (286 g)",
+        "kcal": 85
+      },
+      {
+        "label_ar": "طبق (٢٠٠ جم)",
+        "label_en": "bowl (200 g)",
+        "kcal": 60
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 30
+      }
+    ],
+    "source": "USDA FoodData Central FDC 167765, watermelon, raw, 30 kcal/100g; unit kcal = 30 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "كنتالوب",
+    "name_en": "Cantaloupe melon",
+    "units": [
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 35
+      },
+      {
+        "label_ar": "طبق (١٥٠ جم)",
+        "label_en": "bowl (150 g)",
+        "kcal": 50
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169092, melons, cantaloupe, raw, 34 kcal/100g; unit kcal = 34 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "تمر مجدول",
+    "name_en": "Medjool dates",
+    "units": [
+      {
+        "label_ar": "تمرة (٢٤ جم)",
+        "label_en": "date (24 g)",
+        "kcal": 65
+      },
+      {
+        "label_ar": "٣ تمرات (٧٢ جم)",
+        "label_en": "3 dates (72 g)",
+        "kcal": 200
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 275
+      }
+    ],
+    "source": "USDA FoodData Central FDC 168191, dates, medjool, 277 kcal/100g; unit kcal = 277 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "زبدة فول سوداني",
+    "name_en": "Peanut butter",
+    "units": [
+      {
+        "label_ar": "معلقة كبيرة (١٦ جم)",
+        "label_en": "1 tbsp (16 g)",
+        "kcal": 95
+      },
+      {
+        "label_ar": "معلقتين كبار (٣٢ جم)",
+        "label_en": "2 tbsp (32 g)",
+        "kcal": 190
+      }
+    ],
+    "source": "USDA FoodData Central FDC 172470, peanut butter, smooth style, with salt, 598 kcal/100g; unit kcal = 598 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "لوز",
+    "name_en": "Almonds",
+    "units": [
+      {
+        "label_ar": "حفنة (٣٠ جم)",
+        "label_en": "handful (30 g)",
+        "kcal": 175
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 580
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170567, nuts, almonds, 579 kcal/100g; unit kcal = 579 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عين جمل",
+    "name_en": "Walnuts",
+    "units": [
+      {
+        "label_ar": "حفنة (٣٠ جم)",
+        "label_en": "handful (30 g)",
+        "kcal": 195
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 655
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170187, nuts, walnuts, English, 654 kcal/100g; unit kcal = 654 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "لب عباد الشمس",
+    "name_en": "Sunflower seeds",
+    "units": [
+      {
+        "label_ar": "حفنة (٣٠ جم)",
+        "label_en": "handful (30 g)",
+        "kcal": 175
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 585
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170562, seeds, sunflower seed kernels, dried, 584 kcal/100g; unit kcal = 584 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "لب قرع",
+    "name_en": "Pumpkin seeds",
+    "units": [
+      {
+        "label_ar": "حفنة (٣٠ جم)",
+        "label_en": "handful (30 g)",
+        "kcal": 170
+      },
+      {
+        "label_ar": "١٠٠ جم",
+        "label_en": "100 g",
+        "kcal": 560
+      }
+    ],
+    "source": "USDA FoodData Central FDC 170556, seeds, pumpkin and squash seed kernels, dried, 559 kcal/100g; unit kcal = 559 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "زيت زيتون",
+    "name_en": "Olive oil",
+    "units": [
+      {
+        "label_ar": "معلقة كبيرة (١٣.٥ جم)",
+        "label_en": "1 tbsp (13.5 g)",
+        "kcal": 120
+      },
+      {
+        "label_ar": "معلقة صغيرة (٤.٥ جم)",
+        "label_en": "1 tsp (4.5 g)",
+        "kcal": 40
+      }
+    ],
+    "source": "USDA FoodData Central FDC 171413, oil, olive, salad or cooking, 884 kcal/100g; unit kcal = 884 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "زبدة",
+    "name_en": "Butter",
+    "units": [
+      {
+        "label_ar": "معلقة كبيرة (١٤.٢ جم)",
+        "label_en": "1 tbsp (14.2 g)",
+        "kcal": 100
+      },
+      {
+        "label_ar": "معلقة صغيرة (٤.٧ جم)",
+        "label_en": "1 tsp (4.7 g)",
+        "kcal": 35
+      }
+    ],
+    "source": "USDA FoodData Central FDC 173410, butter, salted, 717 kcal/100g; unit kcal = 717 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "سكر",
+    "name_en": "Sugar",
+    "units": [
+      {
+        "label_ar": "معلقة صغيرة (٤.٢ جم)",
+        "label_en": "1 tsp (4.2 g)",
+        "kcal": 15
+      },
+      {
+        "label_ar": "معلقة كبيرة (١٢.٥ جم)",
+        "label_en": "1 tbsp (12.5 g)",
+        "kcal": 50
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169655, sugars, granulated, 387 kcal/100g; unit kcal = 387 x grams/100, rounded to nearest 5."
+  },
+  {
+    "name_ar": "عسل نحل",
+    "name_en": "Honey",
+    "units": [
+      {
+        "label_ar": "معلقة صغيرة (٧ جم)",
+        "label_en": "1 tsp (7 g)",
+        "kcal": 20
+      },
+      {
+        "label_ar": "معلقة كبيرة (٢١ جم)",
+        "label_en": "1 tbsp (21 g)",
+        "kcal": 65
+      }
+    ],
+    "source": "USDA FoodData Central FDC 169640, honey, 304 kcal/100g; unit kcal = 304 x grams/100, rounded to nearest 5."
+  }
+]

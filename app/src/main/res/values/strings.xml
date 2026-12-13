@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- fx_trust: companion trust line + home widget (appended chunk) -->
+    <string name="fx_trust_level_km">Level %1$s · %2$s km walked in total</string>
+    <string name="fx_trust_widget_description">Today\'s steps and your daily goal. Tap to open Mashy.</string>
+    <string name="fx_trust_widget_steps_description">%1$s steps today, goal %2$s steps. Tap to open Mashy.</string>
+    <!-- fx_share: CSV export, walk sharing, post-walk buddy rating -->
+    <string name="fx_share_export_csv">Export CSV</string>
+    <string name="fx_share_export_note">Two files: your walks and your daily steps.</string>
+    <string name="fx_share_export_title">Share CSV files</string>
+    <string name="fx_share_export_error">Could not prepare the CSV files. Try again.</string>
+    <string name="fx_share_export_empty">No walks or daily steps to export yet.</string>
+    <string name="fx_share_rate_title">Rate your walk with %1$s</string>
+    <string name="fx_share_rate_title_generic">Rate your buddy</string>
+    <string name="fx_share_rate_hint">Pick the stars, then confirm. A rating cannot be changed once saved.</string>
+    <string name="fx_share_rate_confirm">Confirm rating</string>
+    <string name="fx_share_rate_saved">Your rating is saved.</string>
+    <string name="fx_share_rate_already">You already rated this walk.</string>
+    <string name="fx_share_rate_error">The rating was not saved. Try again.</string>
+    <string name="fx_share_rate_star_desc">%1$d stars</string>
+    <!-- fx_acct: account deletion + in-app privacy (backend chunk) -->
+    <string name="fx_acct_delete_title">Delete account</string>
+    <string name="fx_acct_delete_body">This permanently deletes your Mashy account, your public profile, your block list and your notification token, and wipes all Mashy data stored on this phone (steps, walks, health logs and trusted contacts). This cannot be undone.\n\nWalk requests and chat messages you already shared with another walker stay visible to that walker, because they are part of their history too. Safety reports — ones you filed and ones filed about you — are kept for safety review and cannot be deleted from the app. Any backup file you exported earlier is not deleted.</string>
+    <string name="fx_acct_delete_type_prompt">Type DELETE to confirm</string>
+    <string name="fx_acct_delete_confirm">Delete my account</string>
+    <string name="fx_acct_delete_cancel">Keep my account</string>
+    <string name="fx_acct_delete_reauth_title">Confirm it is you</string>
+    <string name="fx_acct_delete_reauth_body">For your safety, sign in again before deleting your account.</string>
+    <string name="fx_acct_delete_password_hint">Password</string>
+    <string name="fx_acct_delete_reauth_password_button">Confirm password</string>
+    <string name="fx_acct_delete_reauth_google_button">Confirm with Google</string>
+    <string name="fx_acct_delete_reauth_phone_body">We will send a code by SMS to %1$s.</string>
+    <string name="fx_acct_delete_reauth_phone_button">Send SMS code</string>
+    <string name="fx_acct_delete_sms_sent">Code sent. Enter it below.</string>
+    <string name="fx_acct_delete_sms_code_hint">SMS code</string>
+    <string name="fx_acct_delete_reauth_code_button">Confirm code</string>
+    <string name="fx_acct_delete_reauth_failed">That did not confirm your account. Check and try again — your account was not deleted.</string>
+    <string name="fx_acct_delete_reauth_unavailable">This account cannot be confirmed again in the app right now, so deletion cannot continue here.</string>
+    <string name="fx_acct_delete_success">Your account and the data on this phone were deleted.</string>
+    <string name="fx_acct_delete_failed">Deletion did not finish. Nothing was reported as deleted that was not, and you can try again.</string>
+    <string name="fx_acct_delete_mismatch">The data on this phone belongs to a different account, so it was not deleted. Resolve the account choice first.</string>
+    <string name="fx_acct_delete_local_wipe_failed">Your account was deleted, but the data on this phone could not be wiped. Clear the app data from Android settings to finish.</string>
+    <string name="fx_acct_privacy_title">Privacy</string>
+    <string name="fx_acct_privacy_body">Mashy keeps your steps, walks (including GPS routes), health logs, food diary and trusted contacts on your phone. If you sign in, your name, city, goal, avatar choice and rounded totals (distance, level, best streak, badges) are visible to other signed-in walkers so Buddy can work; your weight, height, birth year, sex, sleep, water and food logs are never uploaded. A walk request shares your name, city, district and a coarse area cell (about 1.1 × 0.6 km) — never your exact location. Chat messages are stored in Firebase and visible only to the two walkers in that chat. Trusted contacts stay on your phone and are only messaged when you trigger SOS yourself. Mashy does not sell your data and shows no ads. If you report another walker, the report (your account id, theirs, the walk request and your reason) is stored in Firebase for safety review and is kept even if you later delete your account. Deleting your account removes your profile and wipes this phone; requests and messages already shared with another walker remain in their history, and safety reports are retained. Full details are in the privacy policy.</string>
+</resources>

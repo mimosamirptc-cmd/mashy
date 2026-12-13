@@ -322,7 +322,10 @@ fun WalkNowSearchScreen(
             ),
             cancelling = cancelling,
             offline = !online,
-            cancelError = cancelError
+            cancelError = cancelError,
+            viewerIsCreator = req != null &&
+                !myUid.isNullOrBlank() &&
+                req.creatorUid == myUid
         ),
         callbacks = WalkNowCallbacks(
             onBack = onBack,

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,14 +9,43 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+// Release signing inputs (see signingConfigs below). Read once at
+// configuration time; values are never printed or committed.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun releaseSigningValue(envName: String, propertyName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+val releaseStorePath = releaseSigningValue(
+    "MASHY_RELEASE_STORE_FILE", "mashy.release.storeFile"
+)
+val releaseStoreFile = releaseStorePath?.let { path ->
+    val candidate = java.io.File(path)
+    if (candidate.isAbsolute) candidate else rootProject.file(path)
+}
+val releaseStorePassword = releaseSigningValue(
+    "MASHY_RELEASE_STORE_PASSWORD", "mashy.release.storePassword"
+)
+val releaseKeyAlias = releaseSigningValue(
+    "MASHY_RELEASE_KEY_ALIAS", "mashy.release.keyAlias"
+)
+val releaseKeyPassword = releaseSigningValue(
+    "MASHY_RELEASE_KEY_PASSWORD", "mashy.release.keyPassword"
+)
+val releaseSigningConfigured = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null && releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
 android {
     namespace = "com.mashy.walkers"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mashy.walkers"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
 
@@ -27,7 +58,26 @@ android {
         // this in after deploying push-worker/ himself (its README
         // has the steps); no secret ever goes here — the URL is
         // public and every call carries a Firebase ID token.
-        buildConfigField("String", "PUSH_WORKER_URL", "\"\"")
+        buildConfigField("String", "PUSH_WORKER_URL", "\"https://mashy-push.mimosamirptc.workers.dev\"")
+
+        // Map tile provider config (RouteMap.kt). Templates use
+        // {z}/{x}/{y} placeholders. Defaults: OpenStreetMap tiles
+        // (light) and Esri World Dark Gray Base (dark), both
+        // keyless, with their required attribution below. Before
+        // scaling on Play, the operator must confirm entitlement
+        // under each provider's tile policy (OSMF tile usage
+        // policy: identifying User-Agent, visible attribution,
+        // >=7-day caching, max 2 download threads, no bulk/
+        // prefetch/offline download — RouteMap enforces these)
+        // or point these templates at a provider/server they are
+        // entitled to use. No API key is invented or stored here;
+        // if a chosen provider needs one, the operator supplies
+        // their own template. Attribution must always match the
+        // configured provider.
+        buildConfigField("String", "MAP_TILE_URL_LIGHT", "\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\"")
+        buildConfigField("String", "MAP_TILE_URL_DARK", "\"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}\"")
+        buildConfigField("String", "MAP_ATTRIBUTION_LIGHT", "\"© OpenStreetMap contributors\"")
+        buildConfigField("String", "MAP_ATTRIBUTION_DARK", "\"Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community\"")
     }
 
     // Stable debug signing key (app/keystore/debug.keystore — see its
@@ -48,18 +98,49 @@ android {
             keyPassword = "android"
             storeType = "PKCS12"
         }
+        // Release (Play upload) signing: supplied from the
+        // environment or the git-ignored root local.properties —
+        // NEVER committed. Recognised keys:
+        //   MASHY_RELEASE_STORE_FILE / mashy.release.storeFile
+        //   MASHY_RELEASE_STORE_PASSWORD / mashy.release.storePassword
+        //   MASHY_RELEASE_KEY_ALIAS / mashy.release.keyAlias
+        //   MASHY_RELEASE_KEY_PASSWORD / mashy.release.keyPassword
+        // The store-file path is resolved relative to the repo root
+        // when it is not absolute. When any value is missing the
+        // release build type below stays unsigned (bundleRelease
+        // still produces an AAB, but Play will refuse it) instead
+        // of silently falling back to the debug key.
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // Delivered APKs are tested on a real phone: a debuggable
+            // Compose build runs far slower (JIT/no AOT optimisation)
+            // and made taps lag seconds. Keep debug signing/install-over.
+            isDebuggable = false
         }
         release {
-            isMinifyEnabled = false
+            // Play AAB: R8 minify + resource shrinking on. The
+            // debug build above is untouched (stable debug key,
+            // install-over preserved).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -76,6 +157,16 @@ android {
         compose = true
         // BP: BuildConfig.PUSH_WORKER_URL (below).
         buildConfig = true
+    }
+
+    bundle {
+        language {
+            // Mashy switches Arabic/English in-app, independent of
+            // the device locale: Play language splits could strip
+            // the Arabic resources from an English-locale install
+            // (or vice versa), so ship every language in the base.
+            enableSplit = false
+        }
     }
 
     // B1: exportSchema = true (MashyDatabase) writes the Room schema

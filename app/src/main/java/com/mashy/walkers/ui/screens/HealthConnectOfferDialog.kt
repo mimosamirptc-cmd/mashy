@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -39,6 +38,7 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
+import com.mashy.walkers.ui.design.FitText
 import com.mashy.walkers.ui.formatNum
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -123,6 +123,12 @@ fun HealthConnectOfferDialog(
     // ON_RESUME path below is unchanged. Cleared once the backstop
     // has run, so it guards exactly one restored trip.
     var restoredSheetTrip by remember { mutableStateOf(false) }
+    // B07: probe the provider up front (and on every resume, e.g.
+    // back from the Play Store) so an unavailable Health Connect
+    // is explained before any Connect tap, not discovered by one.
+    var providerState by remember {
+        mutableStateOf(HealthConnectManager.providerState(context))
+    }
 
     // B-L3: a restored busy flag with no worker left to clear it would
     // stick the dialog on "Syncing…" with every button disabled. A
@@ -371,6 +377,7 @@ fun HealthConnectOfferDialog(
     // The live path (restoredSheetTrip false) is byte-for-byte the
     // round-2 behaviour: 300 ms, clear the flag, re-sync.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        providerState = HealthConnectManager.providerState(context)
         if (leftForExternalApp) {
             scope.launch {
                 delay(300)
@@ -419,6 +426,26 @@ fun HealthConnectOfferDialog(
         syncStatus == "hc_not_installed" || syncStatus == "hc_unavailable" ||
         syncStatus == "hc_update_required" || syncStatus == "hc_unsupported" ||
         syncStatus == "hc_unreachable"
+    // B07: unavailable = explain + Install/Update + Later only.
+    // No Connect and no Retry competing with Install: connecting
+    // cannot work until the provider exists / is updated, and
+    // returning from the Play Store re-probes automatically.
+    // A status from a connect attempt wins over the probe (it is
+    // the fresher fact); UNSUPPORTED offers no Install (honest:
+    // there is nothing installable), just the explanation + Later.
+    val unavailableKind: HealthConnectManager.ProviderState? =
+        if (connected) null else when {
+            syncStatus == "hc_not_installed" ||
+                syncStatus == "hc_unavailable" ->
+                HealthConnectManager.ProviderState.NOT_INSTALLED
+            syncStatus == "hc_update_required" ->
+                HealthConnectManager.ProviderState.UPDATE_REQUIRED
+            syncStatus == "hc_unsupported" ->
+                HealthConnectManager.ProviderState.UNSUPPORTED
+            providerState != HealthConnectManager.ProviderState.AVAILABLE ->
+                providerState
+            else -> null
+        }
 
     // B-L3: tell Home the moment this dialog's link lands, so Home can
     // keep the dialog up for its Done state in this live session (see
@@ -453,32 +480,54 @@ fun HealthConnectOfferDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
-                Text(
+                // B06: FitText shrinks the long bilingual title to
+                // one line (D12) instead of ellipsising it.
+                FitText(
                     text = stringResource(R.string.prof_hc_merged_label),
-                    // D-L8 (round 2): the dialog title uses the shared
-                    // headlineMedium scale, like other screen titles.
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    minScale = 0.55f,
+                    textAlign = androidx.compose.ui.text.style
+                        .TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.prof_hc_merged_note),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.hc_offer_body),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.prof_hc_samsung_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (unavailableKind != null) {
+                    // B07: one plain explanation (Egyptian Arabic)
+                    // replaces the connect pitch + Samsung hint,
+                    // which cannot be acted on yet.
+                    Text(
+                        text = stringResource(
+                            when (unavailableKind) {
+                                HealthConnectManager.ProviderState
+                                    .UPDATE_REQUIRED ->
+                                    R.string.qa_hc_update_explain
+                                HealthConnectManager.ProviderState
+                                    .UNSUPPORTED ->
+                                    R.string.qa_hc_unsupported_explain
+                                else -> R.string.qa_hc_not_installed_explain
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.qa_hc_merged_note),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.hc_offer_body),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.qa_hc_samsung_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 syncStatus?.let { status ->
                     // Unknown / empty status renders nothing at all:
                     // the retry blocks below only match known statuses.
@@ -505,12 +554,13 @@ fun HealthConnectOfferDialog(
                         // "hc_unavailable" is only ever a pre-round-51
                         // saved value now; it renders as not-installed
                         // + Install.
-                        status == "hc_not_installed" || status == "hc_unavailable" ->
-                            stringResource(R.string.prof_hc_unavailable)
-                        status == "hc_update_required" ->
-                            stringResource(R.string.prof_hc_update_required)
-                        status == "hc_unsupported" ->
-                            stringResource(R.string.prof_hc_unsupported)
+                        // B07: unavailable statuses render nothing
+                        // here — the explanation above already says
+                        // it once, in Egyptian Arabic.
+                        status == "hc_not_installed" ||
+                            status == "hc_unavailable" ||
+                            status == "hc_update_required" ||
+                            status == "hc_unsupported" -> null
                         status == "hc_unreachable" ->
                             stringResource(R.string.prof_hc_unreachable)
                         else -> null
@@ -524,15 +574,16 @@ fun HealthConnectOfferDialog(
                         )
                     }
                 }
-                if (syncStatus == "hc_not_installed" || syncStatus == "hc_unavailable" ||
-                    syncStatus == "hc_update_required"
+                if (unavailableKind ==
+                    HealthConnectManager.ProviderState.NOT_INSTALLED ||
+                    unavailableKind ==
+                    HealthConnectManager.ProviderState.UPDATE_REQUIRED
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    // D4 (round 51): the button is derived from the
-                    // status itself — not-installed always offers
-                    // Install, an outdated provider always offers
-                    // Update, so no stale flag can ever hide the button.
+                    Spacer(modifier = Modifier.height(24.dp))
+                    // B07: Install/Update is THE primary action here
+                    // (full-width 56dp); no Retry, no Connect below.
                     Button(
+                        enabled = !syncBusy,
                         // D11: leaving Mashy for the Play Store — the
                         // return re-sync re-probes and reports the link
                         // result. The flag is set only if the Play Store
@@ -540,28 +591,19 @@ fun HealthConnectOfferDialog(
                         onClick = {
                             leftForExternalApp =
                                 HealthConnectManager.openHealthConnectInPlayStore(context)
-                        }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        Text(
-                            stringResource(
-                                if (syncStatus == "hc_update_required") R.string.prof_hc_update
+                        FitText(
+                            text = stringResource(
+                                if (unavailableKind ==
+                                    HealthConnectManager.ProviderState
+                                        .UPDATE_REQUIRED
+                                ) R.string.prof_hc_update
                                 else R.string.prof_hc_install
                             ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        enabled = lastAttemptKey != null && !syncBusy,
-                        onClick = { connectApp() }
-                    ) {
-                        Text(
-                            stringResource(R.string.common_retry),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelLarge,
+                            minScale = 0.6f
                         )
                     }
                 } else if (syncStatus == "denied" || syncStatus == "failed" ||
@@ -572,57 +614,60 @@ fun HealthConnectOfferDialog(
                         enabled = lastAttemptKey != null && !syncBusy,
                         onClick = { connectApp() }
                     ) {
-                        Text(
-                            stringResource(R.string.common_retry),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.common_retry),
+                            style = MaterialTheme.typography.labelLarge,
+                            minScale = 0.6f
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                // Defect 8: the primary action is a full-width 56dp
-                // button, like Home's — Done after a real link,
-                // Connect (or "Syncing…" while busy) before it.
                 if (connected) {
+                    Spacer(modifier = Modifier.height(24.dp))
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        Text(
-                            stringResource(R.string.common_done),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.common_done),
+                            style = MaterialTheme.typography.labelLarge,
+                            minScale = 0.6f
                         )
                     }
                 } else {
-                    Button(
+                    if (unavailableKind == null) {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        // Defect 8: full-width 56dp primary, like
+                        // Home's — Connect (or "Syncing…" while busy).
+                        // B07: hidden entirely when unavailable, so
+                        // Install above is the only way forward.
+                        Button(
+                            enabled = !syncBusy,
+                            onClick = { connectApp() },
+                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                        ) {
+                            FitText(
+                                text = if (syncBusy) {
+                                    stringResource(R.string.prof_syncing)
+                                } else {
+                                    stringResource(R.string.prof_connect_short)
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                minScale = 0.6f
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
                         enabled = !syncBusy,
-                        onClick = { connectApp() },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            if (syncBusy) stringResource(R.string.prof_syncing)
-                            else stringResource(R.string.prof_connect_short),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        FitText(
+                            text = stringResource(R.string.later),
+                            style = MaterialTheme.typography.labelLarge,
+                            minScale = 0.6f
                         )
                     }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(
-                    enabled = !syncBusy,
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        stringResource(R.string.later),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

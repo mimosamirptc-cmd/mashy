@@ -3,6 +3,8 @@ package com.mashy.walkers.ui.navigation
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -12,7 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,12 +90,17 @@ import com.mashy.walkers.ui.screens.WalkNowSearchScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
+import com.mashy.walkers.ui.screens.BadgesScreen
 import com.mashy.walkers.ui.screens.ProfileScreen
+import com.mashy.walkers.ui.screens.ProgressScreen
+import com.mashy.walkers.ui.screens.SettingsDetailScreen
+import com.mashy.walkers.ui.screens.SettingsScreen
 import com.mashy.walkers.ui.screens.ReportScreen
 import com.mashy.walkers.ui.screens.SignInGateBox
 import com.mashy.walkers.ui.screens.StepsScreen
 import com.mashy.walkers.ui.screens.ActiveScreen
 import com.mashy.walkers.ui.screens.SleepScreen
+import com.mashy.walkers.ui.screens.FoodScreen
 import com.mashy.walkers.ui.screens.WaterScreen
 import com.mashy.walkers.ui.screens.WeightScreen
 
@@ -134,12 +146,61 @@ object Routes {
      */
     const val PROFILE_ROUTE = "profile?section={section}"
 
-    /** Section key for Profile's Health Connect section (Defect 3). */
+    /** Section key for Profile's Health Connect section (Defect 3).
+     * R5: the section now lives on its own Settings detail
+     * screen; profile?section=health_connect redirects there
+     * (RoutePolicy.profileSectionRedirect), so every existing
+     * deep link keeps working. */
     const val SECTION_HEALTH_CONNECT = "health_connect"
 
     /** Profile route, optionally deep-linked to a section. */
     fun profile(section: String? = null): String =
         if (section == null) PROFILE else "profile?section=$section"
+
+    /** R5 Settings list (own screen, reached from Me's gear). */
+    const val SETTINGS = "settings"
+
+    /** R5 Progress ("تقدّمي", reached from Me). */
+    const val PROGRESS = "progress"
+
+    /** R5.1 Badges ("الشارات", reached from Progress). */
+    const val BADGES = "badges"
+
+    /** R5 Settings detail screen for one large section. */
+    const val SETTINGS_DETAIL = "settings/{section}"
+
+    fun settingsDetail(section: String): String = "settings/$section"
+
+    // R5 Settings section keys (detail route argument values).
+    // health_connect above is the pre-R5 deep-link value; the
+    // rest are new in R5 and redirect the same way.
+    const val SECTION_STEP_SOURCE = "step_source"
+    const val SECTION_GOALS = "goals"
+    const val SECTION_ACCOUNT = "account"
+    const val SECTION_CONTACTS = "contacts"
+    const val SECTION_NOTIFICATIONS = "notifications"
+    const val SECTION_PRIVACY_BLOCKED = "privacy_blocked"
+
+    /** R6 Settings → Permissions (real status + Open settings). */
+    const val SECTION_PERMISSIONS = "permissions"
+    const val SECTION_BACKUP = "backup"
+    const val SECTION_LANGUAGE_THEME = "language_theme"
+    const val SECTION_ABOUT = "about"
+
+    /** Every known Settings section key, in Mahmoud's order. */
+    val ALL_SECTIONS: List<String> = listOf(
+        SECTION_HEALTH_CONNECT,
+        SECTION_STEP_SOURCE,
+        SECTION_GOALS,
+        SECTION_ACCOUNT,
+        SECTION_CONTACTS,
+        SECTION_NOTIFICATIONS,
+        SECTION_PRIVACY_BLOCKED,
+        SECTION_PERMISSIONS,
+        SECTION_BACKUP,
+        SECTION_LANGUAGE_THEME,
+        SECTION_ABOUT
+    )
 
     /** Walk Now searching screen (Buddy agent's screen, Defect 7). */
     const val WALK_NOW_SEARCH = "walk_now_search/{requestId}"
@@ -153,6 +214,8 @@ object Routes {
     const val WEIGHT = "weight"
     const val WATER = "water"
     const val SLEEP = "sleep"
+    /** P3 food diary «أكلي»: detail inside صحتي, not a tab. */
+    const val FOOD = "food"
     const val ACTIVE = "active"
     const val LOGIN = "login"
 
@@ -384,7 +447,7 @@ internal fun MashyBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .heightIn(min = 80.dp)
                         // Labels on the clickable itself, so TalkBack
                         // exposes tap = start walk and the long-press
                         // action = Walk Now on the SAME node as the
@@ -464,6 +527,35 @@ internal fun MashyBottomBar(
     }
 }
 
+/**
+ * Root shell: the one Scaffold every screen sits in. Edge-to-edge
+ * (targetSdk 36, MainActivity.enableEdgeToEdge): content insets are
+ * the system bars PLUS the display cutout, so no screen header,
+ * composer or bottom action can slide under the status bar, the
+ * gesture/3-button navigation bar, or a punch-hole camera in
+ * landscape. The bottom bar (NavigationBar) adds the navigation-bar
+ * inset itself; when it is hidden the content still receives the
+ * bottom inset from here. IME is deliberately NOT included —
+ * composers that need it apply imePadding themselves (Chat, Food),
+ * so the keyboard never double-pads. Extracted so the 411x914
+ * root-shell layout tests compose the real shell, not a replica.
+ */
+@Composable
+internal fun MashyRootScaffold(
+    showBottomBar: Boolean,
+    bottomBar: @Composable () -> Unit,
+    contentWindowInsets: WindowInsets =
+        WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    content: @Composable (PaddingValues) -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = contentWindowInsets,
+        bottomBar = { if (showBottomBar) bottomBar() },
+        content = content
+    )
+}
+
 @Composable
 fun MashyNavHost(
     navController: NavHostController = rememberNavController(),
@@ -499,26 +591,31 @@ fun MashyNavHost(
         navController.navigateToTab(Routes.HOME)
     }
 
-    Scaffold(
+    MashyRootScaffold(
+        showBottomBar = showBottomBar,
         bottomBar = {
-            if (showBottomBar) {
-                MashyBottomBar(
-                    currentRoute = currentRoute,
-                    onTab = { route -> navController.navigateToTab(route) },
-                    onWalk = {
-                        navController.navigate(Routes.LIVE_WALK) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onWalkNow = { navController.navigateToWalkNow() }
-                )
-            }
+            MashyBottomBar(
+                currentRoute = currentRoute,
+                onTab = { route -> navController.navigateToTab(route) },
+                onWalk = {
+                    navController.navigate(Routes.LIVE_WALK) {
+                        launchSingleTop = true
+                    }
+                },
+                onWalkNow = { navController.navigateToWalkNow() }
+            )
         }
     ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            // No navigation animation: default transitions kept the
+            // previous screen visible and made every tap feel delayed.
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None }
         ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(navController) }
             composable(Routes.HOME) {
@@ -534,6 +631,7 @@ fun MashyNavHost(
                     },
                     onOpenSteps = { navController.navigate(Routes.STEPS) },
                     onOpenWater = { navController.navigate(Routes.WATER) },
+                    onOpenFood = { navController.navigate(Routes.FOOD) },
                     onOpenSleep = { navController.navigate(Routes.SLEEP) },
                     onOpenWeight = { navController.navigate(Routes.WEIGHT) },
                     onOpenChallenges = {
@@ -558,7 +656,8 @@ fun MashyNavHost(
                     onOpenReports = {
                         navController.navigate(Routes.report("week"))
                     },
-                    onOpenActive = { navController.navigate(Routes.ACTIVE) }
+                    onOpenActive = { navController.navigate(Routes.ACTIVE) },
+                    onOpenFood = { navController.navigate(Routes.FOOD) }
                 )
             }
             composable(Routes.LIVE_WALK) {
@@ -707,10 +806,9 @@ fun MashyNavHost(
             // Defect 3: Profile takes an optional section argument
             // (Routes.PROFILE_ROUTE). The bare "profile" route still
             // matches — the query argument defaults to null — so the
-            // bottom tab and WeightScreen keep landing on Profile's
-            // top unchanged. The section is passed
-            // straight through to ProfileScreen's initialSection (the
-            // Profile agent owns the scrolling).
+            // bottom tab and WeightScreen keep landing on Me
+            // unchanged. R5: a section value redirects to that
+            // section's Settings detail screen (below).
             composable(
                 route = Routes.PROFILE_ROUTE,
                 arguments = listOf(
@@ -721,9 +819,45 @@ fun MashyNavHost(
                     }
                 )
             ) { backStackEntry ->
-                ProfileScreen(
+                // R5: profile?section=… deep links redirect to the
+                // section's own Settings detail screen, replacing
+                // this Me entry so Back returns to where the link
+                // came from. Unknown sections stay on Me.
+                val section =
+                    backStackEntry.arguments?.getString("section")
+                val redirect = RoutePolicy.profileSectionRedirect(section)
+                if (redirect != null) {
+                    LaunchedEffect(redirect) {
+                        navController.navigate(redirect) {
+                            popUpTo(Routes.PROFILE_ROUTE) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    ProfileScreen(navController)
+                }
+            }
+            // R5: Settings list + Progress + Settings detail
+            // screens (not bottom tabs: no bottom bar, Back
+            // returns to Me / Settings).
+            composable(Routes.SETTINGS) { SettingsScreen(navController) }
+            composable(Routes.PROGRESS) { ProgressScreen(navController) }
+            // R5.1: Badges (not a bottom tab: no bottom bar,
+            // Back returns to Progress).
+            composable(Routes.BADGES) { BadgesScreen(navController) }
+            composable(
+                route = Routes.SETTINGS_DETAIL,
+                arguments = listOf(
+                    navArgument("section") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                SettingsDetailScreen(
                     navController,
-                    initialSection = backStackEntry.arguments?.getString("section")
+                    section = backStackEntry.arguments
+                        ?.getString("section")
+                        ?: Routes.SECTION_ABOUT
                 )
             }
             // Walk Now searching screen (Defect 7, Buddy agent's
@@ -848,6 +982,10 @@ fun MashyNavHost(
             // same as Steps/History — Back returns to Profile).
             composable(Routes.WEIGHT) { WeightScreen(navController) }
             composable(Routes.ACTIVE) { ActiveScreen(navController) }
+            // P3 food diary «أكلي» (inside صحتي, not a bottom
+            // tab: no bottom bar here — Back returns to the tab
+            // it was opened from, Health hub or Today).
+            composable(Routes.FOOD) { FoodScreen(navController) }
             // Levels screen (not a bottom tab: no bottom bar here,
             // same as Steps/History — Back returns to Profile).
             // Reached ONLY from the Profile level header tap.
