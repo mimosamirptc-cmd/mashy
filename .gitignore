@@ -33,3 +33,7 @@ push-worker/node_modules/
 push-worker/dist/
 push-worker/.wrangler/
 push-worker/.dev.vars
+
+# firestore-tests pretest copies (generated, never commit)
+firestore-tests/firestore.rules
+firestore-tests/firestore.indexes.json

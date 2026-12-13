@@ -62,6 +62,8 @@
     <string name="today_water">المياه</string>
     <string name="today_water_fmt">%1$s / %2$s مل</string>
     <string name="today_water_add_fmt">+%1$s مل</string>
+    <string name="today_water_add_water_fmt">+ %1$s مل مية</string>
+    <string name="prof_avatar_change">غيّر الصورة</string>
     <string name="today_water_added_fmt">اتضاف %1$s مل</string>
     <string name="today_water_error">ما قدرناش نحدّث المياه. حاول تاني.</string>
     <string name="today_undo">تراجع</string>
@@ -75,7 +77,7 @@
     <string name="health_history_desc">مشياتك المتسجلة</string>
     <string name="health_sleep_desc">نوم امبارح وهدف النوم</string>
     <string name="health_weight_desc">تسجيل الوزن ومؤشر كتلة الجسم</string>
-    <string name="health_water_desc">شرب المياه والهدف اليومي</string>
+    <string name="health_water_desc">شرب المية والهدف اليومي</string>
     <string name="health_reports">التقارير</string>
     <string name="health_reports_desc">تقدمك الأسبوعي والشهري والسنوي</string>
 </resources>

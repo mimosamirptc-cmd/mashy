@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BZ2: private match info + blocked chat. -->
+<!-- BZ2: private match info + blocked chat. BZ2.1: accept outcomes + accepter line. -->
 <resources>
-    <string name="bz2_approx_distance_fmt">About %1$s km</string>
-    <string name="bz2_match_line_fmt">%1$s · %2$s</string>
+    <string name="bz2_approx_distance_from_you_fmt">About %1$s km from you</string>
+    <string name="buddy_accept_unavailable">This request is no longer available</string>
+    <string name="buddy_accept_needs_location">We need your approximate location to accept</string>
+    <string name="buddy_accepted_title">Your request was accepted</string>
+    <string name="buddy_accepted_title_by_me">You accepted this request</string>
     <string name="chat_locked">This chat is locked</string>
     <string name="chat_locked_body">You blocked this walker, so messages cannot be sent here. You can unblock them in Profile.</string>
 </resources>

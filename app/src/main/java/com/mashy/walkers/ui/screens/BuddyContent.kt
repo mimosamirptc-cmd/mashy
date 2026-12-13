@@ -304,7 +304,13 @@ fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
                                     } else {
                                         "Maadi"
                                     },
-                                    approxDistanceKm = 1.5
+                                    approxDistanceKm = 1.5,
+                                    name = if (arabic) {
+                                        "سارة"
+                                    } else {
+                                        "Sara"
+                                    },
+                                    viewerIsCreator = true
                                 )
                     )
                 }

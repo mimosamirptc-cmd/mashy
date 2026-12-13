@@ -11,6 +11,11 @@ import kotlinx.serialization.json.Json
  * only as the exact-match reference [SeedCleanup] uses to delete the
  * fictional posts/groups older builds already seeded on existing
  * installs. Never insert them again.
+ *
+ * FINAL-3 (FIX-M51 #3): [ROUTES] likewise — the invented route
+ * names/distances were shown to real users as suggested meeting
+ * places. No longer seeded; kept only as the exact-match reference
+ * [SeedCleanup] uses to delete already-seeded route rows.
  */
 object Seed {
 

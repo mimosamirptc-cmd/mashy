@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BZ2: معلومات القبول الخاصة + المحادثة المقفولة. -->
+<!-- BZ2: معلومات القبول الخاصة + المحادثة المقفولة. BZ2.1: نتائج القبول + سطر اللي قبل. -->
 <resources>
-    <string name="bz2_approx_distance_fmt">حوالي %1$s كم</string>
-    <string name="bz2_match_line_fmt">%1$s · %2$s</string>
+    <string name="bz2_approx_distance_from_you_fmt">حوالي %1$s كم منك</string>
+    <string name="buddy_accept_unavailable">الطلب ده مبقاش متاح</string>
+    <string name="buddy_accept_needs_location">محتاجين موقعك التقريبي عشان تقبل</string>
+    <string name="buddy_accepted_title">اتقبل طلبك</string>
+    <string name="buddy_accepted_title_by_me">إنت قبلت الطلب ده</string>
     <string name="chat_locked">المحادثة دي مقفولة</string>
     <string name="chat_locked_body">إنت حاظر رفيق المشي ده، فمش هينفع تبعت رسايل من هنا. تقدر تلغي الحظر من الملف الشخصي.</string>
 </resources>

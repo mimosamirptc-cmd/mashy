@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -351,6 +352,10 @@ fun ChatScreen(
     var cloudReported by rememberSaveable(chatId, isGroup) {
         mutableStateOf(false)
     }
+    var showReportReasons by rememberSaveable(chatId, isGroup) {
+        mutableStateOf(false)
+    }
+    var reportBusy by remember { mutableStateOf(false) }
     // M6 pinned-card actions: in-flight start guard (saveable +
     // alive flag + grace-clear, Buddy pattern), honest errors
     // with their own copy — never message-send copy.
@@ -952,8 +957,9 @@ fun ChatScreen(
         if (sending || !isCloudChat || blockedChat ||
             otherBlocked != false
         ) return
-        val uid = myUid ?: return
-        if (!AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
+        val uid = myUid
+        if (uid == null || !AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
+            if (rawText.isNotBlank()) { failedText = rawText.trim(); sendError = "failed" }
             return
         }
         val text = rawText.trim()
@@ -1054,6 +1060,8 @@ fun ChatScreen(
                 cloudRequest == null && cloudRequestLoaded &&
                 !cloudRequestError,
             matchLine = matchLine,
+            viewerIsCreator = !myUid.isNullOrBlank() &&
+                cloudRequest?.creatorUid == myUid,
             blockedChat = blockedChat,
             startEnabled = !startingTogether,
             startError = startError,
@@ -1112,30 +1120,10 @@ fun ChatScreen(
             onShowMembers = { showMembers = true },
             onBlockRequest = { showBlockConfirm = true },
             onReport = {
-                val target = otherUid
-                val reportName = title.ifBlank {
-                    context.getString(R.string.chat_walker_fallback)
-                }
-                if (target.isNullOrBlank()) {
+                if (otherUid.isNullOrBlank() || myUid == null) {
                     memberActionError = true
                 } else {
-                    scope.launch {
-                        try {
-                            features.notify(
-                                "report",
-                                context.getString(R.string.chat_report),
-                                context.getString(
-                                    R.string.chat_reported, reportName
-                                )
-                            )
-                            cloudReported = true
-                            memberNotice = "report:" + reportName
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            memberActionError = true
-                        }
-                    }
+                    showReportReasons = true
                 }
             },
             onPinnedRetry = { cloudRequestRetryNonce++ },
@@ -1200,6 +1188,83 @@ fun ChatScreen(
         listState = listState
     )
 
+    if (showReportReasons && !otherUid.isNullOrBlank()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                if (!reportBusy) showReportReasons = false
+            },
+            title = {
+                Text(stringResource(R.string.fx_report_reason_title))
+            },
+            text = {
+                Column {
+                    listOf(
+                        "spam" to R.string.fx_report_spam,
+                        "harassment" to R.string.fx_report_harassment,
+                        "unsafe" to R.string.fx_report_unsafe,
+                        "other" to R.string.fx_report_other
+                    ).forEach { (reason, labelRes) ->
+                        TextButton(
+                            enabled = !reportBusy,
+                            onClick = {
+                                val target = otherUid
+                                val uid = myUid
+                                if (target.isNullOrBlank() ||
+                                    uid == null
+                                ) {
+                                    memberActionError = true
+                                    showReportReasons = false
+                                } else {
+                                    reportBusy = true
+                                    scope.launch {
+                                        try {
+                                            val ok = firestore
+                                                .submitReport(
+                                                    uid, target,
+                                                    chatId, reason
+                                                )
+                                            if (ok) {
+                                                cloudReported = true
+                                                memberNotice = "report:" +
+                                                    title.ifBlank {
+                                                        context.getString(
+                                                            R.string
+                                                                .chat_walker_fallback
+                                                        )
+                                                    }
+                                                showReportReasons = false
+                                            } else {
+                                                memberActionError = true
+                                            }
+                                        } catch (
+                                            e: CancellationException
+                                        ) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            memberActionError = true
+                                        } finally {
+                                            reportBusy = false
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(stringResource(labelRes))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    enabled = !reportBusy,
+                    onClick = { showReportReasons = false }
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
     if (showBlockConfirm && !otherUid.isNullOrBlank()) {
         ConfirmSheet(
             title = stringResource(
@@ -1232,6 +1297,18 @@ fun ChatScreen(
                                     uid, target, true
                                 )
                             }
+                            // F4: blocking cancels the accepted
+                            // walk with this partner, so neither
+                            // side is left with a live «مقبول»
+                            // walk they cannot cancel. Rules
+                            // already allow a participant
+                            // ACCEPTED -> CANCELLED (status only).
+                            if (com.mashy.walkers.data
+                                    .BlockCancelPolicy
+                                    .cancelOnBlock(cloudRequest?.status)
+                            ) {
+                                firestore.cancelRequest(chatId, uid)
+                            }
                             onBack()
                         } catch (e: CancellationException) {
                             throw e
@@ -1248,15 +1325,7 @@ fun ChatScreen(
         ConfirmSheet(
             title = stringResource(R.string.chat_end_confirm_title),
             body = stringResource(R.string.chat_end_confirm_body),
-            confirmLabel = stringResource(
-                if (cloudRequest?.status ==
-                    RequestStatus.ACCEPTED.name
-                ) {
-                    R.string.chat_end_walk
-                } else {
-                    R.string.chat_cancel_walk
-                }
-            ),
+            confirmLabel = stringResource(R.string.chat_cancel_walk),
             cancelLabel = stringResource(R.string.common_cancel),
             destructive = true,
             onConfirm = {
@@ -1505,6 +1574,9 @@ internal data class ChatContentState(
     // BZ2: private match line on the pinned card; null =
     // missing doc, name only.
     val matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    // BZ2.1: viewer created the pinned request — its district
+    // is not repeated on the pinned card.
+    val viewerIsCreator: Boolean = false,
     // BZ2: other party is in my block list — locked chat,
     // no composer (deep-link entry included).
     val blockedChat: Boolean = false,
@@ -1681,7 +1753,10 @@ internal fun ChatContent(
                 startEnabled = state.startEnabled &&
                     !state.blockedChat,
                 matchLine = state.matchLine,
-                actionsEnabled = !state.blockedChat,
+                viewerIsCreator = state.viewerIsCreator,
+                // F4: cancel stays enabled even when blocked —
+                // blocking must never trap an accepted walk.
+                actionsEnabled = true,
                 onStartTogether = callbacks.onStartTogether,
                 onEndCancel = callbacks.onEndCancelRequest
             )
@@ -1941,7 +2016,14 @@ internal fun ChatContent(
         }
 
         // Input + Send (real composer, also in screenshots).
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // F3: imePadding on the composer ONLY — with adjustResize
+        // the message list (weight 1f) shrinks and the top bar +
+        // pinned card stay fixed instead of the whole screen
+        // panning up under the keyboard.
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
             if (state.readOnlyNote) {
                 ErrorText(
                     stringResource(R.string.chat_not_real_user),
@@ -2062,6 +2144,7 @@ internal fun ChatWalkCard(
     arabic: Boolean,
     startEnabled: Boolean = true,
     matchLine: BuddyViewModel.Companion.AcceptedMatchLine? = null,
+    viewerIsCreator: Boolean = false,
     actionsEnabled: Boolean = true,
     onStartTogether: () -> Unit = {},
     onEndCancel: () -> Unit = {}
@@ -2075,8 +2158,18 @@ internal fun ChatWalkCard(
             else -> R.string.chat_status_open
         }
     )
-    val district = BuddyViewModel.requestRow(request, 0L).district
-        ?: stringResource(R.string.buddy_district_unknown)
+    // BZ2.1: the requester's district is not repeated when
+    // the viewer is the requester, nor when the match line
+    // below already shows it (accepter viewing); otherwise
+    // it shows once, unknown labelled honestly.
+    val district = if (viewerIsCreator ||
+        matchLine?.district != null
+    ) {
+        null
+    } else {
+        BuddyViewModel.requestRow(request, 0L).district
+            ?: stringResource(R.string.buddy_district_unknown)
+    }
     DesignCard(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = MashyScreenSidePadding, vertical = 4.dp)
@@ -2084,24 +2177,35 @@ internal fun ChatWalkCard(
         // D12: date · district · status is a sentence, not a
         // label — it wraps at bodySmall instead of shrinking
         // to fit one line.
+        val whenLabel =
+            // R3b.1: NOW pinned card shows no date/time.
+            if (request.kind == RequestKind.PLANNED.name) {
+                formatDisplayDate(request.date, arabic) + " " +
+                    formatDisplayTime(request.time, arabic)
+            } else {
+                nowMetaLine(request.createdAt, "", arabic)
+            }
         Text(
-            text = stringResource(
-                R.string.chat_walk_details_fmt,
-                // R3b.1: NOW pinned card shows no date/time.
-                if (request.kind == RequestKind.PLANNED.name) {
-                    formatDisplayDate(request.date, arabic) + " " +
-                        formatDisplayTime(request.time, arabic)
-                } else {
-                    nowMetaLine(request.createdAt, "", arabic)
-                },
-                district,
-                statusLabel
-            ),
+            text = if (district != null) {
+                stringResource(
+                    R.string.chat_walk_details_fmt,
+                    whenLabel, district, statusLabel
+                )
+            } else {
+                stringResource(
+                    R.string.chat_walk_details_no_district_fmt,
+                    whenLabel, statusLabel
+                )
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface
         )
-        // BZ2: "المعادي · حوالي ١٫٥ كم" from private/match.
-        AcceptedMatchLineText(line = matchLine, arabic = arabic)
+        // BZ2.1: "المعادي · حوالي ١٫٥ كم منك" from
+        // private/match; the name is the chat title already.
+        AcceptedMatchLineText(
+            line = matchLine, arabic = arabic,
+            includeName = false
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
@@ -2115,15 +2219,10 @@ internal fun ChatWalkCard(
             Box(modifier = Modifier.weight(1f)) {
                 SecondaryButton(
                     // R3b.1: label by state, no slash label.
-                    text = stringResource(
-                        if (request.status ==
-                            RequestStatus.ACCEPTED.name
-                        ) {
-                            R.string.chat_end_walk
-                        } else {
-                            R.string.chat_cancel_walk
-                        }
-                    ),
+                    // F12: the pinned card is pre-walk, so this
+                    // cancels the request — «إلغاء المشية», not
+                    // «إنهاء المشية» (ending is the live walk's).
+                    text = stringResource(R.string.chat_cancel_walk),
                     onClick = onEndCancel,
                     enabled = actionsEnabled && (request.status ==
                         RequestStatus.ACCEPTED.name ||
@@ -2212,14 +2311,18 @@ internal fun ChatSampleContent(
                     showMenu = true,
                     pinnedRequest = CloudWalkRequest(
                         id = "sample",
-                        creatorName = name,
+                        creatorUid = "sample-me",
+                        accepterUid = "sample",
+                        accepterName = name,
                         date = "2026-12-12",
                         time = "18:00",
                         district = if (arabic) "المعادي" else "Maadi",
                         status = RequestStatus.ACCEPTED.name,
                         createdAt = now - 5 * 60_000L
                     ),
-                    // BZ2 sample match line (مثال/Example).
+                    // BZ2.1 sample match line (مثال/Example):
+                    // viewer is the requester, so the pinned
+                    // card shows المعادي once — on this line.
                     matchLine = BuddyViewModel.Companion
                         .AcceptedMatchLine(
                             district = if (arabic) {
@@ -2227,8 +2330,11 @@ internal fun ChatSampleContent(
                             } else {
                                 "Maadi"
                             },
-                            approxDistanceKm = 1.5
+                            approxDistanceKm = 1.5,
+                            name = name,
+                            viewerIsCreator = true
                         ),
+                    viewerIsCreator = true,
                     blockedChat = blockedChat,
                     bodyState = ChatBodyState.LIST,
                     rows = buildRows(

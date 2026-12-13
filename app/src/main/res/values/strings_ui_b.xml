@@ -30,7 +30,9 @@
     <string name="common_end_of_list">You have reached the end.</string>
 
     <!-- Onboarding -->
-    <string name="ob_app_name">Mashy – Keep Fit Walkers</string>
+    <!-- R6.1: the one app-name resource (Mashy / ماشي) — manifest
+         label, splash and headers all read this; one-line revert. -->
+    <string name="app_name">Mashy</string>
     <string name="ob_welcome_title">Welcome to Mashy</string>
     <string name="ob_welcome_sub">Walk more, stay consistent, and find people to walk with.</string>
     <string name="ob_lang_title">Choose your language</string>
@@ -198,6 +200,7 @@
     <string name="wgt_saved">Weight saved</string>
     <string name="wgt_history">Weight history</string>
     <string name="wgt_no_history">No weight entries yet</string>
+    <string name="wgt_chart_need_two">Need at least two weight entries for the chart</string>
     <string name="wgt_load_error">Could not load your weight data. Try again.</string>
     <string name="wgt_bmi">BMI</string>
     <string name="wgt_bmi_underweight">Underweight</string>
@@ -208,7 +211,7 @@
     <string name="wgt_delete_title">Delete this entry?</string>
     <string name="wgt_delete_msg">This weight entry will be removed.</string>
     <string name="wgt_open">Weight &amp; BMI</string>
-    <string name="prof_height">Height (cm)</string>
+    <string name="prof_height">Height</string>
     <string name="prof_height_hint">Height in cm, e.g. 175</string>
     <string name="prof_height_error">Enter a height between 100 and 250 cm, or leave it blank</string>
     <string name="prof_height_saved">Height saved</string>
@@ -222,15 +225,15 @@
     <string name="prof_total_km_fmt">%1$s km in total</string>
     <!-- R15 sweep: plurals — the walk count governs. -->
     <plurals name="prof_total_walks_fmt">
-        <item quantity="one">%1$d walk</item>
-        <item quantity="other">%1$d walks</item>
+        <item quantity="one">%1$s walk</item>
+        <item quantity="other">%1$s walks</item>
     </plurals>
     <!-- R15 sweep: plurals — the streak count governs; the wording is
          identical in both EN items, the plural form is required so the
          call site can use pluralStringResource (AR needs it). -->
     <plurals name="prof_streak_fmt">
-        <item quantity="one">%1$d-day streak</item>
-        <item quantity="other">%1$d-day streak</item>
+        <item quantity="one">%1$s-day streak</item>
+        <item quantity="other">%1$s-day streak</item>
     </plurals>
     <string name="prof_badges">Badges</string>
     <!-- R15 sweep: plurals — the earned-badge count (%1$d) governs, so
@@ -253,11 +256,11 @@
     <!-- D19: the old challenge presets live here as goals, not as
          challenges the user never joined. -->
     <string name="prof_goal_title">My goals</string>
-    <string name="prof_goal_note">The weekly goal follows your daily goal. The monthly goal days are an example.</string>
+    <string name="prof_goal_note">The weekly goal follows your daily goal. The monthly goal is the days you want to hit it each month.</string>
     <string name="prof_goal_daily">Daily</string>
     <string name="prof_goal_weekly">Weekly</string>
     <string name="prof_goal_monthly">Monthly</string>
-    <string name="prof_weight">Weight (kg)</string>
+    <string name="prof_weight">Weight</string>
     <string name="prof_weight_hint">e.g. 70</string>
     <string name="prof_saved">Saved.</string>
     <string name="prof_weight_value_fmt">%1$s kg</string>
@@ -344,28 +347,50 @@
     <string name="lvl_title_40">Wayfarer</string>
     <string name="lvl_title_45">Trail Keeper</string>
     <string name="lvl_title_50">Mashy Legend</string>
+    <!-- R5.1 badge copy: desc = locked (imperative), earned_desc =
+         earned (past tense). The UI picks by earned state. -->
     <string name="lvl_badge_title_desc_fmt">Reach level %1$s</string>
+    <string name="lvl_badge_title_earned_desc_fmt">Reached level %1$s</string>
     <string name="lvl_new_ladder_banner">A new level ladder is here — your level was recalculated from the same XP</string>
     <string name="lvl_new_ladder_dismiss">Got it</string>
-    <!-- R16: plurals — the tier number governs (streak days / walk count).
-         The km badge stays a plain string: "km" is invariant. -->
+    <!-- R16/R5.1: plurals — the tier number governs (streak days / km /
+         walk count), so the "one" forms can be First kilometre /
+         First walk. -->
     <plurals name="lvl_badge_streak_fmt">
         <item quantity="one">%1$s-day streak</item>
         <item quantity="other">%1$s-day streak</item>
     </plurals>
     <plurals name="lvl_badge_streak_desc_fmt">
-        <item quantity="one">Reach a %1$s-day streak</item>
-        <item quantity="other">Reach a %1$s-day streak</item>
+        <item quantity="one">Complete a %1$s-day streak</item>
+        <item quantity="other">Complete a %1$s-day streak</item>
     </plurals>
-    <string name="lvl_badge_km_fmt">%1$s km walked</string>
-    <string name="lvl_badge_km_desc_fmt">Walk %1$s km in total</string>
+    <plurals name="lvl_badge_streak_earned_desc_fmt">
+        <item quantity="one">Completed a %1$s-day streak</item>
+        <item quantity="other">Completed a %1$s-day streak</item>
+    </plurals>
+    <plurals name="lvl_badge_km_fmt">
+        <item quantity="one">First kilometre</item>
+        <item quantity="other">%1$s km walked</item>
+    </plurals>
+    <plurals name="lvl_badge_km_desc_fmt">
+        <item quantity="one">Walk %1$s km in total</item>
+        <item quantity="other">Walk %1$s km in total</item>
+    </plurals>
+    <plurals name="lvl_badge_km_earned_desc_fmt">
+        <item quantity="one">Walked %1$s km in total</item>
+        <item quantity="other">Walked %1$s km in total</item>
+    </plurals>
     <plurals name="lvl_badge_walks_fmt">
-        <item quantity="one">%1$s walk</item>
+        <item quantity="one">First walk</item>
         <item quantity="other">%1$s walks</item>
     </plurals>
     <plurals name="lvl_badge_walks_desc_fmt">
-        <item quantity="one">Finish %1$s walk</item>
+        <item quantity="one">Finish your first walk</item>
         <item quantity="other">Finish %1$s walks</item>
+    </plurals>
+    <plurals name="lvl_badge_walks_earned_desc_fmt">
+        <item quantity="one">Finished your first walk</item>
+        <item quantity="other">Finished %1$s walks</item>
     </plurals>
     <!-- XP (build 35): game points computed live from real totals. -->
     <string name="lvl_xp_fmt">%1$s XP</string>
@@ -377,7 +402,7 @@
     <string name="lvl_rule_walk">+50 XP per finished walk</string>
     <string name="lvl_rule_streak">+25 XP per day of your longest streak</string>
     <string name="lvl_xp_caption">100 XP/km · +50/walk · +25/streak day — 50 levels in 5 groups, then Legend keeps going</string>
-    <string name="lvl_endless_note">…and past level 50, Legend keeps going as +1, +2, …</string>
+    <string name="lvl_endless_note">Past level 50, Legend keeps going as +1, +2 and beyond</string>
     <!-- Level groups (build 35): ranks of 10 displayed levels. -->
     <string name="lvl_group_amateur">Amateur</string>
     <string name="lvl_group_practitioner">Practitioner</string>
@@ -546,9 +571,6 @@
     <string name="perm_location_toast">Allow the Location permission so Mashy can record your walk route and distance by GPS</string>
     <string name="perm_location_title">GPS route is off</string>
     <string name="perm_location_body">Mashy needs the Location permission to record your walk route and GPS distance. Walks still count steps, but without GPS there is no route map. Turn it on in Settings → Apps → Mashy → Permissions.</string>
-    <string name="perm_sms_toast">Allow the SMS permission so Mashy can send your SOS alert to your trusted contacts</string>
-    <string name="perm_sms_title">SOS by SMS is off</string>
-    <string name="perm_sms_body">Mashy needs the SMS permission to send your SOS alert to your trusted contacts. Without it, SOS cannot send a text. Turn it on in Settings → Apps → Mashy → Permissions.</string>
     <string name="perm_notifications_title">Notifications are off</string>
     <string name="perm_notifications_body">Mashy needs the Notifications permission for reminders, SOS and step counting. Walk requests and messages appear while the app is open. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
@@ -579,10 +601,10 @@
     <string name="dt2_prof_walk_delete_error">Could not delete the walk. Try again.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
-    <string name="prof_avatar_title">Your avatar</string>
+    <string name="prof_avatar_title">Your photo</string>
     <string name="prof_avatar_upload">Upload a photo</string>
     <string name="prof_avatar_remove_photo">Remove photo</string>
-    <string name="prof_avatar_illustrated">Or choose an illustrated avatar</string>
+    <string name="prof_avatar_illustrated">Choose an illustrated avatar</string>
     <string name="prof_manual_title">Add steps manually</string>
     <string name="prof_manual_date">Date (yyyy-MM-dd)</string>
     <string name="prof_manual_pick_date">Choose date</string>
@@ -605,7 +627,7 @@
     <string name="prof_hc_unreachable">"Health Connect by Android" is installed, but Mashy could not reach it. Open the app once, then tap Connect again. If it still does not link, restart the phone and try again.</string>
     <string name="prof_export_ready">Backup file ready — choose where to send it.</string>
     <string name="prof_samsung_open">Open Samsung Health</string>
-    <string name="ob_avatar_title">Choose your avatar</string>
+    <string name="ob_avatar_title">Choose your photo</string>
     <string name="ob_avatar_photo_error">Could not save that photo. Try picking it again.</string>
     <!-- Notification channel names/descriptions (profile language, not device locale) -->
     <string name="notif_channel_walk_name">Walking</string>

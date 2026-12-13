@@ -61,6 +61,9 @@ interface WalkDao {
     @Query("SELECT * FROM walks WHERE id = :id")
     suspend fun get(id: Long): WalkEntity?
 
+    @Query("SELECT * FROM walks WHERE startedAt = :startedAt LIMIT 1")
+    suspend fun byStartedAt(startedAt: Long): WalkEntity?
+
     @Query("SELECT * FROM walks ORDER BY startedAt DESC LIMIT :limit OFFSET :offset")
     suspend fun page(limit: Int, offset: Int): List<WalkEntity>
 
@@ -72,7 +75,7 @@ interface WalkDao {
      * non-detected FINISHED walks. A saved detected walk earns its
      * distance XP through the daily steps, never the +50.
      */
-    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0")
+    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0 AND (steps >= 100 OR COALESCE(gpsKm, 0) >= 0.1)")
     suspend fun count(): Int
 
     /** Every walk row, detected included (local-data detection). */
@@ -101,6 +104,10 @@ interface WalkDao {
     /** Finished walks in an inclusive date range, newest first. */
     @Query("SELECT * FROM walks WHERE date BETWEEN :from AND :to AND status = 'FINISHED' ORDER BY startedAt DESC")
     suspend fun finishedInRange(from: String, to: String): List<WalkEntity>
+
+    /** F5: every finished walk (lifetime GPS-excess km). */
+    @Query("SELECT * FROM walks WHERE status = 'FINISHED'")
+    suspend fun allFinished(): List<WalkEntity>
 
     @Delete
     suspend fun delete(walk: WalkEntity)
@@ -538,5 +545,44 @@ interface DetectedWorkoutDao {
     suspend fun count(): Int
 
     @Query("DELETE FROM detected_workouts")
+    suspend fun clearAll()
+}
+
+@Dao
+interface FoodEntryDao {
+    @Insert
+    suspend fun insert(entry: FoodEntryEntity): Long
+
+    /** One day's entries in log order (oldest first). */
+    @Query("SELECT * FROM food_entries WHERE date = :date ORDER BY time ASC, id ASC")
+    suspend fun entriesForDate(date: String): List<FoodEntryEntity>
+
+    /** Live one-day list — the food screen collects this. */
+    @Query("SELECT * FROM food_entries WHERE date = :date ORDER BY time ASC, id ASC")
+    fun observeEntriesForDate(date: String): Flow<List<FoodEntryEntity>>
+
+    /** One meal of one day, log order (repeat-yesterday source). */
+    @Query("SELECT * FROM food_entries WHERE date = :date AND meal = :meal ORDER BY time ASC, id ASC")
+    suspend fun entriesForMeal(date: String, meal: String): List<FoodEntryEntity>
+
+    /** Total kcal logged on one day, 0 when nothing was logged. */
+    @Query("SELECT COALESCE(SUM(kcal), 0) FROM food_entries WHERE date = :date")
+    suspend fun totalKcalForDate(date: String): Int
+
+    /** Live day total — Today / Health hub tiles collect this. */
+    @Query("SELECT COALESCE(SUM(kcal), 0) FROM food_entries WHERE date = :date")
+    fun observeTotalKcalForDate(date: String): Flow<Int>
+
+    /** All entries, oldest first (backup export order). */
+    @Query("SELECT * FROM food_entries ORDER BY id ASC")
+    suspend fun all(): List<FoodEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM food_entries")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM food_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM food_entries")
     suspend fun clearAll()
 }

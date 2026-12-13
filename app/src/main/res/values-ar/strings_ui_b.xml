@@ -2,20 +2,20 @@
 <resources>
     <!-- عام -->
     <!-- أداة الشاشة الرئيسية (المرحلة 1): التسمية الظاهرة في منتقي الأدوات. -->
-    <string name="wdg_label">خطوات Mashy</string>
+    <string name="wdg_label">خطوات ماشي</string>
     <string name="common_back">رجوع</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_confirm">تأكيد</string>
     <string name="common_delete">حذف</string>
     <string name="common_save">حفظ</string>
     <string name="common_done">تم</string>
-    <string name="common_loading">جارٍ التحميل…</string>
+    <string name="common_loading">بيحمّل…</string>
     <string name="common_load_more">عرض المزيد</string>
     <string name="common_retry">حاول تاني</string>
     <string name="common_error">حصل خطأ. حاول تاني.</string>
-    <string name="main_seed_error">تعذّر إعداد Mashy. حاول تاني.</string>
-    <string name="main_seed_partial_error">قد تكون بعض بيانات الإعداد ناقصة. حاول تاني لاستكمال الإعداد.</string>
-    <string name="main_seed_warning_chip">تحذير الإعداد — انقر للعرض</string>
+    <string name="main_seed_error">ما قدرناش نجهّز ماشي. حاول تاني.</string>
+    <string name="main_seed_partial_error">ممكن تكون بعض بيانات الإعداد ناقصة. حاول تاني عشان تكمّل الإعداد.</string>
+    <string name="main_seed_warning_chip">تحذير الإعداد — دوس للعرض</string>
     <string name="common_steps">خطوة</string>
     <!-- R16: صيغ الجمع — عدد خطوات مجرد («‏N خطوة») بأي قيمة، بما فيها
          ٠/١/٢، فيتغير الاسم مع العدد. -->
@@ -28,34 +28,36 @@
         <item quantity="other">%1$s خطوة</item>
     </plurals>
     <string name="common_km">كم</string>
-    <string name="common_kcal">سعر حراري</string>
+    <string name="common_kcal">سعرة</string>
     <string name="common_you">أنت</string>
     <string name="common_optional">اختياري</string>
     <string name="common_end_of_list">وصلت إلى النهاية.</string>
 
     <!-- التهيئة -->
-    <string name="ob_app_name">مشي – Keep Fit Walkers</string>
-    <string name="ob_welcome_title">أهلاً بك في Mashy</string>
-    <string name="ob_welcome_sub">امشِ أكثر، وحافظ على الاستمرارية، وتعرّف على ناس تمشي معاك.</string>
-    <string name="ob_lang_title">اختر لغتك</string>
+    <!-- R6.1: the one app-name resource (ماشي / Mashy) — manifest
+         label, splash and headers all read this; one-line revert. -->
+    <string name="app_name">ماشي</string>
+    <string name="ob_welcome_title">أهلاً بيك في ماشي</string>
+    <string name="ob_welcome_sub">امشي أكتر، وكمّل على طول، واتعرّف على ناس تمشي معاك.</string>
+    <string name="ob_lang_title">اختار لغتك</string>
     <string name="ob_lang_ar">العربية</string>
     <string name="ob_lang_en">English</string>
-    <string name="ob_continue">متابعة</string>
-    <string name="ob_step_of">الخطوة %1$d من %2$d</string>
-    <string name="ob_profile_title">جهّز ملفك الشخصي</string>
-    <string name="ob_city_only_note">نطلب المدينة فقط — وليس موقعك الدقيق أبداً.</string>
+    <string name="ob_continue">كمّل</string>
+    <string name="ob_step_of">خطوة %1$d من %2$d</string>
+    <string name="ob_profile_title">جهّز البروفايل بتاعك</string>
+    <string name="ob_city_only_note">بنطلب المدينة بس — عمرنا ما بنطلب مكانك بالظبط.</string>
     <string name="ob_name_label">اسمك</string>
     <string name="ob_name_hint">مثال: أحمد</string>
     <string name="ob_city_label">المدينة</string>
     <string name="ob_city_hint">مثال: القاهرة</string>
-    <string name="ob_goal_title">هدفك اليومي من الخطوات</string>
+    <string name="ob_goal_title">هدف خطواتك اليومي</string>
     <string name="ob_weight_label">وزنك (كجم)</string>
-    <string name="ob_weight_hint">مثال: 70</string>
+    <string name="ob_weight_hint">مثال: ٧٠</string>
     <string name="ob_finish">ابدأ المشي</string>
-    <string name="ob_saving">جارٍ الحفظ…</string>
-    <string name="ob_name_required">من فضلك اكتب اسمك.</string>
-    <string name="ob_city_required">من فضلك اكتب مدينتك.</string>
-    <string name="ob_weight_invalid">من فضلك اكتب عدداً صحيحاً للوزن بين ٣٠ و٣٠٠ كجم، أو اتركه فارغاً.</string>
+    <string name="ob_saving">بنحفظ…</string>
+    <string name="ob_name_required">اكتب اسمك.</string>
+    <string name="ob_city_required">اكتب مدينتك.</string>
+    <string name="ob_weight_invalid">اكتب رقم صحيح للوزن بين ٣٠ و٣٠٠ كجم، أو سيبه فاضي.</string>
 
 
     <!-- التحديات -->
@@ -91,8 +93,8 @@
     <string name="ch_target_hint">مثال: ٧٠٠٠٠</string>
     <string name="ch_target_hint_days">مثال: ٢٠</string>
     <string name="ch_create">إنشاء التحدي</string>
-    <string name="ch_creating">جارٍ الإنشاء…</string>
-    <string name="ch_create_success">تم إنشاء التحدي.</string>
+    <string name="ch_creating">بينشئ…</string>
+    <string name="ch_create_success">التحدي اتعمل.</string>
     <string name="ch_create_error">من فضلك اكتب عنواناً وهدفاً أكبر من صفر.</string>
     <!-- R15 sweep: صيغ الجمع — الأيام المتبقية تحدد الصيغة. -->
     <plurals name="ch_create_too_many_days_fmt">
@@ -139,8 +141,8 @@
     </plurals>
     <string name="ch_period_fmt">%1$s – %2$s</string>
     <string name="ch_delete_title">حذف التحدي؟</string>
-    <string name="ch_delete_msg">سيتم حذف هذا التحدي. لا يمكن التراجع عن ذلك.</string>
-    <string name="ch_deleting">جارٍ حذف التحدي…</string>
+    <string name="ch_delete_msg">التحدي ده هيتمسح. مش هتقدر ترجع في كده.</string>
+    <string name="ch_deleting">بيمسح التحدي…</string>
     <string name="ch_compare_title">مقارنة بالأسبوع الماضي</string>
     <string name="ch_compare_this_week">هذا الأسبوع</string>
     <string name="ch_compare_last_week">الأسبوع الماضي</string>
@@ -163,25 +165,25 @@
     </plurals>
     <string name="ch_compare_same">نفس عدد خطوات الأسبوع الماضي.</string>
     <string name="ch_refresh">تحديث التقدم</string>
-    <string name="ch_refreshing">جارٍ التحديث…</string>
+    <string name="ch_refreshing">بيحدّث…</string>
 
     <!-- المجتمع -->
     <string name="com_title">المجتمع</string>
     <string name="com_composer_hint">شارك كيف كانت مشيتك…</string>
     <string name="com_post">نشر</string>
-    <string name="com_posting">جارٍ النشر…</string>
-    <string name="com_posted">تم نشر منشورك.</string>
+    <string name="com_posting">بينشر…</string>
+    <string name="com_posted">منشورك اتنشر.</string>
     <string name="com_post_empty">اكتب شيئاً قبل النشر.</string>
     <string name="com_posts">المنشورات</string>
     <string name="com_no_posts">لسه مفيش منشورات — اكتب أول منشور من فوق.</string>
     <string name="com_no_visible_posts">لا توجد منشورات ظاهرة — جميع المنشورات من أشخاص قمت بحظرهم.</string>
     <plurals name="com_walk_stats_kcal_fmt">
-        <item quantity="zero">%1$s سعرة حرارية</item>
-        <item quantity="one">%1$s سعرة حرارية</item>
-        <item quantity="two">سعرتان حراريتان</item>
-        <item quantity="few">%1$s سعرات حرارية</item>
-        <item quantity="many">%1$s سعرة حرارية</item>
-        <item quantity="other">%1$s سعرة حرارية</item>
+        <item quantity="zero">%1$s سعرة</item>
+        <item quantity="one">%1$s سعرة</item>
+        <item quantity="two">سعرتين</item>
+        <item quantity="few">%1$s سعرات</item>
+        <item quantity="many">%1$s سعرة</item>
+        <item quantity="other">%1$s سعرة</item>
     </plurals>
     <string name="com_show_comments">عرض التعليقات</string>
     <string name="com_hide_comments">إخفاء التعليقات</string>
@@ -192,7 +194,7 @@
     <string name="com_load_earlier">عرض تعليقات أقدم</string>
     <string name="com_reply_by_author">رد صاحب المنشور</string>
     <string name="com_delete_comment_title">حذف التعليق؟</string>
-    <string name="com_delete_comment_msg">سيتم حذف تعليقك.</string>
+    <string name="com_delete_comment_msg">تعليقك هيتمسح.</string>
     <string name="com_groups">المجموعات</string>
     <string name="com_join">انضم</string>
     <string name="com_leave">مغادرة</string>
@@ -217,16 +219,16 @@
     <string name="com_posts_error">تعذّر تحميل المنشورات. حاول تاني.</string>
     <string name="com_board_error">تعذّر تحميل لوحة الصدارة. حاول تاني.</string>
     <string name="com_delete_post_title">حذف المنشور؟</string>
-    <string name="com_delete_post_msg">سيتم حذف منشورك.</string>
-    <string name="com_post_deleting">جارٍ حذف المنشور…</string>
-    <string name="com_comment_deleting">جارٍ حذف التعليق…</string>
+    <string name="com_delete_post_msg">منشورك هيتمسح.</string>
+    <string name="com_post_deleting">بيمسح المنشور…</string>
+    <string name="com_comment_deleting">بيمسح التعليق…</string>
     <string name="com_post_delete_error">تعذّر حذف المنشور. حاول تاني.</string>
     <!-- شكل الخلاصة على طريقة Strava (المنطقة B): أعمدة إحصاءات معنوَنة + صف التشجيع. -->
     <string name="com_stat_distance">المسافة</string>
     <string name="com_stat_time">الوقت</string>
     <string name="com_stat_pace">الوتيرة</string>
     <string name="com_stat_steps">الخطوات</string>
-    <string name="com_stat_kcal">السعرات الحرارية</string>
+    <string name="com_stat_kcal">السعرات</string>
     <string name="com_pace_fmt">%1$s / %2$s</string>
     <string name="com_kudos">تشجيع</string>
     <string name="com_kudos_error">تعذّر حفظ التشجيع. حاول تاني.</string>
@@ -235,13 +237,14 @@
     <!-- الوزن ومؤشر كتلة الجسم -->
     <string name="wgt_title">الوزن ومؤشر كتلة الجسم</string>
     <string name="wgt_current_weight">الوزن الحالي</string>
-    <string name="wgt_no_weight">لم يتم تسجيل أي وزن بعد</string>
+    <string name="wgt_no_weight">لسه ما سجلتش أي وزن</string>
     <string name="wgt_log_weight">سجّل الوزن</string>
     <string name="wgt_weight_hint">الوزن بالكيلوغرام، مثال: 75.5</string>
     <string name="wgt_weight_error">أدخل وزناً بين 30 و300 كجم</string>
-    <string name="wgt_saved">تم حفظ الوزن</string>
+    <string name="wgt_saved">الوزن اتحفظ</string>
     <string name="wgt_history">سجل الوزن</string>
     <string name="wgt_no_history">لا توجد قياسات وزن بعد</string>
+    <string name="wgt_chart_need_two">محتاج قياسين وزن على الأقل عشان الرسم يظهر</string>
     <string name="wgt_load_error">تعذّر تحميل بيانات الوزن. حاول تاني.</string>
     <string name="wgt_bmi">مؤشر كتلة الجسم</string>
     <string name="wgt_bmi_underweight">نقص في الوزن</string>
@@ -250,12 +253,12 @@
     <string name="wgt_bmi_obese">سمنة</string>
     <string name="wgt_bmi_need_height">ضيف طولك عشان نحسب الـ BMI</string>
     <string name="wgt_delete_title">حذف هذا القياس؟</string>
-    <string name="wgt_delete_msg">سيتم حذف هذا القياس.</string>
+    <string name="wgt_delete_msg">القياس ده هيتمسح.</string>
     <string name="wgt_open">الوزن ومؤشر كتلة الجسم</string>
-    <string name="prof_height">الطول (سم)</string>
+    <string name="prof_height">الطول</string>
     <string name="prof_height_hint">الطول بالسنتيمتر، مثال: 175</string>
     <string name="prof_height_error">أدخل طولاً بين 100 و250 سم، أو اتركه فارغاً</string>
-    <string name="prof_height_saved">تم حفظ الطول</string>
+    <string name="prof_height_saved">الطول اتحفظ</string>
     <string name="prof_hw_title">الطول والوزن</string>
     <string name="prof_not_set">غير محدد</string>
     <string name="prof_height_value_fmt">%1$s سم</string>
@@ -266,21 +269,21 @@
     <string name="prof_total_km_fmt">%1$s كم إجمالاً</string>
     <!-- R15 sweep: صيغ الجمع — عدد المشيات يحدد الصيغة. -->
     <plurals name="prof_total_walks_fmt">
-        <item quantity="zero">%1$d مشية</item>
-        <item quantity="one">%1$d مشية</item>
+        <item quantity="zero">%1$s مشية</item>
+        <item quantity="one">%1$s مشية</item>
         <item quantity="two">مشيتان</item>
-        <item quantity="few">%1$d مشيات</item>
-        <item quantity="many">%1$d مشية</item>
-        <item quantity="other">%1$d مشية</item>
+        <item quantity="few">%1$s مشيات</item>
+        <item quantity="many">%1$s مشية</item>
+        <item quantity="other">%1$s مشية</item>
     </plurals>
     <!-- R15 sweep: صيغ الجمع — عدد أيام السلسلة يحدد الصيغة. -->
     <plurals name="prof_streak_fmt">
-        <item quantity="zero">سلسلة %1$d يومًا</item>
-        <item quantity="one">سلسلة %1$d يوم</item>
-        <item quantity="two">سلسلة يومان</item>
-        <item quantity="few">سلسلة %1$d أيام</item>
-        <item quantity="many">سلسلة %1$d يومًا</item>
-        <item quantity="other">سلسلة %1$d يومًا</item>
+        <item quantity="zero">سلسلة %1$s يوم</item>
+        <item quantity="one">سلسلة %1$s يوم</item>
+        <item quantity="two">سلسلة يومين</item>
+        <item quantity="few">سلسلة %1$s أيام</item>
+        <item quantity="many">سلسلة %1$s يوم</item>
+        <item quantity="other">سلسلة %1$s يوم</item>
     </plurals>
     <string name="prof_badges">الشارات</string>
     <!-- R15 sweep: صيغ الجمع — العدد الحاكم هو الشارات المحصلة (%1$d)،
@@ -297,8 +300,8 @@
     <string name="prof_history">سجل المشي</string>
     <string name="prof_no_walks">لا توجد مشيات بعد.</string>
     <string name="prof_delete_walk_title">حذف هذه المشية؟</string>
-    <string name="prof_delete_walk_msg">سيتم حذف المشية وخطواتها من إجمالياتك. لا يمكن التراجع عن ذلك.</string>
-    <string name="prof_walk_deleted">تم حذف المشية.</string>
+    <string name="prof_delete_walk_msg">المشية وخطواتها هيتمسحوا من إجمالياتك. مش هتقدر ترجع في كده.</string>
+    <string name="prof_walk_deleted">المشية اتمسحت.</string>
     <string name="prof_settings">الإعدادات</string>
     <string name="prof_language">اللغة</string>
     <string name="prof_lang_note">تُطبَّق اللغة فوراً.</string>
@@ -306,16 +309,16 @@
     <!-- D19: التحديات الجاهزة القديمة أصبحت أهدافاً هنا، لا تحديات لم
          يشترك فيها المستخدم. -->
     <string name="prof_goal_title">أهدافي</string>
-    <string name="prof_goal_note">الهدف الأسبوعي يتبع هدفك اليومي. وأيام الهدف الشهرية مثال.</string>
+    <string name="prof_goal_note">الهدف الأسبوعي بيتبع هدفك اليومي. والهدف الشهري هو عدد الأيام اللي عايز تحققه فيها كل شهر.</string>
     <string name="prof_goal_daily">يومي</string>
     <string name="prof_goal_weekly">أسبوعي</string>
     <string name="prof_goal_monthly">شهري</string>
-    <string name="prof_weight">الوزن (كجم)</string>
+    <string name="prof_weight">الوزن</string>
     <string name="prof_weight_hint">مثال: 70</string>
-    <string name="prof_saved">تم الحفظ.</string>
+    <string name="prof_saved">اتحفظ.</string>
     <string name="prof_weight_value_fmt">%1$s كجم</string>
     <string name="prof_edit_weight">تعديل الوزن</string>
-    <string name="prof_weight_saved">تم حفظ الوزن</string>
+    <string name="prof_weight_saved">الوزن اتحفظ</string>
     <string name="prof_step_source">مصدر الخطوات</string>
     <string name="prof_source_builtin">حساس الخطوات المدمج</string>
     <string name="prof_source_builtin_note">الخطوات تُحسب بحساس هذا الهاتف.</string>
@@ -323,13 +326,13 @@
     <string name="prof_source_always_on">يعمل دائماً</string>
     <string name="prof_source_manual_note">أنت تضيف الخطوات بنفسك.</string>
     <string name="prof_health_app">تطبيق الصحة</string>
-    <string name="prof_connected_fmt">متصل · آخر مزامنة %1$s</string>
+    <string name="prof_connected_fmt">مربوط · آخر مزامنة %1$s</string>
     <!-- D13/D14: خيار Health Connect المدمج الوحيد — تتم مزامنة Samsung Health عبر Health Connect. -->
     <string name="prof_hc_merged_label">Samsung Health (Health Connect)</string>
-    <string name="prof_hc_merged_note">تتم مزامنة خطوات Samsung Health عبر Health Connect.</string>
+    <string name="prof_hc_merged_note">خطوات Samsung Health بتتزامن عن طريق Health Connect.</string>
     <string name="prof_connect_short">ربط</string>
     <string name="prof_sync_now">مزامنة الآن</string>
-    <string name="prof_syncing">جارٍ المزامنة…</string>
+    <string name="prof_syncing">بيزامن…</string>
     <!-- R15 sweep: صيغ الجمع — عدد الخطوات المضافة يحدد الصيغة. -->
     <plurals name="prof_synced_fmt">
         <item quantity="zero">أضافت المزامنة %1$s خطوة.</item>
@@ -341,49 +344,49 @@
     </plurals>
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
     <string name="prof_sync_failed">فشلت المزامنة. حاول تاني.</string>
-    <string name="prof_disconnect">قطع الاتصال</string>
-    <string name="prof_sync_note">في هذه النسخة، المزامنة استيراد يدوي لإجمالي اليوم: تُضاف فقط الخطوات فوق ما تم حسابه بالفعل، فلا يُحسب شيء مرتين.</string>
-    <string name="prof_hc_denied">لم يتم منح الإذن لتطبيق Health Connect by Android، لذا لا يستطيع Mashy قراءة خطواتك. اضغط زر «ربط» الخاص بتطبيق الصحة مرة أخرى للسماح بذلك.</string>
-    <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل غير مثبّت على هذا الهاتف — وهو ليس Samsung Health. ثبّته من متجر Play ثم اضغط «اتصال» مرة أخرى.</string>
+    <string name="prof_disconnect">قطع الربط</string>
+    <string name="prof_sync_note">في النسخة دي، المزامنة استيراد يدوي لإجمالي النهاردة: بنضيف بس الخطوات اللي فوق اللي اتحسبت أصلًا، فمفيش حاجة بتتحسب مرتين.</string>
+    <string name="prof_hc_denied">إذن Health Connect by Android ما اتمنحش، فماشي مش هيقدر يقرا خطواتك. دوس «ربط» بتاعة تطبيق الصحة مرة كمان عشان تسمح بكده.</string>
+    <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل مش متثبّت على الموبايل ده — وده مش Samsung Health. ثبّته من متجر Play وبعدين دوس «ربط» مرة كمان.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
-    <string name="prof_hc_update_required">تطبيق Health Connect by Android مثبّت لكنه يحتاج إلى تحديث — وهو تطبيق منفصل عن Samsung Health. حدّثه من متجر Play ثم اضغط «اتصال» مرة أخرى. وإذا لم يعرض المتجر أي تحديث، فهذا الهاتف لا يمكنه تشغيل الإصدار الذي يحتاجه التطبيق.</string>
+    <string name="prof_hc_update_required">Health Connect by Android متثبّت بس محتاج تحديث — وده تطبيق منفصل عن Samsung Health. حدّثه من متجر Play وبعدين دوس «ربط» مرة كمان. ولو المتجر ما عرضش أي تحديث، يبقى الموبايل ده مش هيقدر يشغّل النسخة اللي ماشي محتاجها.</string>
     <string name="prof_hc_update">تحديث Health Connect</string>
-    <string name="prof_hc_samsung_hint">إذا لم تكن Samsung Health تشارك الخطوات بعد، فافتح Samsung Health ثم الإعدادات ثم Health Connect وفعّل مشاركة الخطوات، ثم أعد المزامنة.</string>
+    <string name="prof_hc_samsung_hint">لو Samsung Health لسه مش بيشارك الخطوات، افتح Samsung Health وبعدين الإعدادات وبعدين Health Connect وفعّل مشاركة الخطوات، وبعدين زامن تاني.</string>
     <string name="prof_contacts">جهات الاتصال الموثوقة</string>
     <string name="prof_no_contacts">لا توجد جهات اتصال موثوقة بعد. أضف واحدة ليتمكن SOS من الوصول إلى شخص ما.</string>
     <string name="prof_contact_name">الاسم</string>
     <string name="prof_contact_phone">رقم الهاتف</string>
     <string name="prof_add">إضافة</string>
-    <string name="prof_adding">جارٍ الإضافة…</string>
-    <string name="prof_contact_added">تمت إضافة جهة الاتصال.</string>
+    <string name="prof_adding">بيضيف…</string>
+    <string name="prof_contact_added">اتضافت جهة الاتصال.</string>
     <string name="prof_contact_error">اكتب اسماً ورقم هاتف قابلاً للاتصال (7–15 رقماً).</string>
     <string name="prof_contact_delete_title">إزالة جهة الاتصال؟</string>
-    <string name="prof_contact_delete_msg">سيتم حذف جهة الاتصال الموثوقة هذه.</string>
+    <string name="prof_contact_delete_msg">جهة الاتصال الموثوقة دي هتتمسح.</string>
     <string name="prof_notifications">الإشعارات</string>
     <string name="prof_mute_requests">كتم إشعارات طلبات المشي والتذكيرات</string>
     <string name="prof_show_step_notification">إظهار إشعار عدّ الخطوات</string>
     <string name="prof_show_step_notification_note">يستمر عدّ الخطوات حتى عند إخفاء هذا الإشعار.</string>
     <string name="prof_block_list">المحظورون</string>
-    <string name="prof_no_blocks">لا يوجد أحد محظور.</string>
+    <string name="prof_no_blocks">مفيش حد محظور.</string>
     <string name="prof_blocked_walker_unknown">ماشٍ محظور</string>
     <string name="prof_unblock">إلغاء الحظر</string>
-    <string name="prof_unblocked_fmt">تم إلغاء حظر %1$s.</string>
+    <string name="prof_unblocked_fmt">اتلغى حظر %1$s.</string>
     <string name="prof_view_history">عرض السجل الكامل</string>
     <string name="prof_view_reports">عرض التقارير</string>
     <string name="prof_backup">النسخة الاحتياطية</string>
     <string name="prof_export">تصدير نسخة احتياطية</string>
-    <string name="prof_exporting">جارٍ تجهيز النسخة الاحتياطية…</string>
-    <string name="prof_export_share_title">مشاركة نسخة Mashy الاحتياطية</string>
+    <string name="prof_exporting">بيجهّز النسخة الاحتياطية…</string>
+    <string name="prof_export_share_title">مشاركة نسخة ماشي الاحتياطية</string>
     <string name="prof_import">استيراد نسخة احتياطية</string>
-    <string name="prof_importing">جارٍ الاستيراد…</string>
-    <string name="prof_import_done">تم استيراد النسخة الاحتياطية.</string>
-    <string name="prof_import_error">هذا الملف ليس نسخة Mashy احتياطية صالحة.</string>
+    <string name="prof_importing">بيستورد…</string>
+    <string name="prof_import_done">النسخة الاحتياطية اتستوردت.</string>
+    <string name="prof_import_error">الملف ده مش نسخة ماشي احتياطية سليمة.</string>
     <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول تاني.</string>
     <string name="prof_import_confirm_title">استيراد النسخة الاحتياطية؟</string>
-    <string name="prof_import_confirm_msg">سيتم استبدال بياناتك الحالية بالنسخة الاحتياطية. تُحفَظ نسخة من بياناتك الحالية أولاً لتتمكن من التراجع.</string>
+    <string name="prof_import_confirm_msg">بياناتك الحالية هتتستبدل بالنسخة دي، وهنحتفظ بنسخة منها الأول عشان تقدر ترجع.</string>
     <string name="prof_undo_import">التراجع عن آخر استيراد</string>
-    <string name="prof_undoing">جارٍ التراجع…</string>
-    <string name="prof_undo_done">تم التراجع عن آخر استيراد.</string>
+    <string name="prof_undoing">بيتراجع…</string>
+    <string name="prof_undo_done">اتتراجع عن آخر استيراد.</string>
     <string name="prof_undo_error">لا توجد نسخة يمكن التراجع إليها.</string>
     <string name="prof_version">الإصدار 1.0.0 (native)</string>
 
@@ -401,63 +404,105 @@
     <string name="lvl_title_40">رحّال</string>
     <string name="lvl_title_45">حارس الدروب</string>
     <string name="lvl_title_50">أسطورة ماشي</string>
-    <string name="lvl_badge_title_desc_fmt">اوصل لليفل %1$s</string>
+    <!-- R5.1: وصف الشارة المقفلة أمر (كمّل/امشي)، والمفتوحة ماضي
+         (كمّلت/مشيت). يوم دايمًا، مش يومًا أبدًا. -->
+    <string name="lvl_badge_title_desc_fmt">اوصل للمستوى %1$s</string>
+    <string name="lvl_badge_title_earned_desc_fmt">وصلت للمستوى %1$s</string>
     <string name="lvl_new_ladder_banner">اتعمل سلّم مستويات جديد — مستواك اتحسب من جديد من نفس الـ XP</string>
     <string name="lvl_new_ladder_dismiss">تمام</string>
-    <!-- R16: صيغ الجمع — رقم المستوى يحدد الصيغة (أيام السلسلة / عدد المشيات).
-         شارة الكيلومترات تبقى نصاً عادياً: «كم» لا تتغير. -->
+    <!-- R16/R5.1: صيغ الجمع — رقم الدرجة يحدد الصيغة (أيام السلسلة /
+         الكيلومترات / عدد المشيات)، عشان صيغة الواحد تبقى أول كيلو /
+         أول مشية. -->
     <plurals name="lvl_badge_streak_fmt">
-        <item quantity="zero">سلسلة %1$s يومًا</item>
+        <item quantity="zero">سلسلة %1$s يوم</item>
         <item quantity="one">سلسلة %1$s يوم</item>
         <item quantity="two">سلسلة يومين</item>
         <item quantity="few">سلسلة %1$s أيام</item>
-        <item quantity="many">سلسلة %1$s يومًا</item>
-        <item quantity="other">سلسلة %1$s يومًا</item>
+        <item quantity="many">سلسلة %1$s يوم</item>
+        <item quantity="other">سلسلة %1$s يوم</item>
     </plurals>
     <plurals name="lvl_badge_streak_desc_fmt">
-        <item quantity="zero">حقق سلسلة %1$s يومًا</item>
-        <item quantity="one">حقق سلسلة %1$s يوم</item>
-        <item quantity="two">حقق سلسلة يومين</item>
-        <item quantity="few">حقق سلسلة %1$s أيام</item>
-        <item quantity="many">حقق سلسلة %1$s يومًا</item>
-        <item quantity="other">حقق سلسلة %1$s يومًا</item>
+        <item quantity="zero">كمّل سلسلة %1$s يوم</item>
+        <item quantity="one">كمّل سلسلة %1$s يوم</item>
+        <item quantity="two">كمّل سلسلة يومين</item>
+        <item quantity="few">كمّل سلسلة %1$s أيام</item>
+        <item quantity="many">كمّل سلسلة %1$s يوم</item>
+        <item quantity="other">كمّل سلسلة %1$s يوم</item>
     </plurals>
-    <string name="lvl_badge_km_fmt">مشيت %1$s كم</string>
-    <string name="lvl_badge_km_desc_fmt">امشِ %1$s كم إجمالاً</string>
+    <plurals name="lvl_badge_streak_earned_desc_fmt">
+        <item quantity="zero">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="one">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="two">كمّلت سلسلة يومين</item>
+        <item quantity="few">كمّلت سلسلة %1$s أيام</item>
+        <item quantity="many">كمّلت سلسلة %1$s يوم</item>
+        <item quantity="other">كمّلت سلسلة %1$s يوم</item>
+    </plurals>
+    <plurals name="lvl_badge_km_fmt">
+        <item quantity="zero">مشيت %1$s كم</item>
+        <item quantity="one">أول كيلو</item>
+        <item quantity="two">مشيت %1$s كم</item>
+        <item quantity="few">مشيت %1$s كم</item>
+        <item quantity="many">مشيت %1$s كم</item>
+        <item quantity="other">مشيت %1$s كم</item>
+    </plurals>
+    <plurals name="lvl_badge_km_desc_fmt">
+        <item quantity="zero">امشي %1$s كم في المجمل</item>
+        <item quantity="one">امشي %1$s كم في المجمل</item>
+        <item quantity="two">امشي %1$s كم في المجمل</item>
+        <item quantity="few">امشي %1$s كم في المجمل</item>
+        <item quantity="many">امشي %1$s كم في المجمل</item>
+        <item quantity="other">امشي %1$s كم في المجمل</item>
+    </plurals>
+    <plurals name="lvl_badge_km_earned_desc_fmt">
+        <item quantity="zero">مشيت %1$s كم في المجمل</item>
+        <item quantity="one">مشيت %1$s كم في المجمل</item>
+        <item quantity="two">مشيت %1$s كم في المجمل</item>
+        <item quantity="few">مشيت %1$s كم في المجمل</item>
+        <item quantity="many">مشيت %1$s كم في المجمل</item>
+        <item quantity="other">مشيت %1$s كم في المجمل</item>
+    </plurals>
     <plurals name="lvl_badge_walks_fmt">
         <item quantity="zero">%1$s مشية</item>
-        <item quantity="one">%1$s مشية</item>
-        <item quantity="two">مشيتان</item>
+        <item quantity="one">أول مشية</item>
+        <item quantity="two">مشيتين</item>
         <item quantity="few">%1$s مشيات</item>
         <item quantity="many">%1$s مشية</item>
         <item quantity="other">%1$s مشية</item>
     </plurals>
     <plurals name="lvl_badge_walks_desc_fmt">
-        <item quantity="zero">أكمل %1$s مشية</item>
-        <item quantity="one">أكمل %1$s مشية</item>
-        <item quantity="two">أكمل مشيتين</item>
-        <item quantity="few">أكمل %1$s مشيات</item>
-        <item quantity="many">أكمل %1$s مشية</item>
-        <item quantity="other">أكمل %1$s مشية</item>
+        <item quantity="zero">كمّل %1$s مشية</item>
+        <item quantity="one">كمّل أول مشية</item>
+        <item quantity="two">كمّل مشيتين</item>
+        <item quantity="few">كمّل %1$s مشيات</item>
+        <item quantity="many">كمّل %1$s مشية</item>
+        <item quantity="other">كمّل %1$s مشية</item>
+    </plurals>
+    <plurals name="lvl_badge_walks_earned_desc_fmt">
+        <item quantity="zero">خلّصت %1$s مشية</item>
+        <item quantity="one">خلّصت أول مشية</item>
+        <item quantity="two">خلّصت مشيتين</item>
+        <item quantity="few">خلّصت %1$s مشيات</item>
+        <item quantity="many">خلّصت %1$s مشية</item>
+        <item quantity="other">خلّصت %1$s مشية</item>
     </plurals>
     <!-- الـ XP (بناء 35): نقاط لعبة بتتحسب من الأرقام الحقيقية. -->
     <string name="lvl_xp_fmt">%1$s XP</string>
     <string name="lvl_xp_progress_fmt">%1$s / %2$s XP</string>
     <string name="lvl_xp_to_next_fmt">%1$s XP لـ %2$s</string>
-    <string name="lvl_title">الليفلات</string>
+    <string name="lvl_title">المستويات</string>
     <string name="lvl_how_xp_works">إزاي الـ XP بيتحسب</string>
     <string name="lvl_rule_distance">١٠٠ XP لكل كم تمشيه</string>
     <string name="lvl_rule_walk">+٥٠ XP لكل مشية تخلّصها</string>
     <string name="lvl_rule_streak">+٢٥ XP لكل يوم من أطول سلسلة ليك</string>
-    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ٥٠ ليفل في ٥ مجموعات، وبعدها أسطورة بتكمّل</string>
-    <string name="lvl_endless_note">…وبعد الليفل ٥٠، أسطورة بتكمّل بأرقام +١ و+٢…</string>
+    <string name="lvl_xp_caption">١٠٠ XP لكل كم · +٥٠ لكل مشية · +٢٥ لكل يوم سلسلة — ٥٠ مستوى في ٥ مجموعات، وبعدها أسطورة بتكمّل</string>
+    <string name="lvl_endless_note">وبعد المستوى ٥٠، أسطورة بتكمّل بأرقام +١ و+٢ وطالع</string>
     <!-- مجموعات الليفلات (بناء 35): رتب من ١٠ ليفلات. -->
     <string name="lvl_group_amateur">هاوي</string>
     <string name="lvl_group_practitioner">ممارس</string>
     <string name="lvl_group_pro">محترف</string>
     <string name="lvl_group_expert">خبير</string>
     <string name="lvl_group_legend">أسطورة</string>
-    <string name="lvl_group_section_fmt">%1$s · ليفلات %2$s–%3$s</string>
+    <string name="lvl_group_section_fmt">%1$s · المستويات %2$s–%3$s</string>
     <!-- رتب المعدن للسلاسل (بناء 35): أسماء المعادن للسلاسل، وليست
          لليفلات. الرتبة تتبع السلسلة الحالية (3 أيام فأكثر)؛ وأقل من
          3 أيام لسه مفيش رانك. -->
@@ -487,7 +532,7 @@
     <plurals name="rep_active_min_fmt">
         <item quantity="zero">الدقائق النشطة: %1$s دقيقة</item>
         <item quantity="one">الدقائق النشطة: دقيقة واحدة</item>
-        <item quantity="two">الدقائق النشطة: دقيقتان</item>
+        <item quantity="two">الدقايق النشطة: دقيقتين</item>
         <item quantity="few">الدقائق النشطة: %1$s دقائق</item>
         <item quantity="many">الدقائق النشطة: %1$s دقيقة</item>
         <item quantity="other">الدقائق النشطة: %1$s دقيقة</item>
@@ -557,8 +602,8 @@
 
     <!-- السجل -->
 
-    <!-- شرب المياه -->
-    <string name="wtr_title">شرب المياه</string>
+    <!-- شرب المية -->
+    <string name="wtr_title">شرب المية</string>
     <string name="wtr_today_fmt">شربت النهاردة: %1$s / %2$s مل</string>
     <string name="wtr_remaining_fmt">فاضل %1$s مل</string>
     <string name="wtr_goal_reached">وصلت لهدف النهاردة</string>
@@ -569,19 +614,19 @@
     <string name="wtr_custom_hint">كمية مخصصة بالمل</string>
     <string name="wtr_add">ضيف</string>
     <string name="wtr_amount_error">دخّل كمية بين ٥٠ و١٠٠٠ مل</string>
-    <string name="wtr_saved">تم حفظ المياه</string>
+    <string name="wtr_saved">المياه اتحفظت</string>
     <string name="wtr_goal">الهدف اليومي (مل)</string>
     <string name="wtr_goal_hint">الهدف اليومي بالمل، مثال: 2000</string>
     <string name="wtr_goal_error">أدخل هدفاً بين 500 و5000 مل</string>
-    <string name="wtr_goal_saved">تم حفظ الهدف</string>
+    <string name="wtr_goal_saved">الهدف اتحفظ</string>
     <string name="wtr_today_entries">شربت النهاردة</string>
     <string name="wtr_no_entries">لسه مفيش حاجة متسجلة</string>
     <string name="wtr_last_7_days">آخر ٧ أيام</string>
     <string name="wtr_delete_title">حذف هذا القياس؟</string>
-    <string name="wtr_delete_msg">سيتم حذف هذا القياس.</string>
+    <string name="wtr_delete_msg">القياس ده هيتمسح.</string>
     <string name="his_title">سجل المشي</string>
     <string name="his_no_walks">لا توجد مشيات بعد.</string>
-    <string name="his_no_gps">لا يوجد مسار GPS لهذه المشية</string>
+    <string name="his_no_gps">مفيش مسار GPS للمشية دي</string>
     <!-- R15 sweep: صيغ الجمع — عدد الخطوات يحدد الصيغة. -->
     <plurals name="his_steps_fmt">
         <item quantity="zero">%1$s خطوة</item>
@@ -594,32 +639,32 @@
     <string name="his_distance_fmt">%1$s كم</string>
     <!-- R15 sweep: صيغ الجمع — عدد السعرات يحدد الصيغة. -->
     <plurals name="his_kcal_fmt">
-        <item quantity="zero">%1$s سعرة حرارية</item>
-        <item quantity="one">%1$s سعرة حرارية</item>
-        <item quantity="two">سعرتان حراريتان</item>
-        <item quantity="few">%1$s سعرات حرارية</item>
-        <item quantity="many">%1$s سعرة حرارية</item>
-        <item quantity="other">%1$s سعرة حرارية</item>
+        <item quantity="zero">%1$s سعرة</item>
+        <item quantity="one">%1$s سعرة</item>
+        <item quantity="two">سعرتين</item>
+        <item quantity="few">%1$s سعرات</item>
+        <item quantity="many">%1$s سعرة</item>
+        <item quantity="other">%1$s سعرة</item>
     </plurals>
     <string name="his_map_start">البداية</string>
     <string name="his_map_end">النهاية</string>
     <string name="his_share">مشاركة</string>
     <string name="his_share_title">مشاركة المشية</string>
     <string name="his_share_error">تعذّرت المشاركة. حاول تاني.</string>
-    <string name="his_kcal_note">السعرات محسوبة بمعدل ثابت ٠٫٠٤٤ سعرة حرارية لكل خطوة.</string>
-    <string name="his_no_gps_single">كل النقاط المسجلة في المكان نفسه، فلا يوجد مسار لعرضه.</string>
+    <string name="his_kcal_note">السعرات محسوبة بمعدل ثابت ٠٫٠٤٤ سعرة لكل خطوة.</string>
+    <string name="his_no_gps_single">كل النقط المتسجلة في نفس المكان، فمفيش مسار يتعرض.</string>
     <!-- Area C: شاشة تفاصيل المشية + خريطة المسار (بلاطات OSM). -->
     <string name="his_detail_title">تفاصيل المشية</string>
     <string name="his_detail_not_found">هذه المشية لم تعد متاحة.</string>
     <string name="his_map_route">المسار</string>
-    <string name="his_map_unavailable">الخريطة غير متاحة. تحقّق من الاتصال وحاول تاني.</string>
+    <string name="his_map_unavailable">الخريطة مش متاحة. اتأكد من النت وحاول تاني.</string>
     <string name="his_map_attribution">© OpenStreetMap contributors</string>
     <string name="his_map_attribution_dark">Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="his_duration_min_fmt">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">%1$s دقيقة</item>
-        <item quantity="two">دقيقتان</item>
+        <item quantity="two">دقيقتين</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -660,9 +705,6 @@
     <string name="perm_location_toast">اسمح بإذن الموقع عشان ماشي يسجّل مسار مشيتك والمسافة بالـ GPS</string>
     <string name="perm_location_title">مسار الـ GPS متوقف</string>
     <string name="perm_location_body">ماشي محتاج إذن الموقع عشان يسجّل مسار مشيتك والمسافة بالـ GPS. المشيات هتتحسب خطوات عادي، لكن من غير GPS مفيش خريطة للمسار. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
-    <string name="perm_sms_toast">اسمح بإذن الرسائل عشان ماشي يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة</string>
-    <string name="perm_sms_title">الطوارئ بالرسائل متوقفة</string>
-    <string name="perm_sms_body">ماشي محتاج إذن الرسائل عشان يبعت تنبيه الطوارئ لجهات الاتصال الموثوقة. من غيره، الطوارئ مش هتقدر تبعت رسالة. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
     <string name="perm_notifications_title">الإشعارات متوقفة</string>
     <string name="perm_notifications_body">«ماشي» محتاج إذن الإشعارات للتذكيرات والطوارئ وعدّ الخطوات. طلبات المشي والرسائل بتظهر والتطبيق مفتوح. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
@@ -683,8 +725,8 @@
     <string name="dt2_com_comments_load_error">تعذّر تحميل التعليقات. حاول تاني.</string>
     <string name="dt2_com_comment_delete_error">تعذّر حذف التعليق. حاول تاني.</string>
     <string name="dt2_his_load_error">تعذّر تحميل المزيد من المشيات. حاول تاني.</string>
-    <string name="dt2_ob_save_error">تعذّر حفظ ملفك الشخصي. حاول تاني.</string>
-    <string name="dt2_prof_save_error">تعذّر الحفظ. حاول تاني.</string>
+    <string name="dt2_ob_save_error">ما قدرناش نحفظ البروفايل بتاعك. حاول تاني.</string>
+    <string name="dt2_prof_save_error">ما قدرناش نحفظ. حاول تاني.</string>
     <string name="dt2_prof_weight_error">اكتب وزناً بين ٣٠ و٣٠٠ كجم (تُقرَّب الكسور العشرية)، أو اتركه فارغاً.</string>
     <string name="dt2_prof_unblock_error">تعذّر إلغاء الحظر. حاول تاني.</string>
     <string name="dt2_prof_delete_error">تعذّر الحذف. حاول تاني.</string>
@@ -692,10 +734,10 @@
     <string name="dt2_prof_walk_delete_error">تعذّر حذف المشية. حاول تاني.</string>
 
     <!-- Profile / onboarding fixes (avatar, manual entry, Health Connect) -->
-    <string name="prof_avatar_title">صورتك الرمزية</string>
+    <string name="prof_avatar_title">صورتك</string>
     <string name="prof_avatar_upload">ارفع صورة</string>
-    <string name="prof_avatar_remove_photo">إزالة الصورة</string>
-    <string name="prof_avatar_illustrated">أو اختر صورة رمزية مرسومة</string>
+    <string name="prof_avatar_remove_photo">شيل الصورة</string>
+    <string name="prof_avatar_illustrated">اختار صورة مرسومة</string>
     <string name="prof_manual_title">إضافة خطوات يدوياً</string>
     <string name="prof_manual_date">التاريخ (yyyy-MM-dd)</string>
     <string name="prof_manual_pick_date">اختر التاريخ</string>
@@ -714,16 +756,16 @@
     <string name="prof_manual_error">أدخل تاريخاً صحيحاً (ليس في المستقبل) وعدد خطوات أكبر من صفر.</string>
     <string name="prof_breakdown_title">خطوات اليوم</string>
     <string name="prof_breakdown_fmt">مشيات مباشرة: %1$s · خلفية: %2$s · Health Connect: %3$s · يدوي: %4$s</string>
-    <string name="prof_disconnect_title">قطع اتصال Health Connect؟</string>
-    <string name="prof_disconnect_msg">سيتوقف ماشي عن استيراد الخطوات من تطبيق الصحة. الخطوات المستوردة بالفعل ستبقى.</string>
-    <string name="prof_disconnected">تم قطع الاتصال بـ Health Connect.</string>
-    <string name="prof_no_linked_app">لم يتم ربط أي تطبيق صحة بعد. اربط واحداً من الأسفل أولاً.</string>
-    <string name="prof_hc_unsupported">لا يمكن تشغيل تطبيق Health Connect by Android على هذا الهاتف، لذا لا يمكن تثبيته.</string>
-    <string name="prof_hc_unreachable">تطبيق Health Connect by Android مثبّت، لكن Mashy لم يتمكن من الوصول إليه. افتح التطبيق مرة واحدة، ثم اضغط «اتصال» مرة أخرى. وإذا ظلّ لا يرتبط، أعد تشغيل الهاتف وحاول تاني.</string>
+    <string name="prof_disconnect_title">تقطع ربط Health Connect؟</string>
+    <string name="prof_disconnect_msg">ماشي هيوقف استيراد الخطوات من تطبيق الصحة. الخطوات اللي اتستوردت أصلًا هتفضل موجودة.</string>
+    <string name="prof_disconnected">اتقطع الربط بـ Health Connect.</string>
+    <string name="prof_no_linked_app">لسه ما ربطتش أي تطبيق صحة. اربط واحد من تحت الأول.</string>
+    <string name="prof_hc_unsupported">Health Connect by Android مش هيقدر يشتغل على الموبايل ده، فمش هيتثبّت.</string>
+    <string name="prof_hc_unreachable">Health Connect by Android متثبّت، بس ماشي ما قدرش يوصله. افتح التطبيق مرة واحدة وبعدين دوس «ربط» مرة كمان. ولو لسه ما اتربطش، اعمل ريستارت للموبايل وحاول تاني.</string>
     <string name="prof_export_ready">ملف النسخة الاحتياطية جاهز — اختر أين ترسله.</string>
     <string name="prof_samsung_open">فتح Samsung Health</string>
-    <string name="ob_avatar_title">اختر صورتك الرمزية</string>
-    <string name="ob_avatar_photo_error">تعذّر حفظ هذه الصورة. حاول اختيارها مرة أخرى.</string>
+    <string name="ob_avatar_title">اختار صورتك</string>
+    <string name="ob_avatar_photo_error">ما قدرناش نحفظ الصورة دي. جرّب تختارها تاني.</string>
     <!-- أسماء قنوات الإشعارات وأوصافها (لغة الملف الشخصي، وليست لغة الجهاز) -->
     <string name="notif_channel_walk_name">المشي</string>
     <string name="notif_channel_walk_desc">حالة تتبع المشي المباشر</string>
@@ -731,17 +773,17 @@
     <string name="notif_channel_alerts_desc">تذكيرات وطلبات مشي وطوارئ ونتائج المزامنة</string>
 
     <!-- Walk-request / reminder notification text (all localised) -->
-    <string name="notif_planned_accepted_title">تم قبول المشي المجدول</string>
+    <string name="notif_planned_accepted_title">المشية المجدولة اتقبلت</string>
     <string name="notif_planned_accepted_body">قبل %1$s مشيك المجدول يوم %2$s الساعة %3$s.</string>
-    <string name="notif_planned_no_walker_title">لم يتم العثور على مشّاء</string>
-    <string name="notif_planned_no_walker_body">لم يقبل أحد مشيك يوم %1$s الساعة %2$s، فانتهت صلاحية الطلب — لم يتم العثور على مشّاء.</string>
+    <string name="notif_planned_no_walker_title">ما لقيناش مشّاء</string>
+    <string name="notif_planned_no_walker_body">محدش قبل مشيتك يوم %1$s الساعة %2$s، فالطلب خلصت صلاحيته — ما لقيناش مشّاء.</string>
     <string name="notif_planned_expired_title">انتهى وقت المشي</string>
-    <string name="notif_planned_expired_body">لم يتم قبول مشيك يوم %1$s الساعة %2$s في الوقت المناسب، فانتهت صلاحية الطلب.</string>
+    <string name="notif_planned_expired_body">مشيتك يوم %1$s الساعة %2$s ما اتقبلتش في الوقت المناسب، فالطلب خلصت صلاحيته.</string>
     <string name="notif_walk_expired_title">انتهت صلاحية المشي</string>
     <string name="notif_walk_expired_body">انتهت صلاحية مشيك ليوم %1$s الساعة %2$s لأن الوقت قد مرّ.</string>
-    <string name="notif_walk_expired_lookup_failed_body">تعذّر إكمال مشيك ليوم %1$s الساعة %2$s لأنّه لم يتسنّ الوصول إلى رفيق المشي.</string>
-    <string name="notif_walk_cancelled_title">تم إلغاء طلب المشي</string>
-    <string name="notif_walk_cancelled_body">تم إلغاء طلب مشيك ليوم %1$s الساعة %2$s.</string>
+    <string name="notif_walk_expired_lookup_failed_body">ما قدرناش نكمّل مشيتك ليوم %1$s الساعة %2$s عشان ما قدرناش نوصل لرفيق المشي.</string>
+    <string name="notif_walk_cancelled_title">طلب المشي اتلغى</string>
+    <string name="notif_walk_cancelled_body">طلب مشيتك ليوم %1$s الساعة %2$s اتلغى.</string>
     <!-- R15 sweep: صيغ الجمع — الخطوات المتبقية (%1$s) تحدد الصيغة. -->
     <plurals name="notif_reminder_title">
         <item quantity="zero">لسه فاضل %1$s خطوة</item>
@@ -778,7 +820,7 @@
     <plurals name="act_min_fmt">
         <item quantity="zero">%1$s دقيقة</item>
         <item quantity="one">دقيقة واحدة</item>
-        <item quantity="two">دقيقتان</item>
+        <item quantity="two">دقيقتين</item>
         <item quantity="few">%1$s دقائق</item>
         <item quantity="many">%1$s دقيقة</item>
         <item quantity="other">%1$s دقيقة</item>
@@ -795,27 +837,27 @@
     <string name="steps_goal_fmt">الهدف: %1$s</string>
     <string name="steps_last_7_days">الخطوات خلال آخر 7 أيام</string>
     <string name="steps_avg_fmt">المتوسط %1$s</string>
-    <string name="steps_legend_goal_met">تم تحقيق الهدف</string>
-    <string name="steps_legend_goal_missed">لم يتحقق الهدف</string>
+    <string name="steps_legend_goal_met">الهدف اتحقق</string>
+    <string name="steps_legend_goal_missed">الهدف ما اتحققش</string>
     <string name="steps_legend_goal">الهدف</string>
     <string name="steps_badge_progress">تقدّم الشارات</string>
-    <string name="steps_badge_none">لسه ما حققتش هدفك اليومي. حقق هدفك النهاردة عشان تبدأ سلسلة.</string>
+    <string name="steps_badge_none">لسه ما حققتش هدفك اليومي. حقّق هدفك النهاردة عشان تبدأ سلسلة.</string>
     <string name="steps_no_data">لا توجد خطوات مسجلة في آخر 7 أيام بعد.</string>
     <string name="steps_open_details">عرض تفاصيل الخطوات</string>
     <plurals name="steps_badge_streak_fmt">
-        <item quantity="zero">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
+        <item quantity="zero">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="one">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="two">حققت هدفك يومين على التوالي. أحسنت!</item>
         <item quantity="few">حققت هدفك %1$s أيام على التوالي. أحسنت!</item>
-        <item quantity="many">حققت هدفك %1$s يومًا على التوالي. أحسنت!</item>
+        <item quantity="many">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
         <item quantity="other">حققت هدفك %1$s يوم على التوالي. أحسنت!</item>
     </plurals>
     <plurals name="steps_longest_fmt">
-        <item quantity="zero">أطول سلسلة: %1$s يومًا</item>
+        <item quantity="zero">أطول سلسلة: %1$s يوم</item>
         <item quantity="one">أطول سلسلة: %1$s يوم</item>
         <item quantity="two">أطول سلسلة: يومين</item>
         <item quantity="few">أطول سلسلة: %1$s أيام</item>
-        <item quantity="many">أطول سلسلة: %1$s يومًا</item>
+        <item quantity="many">أطول سلسلة: %1$s يوم</item>
         <item quantity="other">أطول سلسلة: %1$s يوم</item>
     </plurals>
     <plurals name="steps_badges_earned_fmt">
@@ -833,9 +875,9 @@
     <string name="wdt_walk">مشي</string>
     <string name="wdt_run">جري</string>
     <string name="wdt_discard">تجاهل</string>
-    <string name="wdt_saved">تم الحفظ في سجلّك.</string>
+    <string name="wdt_saved">اتحفظ في سجلّك.</string>
     <string name="wdt_save_error">ما قدرناش نحفظ المشية دي. جرّب تاني.</string>
-    <string name="wdt_discard_title">تجاهل هذا الاقتراح؟</string>
+    <string name="wdt_discard_title">تتجاهل الاقتراح ده؟</string>
     <string name="wdt_discard_msg">الاقتراح ده هيتمسح. مشياتك المحفوظة مش هتتأثر.</string>
-    <string name="wdt_discard_error">تعذّر تجاهل هذا الاقتراح. حاول تاني.</string>
+    <string name="wdt_discard_error">ما قدرناش نتجاهل الاقتراح. حاول تاني.</string>
 </resources>

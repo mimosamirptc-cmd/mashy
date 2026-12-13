@@ -168,6 +168,23 @@ class WalkMappingTest {
     }
 
     @Test
+    fun sosLongPressHeldMsIsClockBased() {
+        // FINAL-3 (FIX-M51 #5): held time comes from uptime
+        // readings, so a janky device where few delay-loop
+        // iterations ran still triggers at a real 2 s.
+        assertEquals(0L, SosLongPress.heldMs(1_000L, 1_000L))
+        assertEquals(1_999L, SosLongPress.heldMs(1_000L, 2_999L))
+        assertEquals(2_000L, SosLongPress.heldMs(1_000L, 3_000L))
+        assertTrue(
+            SosLongPress.shouldTrigger(
+                SosLongPress.heldMs(1_000L, 3_000L), false
+            )
+        )
+        // A reading before the start clamps to 0, never negative.
+        assertEquals(0L, SosLongPress.heldMs(3_000L, 1_000L))
+    }
+
+    @Test
     fun sosLongPressProgressClamps() {
         assertEquals(0f, SosLongPress.progress(0), 0.001f)
         assertEquals(0.5f, SosLongPress.progress(1000), 0.001f)

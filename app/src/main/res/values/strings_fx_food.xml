@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- fx_food: favourite/recent foods + user-created foods.
+     Exact key parity with values-ar/strings_fx_food.xml.
+     (No values/strings.xml exists in this project; strings live
+     in per-batch files like strings_p3.xml, so fx_food gets its
+     own file instead of colliding with parallel batches.) -->
+<resources>
+    <string name="fx_food_favourites">Favourites</string>
+    <string name="fx_food_recent">Recent</string>
+    <string name="fx_food_all">All foods</string>
+    <string name="fx_food_my_food">My food</string>
+    <string name="fx_food_star_add">Add to favourites</string>
+    <string name="fx_food_star_remove">Remove from favourites</string>
+    <string name="fx_food_create_own">Create my own food</string>
+    <string name="fx_food_create_name_label">Food name</string>
+    <string name="fx_food_create_name_hint">e.g. Mum\'s molokhia</string>
+    <string name="fx_food_create_kcal_label">Calories per 100 g (kcal)</string>
+    <string name="fx_food_create_kcal_hint">e.g. 120</string>
+    <string name="fx_food_create_note">Saved in your list, so you can search for it and add it by grams any time.</string>
+    <string name="fx_food_create_save">Save food</string>
+    <string name="fx_food_create_name_error">Enter the food name first (up to 60 characters).</string>
+    <string name="fx_food_create_kcal_error">Calories per 100 g must be between 1 and 900.</string>
+    <string name="fx_food_create_save_error">We could not save this food. Try again.</string>
+    <string name="fx_food_delete_custom">Delete my food</string>
+    <string name="fx_food_delete_custom_title">Delete this food?</string>
+    <string name="fx_food_delete_custom_body">It will leave your list and favourites. Meals you already logged with it stay as they are.</string>
+</resources>

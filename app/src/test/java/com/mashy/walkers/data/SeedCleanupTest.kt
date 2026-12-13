@@ -80,6 +80,42 @@ class SeedCleanupTest {
         assertEquals(listOf("custom-1", "g1", "g2"), kept.map { it.id })
     }
 
+    private fun seededRoutes(): List<RouteEntity> =
+        Seed.ROUTES.mapIndexed { i, (name, area, km) ->
+            RouteEntity(id = (i + 1).toLong(), name = name, area = area, distanceKm = km)
+        }
+
+    @Test
+    fun cleanup_deletesExactlyTheSeededRoutes() {
+        // FINAL-3 (FIX-M51 #3): fabricated routes are no longer
+        // seeded; already-seeded rows are deleted exact-match.
+        assertEquals(3, SeedCleanup.routesToDelete(seededRoutes()).size)
+        assertTrue(SeedCleanup.routesToDelete(emptyList()).isEmpty())
+        // Idempotent: nothing left to delete on a second run.
+        val remaining = seededRoutes() -
+            SeedCleanup.routesToDelete(seededRoutes()).toSet()
+        assertTrue(SeedCleanup.routesToDelete(remaining).isEmpty())
+    }
+
+    @Test
+    fun cleanup_keepsUserRoutes() {
+        // Same name/area/distance as a seed route but with real
+        // recorded points (imported/saved by the user): kept.
+        val mineWithPoints = seededRoutes()[0].copy(
+            id = 10, pointsJson = "[[30.0,31.0],[30.1,31.1]]"
+        )
+        // A different route entirely: kept.
+        val mine = RouteEntity(
+            id = 11, name = "My morning loop", area = "Haram",
+            distanceKm = 2.8
+        )
+        // Seed name but a different distance: not the seed row.
+        val changed = seededRoutes()[1].copy(id = 12, distanceKm = 9.9)
+        val all = seededRoutes() + listOf(mineWithPoints, mine, changed)
+        val kept = all - SeedCleanup.routesToDelete(all).toSet()
+        assertEquals(listOf(10L, 11L, 12L), kept.map { it.id })
+    }
+
     @Test
     fun cleanup_deletesPreV6SeedGroupsWithBlankRoster() {
         val blank = seededGroups().map { it.copy(memberIds = "", memberCount = 24) }
