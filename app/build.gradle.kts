@@ -53,6 +53,12 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // Claude QA (M51 "3 s per tap"): `-PnonDebuggable=true`
+            // builds the same APK, same stable key, but NOT debuggable,
+            // so ART can use its normal JIT/AOT + library baseline
+            // profiles. Emulator: tab switch 2.3–5x faster. Default
+            // build unchanged.
+            isDebuggable = project.findProperty("nonDebuggable") != "true"
         }
         release {
             isMinifyEnabled = false
