@@ -1879,7 +1879,6 @@ private fun ProfileHost(
                     navController.navigate(
                         Routes.login(Routes.LOGIN_MODE_SIGNIN)
                     )
-                }
                 },
                 onAutoRouteChange = { enabled ->
                     autoRouteEnabled = enabled
