@@ -20,6 +20,7 @@
     <string name="buddy_my_requests_empty">لسه مفيش طلبات</string>
     <string name="buddy_chat_preview_stale">المعاينة دي ممكن تكون قديمة.</string>
     <string name="chat_action_error">ما نفعش. حاول تاني.</string>
+    <string name="buddy_just_now">دلوقتي</string>
     <plurals name="buddy_minutes_ago">
         <item quantity="zero">من أقل من دقيقة</item>
         <item quantity="one">من دقيقة</item>

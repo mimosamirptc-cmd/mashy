@@ -1330,6 +1330,9 @@ internal fun relativeAgoLabel(
     minutesAgo: Long,
     arabic: Boolean
 ): String {
+    // English plurals map 0 to "other" ("%1$s minutes ago"),
+    // which rendered the chat/request label as "0 minutes ago".
+    if (minutesAgo <= 0L) return stringResource(R.string.buddy_just_now)
     val ago = BuddyViewModel.relativeAgo(minutesAgo)
     val value = ago.value.toInt().coerceAtMost(10_000)
     return pluralStringResource(

@@ -47,6 +47,10 @@ android {
         applicationId = "com.mashy.walkers"
         minSdk = 26
         targetSdk = 36
+        // versionCode policy: bump for EVERY Play upload (internal,
+        // closed or production) and never reuse a code Play has
+        // seen, even for a rejected/withdrawn release. versionName
+        // is the user-visible label and may stay or move with it.
         versionCode = 1
         versionName = "1.0.0"
 
@@ -128,11 +132,16 @@ android {
             // Compose build runs far slower (JIT/no AOT optimisation)
             // and made taps lag seconds. Keep debug signing/install-over.
             isDebuggable = false
+            // M51/debug testing keeps auto-route available.
+            buildConfigField("boolean", "AUTO_ROUTE_AVAILABLE", "true")
         }
         release {
             // Play AAB: R8 minify + resource shrinking on. The
             // debug build above is untouched (stable debug key,
             // install-over preserved).
+            // Play/release: auto-route hidden and forced off until
+            // background-location/FGS declaration is approved.
+            buildConfigField("boolean", "AUTO_ROUTE_AVAILABLE", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

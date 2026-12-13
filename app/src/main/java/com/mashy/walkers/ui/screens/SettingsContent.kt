@@ -70,6 +70,7 @@ import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
+import com.mashy.walkers.data.AutoRoutePolicy
 
 /** Public Firebase Hosting pages (see public/ in the repo).
  * The same URLs go in the Play listing; keep them in sync. */
@@ -275,7 +276,7 @@ fun SettingsContent(
                             )
                         }
                     )
-                    SettingsSwitchRow(
+                    if (AutoRoutePolicy.isAvailable) SettingsSwitchRow(
                         icon = Icons.Outlined.DirectionsWalk,
                         title = stringResource(R.string.fx_auto_route_title),
                         subtitle = stringResource(R.string.fx_auto_route_sub),

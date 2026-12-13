@@ -1,6 +1,7 @@
 package com.mashy.walkers.data
 
 import android.content.Context
+import com.mashy.walkers.BuildConfig
 
 /**
  * F14: when may the background auto-walk route recorder start GPS?
@@ -23,13 +24,16 @@ object AutoRoutePolicy {
     private const val PREFS = "mashy_auto_route"
     private const val KEY_ENABLED = "auto_route_enabled"
 
+    /** Release/Play builds hide and force-disable auto-route. */
+    val isAvailable: Boolean get() = BuildConfig.AUTO_ROUTE_AVAILABLE
+
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        isAvailable && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+            .edit().putBoolean(KEY_ENABLED, enabled && isAvailable).apply()
     }
 
     /** Pure gate, unit-tested (F14). */

@@ -2,6 +2,12 @@
 
 Prepared 2026-12-13. Nothing here is deployed or published yet.
 
+## versionCode policy
+
+Bump `versionCode` for every Play upload (internal, closed or
+production) and never reuse a code Play has seen, even after a
+rejected or withdrawn release. `versionName` is user-visible.
+
 ## Remaining operator steps (Mahmoud)
 
 1. **[TODO-CONTACT-EMAIL]** Create the contact email, then replace
@@ -12,6 +18,9 @@ Prepared 2026-12-13. Nothing here is deployed or published yet.
 2. Deploy Firebase Hosting (`public/` → https://mashy1.firebaseapp.com,
    pages at `/privacy` and `/delete-account`; config in
    `firebase.json`, project `mashy1` in `.firebaserc`).
+   `firebase.json` also declares Firestore rules/indexes, so
+   `firebase deploy --only firestore:rules,firestore:indexes`
+   publishes both from this repo.
 3. Publish `firestore.rules` **before** shipping the client that
    sends message `deleteAt` — older live rules would reject sends.
 4. Enable Firestore TTL policies: `walkRequests.deleteAt`,
@@ -49,6 +58,11 @@ designed for children under 13), matching the policy and the app.
   to the full policy.
 
 ## Background location / foreground service declaration
+
+Auto-route is hidden and forced off in release/Play builds
+(`BuildConfig.AUTO_ROUTE_AVAILABLE=false`); debug/M51 builds keep
+it available for testing. Re-enable only with an approved
+background-location/foreground-service declaration.
 
 Mashy does **not** declare `ACCESS_BACKGROUND_LOCATION`. Precise
 location in the background happens only through the foreground

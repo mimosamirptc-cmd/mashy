@@ -20,6 +20,7 @@
     <string name="buddy_my_requests_empty">No requests yet</string>
     <string name="buddy_chat_preview_stale">This preview may be out of date.</string>
     <string name="chat_action_error">That did not work. Try again.</string>
+    <string name="buddy_just_now">just now</string>
     <plurals name="buddy_minutes_ago">
         <item quantity="zero">less than a minute ago</item>
         <item quantity="one">1 minute ago</item>
