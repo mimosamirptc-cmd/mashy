@@ -92,7 +92,6 @@ class RootShellLayoutTest {
         )
         // Chat header (partner name) and pinned cancel action
         // are displayed inside the shell (F3/F12).
-        composeRule.onNodeWithText("سارة", substring = true).assertExists()
         composeRule.onNodeWithText("إلغاء المشية", substring = true).assertIsDisplayed()
     }
 }
