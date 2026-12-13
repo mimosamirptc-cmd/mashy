@@ -3,6 +3,7 @@ package com.mashy.walkers.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -11,7 +12,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,13 +26,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -69,7 +77,9 @@ import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.SosChannel
+import com.mashy.walkers.service.SmsSos
 import com.mashy.walkers.service.SosHelper
+import com.mashy.walkers.service.SosQueuePolicy
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
@@ -82,7 +92,12 @@ import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.MetricTile
 import com.mashy.walkers.ui.joinNames
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
+import com.mashy.walkers.ui.theme.displayNumberStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,6 +115,32 @@ import kotlinx.coroutines.withTimeoutOrNull
 private fun sendServiceAction(context: Context, action: String) {
     TrackingService.sendAction(context, action)
 }
+
+/**
+ * B17: the "Still walking?" prompt must never stack over the
+ * location explainer, an in-flight location permission prompt,
+ * the open SOS card, or the discard confirm. It reappears once
+ * the overlay above it closes (its auto-pause stamp is kept).
+ * FINAL-3 (FIX-M51 #4): it renders as a non-modal banner under
+ * the map (LiveWalkContent), never a dialog — the SOS button on
+ * the map stays visible and usable while it shows.
+ */
+internal fun shouldShowStillWalking(
+    base: Boolean,
+    locationExplainer: Boolean,
+    locationPermissionBusy: Boolean,
+    sosOpen: Boolean,
+    showDiscardConfirm: Boolean,
+    finishConfirmOpen: Boolean = false
+): Boolean = base && !locationExplainer && !locationPermissionBusy &&
+    !sosOpen && !showDiscardConfirm && !finishConfirmOpen
+
+/**
+ * B18: a finished walk under both thresholds gets the
+ * short-walk encouragement note in the summary.
+ */
+internal fun isShortWalk(steps: Int, km: Double): Boolean =
+    steps < 100 && km < 0.1
 
 // M-AJOR-2: the pending cloud-request link BuddyScreen stores at walk
 // start (same SharedPreferences file + keys it writes in
@@ -144,8 +185,8 @@ fun LiveWalkScreen(
     val arabic = profile?.language == "ar"
 
     var session by remember { mutableStateOf<LiveWalkSessionEntity?>(null) }
-    // False until the first getLiveSession() has run: the start-confirm UI
-    // must never flash before the session is known to exist or not.
+    // False until the first getLiveSession() has run: auto-start
+    // (B14) must never fire before the session is known.
     var sessionLoaded by remember { mutableStateOf(false) }
     // True when the initial load threw: the screen shows a visible error
     // + retry instead of an infinite spinner (see loadInitial).
@@ -206,73 +247,24 @@ fun LiveWalkScreen(
     var ratingBusy by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
-    var needsStartConfirm by remember { mutableStateOf(false) }
+    // B14: centre Walk auto-starts a solo walk straight away —
+    // no start-confirm interstitial. autoStartAttempted latches
+    // the one automatic attempt per entry (a failed start shows
+    // error + manual retry + Back instead of looping), and
+    // sawSession distinguishes "no walk yet on entry" from a
+    // walk that ended externally while this screen was open
+    // (which must never be silently resurrected by auto-start).
+    var autoStartAttempted by remember { mutableStateOf(false) }
+    var sawSession by remember { mutableStateOf(false) }
     var sosOpen by remember { mutableStateOf(false) }
-    // R4-7: hoisted out of SosCard (rememberSaveable at screen level) —
-    // it used to live inside SosCard, so closing/reopening the card
-    // cleared the flag and the denied-permission error vanished until
-    // the user retried. Survives card close/reopen and rotation.
-    var smsPermissionAttempted by rememberSaveable { mutableStateOf(false) }
-    var sosSentNames by remember { mutableStateOf("") }
-    var sosSkippedNames by remember { mutableStateOf("") }
-    var sosUnknownNames by remember { mutableStateOf("") }
-    // A1-N1: contacts whose SMS definitively failed this SOS — shown
-    // as a named error line (never silently dropped from every branch).
-    var sosFailedNames by remember { mutableStateOf("") }
-    // D1: names SosHelper already confirmed for this walk's SOS — passed
-    // back into sendSos on retry so confirmed contacts are not texted
-    // again. Cleared only by the startedAt effect (new walk), never by
-    // closing/reopening the SOS card: the SOS button onClick below wipes
-    // the display strings but must keep this latch.
-    var sosConfirmedNames by remember { mutableStateOf(setOf<String>()) }
-    // D2: see finishing — plain remember, not rememberSaveable.
-    var sosSending by remember { mutableStateOf(false) }
-    // M-1: post-send latch — set on a confirmed SOS send (see onSendSos)
-    // and cleared only when a new walk starts (see the startedAt effect).
-    // RememberSaveable so a recreation cannot re-enable Send after the
-    // SMS already went out. While latched the Send button is disabled
-    // and the sent confirmation below it is the visible sent state.
-    var sosSent by rememberSaveable { mutableStateOf(false) }
-    var sosError by remember { mutableStateOf("") }
-    // D-NEW-B: SOS latch persistence (SharedPreferences, Home's
-    // setupDismissed pattern — same "mashy_home" file, same
-    // getSharedPreferences / edit().put...().apply() style). The latch
-    // lives only in composition state otherwise, so Back + Resume on
-    // Home (fresh composition, no saveState) and process-death restore
-    // (the startedAt effect used to clear the rememberSaveable latch)
-    // both re-enabled Send for the same walk and re-texted contacts
-    // already confirmed. Keyed by the walk's startedAt: only one live
-    // walk exists at a time, so one stored startedAt is enough.
-    // Keys: live_sos_started_at (Long), live_sos_sent (Boolean),
-    // live_sos_confirmed_names (StringSet).
+    // R6: one-line location explainer before the system prompt
+    // at the first live walk.
+    var locationExplainer by remember { mutableStateOf(false) }
+    // SOS queues (SMS + WhatsApp hand-offs) live in SosCard and
+    // persist in this prefs file; the location explainer flag below
+    // shares it.
     val sosPrefs = remember {
         context.getSharedPreferences("mashy_home", Context.MODE_PRIVATE)
-    }
-    // D-NEW-B: startedAt of the walk the in-memory SOS latch currently
-    // belongs to (plain remember — deliberately NOT saveable: after
-    // process death the persisted startedAt decides, not this).
-    var lastSosWalkStartedAt by remember { mutableStateOf<Long?>(null) }
-    // D-NEW-B: persist the SOS latch for the current walk. Called after
-    // every onSendSos branch that changes sosSent / sosConfirmedNames
-    // (Sent, Failed, Unknown) — a partial send's confirmed contacts
-    // matter as much as a full send's, so a retry skips them too.
-    // No-ops when no walk is live (no startedAt to key on).
-    fun persistSosLatch() {
-        val walkStartedAt = session?.startedAt ?: return
-        sosPrefs.edit()
-            .putLong("live_sos_started_at", walkStartedAt)
-            .putBoolean("live_sos_sent", sosSent)
-            .putStringSet("live_sos_confirmed_names", sosConfirmedNames)
-            .apply()
-    }
-    // D-NEW-B: drop the persisted latch (genuinely new walk — see the
-    // startedAt effect). The in-memory latch is cleared alongside it.
-    fun clearSosLatchPrefs() {
-        sosPrefs.edit()
-            .remove("live_sos_started_at")
-            .remove("live_sos_sent")
-            .remove("live_sos_confirmed_names")
-            .apply()
     }
     var sosLocationStatus by remember { mutableStateOf("") }
     var drillResult by remember { mutableStateOf("") }
@@ -286,6 +278,8 @@ fun LiveWalkScreen(
     var drillBusy by remember { mutableStateOf(false) }
     var stillWalkingDismissedFor by remember { mutableStateOf<Long?>(null) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    // B17: End-sheet visibility, reported by LiveWalkContent.
+    var finishConfirmOpen by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
     var discardError by remember { mutableStateOf("") }
     var pauseBusy by remember { mutableStateOf(false) }
@@ -371,9 +365,11 @@ fun LiveWalkScreen(
         if (granted) TrackingService.start(context, liveWalk = true)
     }
 
-    // H7: opening this screen does NOT auto-create a walk any more. When
-    // no session exists (Home navigates here without starting one) the
-    // user confirms first; Buddy walks arrive with a session already made.
+    // B14: opening this screen with no session auto-starts a solo
+    // walk (centre Walk goes straight into the walk, no confirm
+    // tap — see the auto-start effect below). Buddy walks arrive
+    // with a session already made and are adopted as-is. A load
+    // failure never auto-starts: error + retry + Back instead.
     // Guarded: a DB throw must never kill this effect before
     // sessionLoaded = true (which would leave the screen stuck on the
     // loading branch forever) — on failure sessionLoaded is still set
@@ -393,7 +389,7 @@ fun LiveWalkScreen(
                 ) == PackageManager.PERMISSION_GRANTED
             )
             val existing = repository.getLiveSession()
-            if (existing == null) needsStartConfirm = true
+            if (existing != null) sawSession = true
             session = existing
             loadError = false
         } catch (e: CancellationException) {
@@ -513,7 +509,7 @@ fun LiveWalkScreen(
 
     // Tick: refresh the session and the timer — ONLY while a live walk is
     // actually running. The old loop polled forever: on the finished
-    // summary and on the start-confirm screen too. Stopping here also
+    // summary and on the loading / no-session screens too. Stopping here also
     // keeps a finished walk's summary (and its finishedWalk state) from
     // being disturbed by further reloads.
     val isLiveWalk = session != null && !finishDone && finishedWalk == null
@@ -536,16 +532,18 @@ fun LiveWalkScreen(
         }
     }
 
-    // L-6: while the start-confirm screen is showing, poll for a session
-    // created elsewhere (a Buddy walk accepted on another screen, or the
-    // notification action) — without this the screen sat on "Start a solo
-    // walk now?" until the user tapped Start, even though a walk was
-    // already running. Gated to the confirm UI only: it never runs while
-    // a walk is live, while starting, or while the initial load failed.
+    // L-6 / B14: while a no-session recovery state is showing
+    // (auto-start failed, or the walk ended externally), poll for
+    // a session created elsewhere (a Buddy walk accepted on
+    // another screen, or the notification action) and adopt it.
+    // It never runs while a walk is live, while starting, while
+    // the initial load failed, or before the one auto-start
+    // attempt (startSoloWalk itself re-checks and adopts).
     // A failed poll keeps the last known state and never kills the loop.
     // (Uses session directly — the `s` alias is declared further below.)
     val awaitingSession = sessionLoaded && session == null && !finishDone &&
-        finishedWalk == null && !loadError && !starting
+        finishedWalk == null && !loadError && !starting &&
+        (autoStartAttempted || sawSession)
     LaunchedEffect(awaitingSession) {
         while (awaitingSession) {
             delay(1_000L)
@@ -553,7 +551,8 @@ fun LiveWalkScreen(
                 val found = repository.getLiveSession()
                 if (found != null) {
                     session = found
-                    needsStartConfirm = false
+                    sawSession = true
+                    startError = ""
                     // L-1: the adopted walk supersedes a stale finish
                     // error — "No walk is running" is false once one is.
                     finishError = ""
@@ -593,6 +592,9 @@ fun LiveWalkScreen(
     // genuinely new walk, the restored value after rotation / re-entry).
     LaunchedEffect(session?.startedAt) {
         val sess = session
+        // B14: any live session seen this entry means a later
+        // null is an ended walk, not a fresh entry to auto-start.
+        if (sess != null) sawSession = true
         totalPausedMs = sess?.totalPausedMs ?: 0L
         // R3-12: a paused walk re-entered mid-pause re-seeds its open
         // interval from the persisted pause start — it is not "now".
@@ -600,58 +602,6 @@ fun LiveWalkScreen(
             sess.pausedSinceMs.takeIf { it > 0L }
         } else null
         gpsReliable = false
-        // M-1 / D1 / D-NEW-B: the SOS latches clear ONLY for a genuinely
-        // new walk — a different non-null startedAt with no persisted
-        // latch for it. They are NEVER cleared on null (finish, discard,
-        // or the first composition before the session loads): the old
-        // unconditional clear here ran on T -> null at finish AND on
-        // the null-then-T reload after process death, defeating the
-        // rememberSaveable latch it was meant to preserve. Instead:
-        // - stored startedAt == this walk -> same walk re-entered
-        //   (Back + Resume, or process-death restore): restore the
-        //   persisted latch (sosSent + confirmed names, plus the sent
-        //   display line rebuilt from them) instead of clearing it.
-        // - otherwise (different/absent stored startedAt, and a
-        //   different startedAt than the latch in memory belongs to)
-        //   -> genuinely new walk: clear in-memory AND persisted.
-        // - same walk, same composition, no persisted latch yet ->
-        //   nothing to do; the in-memory latch stands as-is.
-        // Closing/reopening the SOS card still never clears the latch
-        // (that path does not touch this effect at all).
-        val started = sess?.startedAt
-        if (started != null) {
-            val storedStartedAt = sosPrefs.getLong("live_sos_started_at", -1L)
-            if (storedStartedAt == started) {
-                val storedNames =
-                    sosPrefs.getStringSet("live_sos_confirmed_names", emptySet())
-                        ?: emptySet()
-                sosConfirmedNames = storedNames
-                sosSent = sosPrefs.getBoolean("live_sos_sent", false)
-                // LOW-1 (round 29): rebuild the sent line from the
-                // persisted confirmed names even for a Failed/Unknown
-                // partial latch (sosSent == false). Only the confirmed
-                // names were persisted, so show exactly those — no
-                // skipped/failed/unknown breakdown is invented (those
-                // lines are transient display state). Previously the
-                // line was rebuilt only when sosSent was true, so a
-                // partial latch restored functionally (retry skips the
-                // confirmed contacts) but invisibly.
-                if (storedNames.isNotEmpty()) sosSentNames = joinNames(storedNames.toList(), arabic)
-                lastSosWalkStartedAt = started
-            } else if (started != lastSosWalkStartedAt) {
-                sosSent = false
-                sosSentNames = ""
-                sosSkippedNames = ""
-                sosUnknownNames = ""
-                sosFailedNames = ""
-                // D1: the per-contact SOS latch resets with the walk, so the
-                // next walk's SOS texts everyone again.
-                sosConfirmedNames = emptySet()
-                sosError = ""
-                clearSosLatchPrefs()
-                lastSosWalkStartedAt = started
-            }
-        }
     }
 
     // M16: resolve the buddy's display name for a Buddy walk, and
@@ -805,7 +755,7 @@ fun LiveWalkScreen(
                 val existing = repository.getLiveSession()
                 if (existing != null) {
                     session = existing
-                    needsStartConfirm = false
+                    sawSession = true
                 } else {
                     repository.startLiveWalk(WalkKind.SOLO, null, null)
                     // B0: live-walk start — location type claimable
@@ -815,7 +765,7 @@ fun LiveWalkScreen(
                     // the start is refused and both cards show).
                     TrackingService.start(context, liveWalk = true)
                     session = repository.getLiveSession()
-                    needsStartConfirm = false
+                    if (session != null) sawSession = true
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -825,6 +775,55 @@ fun LiveWalkScreen(
             } finally {
                 starting = false
             }
+        }
+    }
+
+    // B14: auto-start the solo walk straight away when this
+    // entry found no session — centre Walk has no extra
+    // interstitial / confirm tap. One attempt per entry only:
+    // a load failure keeps error + retry + Back (retrying the
+    // load re-arms this, as no attempt was made), a start
+    // failure keeps startError + manual retry + Back, and a
+    // walk that ended externally (sawSession) is never
+    // resurrected. startSoloWalk re-checks for a session
+    // created elsewhere and adopts it instead of overwriting.
+    LaunchedEffect(
+        sessionLoaded, loadError, session?.startedAt, finishedWalk,
+        finishDone, sawSession, autoStartAttempted, starting
+    ) {
+        if (sessionLoaded && !loadError && session == null &&
+            finishedWalk == null && !finishDone && !sawSession &&
+            !autoStartAttempted && !starting
+        ) {
+            autoStartAttempted = true
+            startSoloWalk()
+        }
+    }
+
+    // B15: first-walk location explainer, once ever, after the
+    // walk has started and only when the fine-location
+    // permission GPS needs is missing. The shown flag is
+    // persisted before the sheet opens, so Allow / Later /
+    // process death all count as shown; later walks never
+    // re-prompt from here (the GPS banner's Allow button still
+    // opens the explainer on demand). Keyed on the session
+    // identity: revoking the permission mid-walk does not
+    // re-trigger it for the same walk.
+    LaunchedEffect(session?.startedAt) {
+        if (session == null || finishDone || finishedWalk != null) {
+            return@LaunchedEffect
+        }
+        if (sosPrefs.getBoolean("live_location_explainer_shown", false)) {
+            return@LaunchedEffect
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted && !locationExplainer && !locationPermissionBusy) {
+            sosPrefs.edit()
+                .putBoolean("live_location_explainer_shown", true)
+                .apply()
+            locationExplainer = true
         }
     }
 
@@ -1179,22 +1178,31 @@ fun LiveWalkScreen(
     // is NOT dismissed when "No, finish" is tapped — it stays until the
     // finish actually succeeds (finishDone hides it).
     val autoPauseAt by TrackingService.lastAutoPauseAt.collectAsState()
-    val showStillWalking = s != null && s.paused && !finishDone && finishedWalk == null &&
-        autoPauseAt > 0L && stillWalkingDismissedFor != autoPauseAt
+    // B17: never stack this dialog over the location explainer,
+    // an in-flight location permission prompt, the SOS card, or
+    // the discard confirm — it waits underneath and appears
+    // once that overlay closes (the stamp is not consumed).
+    val showStillWalking = shouldShowStillWalking(
+        base = s != null && s.paused && !finishDone &&
+            finishedWalk == null && autoPauseAt > 0L &&
+            stillWalkingDismissedFor != autoPauseAt,
+        locationExplainer = locationExplainer,
+        locationPermissionBusy = locationPermissionBusy,
+        sosOpen = sosOpen,
+        showDiscardConfirm = showDiscardConfirm,
+        finishConfirmOpen = finishConfirmOpen
+    )
 
-    // R10-3: a walk ended externally (notification Stop) while this
-    // screen is open leaves sessionLoaded=true, s=null,
-    // needsStartConfirm=false, finishDone=false — the old loading
-    // condition matched that state forever (the tick loop has already
-    // exited), with no retry and no in-UI back button. Treat it as
-    // "no session": the screen falls through to the start-confirm UI
-    // below, which has Start + Back.
-    // M1: loadError is excluded — a failed load is not an externally
-    // ended walk. Without this the load-error state fell through to
-    // the start-confirm branch, which never rendered loadError, so
-    // the user saw "Start a solo walk now?" as if nothing had failed.
-    val walkEndedExternally = sessionLoaded && s == null && !needsStartConfirm &&
-        !finishDone && finishedWalk == null && !loadError
+    // R10-3 / B14: a walk ended externally (notification Stop)
+    // while this screen is open leaves sessionLoaded=true,
+    // s=null, sawSession=true, finishDone=false. It is NOT
+    // auto-restarted; the screen falls through to the
+    // no-session recovery UI below, which has Start + Back.
+    // M1: loadError is excluded — a failed load is not an
+    // externally ended walk and keeps its own error + retry +
+    // Back branch below.
+    val walkEndedExternally = sessionLoaded && s == null && sawSession &&
+        !finishDone && finishedWalk == null && !loadError && !starting
 
     // M1: shared load retry — the loading branch and the no-session
     // branch both offer it. D5: synchronous guard — `enabled` only
@@ -1212,7 +1220,7 @@ fun LiveWalkScreen(
 
     // R3a: the live walk renders the stateless design
     // content (map 45% + panel); finished / loading /
-    // start-confirm keep the column below. All service,
+    // no-session states keep the column below. All service,
     // session and SOS logic stays in this wrapper.
     val liveSession = s
     if (finishedWalk == null && liveSession != null &&
@@ -1257,7 +1265,8 @@ fun LiveWalkScreen(
                 activityPermissionBusy = activityPermissionBusy,
                 locationPermissionBusy = locationPermissionBusy,
                 contactsCount = contacts.size,
-                sosOpen = sosOpen
+                sosOpen = sosOpen,
+                stillWalkingPrompt = showStillWalking
             ),
             callbacks = LiveWalkCallbacks(
                 onTogglePause = { togglePause() },
@@ -1306,14 +1315,14 @@ fun LiveWalkScreen(
                 },
                 onAllowLocation = {
                     if (!locationPermissionBusy) {
-                        locationPermissionBusy = true
-                        try {
-                            locationPermissionLauncher.launch(
-                                Manifest.permission.ACCESS_FINE_LOCATION
+                        // B15: an on-demand explainer counts as
+                        // the once-ever showing too.
+                        sosPrefs.edit()
+                            .putBoolean(
+                                "live_location_explainer_shown", true
                             )
-                        } catch (_: Exception) {
-                            locationPermissionBusy = false
-                        }
+                            .apply()
+                        locationExplainer = true
                     }
                 },
                 onOpenLocationSettings = {
@@ -1323,21 +1332,23 @@ fun LiveWalkScreen(
                 },
                 onSosTrigger = {
                     sosOpen = true
-                    // M-1 / LOW-1: keep a latched/partial SOS
-                    // record visible; wipe only when nothing
-                    // was confirmed for this walk.
-                    if (!sosSent && sosConfirmedNames.isEmpty()) {
-                        sosSentNames = ""
-                        sosSkippedNames = ""
-                        sosUnknownNames = ""
-                        sosFailedNames = ""
-                        sosError = ""
-                    }
                     drillResult = ""
                     drillNames = emptyList()
                     drillChannel = null
                     drillPreview = ""
-                }
+                },
+                onFinishConfirmChange = { finishConfirmOpen = it },
+                // FINAL-3 (FIX-M51 #4) banner actions: Yes marks
+                // the prompt dismissed only after the resume
+                // actually succeeds (a failed resume re-prompts);
+                // No finishes and the banner stays until the
+                // finish succeeds (finishDone hides it).
+                onStillWalkingYes = {
+                    togglePause(onDone = { ok ->
+                        if (ok) stillWalkingDismissedFor = autoPauseAt
+                    })
+                },
+                onStillWalkingNo = { finishWalk() }
             ),
             mapContent = {
                 if (routePoints.size >= 2) {
@@ -1366,17 +1377,7 @@ fun LiveWalkScreen(
         SosCard(
             contacts = contacts,
             arabic = arabic,
-            sosSentNames = sosSentNames,
-            sosSkippedNames = sosSkippedNames,
-            sosUnknownNames = sosUnknownNames,
-            sosFailedNames = sosFailedNames,
-            sosSending = sosSending,
-            // M-1: latched after a confirmed send this walk.
-            sosSent = sosSent,
-            sosError = sosError,
             sosLocationStatus = sosLocationStatus,
-            smsPermissionAttempted = smsPermissionAttempted,
-            onSmsPermissionAttemptedChange = { smsPermissionAttempted = it },
             drillResult = drillResult,
             drillNames = drillNames,
             drillChannel = drillChannel,
@@ -1415,118 +1416,6 @@ fun LiveWalkScreen(
                 }
             },
             onDrillResultChange = { drillResult = it },
-            onSendSos = {
-                // M-1: latched after a confirmed send — a second
-                // tap must not send a second full SOS SMS.
-                if (sosSending || sosSent) return@SosCard
-                // R10-1: set the busy flag SYNCHRONOUSLY, before
-                // launching (finishWalk pattern) — sosSending was
-                // set inside the launch, so a second tap in the
-                // same frame launched a second sendSos(): every
-                // trusted contact got the SOS SMS twice, and the
-                // second call's clearOutcomes() wiped the first
-                // call's in-flight sent-confirmations.
-                sosSending = true
-                scope.launch {
-                    sosError = ""
-                    // R7-1: try/finally — sendSos can throw
-                    // (unwrapped DB / notify calls), and without
-                    // it the button stuck on "Sending…" forever
-                    // with no success and no error.
-                    try {
-                        // D1: pass the contacts already confirmed
-                        // for this walk's SOS — a retry texts only
-                        // the still-unreached contacts.
-                        when (val result = SosHelper.sendSos(context, sosConfirmedNames)) {
-                        is SosHelper.Result.Sent -> {
-                            sosSentNames = joinNames(result.names, arabic)
-                            sosSkippedNames = joinNames(result.skipped, arabic)
-                            sosUnknownNames = ""
-                            sosFailedNames = ""
-                            sosConfirmedNames = result.names.toSet()
-                            // M-1: confirmed send — latch the SOS
-                            // button for the rest of this walk
-                            // (cleared by the startedAt effect when
-                            // a new walk starts). The disabled
-                            // button + the sent line below it are
-                            // the visible sent state.
-                            sosSent = true
-                            // D-NEW-B: persist the latch (keyed by
-                            // this walk's startedAt) so Back +
-                            // Resume / process death cannot
-                            // re-enable Send for the same walk.
-                            persistSosLatch()
-                            // A successful send clears the stale
-                            // permission-attempt flag, so a later
-                            // revocation starts from a clean state.
-                            smsPermissionAttempted = false
-                        }
-                        SosHelper.Result.NoContacts -> {
-                            sosError = "no_contact"
-                        }
-                        SosHelper.Result.PermissionMissing -> {
-                            sosError = "no_permission"
-                        }
-                        is SosHelper.Result.Failed -> {
-                            sosSentNames = joinNames(result.sent, arabic)
-                            sosSkippedNames = joinNames(result.skipped, arabic)
-                            sosUnknownNames = ""
-                            // A1-N1: name who definitively failed
-                            // — the pure-failure case previously
-                            // never named the failed contact.
-                            sosFailedNames = joinNames(result.failed, arabic)
-                            // D1: latch the contacts this SOS
-                            // already reached, so a retry skips them.
-                            sosConfirmedNames = result.sent.toSet()
-                            // D-NEW-B: persist the partial latch —
-                            // a retry after re-entry must skip
-                            // these contacts too.
-                            persistSosLatch()
-                            sosError = when {
-                                result.sent.isNotEmpty() -> {
-                                    "partial:${joinNames(result.sent, arabic)}"
-                                }
-                                result.skipped.isNotEmpty() -> "skipped"
-                                else -> "failed"
-                            }
-                        }
-                        is SosHelper.Result.Unknown -> {
-                            sosSentNames = joinNames(result.confirmed, arabic)
-                            sosUnknownNames = joinNames(result.unknown, arabic)
-                            sosSkippedNames = joinNames(result.skipped, arabic)
-                            // A1-N1: a mixed call can also carry
-                            // definitive failures — name them here
-                            // instead of leaving sosError = "" as
-                            // the only signal (i.e. none at all).
-                            sosFailedNames = joinNames(result.failed, arabic)
-                            // D1: latch the confirmed contacts, so
-                            // a retry skips them.
-                            sosConfirmedNames = result.confirmed.toSet()
-                            // D-NEW-B: persist the partial latch —
-                            // a retry after re-entry must skip
-                            // these contacts too.
-                            persistSosLatch()
-                            // A1-1: the pure-Unknown case used to
-                            // leave sosError = "", so only the
-                            // tertiary status line rendered and
-                            // nothing told the user to retry.
-                            // "unknown" renders the explicit retry
-                            // cue below, same pattern as Failed.
-                            sosError = "unknown"
-                        }
-                        SosHelper.Result.RegistrationFailed -> {
-                            sosError = "registration_failed"
-                        }
-                    }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        sosError = "failed"
-                    } finally {
-                        sosSending = false
-                    }
-                }
-            },
             onAddContact = { name, phone ->
                 features.addContact(name, phone)
             },
@@ -1535,6 +1424,25 @@ fun LiveWalkScreen(
                 }
             }
         )
+        if (locationExplainer) {
+            PermissionExplainerSheet(
+                permission = MashyPermission.LOCATION,
+                onAllow = {
+                    locationExplainer = false
+                    if (!locationPermissionBusy) {
+                        locationPermissionBusy = true
+                        try {
+                            locationPermissionLauncher.launch(
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            )
+                        } catch (_: Exception) {
+                            locationPermissionBusy = false
+                        }
+                    }
+                },
+                onLater = { locationExplainer = false }
+            )
+        }
     } else {
     Column(
         modifier = Modifier
@@ -1545,7 +1453,12 @@ fun LiveWalkScreen(
     ) {
         // Defect 8: the shared headlineMedium screen title, one line (D12).
         Text(
-            text = stringResource(R.string.live_title),
+            // F10: the finish summary is not a live walk — its
+            // headline is the summary title, not «مشي مباشر».
+            text = stringResource(
+                if (finishedWalk != null) R.string.live_summary_title
+                else R.string.live_title
+            ),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -1563,68 +1476,113 @@ fun LiveWalkScreen(
             // D-NEW-A: the finished distance comes from the snapshot
             // taken in finishWalk() — never recomputed from gpsReliable,
             // which the startedAt effect resets when session nulls.
-            val fwKm = finishedKm
-            val fwKcal = Constants.kcalForSteps(fwSteps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
+            // F5: effective km / walk kcal. The GPS figure only
+            // counts when the finish snapshot marked it reliable
+            // (finishedIsGps) — an unreliable gpsKm must not inflate
+            // the summary, share text or kcal.
+            val fwGpsKm = if (finishedIsGps) fw.gpsKm else null
+            val fwKm = Constants.effectiveWalkKm(fwSteps, fwGpsKm)
+            val fwKcal = Constants.kcalForWalk(
+                fwSteps, fwGpsKm,
+                profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
+            )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.live_finish_done),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.live_summary_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
             Spacer(modifier = Modifier.height(MashyCardGap))
-            // Defect 8: the finish summary is a proper card with the
-            // step total as its hero number (Google Fit's big-value
-            // style), not bare text.
+            // B18: redesigned summary — steps as the hero
+            // number, then distance / time / kcal tiles.
+            // Labels reuse existing strings (Egyptian Arabic
+            // where they already are: live_steps, live_time,
+            // his_stat_calories); only the short-walk note
+            // below is new.
+            val summaryColors = LocalMashyColors.current
             MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(
-                            R.string.live_steps
-                        ) + ": " + formatNum(fwSteps, arabic),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector =
+                            Icons.AutoMirrored.Filled.DirectionsWalk,
+                        contentDescription = null,
+                        tint = summaryColors.metricSteps,
+                        modifier = Modifier.size(32.dp)
                     )
-                    Text(
-                        text = (if (finishedIsGps) {
-                            stringResource(R.string.live_gps_distance)
-                        } else {
-                            stringResource(R.string.live_estimated_distance)
-                        }) + ": " + formatKm(fwKm, arabic) + " " +
+                    Spacer(modifier = Modifier.height(MashySpacing.xs))
+                    FitText(
+                        text = formatNum(fwSteps, arabic),
+                        style = displayNumberStyle(arabic),
+                        color = summaryColors.onSurface,
+                        minScale = 0.6f
+                    )
+                    FitText(
+                        text = stringResource(R.string.live_steps),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = summaryColors.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(MashySpacing.s))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    MashySpacing.s
+                )
+            ) {
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.Place,
+                        value = formatKm(fwKm, arabic) + " " +
                             stringResource(R.string.common_km),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        label = stringResource(
+                            if (finishedIsGps) {
+                                R.string.live_gps_distance
+                            } else {
+                                R.string.live_estimated_distance
+                            }
+                        ),
+                        color = summaryColors.metricDistance,
+                        compact = true
                     )
-                    Text(
-                        text = stringResource(R.string.live_time) + ": " +
-                            formatDuration(finishedDurationSec, arabic),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                }
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.Timer,
+                        value = formatDuration(
+                            finishedDurationSec, arabic
+                        ),
+                        label = stringResource(R.string.live_time),
+                        color = summaryColors.metricActive,
+                        compact = true
                     )
-                    Text(
-                        text = stringResource(R.string.live_calories) + ": " +
-                            formatKcal(fwKcal, arabic) + " " +
+                }
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.LocalFireDepartment,
+                        value = formatKcal(fwKcal, arabic) + " " +
                             stringResource(R.string.common_kcal),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        label = stringResource(
+                            R.string.his_stat_calories
+                        ),
+                        color = summaryColors.metricCalories,
+                        compact = true
                     )
+                }
+            }
+            if (isShortWalk(fwSteps, fwKm)) {
+                Spacer(modifier = Modifier.height(MashySpacing.s))
+                Text(
+                    text = stringResource(
+                        R.string.live_summary_short_walk
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             if (finishedPoints.size >= 2) {
                 Spacer(modifier = Modifier.height(MashyCardGap))
@@ -1668,7 +1626,7 @@ fun LiveWalkScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     for (star in 1..5) {
-                        val selected = ratingStars == star
+                        val selected = star <= ratingStars
                         // Every star stays a tappable button, selected or
                         // not: a failed tap used to trap the chosen star
                         // as a non-clickable display, so retry was
@@ -1676,52 +1634,13 @@ fun LiveWalkScreen(
                         // disable together into one consistent saved state.
                         OutlinedButton(
                             onClick = {
-                                // M-3: synchronous guard — `enabled` only
-                                // takes effect after recomposition, so a
-                                // same-frame double-tap used to reach this
-                                // onClick twice and launch two rateWalker
-                                // calls. Check first, then set the guard
-                                // synchronously before launching.
+                                // fx_share: a rating is one-per-walk and
+                                // cannot be changed, so a star tap only
+                                // selects — saving needs the explicit
+                                // Confirm rating button below.
                                 if (ratingBusy || ratingSaved) return@OutlinedButton
                                 ratingStars = star
                                 ratingError = false
-                                ratingBusy = true
-                                scope.launch {
-                                    try {
-                                        val ok = try {
-                                            features.rateWalker(fw.buddyId, fw.id, star)
-                                        } catch (e: CancellationException) {
-                                            // R8-11: never swallow cancellation.
-                                            throw e
-                                        } catch (e: Exception) {
-                                            false
-                                        }
-                                        if (ok) {
-                                            ratingSaved = true
-                                        } else {
-                                            // N13: a failed rating must not
-                                            // leave the tapped star enlarged —
-                                            // clear the selection so the state
-                                            // does not read as "rated".
-                                            ratingStars = 0
-                                            ratingError = true
-                                        }
-                                    } catch (e: CancellationException) {
-                                        // R10-5: a cancelled rating used to
-                                        // leave the tapped star enlarged with
-                                        // no error — same reset as the
-                                        // ok == false path above.
-                                        ratingStars = 0
-                                        ratingError = true
-                                        throw e
-                                    } finally {
-                                        // R9-4: reset on every path — a
-                                        // CancellationException used to leave
-                                        // ratingBusy true with all stars
-                                        // disabled and no retry.
-                                        ratingBusy = false
-                                    }
-                                }
                             },
                             enabled = !ratingSaved && !ratingBusy,
                             modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
@@ -1736,6 +1655,64 @@ fun LiveWalkScreen(
                         }
                     }
                 }
+                if (!ratingSaved) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.fx_share_rate_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            // M-3: synchronous guard — `enabled` only
+                            // takes effect after recomposition, so a
+                            // same-frame double-tap must not launch
+                            // two rateWalker calls.
+                            if (ratingBusy || ratingSaved ||
+                                ratingStars !in 1..5
+                            ) return@OutlinedButton
+                            val star = ratingStars
+                            ratingError = false
+                            ratingBusy = true
+                            scope.launch {
+                                try {
+                                    val ok = try {
+                                        features.rateWalker(
+                                            fw.buddyId, fw.id, star
+                                        )
+                                    } catch (e: CancellationException) {
+                                        // R8-11: never swallow cancellation.
+                                        throw e
+                                    } catch (e: Exception) {
+                                        false
+                                    }
+                                    if (ok) {
+                                        ratingSaved = true
+                                    } else {
+                                        // N13: a failed rating must not
+                                        // read as "rated" — clear the
+                                        // selection, error is the retry cue.
+                                        ratingStars = 0
+                                        ratingError = true
+                                    }
+                                } catch (e: CancellationException) {
+                                    ratingStars = 0
+                                    ratingError = true
+                                    throw e
+                                } finally {
+                                    // R9-4: reset on every path.
+                                    ratingBusy = false
+                                }
+                            }
+                        },
+                        enabled = ratingStars in 1..5 && !ratingBusy,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    ) {
+                        Text(stringResource(R.string.fx_share_rate_confirm))
+                    }
+                }
                 if (ratingSaved) {
                     SuccessText(stringResource(R.string.live_summary_rated))
                 }
@@ -1744,7 +1721,9 @@ fun LiveWalkScreen(
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
-            Button(
+            // F10: one primary action in the summary — Done below.
+            // Share is secondary (outlined).
+            OutlinedButton(
                 onClick = { shareWalk(fwSteps, fwKm, finishedDurationSec, fwKcal, estimated = !finishedIsGps) },
                 // L-7: disabled while a share is in flight (guarded in
                 // shareWalk too — the enabled flag alone is not enough
@@ -1770,80 +1749,58 @@ fun LiveWalkScreen(
                 onClick = onWalkFinished,
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) { Text(stringResource(R.string.common_done)) }
-        } else if (!sessionLoaded || starting || (s == null && !needsStartConfirm && !walkEndedExternally)) {
-            // Loading state first: the confirm UI must never render
-            // before the session is known, and it is gated on
-            // needsStartConfirm (a loaded null session with no confirm
-            // pending is a transient state, not a prompt). A failed
-            // initial load shows a visible error + retry, never an
-            // infinite spinner.
+        } else if (loadError && s == null) {
+            // B14: a failed load never auto-starts and never
+            // spins forever — visible error + retry + Back.
+            // Retrying the load re-arms the one auto-start
+            // attempt (none was made under the load error).
             Spacer(modifier = Modifier.height(24.dp))
-            if (loadError) {
-                ErrorText(stringResource(R.string.common_error))
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    // M1: shared retry (see retryLoad above).
-                    onClick = retryLoad,
-                    enabled = !loadBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.retry)) }
-            } else {
-                CircularProgressIndicator()
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.loading),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        } else if (s == null) {
-            // H7: no session — ask before creating anything.
+            ErrorText(stringResource(R.string.common_error))
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                // M1: shared retry (see retryLoad above).
+                onClick = retryLoad,
+                enabled = !loadBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.retry)) }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_back)) }
+        } else if (s == null &&
+            (walkEndedExternally || startError == "failed" ||
+                autoStartAttempted)
+        ) {
+            // B14 recovery only — NOT the centre-Walk entry
+            // path (that auto-starts above with no tap). This
+            // shows when the auto-start failed, when a walk
+            // ended externally, or when a start completed
+            // without a readable session: manual Start retry
+            // + Back, with the errors that brought us here.
             Spacer(modifier = Modifier.height(24.dp))
-            // M1: backstop — a failed load must never render as a plain
-            // start-confirm with no error. The loading branch is the
-            // primary render (walkEndedExternally now excludes
-            // loadError); this covers the state if it ever reaches
-            // this branch, including a Retry that then throws again.
-            if (loadError) {
-                ErrorText(stringResource(R.string.common_error))
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = retryLoad,
-                    enabled = !loadBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.retry)) }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            // R15 H-6: the start-confirm text and Start button only
-            // render when the load did NOT fail — under a load error
-            // they invited a walk whose precondition (a readable DB)
-            // had just failed. Retry (above) and Back (below) stay
-            // visible so the user can recover or leave.
-            if (!loadError) {
-                Text(
-                    text = stringResource(R.string.live_start_confirm),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.live_start_confirm_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { startSoloWalk() },
-                    enabled = !starting,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) { Text(stringResource(R.string.live_start)) }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+            Text(
+                text = stringResource(R.string.live_start_confirm),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.live_start_confirm_body),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { startSoloWalk() },
+                enabled = !starting,
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) { Text(stringResource(R.string.live_start)) }
+            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onWalkFinished,
                 modifier = Modifier.fillMaxWidth()
@@ -1861,6 +1818,24 @@ fun LiveWalkScreen(
             } else if (finishError == "no-session") {
                 ErrorText(stringResource(R.string.live_no_session))
             }
+        } else if (!sessionLoaded || starting || s == null) {
+            // Loading: initial load, or the brief auto-start
+            // (B14) before the live walk renders. Back stays
+            // available so a hung load/start is never a trap.
+            Spacer(modifier = Modifier.height(24.dp))
+            CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.loading),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            OutlinedButton(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_back)) }
         }
     }
     }
@@ -1884,324 +1859,304 @@ fun LiveWalkScreen(
         )
     }
 
-    // H5: "Still walking?" dialog on AUTO-pause only. Back / tap-outside
-    // must NOT consume the prompt for that auto-pause (onDismissRequest
-    // does nothing), and "Yes" only marks it dismissed AFTER the resume
-    // actually succeeds — a failed resume re-prompts instead of losing it.
-    // "No, finish" does NOT dismiss it — the dialog stays until the
-    // finish actually succeeds (finishDone hides it).
-    if (showStillWalking && s != null) {
-        AlertDialog(
-            onDismissRequest = { },
-            // Defect 8: the dialog title is bold, one line (D12).
-            title = {
-                Text(
-                    text = stringResource(R.string.live_still_walking_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column {
-                    Text(stringResource(R.string.live_still_walking_body))
-                    // R10-6: a finish failure only set finishError, which
-                    // rendered in the column BEHIND this modal dialog — the
-                    // dialog stayed open with no feedback and no visible
-                    // retry cue. Surface it inside the dialog.
-                    if (finishError == "failed") {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        ErrorText(stringResource(R.string.live_finish_error))
-                    } else if (finishError == "no-session") {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        ErrorText(stringResource(R.string.live_no_session))
-                    }
-                }
-            },
-            confirmButton = {
-                // N6: disabled while a pause/resume is in flight — a
-                // tap then cannot silently do nothing (togglePause
-                // early-returns while pauseBusy without invoking onDone).
-                TextButton(
-                    enabled = !pauseBusy,
-                    onClick = {
-                        togglePause(onDone = { ok ->
-                            if (ok) stillWalkingDismissedFor = autoPauseAt
-                        })
-                    }
-                ) { Text(stringResource(R.string.live_still_walking_yes)) }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !finishing,
-                    onClick = { finishWalk() }
-                ) {
-                    Text(stringResource(R.string.live_still_walking_no))
-                }
-            }
-        )
+    // FINAL-3 (FIX-M51 #4): the "Still walking?" prompt is the
+    // non-modal banner in LiveWalkContent (state.stillWalkingPrompt
+    // above) — no AlertDialog here any more, so it can never cover
+    // the SOS button when steps stop. Back / tap-outside cannot
+    // consume it either: only Yes (resume succeeds) or No (finish
+    // succeeds) clears it, exactly as the dialog behaved. A finish
+    // failure stays visible in the pinned bar under the panel
+    // (state.finishError) and in the no-session branch (L-1).
+}
+
+/**
+ * One channel's SOS hand-off queue: targets opened one by one, in
+ * saved-contact order. An opened target is never a sent claim — the
+ * user taps Send in the Messages / WhatsApp app themselves. Queue
+ * state persists in prefs (per channel: "sos_sms" / "sos_wa") so
+ * closing the card / process death after returning from the other
+ * app does not lose progress; [SosQueuePolicy] decides expiry and
+ * which controls show. The WhatsApp keys keep their original names
+ * so an in-flight WhatsApp queue survives this change.
+ */
+private class SosQueueUiState(
+    private val prefs: SharedPreferences,
+    private val prefix: String,
+    private val channel: SosChannel
+) {
+    private fun storedList(key: String): List<String> =
+        prefs.getString("${prefix}_$key", "")
+            ?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
+
+    var targets by mutableStateOf(
+        storedList("names").zip(storedList("urls"))
+            .map { SosHelper.SosTarget(it.first, it.second) }
+    )
+    var index by mutableStateOf(prefs.getInt("${prefix}_index", -1))
+    var openedNames by mutableStateOf(storedList("opened"))
+    var skippedNames by mutableStateOf(storedList("skipped"))
+    var stopped by mutableStateOf(prefs.getBoolean("${prefix}_stopped", false))
+    /** The one SOS message for this queue. WhatsApp carries it in
+     * each target URI; SMS puts it in the sms_body extra per open. */
+    var message by mutableStateOf(prefs.getString("${prefix}_message", "") ?: "")
+    var busy by mutableStateOf(false)
+    var opening by mutableStateOf(false)
+    var error by mutableStateOf("")
+    var awaitingReturn by mutableStateOf(false)
+    var returned by mutableStateOf(index >= 0)
+
+    init {
+        // A half-written / inconsistent persisted queue is dropped
+        // whole, never half-restored into a wrong hand-off.
+        val names = storedList("names")
+        val urls = storedList("urls")
+        if (!SosQueuePolicy.restoredValid(
+                nameCount = names.size,
+                uriCount = urls.size,
+                index = index,
+                openedCount = openedNames.size,
+                messageRequired = channel == SosChannel.SMS,
+                messageBlank = message.isBlank()
+            )
+        ) {
+            targets = emptyList()
+            index = -1
+            openedNames = emptyList()
+            skippedNames = emptyList()
+            stopped = false
+            message = ""
+            returned = false
+        }
+    }
+
+    fun persist() {
+        prefs.edit()
+            .putString("${prefix}_names", targets.joinToString("\u001F") { it.name })
+            .putString("${prefix}_urls", targets.joinToString("\u001F") { it.uri })
+            .putInt("${prefix}_index", index)
+            .putString("${prefix}_opened", openedNames.joinToString("\u001F"))
+            .putBoolean("${prefix}_stopped", stopped)
+            .putString("${prefix}_skipped", skippedNames.joinToString("\u001F"))
+            .putString("${prefix}_message", message)
+            .putLong("${prefix}_saved_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun clearQueue() {
+        targets = emptyList()
+        index = -1
+        openedNames = emptyList()
+        skippedNames = emptyList()
+        stopped = false
+        message = ""
+        awaitingReturn = false
+        returned = false
+        persist()
+    }
+
+    /**
+     * A persisted queue older than 30 min carries a stale
+     * time/location snapshot — never offer it as a current SOS.
+     * Expiring a mid-flow queue says so; expiring a done/stopped one
+     * is silent housekeeping. Returns true when a queue was dropped.
+     */
+    fun expireIfStale(nowMs: Long): Boolean {
+        if (!SosQueuePolicy.isExpired(
+                hasTargets = targets.isNotEmpty(),
+                savedAtMs = prefs.getLong("${prefix}_saved_at", 0L),
+                nowMs = nowMs
+            )
+        ) return false
+        val wasActive = SosQueuePolicy.isActive(
+            targetCount = targets.size,
+            index = index,
+            stopped = stopped,
+            returned = returned
+        ) || awaitingReturn
+        clearQueue()
+        if (wasActive) error = "expired"
+        return true
+    }
+
+    fun onResume() {
+        expireIfStale(System.currentTimeMillis())
+        if (awaitingReturn) {
+            awaitingReturn = false
+            returned = true
+        }
+    }
+
+    fun stop() {
+        stopped = true
+        persist()
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SosCard(
     contacts: List<com.mashy.walkers.data.TrustedContactEntity>,
     arabic: Boolean,
-    sosSentNames: String,
-    sosSkippedNames: String,
-    sosUnknownNames: String,
-    // A1-N1: contacts whose SMS definitively failed — rendered as a
-    // named error line, never silently dropped.
-    sosFailedNames: String,
-    sosSending: Boolean,
-    // M-1: true after a confirmed SOS send this walk — Send stays
-    // disabled until a new walk starts.
-    sosSent: Boolean,
-    sosError: String,
     sosLocationStatus: String,
-    // R4-7: hoisted from SosCard's own remember — owned by the screen so
-    // the denied-permission error survives closing/reopening the card.
-    smsPermissionAttempted: Boolean,
-    onSmsPermissionAttemptedChange: (Boolean) -> Unit,
     drillResult: String,
     // Names drill() itself returned (may differ from the contacts Flow).
     drillNames: List<String>,
-    // S1: drill channel + exact message preview (nothing sent/opened).
+    // Drill channel + exact message preview (nothing sent/opened).
     drillChannel: SosChannel?,
     drillPreview: String,
     // R10-8: disables the drill button while a drill is in flight.
     drillBusy: Boolean,
     onDrill: () -> Unit,
     onDrillResultChange: (String) -> Unit,
-    onSendSos: () -> Unit,
     onAddContact: suspend (String, String) -> Result<Long>,
     onClose: () -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    // FINAL-3 (FIX-M51 #6): drill status/error renders low in
+    // the card, below the fold at M51 size — scroll it into
+    // view whenever it is set.
+    val drillBringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(drillResult) {
+        if (drillResult.isNotBlank()) {
+            delay(50L)
+            drillBringIntoView.bringIntoView()
+        }
+    }
     // R9-8: busy guard for the add-contact button (see below).
     var addBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // H12: SOS can request the SMS permission in-app now; when it is
-    // permanently denied the user is sent to app Settings instead.
-    var smsGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
-    // M-4: synchronous guard for the SMS permission launcher (see the
-    // buttons below) — set before launch(), cleared in the launcher
-    // callback (or if launch() throws).
-    var smsPermissionBusy by remember { mutableStateOf(false) }
-    // True once the user has actually tried to send: the red
-    // "no permission" error must not appear before that, and the flag
-    // must be re-checked whenever the card resumes (e.g. back from
-    // Settings where the permission was just granted) — not only once.
-    // (The flag itself is hoisted to the screen level — see R4-7.)
-    fun refreshSmsGranted() {
-        smsGranted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.SEND_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-        // The "attempted" flag is stale once the permission is granted —
-        // reset it, so a later revocation starts from a clean state
-        // instead of showing a stale denied error.
-        if (smsGranted) onSmsPermissionAttemptedChange(false)
-    }
-    LaunchedEffect(Unit) { refreshSmsGranted() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshSmsGranted() }
-    // S1: picking the SMS channel requests SEND_SMS but must NOT then
-    // auto-send an SOS — only a request that came from the Send /
-    // Request-SMS buttons continues into onSendSos on grant.
-    var smsPermissionForSend by remember { mutableStateOf(false) }
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        // M-4: release the SMS permission guard (see the buttons below).
-        smsPermissionBusy = false
-        smsGranted = granted
-        val forSend = smsPermissionForSend
-        smsPermissionForSend = false
-        if (granted) {
-            onSmsPermissionAttemptedChange(false)
-            if (forSend) onSendSos()
-        }
-    }
-    fun requestSmsPermission(forSend: Boolean) {
-        if (smsPermissionBusy) return
-        // The red no-permission error is only for a send attempt, not
-        // for merely picking the SMS channel at setup.
-        if (forSend) onSmsPermissionAttemptedChange(true)
-        smsPermissionForSend = forSend
-        smsPermissionBusy = true
-        try {
-            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-        } catch (_: Exception) {
-            smsPermissionBusy = false
-            smsPermissionForSend = false
-        }
-    }
-
-    // S1 two-channel SOS state. Channel unset = first setup asks.
+    // Two-channel SOS state. Channel unset = first setup asks.
+    // Neither channel needs an SMS permission: SMS opens the
+    // Messages app pre-filled and WhatsApp opens a pre-filled chat;
+    // the user taps Send there themselves either way.
     var sosChannel by remember { mutableStateOf(SosHelper.channel(context)) }
     fun pickChannel(channel: SosChannel) {
         SosHelper.setChannel(context, channel)
         sosChannel = channel
-        // SEND_SMS is requested ONLY when the user picks SMS.
-        if (channel == SosChannel.SMS && !smsGranted) requestSmsPermission(forSend = false)
     }
-    // WhatsApp queue: targets opened one by one, in saved order. An
-    // opened chat is never a sent claim — the user taps Send there.
-    // Queue state persists in prefs so closing the card / process
-    // death after returning from WhatsApp does not lose progress.
-    val waPrefs = remember {
+    val queuePrefs = remember {
         context.getSharedPreferences("mashy_home", Context.MODE_PRIVATE)
     }
-    var waTargets by remember {
-        val names = waPrefs.getString("sos_wa_names", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
-        val urls = waPrefs.getString("sos_wa_urls", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
-        mutableStateOf(names.zip(urls).map { SosHelper.WhatsAppTarget(it.first, it.second) })
+    val smsQueue = remember {
+        SosQueueUiState(queuePrefs, "sos_sms", SosChannel.SMS)
     }
-    var waIndex by remember { mutableStateOf(waPrefs.getInt("sos_wa_index", -1)) }
-    var waOpenedNames by remember {
-        mutableStateOf(
-            waPrefs.getString("sos_wa_opened", "")?.split("\u001F")?.filter { it.isNotEmpty() } ?: emptyList()
-        )
+    val waQueue = remember {
+        SosQueueUiState(queuePrefs, "sos_wa", SosChannel.WHATSAPP)
     }
-    var waSkippedNames by remember {
-        mutableStateOf(
-            waPrefs.getString("sos_wa_skipped", "")?.split("\u001F")
-                ?.filter { it.isNotEmpty() } ?: emptyList()
-        )
-    }
-    var waBusy by remember { mutableStateOf(false) }
-    var waOpening by remember { mutableStateOf(false) }
-    var waError by remember { mutableStateOf("") }
-    var waAwaitingReturn by remember { mutableStateOf(false) }
-    var waReturned by remember { mutableStateOf(waIndex >= 0) }
-    var waStopped by remember { mutableStateOf(waPrefs.getBoolean("sos_wa_stopped", false)) }
-    fun persistWaQueue() {
-        waPrefs.edit()
-            .putString("sos_wa_names", waTargets.joinToString("\u001F") { it.name })
-            .putString("sos_wa_urls", waTargets.joinToString("\u001F") { it.url })
-            .putInt("sos_wa_index", waIndex)
-            .putString("sos_wa_opened", waOpenedNames.joinToString("\u001F"))
-            .putBoolean("sos_wa_stopped", waStopped)
-            .putString("sos_wa_skipped", waSkippedNames.joinToString("\u001F"))
-            .putLong("sos_wa_saved_at", System.currentTimeMillis())
-            .apply()
-    }
-    // A persisted queue older than 30 min carries a stale time/location
-    // snapshot — never offer it as a current SOS.
     LaunchedEffect(Unit) {
-        val savedAt = waPrefs.getLong("sos_wa_saved_at", 0L)
-        if (waTargets.isNotEmpty() &&
-            System.currentTimeMillis() - savedAt > 30 * 60 * 1000L
-        ) {
-            waTargets = emptyList()
-            waIndex = -1
-            waOpenedNames = emptyList()
-            waSkippedNames = emptyList()
-            waStopped = false
-            persistWaQueue()
-        }
+        val now = System.currentTimeMillis()
+        smsQueue.expireIfStale(now)
+        waQueue.expireIfStale(now)
+        // Drop the obsolete auto-send latch keys from older versions
+        // so they can never block an SOS hand-off.
+        queuePrefs.edit()
+            .remove("live_sos_started_at")
+            .remove("live_sos_sent")
+            .remove("live_sos_confirmed_names")
+            .apply()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         sosChannel = SosHelper.channel(context)
-        if (waAwaitingReturn) {
-            waAwaitingReturn = false
-            waReturned = true
-        }
+        smsQueue.onResume()
+        waQueue.onResume()
     }
-    fun openWhatsAppTarget(index: Int) {
-        // Synchronous guard: a double-tap must not fire two intents.
-        if (waOpening || waBusy) return
-        // Only the next unopened target may open — a rapid second tap
-        // on Next must not re-fire the same chat.
-        if (index != waIndex + 1) return
-        val target = waTargets.getOrNull(index) ?: return
-        waOpening = true
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
-            // Pin to WhatsApp so the link cannot land in a browser
-            // while the UI says "WhatsApp opened".
-            SosHelper.whatsAppPackage(context)?.let { intent.setPackage(it) }
-            context.startActivity(intent)
-            waIndex = index
-            waOpenedNames = waOpenedNames + target.name
-            waAwaitingReturn = true
-            waReturned = false
-            waStopped = false
-            waError = ""
-            persistWaQueue()
-        } catch (e: android.content.ActivityNotFoundException) {
-            waError = "not_installed"
-        } catch (_: Exception) {
-            waError = "failed"
-        } finally {
-            waOpening = false
-        }
-    }
-    fun startWhatsAppSos() {
-        if (waBusy) return
-        if (!SosHelper.isWhatsAppInstalled(context)) {
-            waError = "not_installed"
+    fun openSosTarget(channel: SosChannel, queue: SosQueueUiState, targetIndex: Int) {
+        // A queue that sat past the 30-min snapshot limit must not
+        // open its next contact with a stale time/location.
+        if (queue.expireIfStale(System.currentTimeMillis())) return
+        // Synchronous guard + only the next unopened target may open:
+        // a double-tap must not fire two intents or re-open a chat.
+        if (!SosQueuePolicy.canOpen(
+                requestedIndex = targetIndex,
+                currentIndex = queue.index,
+                targetCount = queue.targets.size,
+                busy = queue.busy,
+                opening = queue.opening
+            )
+        ) return
+        val target = queue.targets.getOrNull(targetIndex) ?: return
+        if (channel == SosChannel.SMS && queue.message.isBlank()) {
+            queue.error = "failed"
             return
         }
-        waBusy = true
-        waError = ""
+        queue.opening = true
+        try {
+            val intent = when (channel) {
+                SosChannel.SMS -> Intent(Intent.ACTION_SENDTO, Uri.parse(target.uri))
+                    .putExtra(SmsSos.BODY_EXTRA, SmsSos.body(queue.message))
+                SosChannel.WHATSAPP -> Intent(Intent.ACTION_VIEW, Uri.parse(target.uri))
+                    .also { view ->
+                        // Pin to WhatsApp so the link cannot land in a
+                        // browser while the UI says "WhatsApp opened".
+                        SosHelper.whatsAppPackage(context)?.let { view.setPackage(it) }
+                    }
+            }
+            context.startActivity(intent)
+            queue.index = targetIndex
+            queue.openedNames = queue.openedNames + target.name
+            queue.awaitingReturn = true
+            queue.returned = false
+            queue.stopped = false
+            queue.error = ""
+            queue.persist()
+        } catch (e: android.content.ActivityNotFoundException) {
+            queue.error = if (channel == SosChannel.SMS) "no_app" else "not_installed"
+        } catch (_: Exception) {
+            queue.error = "failed"
+        } finally {
+            queue.opening = false
+        }
+    }
+    fun startSos(channel: SosChannel, queue: SosQueueUiState) {
+        if (queue.busy || queue.opening) return
+        if (channel == SosChannel.WHATSAPP &&
+            !SosHelper.isWhatsAppInstalled(context)
+        ) {
+            queue.error = "not_installed"
+            return
+        }
+        queue.busy = true
+        queue.error = ""
         // Clear any previous queue up front so stale Next/Stop/done
         // controls cannot act on an old message during preparation.
-        waTargets = emptyList()
-        waIndex = -1
-        waOpenedNames = emptyList()
-        waSkippedNames = emptyList()
-        waStopped = false
-        waReturned = false
-        persistWaQueue()
+        queue.clearQueue()
         scope.launch {
             try {
-                val plan = SosHelper.prepareWhatsApp(context)
+                val plan = SosHelper.prepareSos(context, channel)
                 when {
-                    plan == null -> waError = "none"
+                    plan == null -> queue.error = "none"
                     plan.targets.isEmpty() -> {
-                        waSkippedNames = plan.skipped
-                        persistWaQueue()
-                        waError = "no_targets"
+                        queue.skippedNames = plan.skipped
+                        queue.persist()
+                        queue.error = "no_targets"
                     }
                     else -> {
-                        waTargets = plan.targets
-                        waSkippedNames = plan.skipped
-                        persistWaQueue()
-                        // Clear busy BEFORE opening: openWhatsAppTarget
-                        // refuses while waBusy (its double-tap guard).
-                        waBusy = false
-                        openWhatsAppTarget(0)
+                        queue.targets = plan.targets
+                        queue.skippedNames = plan.skipped
+                        queue.message = plan.message
+                        queue.persist()
+                        // Clear busy BEFORE opening: openSosTarget
+                        // refuses while busy (its double-tap guard).
+                        queue.busy = false
+                        openSosTarget(channel, queue, 0)
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                waError = "failed"
+                queue.error = "failed"
             } finally {
-                waBusy = false
+                queue.busy = false
             }
         }
     }
-    fun openAppSettings() {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null)
-        )
-        context.startActivity(intent)
-    }
 
     // Defect 8: the SOS card is a 24dp soft card, its title bold and
-    // one line (D12). All SOS logic, latches and guards are untouched.
+    // one line (D12). All SOS logic, queues and guards are untouched
+    // by the styling.
     MashyCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.live_sos_title),
@@ -2307,7 +2262,7 @@ private fun SosCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                // M5: whether a position will be included in the SMS.
+                // M5: whether a position will be included in the SOS.
                 if (sosLocationStatus.isNotBlank()) {
                     Text(
                         text = stringResource(
@@ -2322,8 +2277,8 @@ private fun SosCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                // S1: channel choice. Unset = first setup asks; picking
-                // SMS is the only path that requests SEND_SMS.
+                // Channel choice. Unset = first setup asks; both
+                // channels open a ready message the user sends.
                 if (sosChannel == null) {
                     Text(stringResource(R.string.sos_channel_ask))
                     Spacer(modifier = Modifier.height(8.dp))
@@ -2366,6 +2321,11 @@ private fun SosCard(
                 ) {
                     Text(stringResource(R.string.live_sos_drill))
                 }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(drillBringIntoView)
+                ) {
                 if (drillResult == "done") {
                     SuccessText(
                         stringResource(
@@ -2397,201 +2357,35 @@ private fun SosCard(
                 } else if (drillResult == "failed") {
                     ErrorText(stringResource(R.string.live_sos_drill_failed))
                 }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
-                if (sosChannel == SosChannel.SMS && !smsGranted) {
-                    // Red error only after the user has tried to send —
-                    // never on first opening the card. The request /
-                    // Settings actions stay available before that.
-                    if (smsPermissionAttempted) {
-                        ErrorText(stringResource(R.string.dt2_live_sos_no_permission))
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    OutlinedButton(
-                        onClick = { requestSmsPermission(forSend = false) },
-                        enabled = !smsPermissionBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.live_sos_request_sms)) }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { openAppSettings() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.live_open_settings)) }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-                if (sosChannel == SosChannel.SMS) {
-                    Button(
-                        onClick = {
-                            // R10-1: synchronous guard — enabled = !sosSending
-                            // alone only takes effect after recomposition, so a
-                            // second tap in the same frame could still reach
-                            // onSendSos (which now guards too).
-                            // M-1: a latched SOS send never re-sends.
-                            if (sosSending || sosSent) return@Button
-                            if (!smsGranted) {
-                                requestSmsPermission(forSend = true)
-                            } else {
-                                onSendSos()
-                            }
+                // The chosen channel's queue: open each contact's
+                // pre-filled message in order. Never a sent claim —
+                // the user taps Send in Messages / WhatsApp.
+                when (sosChannel) {
+                    SosChannel.SMS -> SosQueueSection(
+                        channel = SosChannel.SMS,
+                        queue = smsQueue,
+                        arabic = arabic,
+                        onStart = { startSos(SosChannel.SMS, smsQueue) },
+                        onOpenNext = {
+                            openSosTarget(SosChannel.SMS, smsQueue, smsQueue.index + 1)
                         },
-                        enabled = !sosSending && !sosSent && !smsPermissionBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            if (sosSending) stringResource(R.string.dt2_live_sos_sending)
-                            else stringResource(R.string.live_sos_send)
-                        )
-                    }
-                } else if (sosChannel == SosChannel.WHATSAPP) {
-                    // S1 WhatsApp: open each contact's pre-filled chat in
-                    // order. Never a sent claim — the user taps Send in
-                    // WhatsApp. No SEND_SMS permission on this path.
-                    val waQueueActive = waTargets.isNotEmpty() && waIndex >= 0 &&
-                        !waStopped && !(waReturned && waIndex >= waTargets.lastIndex)
-                    if (sosSent) {
-                        // SMS SOS already confirmed this walk — a second
-                        // full alert on the other channel is not offered.
-                        SuccessText(stringResource(R.string.dt2_live_sos_already_sent))
-                    } else if (!waQueueActive) {
-                        Button(
-                            onClick = { startWhatsAppSos() },
-                            enabled = !waBusy && !waOpening,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                if (waBusy) stringResource(R.string.sos_preparing)
-                                else stringResource(R.string.sos_send_whatsapp)
-                            )
-                        }
-                    }
-                    if (!sosSent && waOpenedNames.isNotEmpty() && !waStopped &&
-                        !(waReturned && waIndex >= waTargets.lastIndex)
-                    ) {
-                        Text(
-                            stringResource(
-                                R.string.sos_whatsapp_opened_fmt,
-                                waOpenedNames.last()
-                            )
-                        )
-                    }
-                    if (!sosSent && waReturned && !waStopped && waIndex in 0 until waTargets.lastIndex) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = { openWhatsAppTarget(waIndex + 1) },
-                            enabled = !waBusy && !waOpening,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                stringResource(
-                                    R.string.sos_whatsapp_next_fmt,
-                                    waTargets[waIndex + 1].name
-                                )
-                            )
-                        }
-                    }
-                    if (!sosSent && waTargets.isNotEmpty() && waIndex >= 0 && !waStopped &&
-                        !(waReturned && waIndex >= waTargets.lastIndex)
-                    ) {
-                        TextButton(
-                            onClick = {
-                                waStopped = true
-                                persistWaQueue()
-                            },
-                            enabled = !waBusy && !waOpening,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(stringResource(R.string.sos_whatsapp_stop)) }
-                    }
-                    if (!sosSent && (waStopped || (waReturned && waTargets.isNotEmpty() &&
-                            waIndex >= waTargets.lastIndex)) && waOpenedNames.isNotEmpty()
-                    ) {
-                        Text(
-                            stringResource(
-                                R.string.sos_whatsapp_done_fmt,
-                                joinNames(waOpenedNames, arabic)
-                            )
-                        )
-                    }
-                    if (waSkippedNames.isNotEmpty()) {
-                        ErrorText(
-                            stringResource(
-                                R.string.live_sos_skipped_fmt,
-                                joinNames(waSkippedNames, arabic)
-                            )
-                        )
-                    }
-                    when (waError) {
-                        "not_installed" -> {
-                            ErrorText(stringResource(R.string.sos_whatsapp_not_installed))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { pickChannel(SosChannel.SMS) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(stringResource(R.string.sos_use_sms_instead)) }
-                        }
-                        "none" -> ErrorText(stringResource(R.string.live_sos_no_contact))
-                        "no_targets" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
-                        "failed" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
-                    }
-                }
-                if (sosSentNames.isNotBlank()) {
-                    SuccessText(
-                        stringResource(R.string.dt2_live_sos_sent_fmt, sosSentNames)
+                        onStop = { smsQueue.stop() },
+                        onUseOtherChannel = { pickChannel(SosChannel.WHATSAPP) }
                     )
-                } else if (sosSent) {
-                    // LOW-2 (round 29): the Send button is disabled
-                    // whenever sosSent is true, so a latched send with
-                    // an empty names list (contacts deleted after the
-                    // send, or an empty stored set) must still show an
-                    // explanation — never a disabled button with no line.
-                    SuccessText(
-                        stringResource(R.string.dt2_live_sos_already_sent)
+                    SosChannel.WHATSAPP -> SosQueueSection(
+                        channel = SosChannel.WHATSAPP,
+                        queue = waQueue,
+                        arabic = arabic,
+                        onStart = { startSos(SosChannel.WHATSAPP, waQueue) },
+                        onOpenNext = {
+                            openSosTarget(SosChannel.WHATSAPP, waQueue, waQueue.index + 1)
+                        },
+                        onStop = { waQueue.stop() },
+                        onUseOtherChannel = { pickChannel(SosChannel.SMS) }
                     )
-                }
-                if (sosUnknownNames.isNotBlank()) {
-                    // M4: sent but never confirmed — say so, do not claim "sent".
-                    Text(
-                        text = stringResource(
-                            R.string.live_sos_unknown_fmt,
-                            sosUnknownNames
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-                if (sosFailedNames.isNotBlank()) {
-                    // A1-N1: definitively failed — name who, so a
-                    // "sent to A, unknown: B" line never hides C's
-                    // failed SMS, and a pure failure names the contact.
-                    ErrorText(
-                        stringResource(
-                            R.string.live_sos_failed_fmt,
-                            sosFailedNames
-                        )
-                    )
-                }
-                if (sosSkippedNames.isNotBlank()) {
-                    ErrorText(
-                        stringResource(R.string.live_sos_skipped_fmt, sosSkippedNames)
-                    )
-                }
-                if (sosError.isNotBlank()) {
-                    ErrorText(
-                        when {
-                            sosError == "no_contact" -> stringResource(R.string.live_sos_no_contact)
-                            sosError == "no_permission" -> stringResource(R.string.dt2_live_sos_no_permission)
-                            sosError == "registration_failed" -> stringResource(R.string.live_sos_registration_failed)
-                            sosError == "failed" -> stringResource(R.string.dt2_live_sos_failed)
-                            sosError == "unknown" -> stringResource(R.string.live_sos_unknown_retry)
-                            // Defect 1: no "skipped" arm here — the standalone
-                            // sosSkippedNames line above already renders
-                            // "Skipped: <names>" whenever skipped names exist,
-                            // so a second arm here would duplicate it.
-                            sosError.startsWith("partial:") -> stringResource(
-                                R.string.dt2_live_sos_partial_fmt,
-                                sosError.removePrefix("partial:")
-                            )
-                            else -> ""
-                        }
-                    )
+                    null -> Unit
                 }
             }
 
@@ -2599,5 +2393,184 @@ private fun SosCard(
             TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.close))
             }
+    }
+}
+
+/**
+ * One channel's queue controls and honest states: start, opened
+ * (tap Send yourself), next, stop, done (opened, never "sent"),
+ * skipped names, and errors. Shared by SMS and WhatsApp so both
+ * channels behave exactly alike.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SosQueueSection(
+    channel: SosChannel,
+    queue: SosQueueUiState,
+    arabic: Boolean,
+    onStart: () -> Unit,
+    onOpenNext: () -> Unit,
+    onStop: () -> Unit,
+    onUseOtherChannel: () -> Unit
+) {
+    val sms = channel == SosChannel.SMS
+    if (sms) {
+        Text(
+            text = stringResource(R.string.sos_sms_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+    val queueActive = SosQueuePolicy.isActive(
+        targetCount = queue.targets.size,
+        index = queue.index,
+        stopped = queue.stopped,
+        returned = queue.returned
+    )
+    val queueDone = SosQueuePolicy.isDone(
+        targetCount = queue.targets.size,
+        index = queue.index,
+        openedCount = queue.openedNames.size,
+        stopped = queue.stopped,
+        returned = queue.returned
+    )
+    // FINAL-3 (FIX-M51 #6): the queue status/error (opened,
+    // done, skipped, "no Messages app" + the other-channel
+    // alternative) renders at the bottom of the SOS card,
+    // below the fold at M51 size. Scroll it into view whenever
+    // a status or error is set — including one restored when
+    // the card opens (expired queue, return from Messages).
+    val statusBringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(
+        queue.error, queue.returned, queue.openedNames,
+        queue.skippedNames, queueDone
+    ) {
+        if (queue.error.isNotBlank() || queue.returned ||
+            queueDone || queue.skippedNames.isNotEmpty()
+        ) {
+            delay(50L)
+            statusBringIntoView.bringIntoView()
+        }
+    }
+    if (!queueActive) {
+        Button(
+            onClick = onStart,
+            enabled = !queue.busy && !queue.opening,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (queue.busy) stringResource(R.string.sos_preparing)
+                else stringResource(
+                    if (sms) R.string.sos_send_sms else R.string.sos_send_whatsapp
+                )
+            )
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(statusBringIntoView)
+    ) {
+    if (SosQueuePolicy.showOpened(
+            targetCount = queue.targets.size,
+            index = queue.index,
+            openedCount = queue.openedNames.size,
+            stopped = queue.stopped,
+            returned = queue.returned
+        )
+    ) {
+        Text(
+            stringResource(
+                if (sms) R.string.sos_sms_opened_fmt
+                else R.string.sos_whatsapp_opened_fmt,
+                queue.openedNames.last()
+            )
+        )
+    }
+    if (SosQueuePolicy.hasNext(
+            targetCount = queue.targets.size,
+            index = queue.index,
+            stopped = queue.stopped,
+            returned = queue.returned
+        )
+    ) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = onOpenNext,
+            enabled = !queue.busy && !queue.opening,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                stringResource(
+                    if (sms) R.string.sos_sms_next_fmt
+                    else R.string.sos_whatsapp_next_fmt,
+                    queue.targets[queue.index + 1].name
+                )
+            )
+        }
+    }
+    if (SosQueuePolicy.showStop(
+            targetCount = queue.targets.size,
+            index = queue.index,
+            stopped = queue.stopped,
+            returned = queue.returned
+        )
+    ) {
+        TextButton(
+            onClick = onStop,
+            enabled = !queue.busy && !queue.opening,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                stringResource(
+                    if (sms) R.string.sos_sms_stop else R.string.sos_whatsapp_stop
+                )
+            )
+        }
+    }
+    if (queueDone) {
+        Text(
+            stringResource(
+                if (sms) R.string.sos_sms_done_fmt
+                else R.string.sos_whatsapp_done_fmt,
+                joinNames(queue.openedNames, arabic)
+            )
+        )
+    }
+    if (queue.skippedNames.isNotEmpty()) {
+        ErrorText(
+            stringResource(
+                R.string.live_sos_skipped_fmt,
+                joinNames(queue.skippedNames, arabic)
+            )
+        )
+    }
+    when (queue.error) {
+        "not_installed", "no_app" -> {
+            ErrorText(
+                stringResource(
+                    if (sms) R.string.sos_sms_not_available
+                    else R.string.sos_whatsapp_not_installed
+                )
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onUseOtherChannel,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    stringResource(
+                        if (sms) R.string.sos_use_whatsapp_instead
+                        else R.string.sos_use_sms_instead
+                    )
+                )
+            }
+        }
+        "none" -> ErrorText(stringResource(R.string.live_sos_no_contact))
+        "no_targets" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
+        "failed" -> ErrorText(stringResource(R.string.dt2_live_sos_failed))
+        "expired" -> ErrorText(stringResource(R.string.sos_queue_expired))
+    }
     }
 }

@@ -147,9 +147,7 @@ fun StepsScreen(navController: NavController) {
             )
             val lifetimeRows = repository.lifetimeDailySteps()
             val streak = repository.computeStreak(lifetimeRows)
-            val lifetimeKm = Constants.kmForSteps(
-                lifetimeRows.sumOf { it.steps }
-            )
+            val lifetimeKm = repository.lifetimeKm()
             val totalWalks = repository.totalWalks()
             state = StepsState(
                 arabic = arabic,

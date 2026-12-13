@@ -73,6 +73,19 @@ object Notifications {
     const val NOTIF_STILL_WALKING_ID = 1006
     const val NOTIF_PERMISSION_ID = 1007
 
+    /** Notifications that must not survive account deletion. */
+    val accountDeletionNotificationIds: List<Int> = listOf(
+        NOTIF_WALK_ID, NOTIF_STILL_WALKING_ID
+    )
+
+    fun cancelAccountDeletionNotifications(context: Context) {
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            accountDeletionNotificationIds.forEach(manager::cancel)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Intent extra carrying the in-app destination a tap should open. */
     const val EXTRA_DESTINATION = "mashy_destination"
     const val DEST_BUDDY = "buddy"

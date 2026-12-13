@@ -105,6 +105,18 @@ fun formatPaceLabel(
 object SosLongPress {
     const val THRESHOLD_MS = 2_000L
 
+    /**
+     * FINAL-3 (FIX-M51 #5): held time is measured on the clock
+     * (SystemClock.uptimeMillis at press start vs now), never by
+     * counting delay-loop iterations — on a slow/janky device each
+     * iteration takes far longer than its nominal delay, which
+     * stretched a 2 s hold past 15 s on the emulator. A clock
+     * reading before the start (never expected for uptime) clamps
+     * to 0 instead of going negative.
+     */
+    fun heldMs(startUptimeMs: Long, nowUptimeMs: Long): Long =
+        (nowUptimeMs - startUptimeMs).coerceAtLeast(0L)
+
     fun progress(heldMs: Long): Float =
         (heldMs.toFloat() / THRESHOLD_MS).coerceIn(0f, 1f)
 

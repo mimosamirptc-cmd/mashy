@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
+import com.mashy.walkers.data.AutoRoutePolicy
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.WorkoutDetector
 import com.mashy.walkers.ui.widget.MashyWidgetProvider
@@ -151,6 +152,10 @@ class TrackingService : Service(), SensorEventListener {
      * import, Repository.resetDetectorBout). Guarded by detectorMutex
      * after onCreate seeds it. */
     private var lastDetectorResetAt: Long = 0L
+    // Auto-walk route: only while a background bout is open and
+    // fine location + GPS are already on. Points are real fixes.
+    private var autoGpsTracker: GpsTracker? = null
+    private val autoRoutePoints = mutableListOf<Triple<Double, Double, Double?>>()
 
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
@@ -237,6 +242,10 @@ class TrackingService : Service(), SensorEventListener {
         // session actually exists. With the flag clear, a sticky /
         // background start claims health only, as before.
         val action = intent?.action
+        if (action == ACTION_ACCOUNT_DELETED) {
+            stopForAccountDeletion(startId)
+            return START_NOT_STICKY
+        }
         val liveWalk = when (action) {
             ACTION_PAUSE, ACTION_RESUME -> true
             ACTION_STOP -> false
@@ -594,6 +603,34 @@ class TrackingService : Service(), SensorEventListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun stopForAccountDeletion(startId: Int) {
+        walking = false
+        paused = false
+        lastSeenSessionStartedAt = 0L
+        persistWalkingHint(false)
+        clearAutoPause()
+        clearAutoResumeFailed()
+        _gpsState.value = GPS_UNKNOWN
+        autoPauseJob?.cancel()
+        sensorRetryJob?.cancel()
+        try { sensorManager?.unregisterListener(this) } catch (_: Exception) {}
+        listenerRegistered = false
+        stopGpsTracker()
+        try { autoGpsTracker?.stop() } catch (_: Exception) {}
+        autoGpsTracker = null
+        synchronized(autoRoutePoints) { autoRoutePoints.clear() }
+        Notifications.cancelAccountDeletionNotifications(this)
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION") stopForeground(true)
+            }
+        } catch (_: Exception) {}
+        Notifications.cancelAccountDeletionNotifications(this)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         isRunning = false
         foregroundTypes = ForegroundServicePolicy.TYPE_NONE
@@ -617,7 +654,6 @@ class TrackingService : Service(), SensorEventListener {
         }
         listenerRegistered = false
         stopGpsTracker()
-        SosHelper.clearOutcomes()
         scope.cancel()
         super.onDestroy()
     }
@@ -1398,17 +1434,63 @@ class TrackingService : Service(), SensorEventListener {
             persistWorkoutDetectorStateLocked()
             emitted
         }
-        if (bout != null) saveDetectedBout(bout)
+        if (bout != null) saveDetectedBout(bout) else ensureAutoGps()
+    }
+
+    private fun ensureAutoGps() {
+        // F14: opt-in only, and only once the bout is a real
+        // walk (300 steps / 3 min) — never GPS from the first
+        // step around the house. Turning the setting off stops
+        // a running recorder at the next step event.
+        if (!AutoRoutePolicy.isEnabled(this)) {
+            if (autoGpsTracker != null) takeAutoRoute()
+            return
+        }
+        val bout = workoutDetector.snapshot() ?: return
+        if (!AutoRoutePolicy.shouldStartGps(
+                optIn = true,
+                boutSteps = bout.steps,
+                boutDurationMs = bout.lastStepMs - bout.startedAtMs
+            )
+        ) return
+        if (autoGpsTracker != null || gpsTracker != null) return
+        if (!fineLocationGranted(this) || !locationServicesEnabled(this)) return
+        val tracker = GpsTracker(this)
+        synchronized(autoRoutePoints) { autoRoutePoints.clear() }
+        if (tracker.start { lat, lng, alt ->
+                synchronized(autoRoutePoints) { autoRoutePoints.add(Triple(lat, lng, alt)) }
+            }) {
+            autoGpsTracker = tracker
+        }
+    }
+
+    private fun takeAutoRoute(): Pair<String?, Double?> {
+        autoGpsTracker?.stop(); autoGpsTracker = null
+        val points = synchronized(autoRoutePoints) {
+            val copy = autoRoutePoints.toList(); autoRoutePoints.clear(); copy
+        }
+        if (points.size < 2) return null to null
+        var km = 0.0
+        for (i in 1 until points.size) {
+            val a = android.location.Location("").apply { latitude = points[i-1].first; longitude = points[i-1].second }
+            val b = android.location.Location("").apply { latitude = points[i].first; longitude = points[i].second }
+            km += a.distanceTo(b) / 1000.0
+        }
+        val json = points.joinToString(prefix = "[", postfix = "]") { (lat, lng, alt) ->
+            if (alt != null) "[$lat,$lng,$alt]" else "[$lat,$lng]"
+        }
+        return json to km.takeIf { it > 0.0 }
     }
 
     /** Persist one emitted bout as a pending suggestion (deduped by
      * startedAtMs in the repository, so a re-emission after a restart
      * cannot stack a duplicate card). */
     private fun saveDetectedBout(bout: WorkoutDetector.DetectedBout) {
+        val (routeJson, gpsKm) = takeAutoRoute()
         scope.launch {
             try {
                 AppContainer.repository.createDetectedWorkout(
-                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
+                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind, routeJson, gpsKm
                 )
             } catch (e: CancellationException) {
                 // R8-4: never swallow cancellation.
@@ -1439,6 +1521,7 @@ class TrackingService : Service(), SensorEventListener {
             emitted
         }
         if (bout != null) saveDetectedBout(bout)
+        else if (!workoutDetector.hasBout) takeAutoRoute()
     }
 
     /**
@@ -1906,6 +1989,7 @@ class TrackingService : Service(), SensorEventListener {
          * runs, so the flip still applies immediately.
          */
         const val ACTION_REFRESH_NOTIFICATION = "REFRESH_NOTIFICATION"
+        const val ACTION_ACCOUNT_DELETED = "ACCOUNT_DELETED"
 
         /** GPS is working (or its state is not yet known at service start). */
         const val GPS_UNKNOWN = 0
@@ -2171,6 +2255,26 @@ class TrackingService : Service(), SensorEventListener {
          */
         fun stop(context: Context) {
             sendAction(context, ACTION_STOP)
+        }
+
+        /** Stop counting/walk/GPS and clear walk notifications for deletion. */
+        fun stopForAccountDeletion(context: Context) {
+            persistWalkingHint(context, false)
+            clearAutoPause()
+            clearAutoResumeFailed()
+            _gpsState.value = GPS_UNKNOWN
+            Notifications.cancelAccountDeletionNotifications(context)
+            if (isRunning) {
+                try {
+                    context.startService(
+                        Intent(context, TrackingService::class.java)
+                            .setAction(ACTION_ACCOUNT_DELETED)
+                    )
+                } catch (_: Exception) {
+                    try { context.stopService(Intent(context, TrackingService::class.java)) } catch (_: Exception) {}
+                }
+            }
+            Notifications.cancelAccountDeletionNotifications(context)
         }
 
         /**

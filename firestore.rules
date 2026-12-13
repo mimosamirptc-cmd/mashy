@@ -34,6 +34,14 @@
 // Messages: readable/creatable only by the request's creator or
 // accepter, a message's senderUid must be the caller's own uid,
 // and create is denied when either participant blocked the other.
+// An optional message deleteAt must equal the parent request's
+// deleteAt or fall within (request.time, request.time + 30d], so a
+// client cannot pin a message for e.g. 100 years.
+// Reports: write-only and anti-fabrication — the reporter must be
+// a participant of the named walk request, reportedUid must be
+// the OTHER participant, and the doc id must be the deterministic
+// reporterUid + '_' + requestId, so with update denied there is
+// at most one report per reporter per request.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -80,6 +88,42 @@ service cloud.firestore {
           && d.approxDistanceKm * 2 == math.floor(d.approxDistanceKm * 2)
           && d.deleteAt is timestamp
           && d.deleteAt == reqAfter.deleteAt;
+    }
+
+    // Message deleteAt bound: absent (current client), exactly the
+    // parent request's deleteAt (the intended TTL alignment, even
+    // if that is already past), or a future timestamp at most
+    // 30 days out. Anything else — 100 years ahead, a past time
+    // that is not the parent's, a non-timestamp — is denied. A
+    // pre-BZ parent without deleteAt can still take the 30-day
+    // branch; the 'in' guard keeps the missing field from erroring
+    // the whole check.
+    function validMessageDeleteAt(requestId, d) {
+      let req = get(/databases/$(database)/documents/walkRequests/$(requestId)).data;
+      return !('deleteAt' in d)
+          || (d.deleteAt is timestamp
+              && (('deleteAt' in req && d.deleteAt == req.deleteAt)
+                  || (d.deleteAt > request.time
+                      && d.deleteAt
+                          <= request.time + duration.value(30, 'd'))));
+    }
+
+    // Report anti-fabrication: the named request must exist, the
+    // caller must be one of its two participants, and reportedUid
+    // must be the other participant (so an OPEN request with no
+    // accepter yet cannot be reported, and nobody can report a
+    // stranger or invent a requestId). The deterministic doc id
+    // plus update: if false dedupes to one report per reporter
+    // per request. A nonexistent requestId makes get() error and
+    // the create is denied.
+    function validReport(reportId, d) {
+      let req = get(/databases/$(database)/documents/walkRequests/$(d.requestId)).data;
+      return reportId == d.reporterUid + '_' + d.requestId
+          && ((req.creatorUid == request.auth.uid
+                && req.accepterUid != ''
+                && d.reportedUid == req.accepterUid)
+              || (req.accepterUid == request.auth.uid
+                  && d.reportedUid == req.creatorUid));
     }
 
     function isGeohash(s, n) {
@@ -280,12 +324,22 @@ service cloud.firestore {
         // BZ: text is 1..1000 chars, exact field whitelist.
         allow read: if isSignedIn() && isRequestParticipant(requestId);
         // BZ2 block gate: either direction blocked denies send.
+        // TTL proposal (not deployed): messages may carry an
+        // optional deleteAt timestamp so a collection-group TTL
+        // policy on messages.deleteAt can clean subcollections
+        // (parent TTL does not cascade). Rules accept it now,
+        // bounded by validMessageDeleteAt (parent deleteAt or
+        // <= request.time + 30d); the client starts sending it
+        // only AFTER these rules are published, so old rules
+        // never reject a send.
         allow create: if isSignedIn() && isRequestParticipant(requestId)
             && !eitherBlocked(requestId)
             && request.resource.data.keys().hasOnly(
-                ['senderUid', 'senderName', 'text', 'time'])
+                ['senderUid', 'senderName', 'text', 'time',
+                 'deleteAt'])
             && request.resource.data.keys().hasAll(
                 ['senderUid', 'senderName', 'text', 'time'])
+            && validMessageDeleteAt(requestId, request.resource.data)
             && request.resource.data.senderUid == request.auth.uid
             && request.resource.data.senderName is string
             && request.resource.data.senderName.size() > 0
@@ -296,6 +350,38 @@ service cloud.firestore {
             && request.resource.data.time is int
             && request.resource.data.time > 0;
       }
+    }
+
+    // Reports: write-only. A participant of a walk request may
+    // report the other participant with a fixed reason; nobody
+    // can read, update or delete reports from a client (review
+    // is manual, console/admin). validReport enforces the
+    // participant/other-participant check and the deterministic
+    // reporterUid_requestId doc id (dedupe: a second report for
+    // the same request is an update, and update is denied).
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(
+              ['reporterUid', 'reportedUid', 'requestId',
+               'reason', 'createdAt'])
+          && request.resource.data.keys().hasAll(
+              ['reporterUid', 'reportedUid', 'requestId',
+               'reason', 'createdAt'])
+          && request.resource.data.reporterUid == request.auth.uid
+          && request.resource.data.reporterUid is string
+          && request.resource.data.reporterUid.size() <= 128
+          && request.resource.data.reportedUid is string
+          && request.resource.data.reportedUid.size() > 0
+          && request.resource.data.reportedUid.size() <= 128
+          && request.resource.data.reportedUid != request.auth.uid
+          && request.resource.data.requestId is string
+          && request.resource.data.requestId.size() > 0
+          && request.resource.data.requestId.size() <= 200
+          && request.resource.data.reason in
+              ['spam', 'harassment', 'unsafe', 'other']
+          && request.resource.data.createdAt == request.time
+          && validReport(reportId, request.resource.data);
+      allow read, update, delete: if false;
     }
   }
 }

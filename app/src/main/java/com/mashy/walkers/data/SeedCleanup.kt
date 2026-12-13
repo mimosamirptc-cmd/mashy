@@ -37,6 +37,9 @@ object SeedCleanup {
     private val seededGroups: Map<String, Pair<String, String>> =
         Seed.GROUPS.associate { (id, name, area) -> id to (name to area) }
 
+    private val seededRoutes: Set<Triple<String, String, Double>> =
+        Seed.ROUTES.toSet()
+
     fun isSeededPost(post: PostEntity): Boolean =
         !post.isMine &&
             post.authorId.isBlank() &&
@@ -60,4 +63,18 @@ object SeedCleanup {
 
     fun groupsToDelete(groups: List<GroupEntity>): List<GroupEntity> =
         groups.filter { isSeededGroup(it) }
+
+    /**
+     * FINAL-3 (FIX-M51 #3): a route row is the fabricated seed only
+     * on an exact name + area + distance match with no recorded
+     * points (the seed inserted pointsJson = null). A route the
+     * user imported/saved with real points — even under a seed
+     * name — is kept.
+     */
+    fun isSeededRoute(route: RouteEntity): Boolean =
+        route.pointsJson.isNullOrBlank() &&
+            Triple(route.name, route.area, route.distanceKm) in seededRoutes
+
+    fun routesToDelete(routes: List<RouteEntity>): List<RouteEntity> =
+        routes.filter { isSeededRoute(it) }
 }

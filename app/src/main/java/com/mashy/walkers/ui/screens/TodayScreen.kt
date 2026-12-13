@@ -206,6 +206,9 @@ data class TodayState(
     val waterUndoVisible: Boolean = false,
     val waterBusy: Boolean = false,
     val waterError: Boolean = false,
+    /** P3: داخل / خارج (تقديري) / الفرق tile, or the
+     * missing-age/sex card until both are given. */
+    val calories: CaloriesUiState = CaloriesUiState(),
     val lastWeightKg: Double? = null,
     val lastWeightDate: String? = null,
     val weightLoaded: Boolean = true,
@@ -234,6 +237,7 @@ data class TodayCallbacks(
     val onOpenSteps: () -> Unit = {},
     val onOpenSleep: () -> Unit = {},
     val onOpenWater: () -> Unit = {},
+    val onOpenFood: () -> Unit = {},
     val onOpenWeight: () -> Unit = {},
     val onOpenChallenges: () -> Unit = {},
     val onAddWater250: () -> Unit = {},
@@ -589,7 +593,8 @@ fun TodayContent(
             )
             MetricTile(
                 icon = Icons.Outlined.LocalFireDepartment,
-                value = formatKcal(state.kcal, arabic),
+                value = formatKcal(state.kcal, arabic) + " " +
+                    stringResource(R.string.common_kcal),
                 label = stringResource(R.string.home_calories),
                 color = colors.metricCalories,
                 onClick = callbacks.onOpenSteps,
@@ -679,7 +684,10 @@ fun TodayContent(
                 label = stringResource(R.string.today_water),
                 color = colors.metricWater,
                 onClick = callbacks.onOpenWater,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                actionLabel = stringResource(R.string.today_water_add_water_fmt, formatNum(250, arabic)),
+                onAction = callbacks.onAddWater250,
+                actionEnabled = !state.waterBusy
             )
             MetricTile(
                 icon = Icons.Outlined.MonitorWeight,
@@ -699,22 +707,8 @@ fun TodayContent(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)
-        ) {
-            Box(Modifier.weight(1f)) {
-                SecondaryButton(
-                    text = stringResource(
-                        R.string.today_water_add_fmt,
-                        formatNum(250, arabic)
-                    ),
-                    onClick = callbacks.onAddWater250,
-                    enabled = !state.waterBusy,
-                    loading = state.waterBusy
-                )
-            }
-            if (state.waterUndoVisible) {
+        if (state.waterUndoVisible) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     text = stringResource(R.string.today_undo),
                     onClick = callbacks.onUndoWater,
@@ -738,6 +732,14 @@ fun TodayContent(
                 tone = BannerTone.ERROR
             )
         }
+
+        // P3 calories tile: داخل / خارج (تقديري) / الفرق, or
+        // the age/sex card (opens أكلي) until both are given.
+        CaloriesTileContent(
+            state = state.calories,
+            arabic = arabic,
+            onOpenFood = callbacks.onOpenFood
+        )
 
         // Streak: count + metal rank + freezes left. R4a
         // (R2 note 4): the explanation lives behind an (i)
@@ -1267,6 +1269,7 @@ fun TodayScreen(
     onStartWalk: () -> Unit,
     onOpenSteps: () -> Unit,
     onOpenWater: () -> Unit,
+    onOpenFood: () -> Unit = {},
     onOpenSleep: () -> Unit,
     onOpenWeight: () -> Unit,
     onOpenChallenges: () -> Unit,
@@ -1301,6 +1304,9 @@ fun TodayScreen(
     val waterTodayMl by remember(todayDate) {
         repository.waterTodayFlow(todayDate)
     }.collectAsState(initial = null)
+    val foodKcalToday by remember(todayDate) {
+        repository.foodKcalFlow(todayDate)
+    }.collectAsState(initial = null)
 
     val arabic = profile?.language == "ar"
 
@@ -1312,6 +1318,8 @@ fun TodayScreen(
     // fake "missing day" gaps.
     var weekRows by remember { mutableStateOf<Map<String, Int>?>(null) }
     var activeTimeSecToday by remember { mutableStateOf<Long?>(null) }
+    // F5: today's GPS distance the step counter missed.
+    var gpsExcessKmToday by remember { mutableStateOf(0.0) }
     var liveSession by remember {
         mutableStateOf<com.mashy.walkers.data.LiveWalkSessionEntity?>(null)
     }
@@ -1458,13 +1466,16 @@ fun TodayScreen(
                 weekTotalSteps = features.weekReport(weekStart).totalSteps
                 val recentWalks = repository.walksPage(500, 0)
                 hasAnyWalk = recentWalks.isNotEmpty()
-                activeTimeSecToday = recentWalks
-                    .filter {
-                        it.status ==
-                            com.mashy.walkers.data.WalkStatus.FINISHED.name &&
-                            it.date == todayStr
-                    }
+                val finishedToday = recentWalks.filter {
+                    it.status ==
+                        com.mashy.walkers.data.WalkStatus.FINISHED.name &&
+                        it.date == todayStr
+                }
+                activeTimeSecToday = finishedToday
                     .sumOf { it.durationSec.toLong() }
+                gpsExcessKmToday = finishedToday.sumOf {
+                    Constants.gpsExcessKm(it.steps, it.gpsKm)
+                }
                 liveSession = repository.getLiveSession()
                 val buddyId = liveSession?.buddyId
                 buddyName = if (buddyId != null) {
@@ -1590,9 +1601,11 @@ fun TodayScreen(
     }
 
     // Midnight rollover while Today stays in the foreground.
+    // The same minute tick refreshes the calories-out estimate.
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000L)
+            nowMs = System.currentTimeMillis()
             val nowDate = Dates.today()
             if (nowDate != todayDate) {
                 todayDate = nowDate
@@ -1692,10 +1705,10 @@ fun TodayScreen(
         // user at 0 steps must not flash the first-day prompt.
         firstDay = historyLoaded &&
             TodayMapping.isFirstDay(steps, hasPriorDayRow, hasAnyWalk),
-        distanceKm = Constants.kmForSteps(steps),
+        distanceKm = Constants.kmForSteps(steps) + gpsExcessKmToday,
         kcal = Constants.kcalForSteps(
             steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
-        ),
+        ) + Constants.kcalForGpsExcessKm(gpsExcessKmToday),
         activeMin = activeMinToday,
         weekDays = weekRows?.let {
             TodayMapping.weekDays(Dates.parse(todayDate), it)
@@ -1708,6 +1721,22 @@ fun TodayScreen(
         waterUndoVisible = waterUndoEntryId != null,
         waterBusy = waterBusy,
         waterError = waterError,
+        calories = if (profile == null || foodKcalToday == null) {
+            CaloriesUiState()
+        } else {
+            caloriesUiState(
+                com.mashy.walkers.data.Calories.summary(
+                    kcalIn = foodKcalToday ?: 0,
+                    steps = steps,
+                    weightKg = profile?.weightKg
+                        ?: Constants.DEFAULT_WEIGHT_KG,
+                    heightCm = profile?.heightCm,
+                    birthYear = profile?.birthYear,
+                    sex = profile?.sex,
+                    nowMs = nowMs
+                )
+            )
+        },
         lastWeightKg = lastWeight?.weightKg,
         lastWeightDate = lastWeight?.date,
         weightLoaded = weightLoaded,
@@ -1776,6 +1805,7 @@ fun TodayScreen(
             onOpenSteps = onOpenSteps,
             onOpenSleep = onOpenSleep,
             onOpenWater = onOpenWater,
+            onOpenFood = onOpenFood,
             onOpenWeight = onOpenWeight,
             onOpenChallenges = onOpenChallenges,
             onAddWater250 = {
@@ -1924,6 +1954,10 @@ fun todaySampleState(
             firstDay = true,
             activeMin = 0,
             waterMl = 0,
+            calories = CaloriesUiState(
+                loaded = true, kcalIn = 0, kcalOut = 850,
+                missingAgeSex = false, isSample = true
+            ),
             challengesEntryVisible = true,
             weekDays = TodayMapping.weekDays(today, emptyMap()),
             streakDays = 0,
@@ -1963,6 +1997,7 @@ fun todaySampleState(
             sleepNightDate = "2026-12-10",
             waterMl = 1250,
             waterGoalMl = 2000,
+            calories = caloriesSampleState(),
             lastWeightKg = 75.0,
             lastWeightDate = "2026-12-10",
             streakDays = 9,

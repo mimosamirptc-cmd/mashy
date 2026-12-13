@@ -1,20 +1,13 @@
 package com.mashy.walkers.service
 
 import android.Manifest
-import android.app.Activity
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Looper
-import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.ui.formatNum
@@ -23,78 +16,36 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Real SOS: sends an SMS alert to every trusted contact the user added
- * themselves. Contacts are never invented — when the list is empty the
- * result is [Result.NoContacts] and the UI must guide the user to add a
- * real contact first (never silently "send" to nobody).
+ * SOS hand-off to the trusted contacts the user added themselves.
+ * Contacts are never invented — when the list is empty [prepareSos]
+ * returns null and the UI must guide the user to add a real contact
+ * first (never silently alert nobody).
  *
- * The message carries the user's name, the time, and — when a GPS fix is
- * fresh (under 5 minutes old) — a Google Maps link to the current
- * position, so contacts can actually find the user. A stale or missing
- * fix is reported honestly as "location unavailable", never as a position.
- * Sending needs the SEND_SMS runtime permission; without it the result is
- * [Result.PermissionMissing].
+ * Both channels are pre-filled and user-sent, exactly alike: SMS
+ * opens the default Messages app per contact (ACTION_SENDTO with an
+ * smsto URI and the message in the sms_body extra) and WhatsApp
+ * opens a pre-filled wa.me chat. The user taps Send in that app
+ * themselves — Mashy never sends the SOS itself, needs no SMS
+ * permission, and never reports an opened hand-off as sent.
  *
- * Delivery is reported genuinely (M4): every SMS is sent with a sent
- * [PendingIntent], and the result says what actually happened —
- * [Result.Sent] (the radio confirmed sending), [Result.Failed] (the radio
- * refused), or [Result.Unknown] (no confirmation arrived in time). The UI
- * must never show a blanket "sent" when the phone never confirmed it.
- * Handset-delivery receipts are deliberately NOT tracked: no delivery
- * PendingIntent is attached, so nothing claims a message was delivered —
- * the sent-confirmation is the signal, and the old deliveredOutcomes map
- * (recorded but never read) was deleted rather than left as dead state.
- * A receiver-registration failure is surfaced as
- * [Result.RegistrationFailed] instead of being swallowed — without the
- * receiver every send would silently report Unknown.
+ * The message carries the user's name, the time, and — when a fix is
+ * fresh — a Google Maps link to the current position, so contacts
+ * can actually find the user. Location is a fresh snapshot: GPS up
+ * to 5 s, then network up to 3 s (labelled approximate), total wait
+ * <= 8 s. A stale or missing fix is reported honestly as "location
+ * unavailable", never as a position.
  *
- * A drill ([drill]) only lists who would be alerted, on which channel,
- * with a preview of the exact message — and sends/opens nothing.
- *
- * S1 two channels: SMS auto-send (this object) or WhatsApp pre-filled
- * chat ([prepareWhatsApp] + the UI opening wa.me links; the user taps
- * Send there, so WhatsApp is never reported as sent). The channel is
- * unset until the user picks one; SEND_SMS is requested only when the
- * user picks SMS. Location is a fresh snapshot: GPS up to 5 s, then
- * network up to 3 s (labelled approximate), total wait <= 8 s.
+ * A drill ([drill]) only lists who would be alerted, on which
+ * channel, with a preview of the exact message — and sends/opens
+ * nothing. The channel is unset until the user picks one.
  */
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object SosHelper {
-
-    sealed interface Result {
-        /** SMS sending was confirmed by the radio for every contact. */
-        data class Sent(val names: List<String>, val skipped: List<String> = emptyList()) : Result
-        /** No trusted contacts exist yet — nothing was sent. */
-        object NoContacts : Result
-        /** SEND_SMS permission not granted — nothing was sent. */
-        object PermissionMissing : Result
-        /** Sending failed part-way; [sent] names the contacts reached,
-         * [failed] names the contacts whose SMS definitively failed
-         * (radio refused or send threw) — never silently dropped. */
-        data class Failed(val sent: List<String>, val reason: String, val skipped: List<String> = emptyList(), val failed: List<String> = emptyList()) : Result
-        /**
-         * Sent to the radio but never confirmed (no sent-callback in time).
-         * [confirmed] were confirmed sent; [unknown] were not confirmed.
-         * [failed] names any contacts whose SMS definitively failed in
-         * the same call — a mixed call reports both, not one or the other.
-         */
-        data class Unknown(val confirmed: List<String>, val unknown: List<String>, val skipped: List<String> = emptyList(), val failed: List<String> = emptyList()) : Result
-        /** The SOS status receiver could not be registered — nothing was
-         * sent, because without it every SMS would report Unknown and the
-         * user would never know why. */
-        object RegistrationFailed : Result
-    }
 
     /** Drill outcome: who would be alerted, on which channel (null =
      * not chosen yet), and the exact message preview. Nothing sent. */
@@ -104,14 +55,20 @@ object SosHelper {
         val messagePreview: String
     )
 
-    /** One contact ready for the WhatsApp hand-off, in saved order. */
-    data class WhatsAppTarget(val name: String, val url: String)
+    /** One contact ready for the hand-off, in saved order. [uri]
+     * is the wa.me link (WhatsApp) or the smsto URI (SMS); opening
+     * it only pre-fills the other app — never a sent claim. */
+    data class SosTarget(val name: String, val uri: String)
 
-    /** WhatsApp plan: targets in order, contacts with no wa.me form
-     * named in [skipped], and the exact message. Opening a target only
-     * pre-fills the chat — never a sent claim. */
-    data class WhatsAppPlan(
-        val targets: List<WhatsAppTarget>,
+    /** Hand-off plan for one channel: targets in saved-contact
+     * order, contacts whose number has no usable form for the
+     * channel named in [skipped], and the exact message (built once,
+     * one location snapshot, reused for every contact). For SMS the
+     * UI puts [message] in the sms_body extra per contact; for
+     * WhatsApp it is already encoded in each target URI. */
+    data class SosPlan(
+        val channel: SosChannel,
+        val targets: List<SosTarget>,
         val skipped: List<String>,
         val message: String
     )
@@ -157,98 +114,8 @@ object SosHelper {
             }
         }
 
-    internal const val ACTION_SMS_SENT = "com.mashy.walkers.SMS_SENT"
-    internal const val EXTRA_CODE = "request_code"
-    private const val SENT_WAIT_MS = 2_500L
     /** A fix older than this is stale and must not be sent as a position. */
     private const val MAX_FIX_AGE_MS = SosLocationPolicy.MAX_FIX_AGE_MS
-
-    private val sentOutcomes = ConcurrentHashMap<Int, Int>()
-    private val requestCodeSeq = AtomicInteger(10_000)
-    private val receiverLock = Any()
-    private var receiverRegistered = false
-
-    /**
-     * The registered receiver instance is a [SosStatusReceiver], and the
-     * PendingIntents below are package-scoped implicit intents matched by
-     * action — that combination is what actually delivers the callbacks
-     * to this dynamic registration. (Explicit intents addressed to the
-     * receiver class would NOT be delivered: explicit broadcasts only
-     * reach manifest-declared receivers, and this class is not declared.)
-     */
-    private val statusReceiver = SosStatusReceiver()
-
-    /** Called by [SosStatusReceiver] when a sent callback arrives. */
-    internal fun recordOutcome(action: String?, code: Int, resultCode: Int) {
-        if (code < 0) return
-        if (action == ACTION_SMS_SENT) sentOutcomes[code] = resultCode
-    }
-
-    /**
-     * Register the status receiver. Returns false (instead of swallowing
-     * the failure) when registration throws — the caller surfaces that as
-     * [Result.RegistrationFailed] and sends nothing.
-     */
-    private fun ensureReceiverRegistered(appContext: Context): Boolean {
-        synchronized(receiverLock) {
-            if (receiverRegistered) return true
-            return try {
-                val filter = IntentFilter().apply {
-                    addAction(ACTION_SMS_SENT)
-                }
-                ContextCompat.registerReceiver(
-                    appContext, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
-                )
-                receiverRegistered = true
-                true
-            } catch (_: Exception) {
-                // N8: never swallow this — without the receiver every
-                // send reports Unknown, never Sent, with no surfaced error.
-                false
-            }
-        }
-    }
-
-    /**
-     * The PendingIntent is a package-scoped IMPLICIT intent (action +
-     * setPackage, no component class) so it matches the dynamically
-     * registered [statusReceiver] by action. The old code addressed it
-     * explicitly to [SosStatusReceiver::class.java] — but an explicit
-     * broadcast is only ever delivered to a MANIFEST-declared receiver,
-     * and SosStatusReceiver is not declared in AndroidManifest.xml, so
-     * the sent callbacks never arrived and every SOS reported
-     * "Unknown" instead of "Sent". The hard Android 12+ requirement
-     * for a PendingIntent is the mutability flag — FLAG_IMMUTABLE is
-     * set below; setPackage() does not make an implicit intent
-     * "explicit enough for the platform", it only scopes the intent
-     * to this package so it still matches this app's dynamic receiver
-     * and no other app can intercept it. (If the app process dies
-     * during the
-     * 2.5 s wait the dynamic receiver dies with it and the outcome stays
-     * Unknown — a manifest declaration would survive that. This fix
-     * makes callbacks work without any manifest change.)
-     * No delivery PendingIntent is attached (see the class doc): delivery
-     * receipts are not tracked.
-     */
-    private fun sentIntent(appContext: Context, code: Int): PendingIntent {
-        val intent = Intent(ACTION_SMS_SENT)
-            .setPackage(appContext.packageName)
-            .putExtra(EXTRA_CODE, code)
-        return PendingIntent.getBroadcast(
-            appContext, code, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    /**
-     * Drop every recorded sent outcome. Called at the start of
-     * each SOS send (stale codes from an earlier send must never confirm
-     * this one) and when the tracking service stops, so the map stays
-     * bounded instead of growing by one entry per SMS part forever.
-     */
-    fun clearOutcomes() {
-        sentOutcomes.clear()
-    }
 
     /**
      * Drill: who would be alerted, on which channel, and a preview of
@@ -264,23 +131,29 @@ object SosHelper {
     }
 
     /**
-     * Build the WhatsApp hand-off plan, or null when there are no
-     * trusted contacts. The message is built once (one location
-     * snapshot) and reused for every contact.
+     * Build the hand-off plan for [channel], or null when there are
+     * no trusted contacts. The message is built once (one location
+     * snapshot) and reused for every contact, in saved order;
+     * contacts whose number is unusable on this channel are named
+     * in [SosPlan.skipped], never silently dropped. Building the
+     * plan sends and opens nothing.
      */
-    suspend fun prepareWhatsApp(context: Context): WhatsAppPlan? {
+    suspend fun prepareSos(context: Context, channel: SosChannel): SosPlan? {
         AppContainer.init(context)
         val contacts = AppContainer.features.allContacts()
         if (contacts.isEmpty()) return null
         val message = buildMessage(context)
-        val targets = mutableListOf<WhatsAppTarget>()
+        val targets = mutableListOf<SosTarget>()
         val skipped = mutableListOf<String>()
         for (contact in contacts) {
-            val url = WhatsAppSos.url(contact.phone, message)
-            if (url == null) skipped += contact.name
-            else targets += WhatsAppTarget(contact.name, url)
+            val uri = when (channel) {
+                SosChannel.SMS -> SmsSos.uri(contact.phone)
+                SosChannel.WHATSAPP -> WhatsAppSos.url(contact.phone, message)
+            }
+            if (uri == null) skipped += contact.name
+            else targets += SosTarget(contact.name, uri)
         }
-        return WhatsAppPlan(targets, skipped, message)
+        return SosPlan(channel, targets, skipped, message)
     }
 
     /**
@@ -426,144 +299,6 @@ object SosHelper {
     }
 
     /**
-     * Send a real SOS SMS to every trusted contact — except the ones in
-     * [excludeNames], which an earlier call in this SOS already confirmed
-     * (D1 retry latch).
-     */
-    suspend fun sendSos(context: Context, excludeNames: Set<String> = emptySet()): Result {
-        AppContainer.init(context)
-        val contacts = AppContainer.features.allContacts()
-        if (contacts.isEmpty()) return Result.NoContacts
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS)
-            != PackageManager.PERMISSION_GRANTED
-        ) return Result.PermissionMissing
-        // All already confirmed: report Sent at once, without an 8 s
-        // location wait or receiver setup.
-        val alreadySent = contacts.filter { it.name in excludeNames }.map { it.name }
-        val pending = contacts.filter { it.name !in excludeNames }
-        if (pending.isEmpty()) return Result.Sent(alreadySent)
-        val profile = AppContainer.repository.getProfile()
-        val arabic = profile.language == "ar"
-        val separator = if (arabic) "، " else ", "
-        val message = buildMessage(context)
-        val appContext = context.applicationContext
-        if (!ensureReceiverRegistered(appContext)) return Result.RegistrationFailed
-        clearOutcomes()
-
-        val sent = alreadySent.toMutableList()
-        val newlySent = mutableListOf<String>()
-        val unknown = mutableListOf<String>()
-        val skipped = mutableListOf<String>()
-        // A1-N1: names whose SMS definitively failed (radio refused or
-        // send threw) — carried on the result so the UI can name them
-        // instead of silently dropping them from every branch.
-        val failed = mutableListOf<String>()
-        var failure: String? = null
-        for (contact in pending) {
-            // R8-3: stop between contacts when cancelled (screen popped,
-            // scope cancelled) — never move on to the next contact after
-            // a cancellation.
-            currentCoroutineContext().ensureActive()
-            // normalisePhone strips every non-digit, including a leading
-            // "+". Keep the "+" here so an international number stays
-            // international for the SMS. (Contacts are stored in the
-            // canonical +20 form — addContact stores normalisePhone's
-            // output and the H-3 backfill canonicalised legacy rows —
-            // so the stored value normally already carries "+"; the
-            // re-add below is only a guard for a stored number that
-            // somehow is not canonical.)
-            val hasPlus = contact.phone.trimStart().startsWith("+")
-            val phone = AppContainer.features.normalisePhone(contact.phone).let {
-                if (hasPlus && !it.startsWith("+")) "+$it" else it
-            }
-            if (phone.isBlank() || phone == "+") {
-                // M7: never silently drop a contact — report it as skipped.
-                skipped += contact.name
-                continue
-            }
-            try {
-                // getSystemService(SmsManager) is the API 31+ path;
-                // getDefault() is kept for the minSdk 26 fallback.
-                val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    appContext.getSystemService(SmsManager::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    SmsManager.getDefault()
-                }
-                val parts = sms.divideMessage(message)
-                val codes = parts.map { requestCodeSeq.incrementAndGet() }
-                val sentIntents = codes.map { sentIntent(appContext, it) }
-                if (parts.size <= 1) {
-                    sms.sendTextMessage(phone, null, message, sentIntents.first(), null)
-                } else {
-                    sms.sendMultipartTextMessage(phone, null, parts, ArrayList(sentIntents), null)
-                }
-                // Wait briefly for the radio's sent-callback for every part.
-                val deadline = System.currentTimeMillis() + SENT_WAIT_MS
-                var reported: List<Int?>
-                do {
-                    reported = codes.map { sentOutcomes[it] }
-                    if (reported.all { it != null }) break
-                    delay(100L)
-                } while (System.currentTimeMillis() < deadline)
-                // Bound the map: these codes are spent, never reused.
-                codes.forEach { sentOutcomes.remove(it) }
-                when {
-                    reported.all { it == Activity.RESULT_OK } -> {
-                        sent += contact.name
-                        newlySent += contact.name
-                    }
-                    reported.any { it != null && it != Activity.RESULT_OK } -> {
-                        failed += contact.name
-                        failure = "send failed"
-                    }
-                    else -> unknown += contact.name
-                }
-            } catch (e: CancellationException) {
-                // R8-3: the delay(100L) sent-wait loop throws this when
-                // the SOS coroutine is cancelled — rethrow it instead of
-                // treating the cancellation as a send failure and moving
-                // on to the next contact with a returned Result.
-                throw e
-            } catch (e: Exception) {
-                // A1-N1: a thrown send is a definitive failure for this
-                // contact — name them, so they are neither "sent" nor
-                // "unknown" nor silently missing from the result.
-                failed += contact.name
-                failure = e.message ?: "send failed"
-            }
-        }
-        // D1: notify only about the contacts newly confirmed by this
-        // call — the already-confirmed ones were notified on the call
-        // that reached them, and must not be announced twice.
-        if (newlySent.isNotEmpty()) {
-            // R9-2: best-effort only — notify() is a raw DB insert that
-            // can throw, and it must never turn a successful SOS into a
-            // reported failure (the SMS were already confirmed sent).
-            try {
-                AppContainer.features.notify(
-                    "sos", "SOS",
-                    if (arabic) "تم إرسال SOS إلى ${newlySent.joinToString(separator)}"
-                    else "SOS sent to ${newlySent.joinToString(separator)}"
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-        // A1-N1: a definitively-failed contact is named on the result —
-        // Unknown carries it alongside the unconfirmed names (a mixed
-        // call reports both), and Failed carries it so the pure-failure
-        // case names who failed instead of only a generic error.
-        return when {
-            unknown.isNotEmpty() -> Result.Unknown(sent, unknown, skipped, failed)
-            failure != null -> Result.Failed(sent, failure, skipped, failed)
-            sent.isEmpty() -> Result.Failed(emptyList(), "skipped", skipped)
-            else -> Result.Sent(sent, skipped)
-        }
-    }
-
-    /**
      * Localised location line for the SOS card, so the user sees before
      * sending whether their position will be included (M5).
      */
@@ -675,22 +410,5 @@ object SosHelper {
         } catch (_: Exception) {
             context.getString(com.mashy.walkers.R.string.live_sos_location_unavailable)
         }
-    }
-}
-
-/**
- * BroadcastReceiver class for the SOS sent PendingIntent. The
- * instance actually registered is [SosHelper]'s dynamic receiver, and the
- * PendingIntent is a package-scoped implicit intent matched by action,
- * so the callback reaches that instance. This class is NOT declared in
- * AndroidManifest.xml — and must not be relied on as a manifest receiver.
- */
-class SosStatusReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        SosHelper.recordOutcome(
-            intent.action,
-            intent.getIntExtra(SosHelper.EXTRA_CODE, -1),
-            resultCode
-        )
     }
 }

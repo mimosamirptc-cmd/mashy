@@ -81,6 +81,19 @@ import java.time.LocalDate
 
 private const val SAVE_TIMEOUT_MS = 10_000L
 
+/** FINAL-3: what the trend-chart card shows for [pointsInRange]
+ * entries. One entry is NOT "no entries yet" — it needs a
+ * second entry before a line can be drawn, and the text must
+ * say so. */
+internal enum class WeightChartState { NO_ENTRIES, NEED_TWO, CHART }
+
+internal fun weightChartState(pointsInRange: Int): WeightChartState =
+    when {
+        pointsInRange <= 0 -> WeightChartState.NO_ENTRIES
+        pointsInRange == 1 -> WeightChartState.NEED_TWO
+        else -> WeightChartState.CHART
+    }
+
 data class WeightHistoryItem(
     val id: Long,
     val date: String,
@@ -215,7 +228,7 @@ fun WeightScreen(navController: NavController) {
             onSaveWeight = { weightText ->
                 if (!saving) {
                     val normalised = normaliseDigits(weightText)
-                        .replace('٫', '.')
+                        .replace('٫', '.').replace(',', '.').replace('،', '.')
                     val weight = normalised.toDoubleOrNull()
                     ?.let { kotlin.math.round(it * 10) / 10.0 }
                     if (weight == null || weight !in 30.0..300.0) {
@@ -443,9 +456,19 @@ fun WeightContent(
                                 !date.isAfter(state.today)
                         }
                         .sortedBy { it.first }
-                    if (points.size < 2) {
+                    if (weightChartState(points.size) !=
+                        WeightChartState.CHART
+                    ) {
                         FitText(
-                            text = stringResource(R.string.wgt_no_history),
+                            text = stringResource(
+                                if (weightChartState(points.size) ==
+                                    WeightChartState.NEED_TWO
+                                ) {
+                                    R.string.wgt_chart_need_two
+                                } else {
+                                    R.string.wgt_no_history
+                                }
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant
                         )
@@ -701,9 +724,10 @@ private fun WeightHistoryRow(
     }
 }
 
-/** Log-weight sheet: numeric field, kg 1 decimal, 30..300. */
+/** Log-weight sheet: numeric field, kg 1 decimal, 30..300.
+ * Internal since R5: Me reuses this exact sheet beside the weight. */
 @Composable
-private fun LogWeightSheet(
+internal fun LogWeightSheet(
     state: WeightState,
     onDismiss: () -> Unit,
     onSave: (weightText: String) -> Unit

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- fx_trust: سطر ثقة الرفيق + ويدجت الشاشة الرئيسية -->
+    <string name="fx_trust_level_km">المستوى %1$s · إجمالي المشي %2$s كم</string>
+    <string name="fx_trust_widget_description">خطوات النهارده وهدفك اليومي. دوس عشان تفتح ماشي.</string>
+    <string name="fx_trust_widget_steps_description">%1$s خطوة النهارده، والهدف %2$s خطوة. دوس عشان تفتح ماشي.</string>
+    <!-- fx_share: CSV export, walk sharing, post-walk buddy rating -->
+    <string name="fx_share_export_csv">تصدير CSV</string>
+    <string name="fx_share_export_note">ملفين: المشي بتاعك والخطوات اليومية.</string>
+    <string name="fx_share_export_title">شارك ملفات CSV</string>
+    <string name="fx_share_export_error">ما قدرناش نجهز ملفات CSV. حاول تاني.</string>
+    <string name="fx_share_export_empty">لسه مافيش مشي أو خطوات يومية عشان تتصدر.</string>
+    <string name="fx_share_rate_title">قيّم مشيك مع %1$s</string>
+    <string name="fx_share_rate_title_generic">قيّم صاحبك في المشي</string>
+    <string name="fx_share_rate_hint">اختار النجوم وبعدين أكّد. التقييم ما بيتغيرش بعد ما يتسجل.</string>
+    <string name="fx_share_rate_confirm">تأكيد التقييم</string>
+    <string name="fx_share_rate_saved">اتسجل تقييمك.</string>
+    <string name="fx_share_rate_already">قيّمت المشي ده قبل كده.</string>
+    <string name="fx_share_rate_error">ما اتسجلش التقييم. حاول تاني.</string>
+    <string name="fx_share_rate_star_desc">%1$d نجوم</string>
+    <!-- fx_acct: حذف الحساب + الخصوصية جوه التطبيق -->
+    <string name="fx_acct_delete_title">حذف الحساب</string>
+    <string name="fx_acct_delete_body">ده هيمسح حسابك في ماشي نهائيًا، والبروفايل العام بتاعك، وقائمة الحظر، وتوكن الإشعارات، وهيمسح كل بيانات ماشي اللي على الموبايل ده (الخطوات والمشي وسجلات الصحة وجهات الاتصال الموثوقة). ومش هينفع ترجع في القرار ده.\n\nطلبات المشي ورسايل الشات اللي شاركتها قبل كده مع حد تاني هتفضل باينة عنده، لأنها جزء من تاريخه هو كمان. وبلاغات الأمان — اللي عملتها واللي اتعملت عنك — بتفضل محفوظة لمراجعة الأمان ومش بتتمسح من التطبيق. وأي ملف نسخة احتياطية صدّرته قبل كده مش هيتمسح.</string>
+    <string name="fx_acct_delete_type_prompt">اكتب «احذف» عشان تأكّد</string>
+    <string name="fx_acct_delete_confirm">احذف حسابي</string>
+    <string name="fx_acct_delete_cancel">خلّي حسابي</string>
+    <string name="fx_acct_delete_reauth_title">أكّد إنك صاحب الحساب</string>
+    <string name="fx_acct_delete_reauth_body">عشان أمانك، سجّل دخولك تاني قبل ما تحذف حسابك.</string>
+    <string name="fx_acct_delete_password_hint">كلمة السر</string>
+    <string name="fx_acct_delete_reauth_password_button">أكّد كلمة السر</string>
+    <string name="fx_acct_delete_reauth_google_button">أكّد بحساب جوجل</string>
+    <string name="fx_acct_delete_reauth_phone_body">هنبعت كود برسالة نصية على %1$s.</string>
+    <string name="fx_acct_delete_reauth_phone_button">ابعت كود برسالة نصية</string>
+    <string name="fx_acct_delete_sms_sent">الكود اتبعت. اكتبه تحت.</string>
+    <string name="fx_acct_delete_sms_code_hint">الكود اللي وصلك</string>
+    <string name="fx_acct_delete_reauth_code_button">أكّد الكود</string>
+    <string name="fx_acct_delete_reauth_failed">ده ما أكّدش حسابك. راجع وحاول تاني — حسابك ما اتمسحش.</string>
+    <string name="fx_acct_delete_reauth_unavailable">مش قادرين نأكّد الحساب ده تاني من التطبيق دلوقتي، فالحذف مش هيكمّل من هنا.</string>
+    <string name="fx_acct_delete_success">اتمسح حسابك والبيانات اللي على الموبايل ده.</string>
+    <string name="fx_acct_delete_failed">الحذف ما كمّلش. مافيش حاجة اتقال إنها اتمسحت وهي ما اتمسحتش، وتقدر تحاول تاني.</string>
+    <string name="fx_acct_delete_mismatch">البيانات اللي على الموبايل ده بتاعة حساب تاني، فما اتمسحتش. خلّص اختيار الحساب الأول.</string>
+    <string name="fx_acct_delete_local_wipe_failed">حسابك اتمسح، بس البيانات اللي على الموبايل ده ما اتمسحتش. امسح بيانات التطبيق من إعدادات أندرويد عشان تكمّل.</string>
+    <string name="fx_acct_privacy_title">الخصوصية</string>
+    <string name="fx_acct_privacy_body">ماشي بيخلي خطواتك ومشيك (بما فيه مسارات الـGPS) وسجلات صحتك ويوميات أكلك وجهات اتصالك الموثوقة على موبايلك. لو سجّلت دخولك، اسمك ومدينتك وهدفك واختيار صورتك وإجمالياتك المقرّبة (المسافة والمستوى وأحسن سلسلة والشارات) هتبقى باينة للمشّائين التانيين المسجّلين عشان خاصية الرفيق تشتغل؛ لكن وزنك وطولك وسنة ميلادك ونوعك وسجلات نومك ومايتك وأكلك عمرها ما بتترفع. طلب المشي بيشارك اسمك ومدينتك وحيّك وخلية منطقة تقريبية (حوالي 1.1 × 0.6 كم) — وعمره ما بيشارك مكانك بالظبط. رسايل الشات بتتخزن في Firebase وباينة بس للاتنين اللي في الشات ده. جهات اتصالك الموثوقة بتفضل على موبايلك ومش بيتبعتلها حاجة غير لما تشغّل الـSOS بنفسك. ماشي ما بيبيعش بياناتك ومافيهوش إعلانات. لو بلّغت عن مشّاء تاني، البلاغ (رقم حسابك ورقم حسابه وطلب المشي وسبب البلاغ) بيتخزن في Firebase لمراجعة الأمان وبيفضل محفوظ حتى لو حذفت حسابك بعد كده. حذف حسابك بيشيل بروفايلك وبيمسح الموبايل ده؛ والطلبات والرسايل اللي شاركتها قبل كده مع حد تاني بتفضل في تاريخه، وبلاغات الأمان بتفضل محفوظة. التفاصيل الكاملة في سياسة الخصوصية.</string>
+</resources>
