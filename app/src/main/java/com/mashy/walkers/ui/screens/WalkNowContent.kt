@@ -267,14 +267,13 @@ private fun WalkNowCardBody(
                     )
                 ) {
                     CircularProgressIndicator(Modifier.size(20.dp))
-                    FitText(
+                    Text(
                         text = stringResource(
                             R.string.buddy_search_searching
                         ),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                        minScale = 0.6f
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 FitText(

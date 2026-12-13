@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -632,6 +633,7 @@ fun LiveWalkContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.background)
+                    .navigationBarsPadding()
                     .padding(
                         horizontal = MashySpacing.screenMargin,
                         vertical = MashySpacing.s
@@ -671,7 +673,7 @@ fun LiveWalkContent(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(72.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (state.pauseBusy) {
@@ -848,7 +850,7 @@ private fun SosLongPressButton(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(64.dp)
                 .clip(CircleShape)
                 .background(
                     if (enabled) colors.error else colors.surfaceContainer
@@ -889,7 +891,7 @@ private fun SosLongPressButton(
         ) {
             CircularProgressIndicator(
                 progress = { SosLongPress.progress(heldMs) },
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(64.dp),
                 color = if (enabled) colors.onError
                 else colors.onSurfaceVariant,
                 trackColor = (if (enabled) colors.onError

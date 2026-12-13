@@ -98,9 +98,16 @@ class GpsTracker(
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 val prev = lastLocation
-                lastLocation = location
+                if (!isUsableFix(location.hasAccuracy(), location.accuracy)) return
                 hasFix = true
-                if (prev == null || location.distanceTo(prev) >= MIN_DISTANCE_M) {
+                if (prev == null || shouldAcceptMovement(
+                        prev.distanceTo(location),
+                        prev.accuracy,
+                        location.accuracy,
+                        location.time - prev.time
+                    )
+                ) {
+                    lastLocation = location
                     onPoint(
                         location.latitude,
                         location.longitude,
@@ -135,6 +142,7 @@ class GpsTracker(
             // Listener registered: now the captured fresh fix may become
             // point 1 (see R4-6 above).
             freshFix?.let { fix ->
+                if (!isUsableFix(fix.hasAccuracy(), fix.accuracy)) return true
                 lastLocation = fix
                 hasFix = true
                 onPoint(
@@ -240,6 +248,26 @@ class GpsTracker(
     companion object {
         const val MIN_TIME_MS = 5_000L
         const val MIN_DISTANCE_M = 5f
+        const val MAX_ACCURACY_M = 25f
+        const val MAX_WALK_SPEED_MPS = 4.0
+
+        fun isUsableFix(hasAccuracy: Boolean, accuracyM: Float): Boolean =
+            hasAccuracy && accuracyM in 1f..MAX_ACCURACY_M
+
+        fun shouldAcceptMovement(
+            distanceM: Float,
+            previousAccuracyM: Float,
+            accuracyM: Float,
+            elapsedMs: Long
+        ): Boolean {
+            val threshold = maxOf(
+                10f,
+                (previousAccuracyM + accuracyM) * 0.75f
+            )
+            if (distanceM < threshold) return false
+            if (elapsedMs <= 0L) return false
+            return distanceM / (elapsedMs / 1000.0) <= MAX_WALK_SPEED_MPS
+        }
         /** A fix older than this is stale and must never be used as a position. */
         const val MAX_FIX_AGE_MS = 5 * 60 * 1000L
         /** [start] succeeded. */

@@ -20,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,12 +36,25 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mashy.walkers.BuildConfig
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.model.CircleOptions
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.PolylineOptions
 import com.mashy.walkers.R
 import java.io.File
 import java.net.HttpURLConnection
@@ -142,7 +156,7 @@ import kotlinx.coroutines.withContext
 internal const val OSM_TILE_SIZE_PX = 256
 
 /** Normal zoom range for a walking route. */
-internal const val OSM_MAX_ZOOM = 17
+internal const val OSM_MAX_ZOOM = 16
 
 /** At most this many tiles per axis (3x3 = 9 tiles). */
 internal const val OSM_MAX_TILES_PER_AXIS = 3
@@ -269,7 +283,14 @@ private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int): TileGrid 
     val maxX = floor(xs.maxOrNull() ?: 0.0).toInt()
     val minY = floor(ys.minOrNull() ?: 0.0).toInt()
     val maxY = floor(ys.maxOrNull() ?: 0.0).toInt()
-    return TileGrid(zoom, minX, minY, maxX - minX + 1, maxY - minY + 1)
+    val countX = maxX - minX + 1
+    val countY = maxY - minY + 1
+    val targetX = maxOf(countX, OSM_MAX_TILES_PER_AXIS)
+    val targetY = maxOf(countY, OSM_MAX_TILES_PER_AXIS)
+    val maxTile = (1 shl zoom) - 1
+    val startX = (minX - (targetX - countX) / 2).coerceIn(0, maxOf(0, maxTile - targetX + 1))
+    val startY = (minY - (targetY - countY) / 2).coerceIn(0, maxOf(0, maxTile - targetY + 1))
+    return TileGrid(zoom, startX, startY, targetX, targetY)
 }
 
 /**
@@ -312,7 +333,7 @@ internal fun mapTransform(
     val mapH = grid.tileCountY * OSM_TILE_SIZE_PX.toFloat()
     val availW = (canvasWidthPx - paddingPx * 2).coerceAtLeast(1f)
     val availH = (canvasHeightPx - paddingPx * 2).coerceAtLeast(1f)
-    val scale = min(availW / mapW, availH / mapH)
+    val scale = maxOf(availW / mapW, availH / mapH)
     val offsetX = (canvasWidthPx - mapW * scale) / 2f
     val offsetY = (canvasHeightPx - mapH * scale) / 2f
     return Triple(scale, offsetX, offsetY)
@@ -539,7 +560,7 @@ private fun BoxScope.OsmAttribution(
     // no platform auto-size, so this is the manual loop: each layout
     // that still overflows steps the size down 10% until it fits or
     // hits the 7sp floor.
-    var fontSize by remember(text) { mutableStateOf(11.sp) }
+    var fontSize by remember(text) { mutableStateOf(9.sp) }
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
@@ -552,7 +573,7 @@ private fun BoxScope.OsmAttribution(
                 // TextUnit is not Comparable, so coerceAtLeast does not
                 // exist on it (CI: compileDebugKotlin failed on this
                 // line) — floor the raw Float value instead.
-                fontSize = maxOf(fontSize.value * 0.9f, 7f).sp
+                fontSize = maxOf(fontSize.value * 0.9f, 6f).sp
             }
         },
         modifier = Modifier
@@ -606,6 +627,10 @@ private fun DrawScope.drawOsmTiles(
  */
 @Composable
 fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
+    if (BuildConfig.GOOGLE_MAPS_ENABLED && points.size >= 2) {
+        GoogleRouteMap(points, modifier)
+        return
+    }
     // Contract: no route to draw — an empty box, nothing else. No
     // spinner, no error, no attribution, and never a fake route.
     if (points.size < 2) {
@@ -743,6 +768,10 @@ fun SearchAreaMap(
     radiusKm: Int,
     modifier: Modifier = Modifier
 ) {
+    if (BuildConfig.GOOGLE_MAPS_ENABLED) {
+        GoogleSearchAreaMap(centerLat, centerLng, radiusKm, modifier)
+        return
+    }
     val context = LocalContext.current
     // Same theme rule as RouteMap: dark tiles in dark mode, light OSM
     // tiles in light mode; `dark` is part of the state/effect keys so
@@ -868,5 +897,129 @@ fun SearchAreaMap(
         // cover a bottom pill (build 33 polish). The pill shrinks its
         // text to fit one line instead of truncating the credit.
         OsmAttribution(dark, Alignment.TopStart)
+    }
+}
+
+
+private const val GOOGLE_DARK_STYLE = """
+[
+ {"elementType":"geometry","stylers":[{"color":"#1d2c4d"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#8ec3b9"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#1a3646"}]},
+ {"featureType":"road","elementType":"geometry","stylers":[{"color":"#304a7d"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]}
+]
+"""
+
+@Composable
+private fun GoogleMapView(
+    modifier: Modifier,
+    configure: (GoogleMap) -> Unit
+) {
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val mapView = remember { MapView(context) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_CREATE -> mapView.onCreate(null)
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+    AndroidView(
+        factory = {
+            mapView.getMapAsync { map ->
+                map.uiSettings.isZoomControlsEnabled = false
+                map.uiSettings.isMyLocationButtonEnabled = false
+                map.uiSettings.isMapToolbarEnabled = false
+                if (dark) {
+                    runCatching {
+                        map.setMapStyle(
+                            MapStyleOptions(GOOGLE_DARK_STYLE)
+                        )
+                    }
+                }
+                configure(map)
+            }
+            mapView
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun GoogleRouteMap(
+    points: List<Pair<Double, Double>>,
+    modifier: Modifier
+) {
+    val route = remember(points) {
+        points.map { LatLng(it.first, it.second) }
+    }
+    GoogleMapView(modifier) { map ->
+        map.clear()
+        map.addPolyline(
+            PolylineOptions()
+                .addAll(route)
+                .width(10f)
+                .color(android.graphics.Color.rgb(0, 180, 120))
+        )
+        map.addMarker(MarkerOptions().position(route.first()))
+        map.addMarker(MarkerOptions().position(route.last()))
+        val bounds = LatLngBounds.builder().apply {
+            route.forEach { include(it) }
+        }.build()
+        map.setOnMapLoadedCallback {
+            runCatching {
+                map.moveCamera(
+                    CameraUpdateFactory.newLatLngBounds(bounds, 64)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoogleSearchAreaMap(
+    centerLat: Double,
+    centerLng: Double,
+    radiusKm: Int,
+    modifier: Modifier
+) {
+    val center = remember(centerLat, centerLng) {
+        LatLng(centerLat, centerLng)
+    }
+    GoogleMapView(modifier) { map ->
+        map.clear()
+        map.addCircle(
+            CircleOptions()
+                .center(center)
+                .radius(radiusKm * 1000.0)
+                .strokeWidth(3f)
+                .strokeColor(android.graphics.Color.rgb(0, 180, 120))
+                .fillColor(android.graphics.Color.argb(35, 0, 180, 120))
+        )
+        map.addMarker(MarkerOptions().position(center))
+        val zoom = when {
+            radiusKm <= 1 -> 14f
+            radiusKm <= 3 -> 12.5f
+            else -> 11.5f
+        }
+        map.moveCamera(
+            CameraUpdateFactory.newLatLngZoom(center, zoom)
+        )
     }
 }

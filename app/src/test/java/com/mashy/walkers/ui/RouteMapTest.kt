@@ -135,31 +135,31 @@ class RouteMapTest {
     }
 
     @Test
-    fun `short street-level route stays at zoom 17`() {
+    fun `short street-level route stays at zoom 16`() {
         // ~100 m apart in Cairo: fits in one or two tiles at 17.
         val points = listOf(30.0444 to 31.2357, 30.0453 to 31.2357)
         val grid = tileGridFor(points)
-        assertEquals(17, grid.zoom)
+        assertEquals(16, grid.zoom)
         assertTrue(grid.tileCountX <= 3)
         assertTrue(grid.tileCountY <= 3)
     }
 
     @Test
-    fun `coincident points stay at zoom 17 on one tile`() {
+    fun `coincident points stay at zoom 16 on three by three tiles`() {
         val points = listOf(30.0444 to 31.2357, 30.0444 to 31.2357, 30.0444 to 31.2357)
         val grid = tileGridFor(points)
-        assertEquals(17, grid.zoom)
-        assertEquals(1, grid.tileCountX)
-        assertEquals(1, grid.tileCountY)
+        assertEquals(16, grid.zoom)
+        assertEquals(3, grid.tileCountX)
+        assertEquals(3, grid.tileCountY)
     }
 
     @Test
     fun `two kilometre route zooms out but stays in the normal range`() {
-        // ~2 km north in Cairo: too wide for 3 tiles at zoom 17.
+        // ~2 km north in Cairo: too wide for 3 tiles at zoom 16.
         val points = listOf(30.0444 to 31.2357, 30.0624 to 31.2357)
         val grid = tileGridFor(points)
-        assertTrue(grid.zoom in 14..17)
-        assertTrue(grid.zoom < 17)
+        assertTrue(grid.zoom in 14..16)
+        assertTrue(grid.zoom < 16)
         assertTrue(grid.tileCountX <= 3)
         assertTrue(grid.tileCountY <= 3)
     }
@@ -225,10 +225,10 @@ class RouteMapTest {
     }
 
     @Test
-    fun `empty points return a one tile grid instead of throwing`() {
+    fun `empty points return a three by three tiles grid instead of throwing`() {
         val grid = tileGridFor(emptyList())
-        assertEquals(17, grid.zoom)
-        assertEquals(1, grid.tileCountX)
-        assertEquals(1, grid.tileCountY)
+        assertEquals(16, grid.zoom)
+        assertEquals(3, grid.tileCountX)
+        assertEquals(3, grid.tileCountY)
     }
 }
