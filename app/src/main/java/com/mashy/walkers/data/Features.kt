@@ -988,8 +988,8 @@ class MashyFeatures(
             var km: Double? = null
             var kcal: Double? = null
             if (walk != null) {
-                km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-                kcal = Constants.kcalForSteps(walk.steps, profile.weightKg)
+                km = Constants.effectiveWalkKm(walk.steps, walk.gpsKm)
+                kcal = Constants.kcalForWalk(walk.steps, walk.gpsKm, profile.weightKg)
             }
             postDao.insert(
                 PostEntity(author = profile.name, authorId = "me", text = trimmed, steps = steps, distanceKm = km, kcal = kcal, time = now, isMine = true, walkId = walk?.id)

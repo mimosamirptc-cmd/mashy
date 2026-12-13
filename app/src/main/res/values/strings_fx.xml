@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_auto_route_title">Record auto-walk routes</string>
+    <string name="fx_auto_route_sub">GPS route for automatic walks over 300 steps. Off by default to save battery.</string>
+    <string name="fx_theme_title">Appearance</string>
+    <string name="fx_theme_system">System</string>
+    <string name="fx_theme_light">Light</string>
+    <string name="fx_theme_dark">Dark</string>
+    <string name="fx_bedtime_reminder_title">Bedtime reminder</string>
+    <string name="fx_bedtime_reminder_sub">A nightly nudge at 11 pm</string>
+    <string name="fx_water_reminder_title">Water reminder</string>
+    <string name="fx_water_reminder_sub">Every 2 hours until you reach your goal</string>
+    <string name="fx_bedtime_title">Time to wind down</string>
+    <string name="fx_bedtime_body">It is 11 pm — get ready for sleep so tomorrow starts fresh.</string>
+    <string name="fx_water_title">Drink some water</string>
+    <string name="fx_water_body">You have not reached your water goal yet today.</string>
+    <string name="fx_privacy_title">Privacy policy</string>
+    <string name="fx_privacy_sub">What Mashy stores and why</string>
+    <string name="fx_delete_account_title">Delete account</string>
+    <string name="fx_delete_account_sub">Permanently delete your account and cloud data</string>
+    <string name="fx_report_reason_title">Why are you reporting?</string>
+    <string name="fx_report_spam">Spam</string>
+    <string name="fx_report_harassment">Harassment</string>
+    <string name="fx_report_unsafe">Unsafe behaviour</string>
+    <string name="fx_report_other">Other</string>
+    <string name="fx_report_failed">The report could not be sent. Try again.</string>
+</resources>

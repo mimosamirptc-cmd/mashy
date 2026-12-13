@@ -48,6 +48,45 @@ object Constants {
     fun kcalForSteps(steps: Int, weightKg: Int): Double = steps * KCAL_PER_STEP
 
     fun stepsLeft(steps: Int, goal: Int): Int = (goal - steps).coerceAtLeast(0)
+
+    /**
+     * F5: a walk's real distance. GPS km counts when the step
+     * counter missed steps (phone in a bag, sensor off): the walk
+     * is worth whichever is larger, never the sum (the steps and
+     * the GPS track measure the same walk).
+     */
+    fun effectiveWalkKm(steps: Int, gpsKm: Double?): Double =
+        maxOf(kmForSteps(steps.coerceAtLeast(0)), (gpsKm ?: 0.0).coerceAtLeast(0.0))
+
+    /**
+     * F5: the part of a walk's GPS distance the daily step total
+     * does not already cover. Lifetime km = daily-steps km + the
+     * sum of this excess over finished walks, so a 0.12 km GPS
+     * walk with 0 steps still counts 0.12 km and a normal walk
+     * is never double-counted.
+     */
+    fun gpsExcessKm(steps: Int, gpsKm: Double?): Double =
+        (effectiveWalkKm(steps, gpsKm) - kmForSteps(steps.coerceAtLeast(0)))
+            .coerceAtLeast(0.0)
+
+    /** F5: kcal for the GPS excess, at the same flat rate per km
+     * the step rate implies (0.044 / 0.00078 ≈ 56.4 kcal/km). */
+    fun kcalForGpsExcessKm(excessKm: Double): Double =
+        excessKm.coerceAtLeast(0.0) * (KCAL_PER_STEP / KM_PER_STEP)
+
+    /** F5: a walk's kcal — step kcal plus GPS-excess kcal. */
+    fun kcalForWalk(steps: Int, gpsKm: Double?, weightKg: Int = DEFAULT_WEIGHT_KG): Double =
+        kcalForSteps(steps.coerceAtLeast(0), weightKg) +
+            kcalForGpsExcessKm(gpsExcessKm(steps, gpsKm))
+
+    /**
+     * F5: lifetime km from the daily step rows plus every finished
+     * walk's GPS excess. [walks] is (steps, gpsKm) per finished
+     * walk. Pure so the totals/XP rule is unit-testable.
+     */
+    fun lifetimeKm(dailySteps: Int, walks: List<Pair<Int, Double?>>): Double =
+        kmForSteps(dailySteps.coerceAtLeast(0)) +
+            walks.sumOf { (steps, gpsKm) -> gpsExcessKm(steps, gpsKm) }
 }
 
 /**
@@ -76,3 +115,14 @@ enum class RequestStatus { OPEN, ACCEPTED, CANCELLED, COMPLETED, EXPIRED }
 enum class WalkKind { SOLO, BUDDY }
 enum class WalkStatus { RUNNING, FINISHED }
 enum class ChallengeType { WEEKLY, MONTHLY, CUSTOM }
+
+/** P3: which meal a food entry belongs to (stored as the name). */
+enum class FoodMeal { BREAKFAST, LUNCH, DINNER, SNACK }
+
+/** P3: where a food entry came from — the bundled list or typed
+ * in by hand (stored as the name). */
+enum class FoodSource { LIST, MANUAL }
+
+/** P3: profile sex for the BMR estimate only (stored as the
+ * name on [ProfileEntity.sex]; null = not given, never guessed). */
+enum class ProfileSex { MALE, FEMALE }

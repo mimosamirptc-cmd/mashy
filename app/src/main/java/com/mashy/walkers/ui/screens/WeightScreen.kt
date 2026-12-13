@@ -215,7 +215,7 @@ fun WeightScreen(navController: NavController) {
             onSaveWeight = { weightText ->
                 if (!saving) {
                     val normalised = normaliseDigits(weightText)
-                        .replace('٫', '.')
+                        .replace('٫', '.').replace(',', '.').replace('،', '.')
                     val weight = normalised.toDoubleOrNull()
                     ?.let { kotlin.math.round(it * 10) / 10.0 }
                     if (weight == null || weight !in 30.0..300.0) {
@@ -701,9 +701,10 @@ private fun WeightHistoryRow(
     }
 }
 
-/** Log-weight sheet: numeric field, kg 1 decimal, 30..300. */
+/** Log-weight sheet: numeric field, kg 1 decimal, 30..300.
+ * Internal since R5: Me reuses this exact sheet beside the weight. */
 @Composable
-private fun LogWeightSheet(
+internal fun LogWeightSheet(
     state: WeightState,
     onDismiss: () -> Unit,
     onSave: (weightText: String) -> Unit

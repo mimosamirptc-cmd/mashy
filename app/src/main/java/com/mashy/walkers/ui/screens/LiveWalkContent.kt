@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -78,11 +80,12 @@ enum class LiveGpsState {
 }
 
 /**
- * R3a Live walk (design 5.3): map on top (~45%), panel below
- * with time as the hero number, distance / steps / pace /
- * calories tiles, a large pause/resume button in the centre,
- * End behind a confirm sheet, and a red SOS button pinned in
- * the map corner with a 2 s long-press + progress ring.
+ * R3a Live walk (design 5.3): map on top, scrolling panel
+ * below with time as the hero number and distance / steps /
+ * pace / calories tiles, pause/resume + End pinned below the
+ * panel (B16, always visible; End behind a confirm sheet),
+ * and a red SOS button pinned in the map corner with a 2 s
+ * long-press + progress ring.
  * Stateless: the wrapper owns TrackingService/session/SOS
  * logic and passes [mapContent] / [sosContent] slots (the
  * real map and the existing two-channel SOS card).
@@ -128,7 +131,10 @@ data class LiveWalkCallbacks(
     val onGpsRetry: () -> Unit = {},
     val onAllowLocation: () -> Unit = {},
     val onOpenLocationSettings: () -> Unit = {},
-    val onSosTrigger: () -> Unit = {}
+    val onSosTrigger: () -> Unit = {},
+    // B17: lets the wrapper keep the still-walking dialog
+    // from stacking over the End sheet too.
+    val onFinishConfirmChange: (Boolean) -> Unit = {}
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -142,6 +148,15 @@ fun LiveWalkContent(
     val colors = LocalMashyColors.current
     val arabic = state.arabic
     var showFinishConfirm by remember { mutableStateOf(false) }
+    fun setFinishConfirm(open: Boolean) {
+        showFinishConfirm = open
+        callbacks.onFinishConfirmChange(open)
+    }
+    // Never leave the wrapper believing the sheet is open
+    // after this content leaves composition (finish/discard).
+    DisposableEffect(Unit) {
+        onDispose { callbacks.onFinishConfirmChange(false) }
+    }
     // H4: the SOS card renders below the fold; bring its
     // slot into view when the long-press opens it (not
     // scroll-to-bottom: the share card follows it).
@@ -160,8 +175,13 @@ fun LiveWalkContent(
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // R3b.1: map <= 35% so pause + end fit 914dp.
-        val mapHeight = maxHeight * 0.33f
+        // B16: map capped (~27%, max 248dp) and pause/end
+        // pinned below the scroll area, so both controls are
+        // always visible at 411x914 even with the no-sensor
+        // and no-GPS warnings showing. SOS stays pinned on
+        // the map; the SOS card and share card stay reachable
+        // by scrolling the panel.
+        val mapHeight = minOf(maxHeight * 0.27f, 248.dp)
         Column(Modifier.fillMaxSize()) {
             // Map on top (~45%) with the SOS button pinned in
             // its corner. The map slot carries its own
@@ -202,6 +222,12 @@ fun LiveWalkContent(
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // F2: add-contact hint below the map.
+                if (state.contactsCount == 0) {
+                    LabelChip(
+                        stringResource(R.string.r6_sos_add_contact_first)
+                    )
+                }
                 // Buddy line + chat (real name only, never an id).
                 val buddyName = state.buddyName
                 if (buddyName != null) {
@@ -254,7 +280,10 @@ fun LiveWalkContent(
                                     R.string.live_no_step_permission_title
                                 }
                             ),
-                            style = MaterialTheme.typography.titleLarge,
+                            // B16: compact warning (smaller title/
+                            // body, actions side by side) so the
+                            // panel keeps room at 411x914.
+                            style = MaterialTheme.typography.titleMedium,
                             color = colors.onSurface
                         )
                         Spacer(Modifier.height(MashySpacing.xs))
@@ -266,27 +295,38 @@ fun LiveWalkContent(
                                     R.string.live_no_step_permission_body
                                 }
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
                         )
                         if (state.stepSensorAvailable == true &&
                             !state.activityGranted
                         ) {
                             Spacer(Modifier.height(MashySpacing.s))
-                            PrimaryButton(
-                                text = stringResource(
-                                    R.string.live_allow_steps
-                                ),
-                                onClick = callbacks.onAllowSteps,
-                                enabled = !state.activityPermissionBusy
-                            )
-                            Spacer(Modifier.height(MashySpacing.s))
-                            SecondaryButton(
-                                text = stringResource(
-                                    R.string.live_open_settings_short
-                                ),
-                                onClick = callbacks.onOpenAppSettings
-                            )
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(MashySpacing.s)
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    PrimaryButton(
+                                        text = stringResource(
+                                            R.string.live_allow_steps
+                                        ),
+                                        onClick = callbacks.onAllowSteps,
+                                        enabled =
+                                            !state.activityPermissionBusy
+                                    )
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    SecondaryButton(
+                                        text = stringResource(
+                                            R.string
+                                                .live_open_settings_short
+                                        ),
+                                        onClick =
+                                            callbacks.onOpenAppSettings
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -474,110 +514,6 @@ fun LiveWalkContent(
                     }
                 }
 
-                // Large pause/resume in the centre.
-                val pauseLabel = stringResource(
-                    if (state.paused) R.string.live_resume
-                    else R.string.live_pause
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(88.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (state.pauseBusy) {
-                                    colors.surfaceContainerHigh
-                                } else {
-                                    colors.primary
-                                }
-                            )
-                            .pointerInput(state.pauseBusy) {
-                                detectTapGestures(
-                                    onTap = {
-                                        if (!state.pauseBusy) {
-                                            callbacks.onTogglePause()
-                                        }
-                                    }
-                                )
-                            }
-                            .semantics {
-                                role = Role.Button
-                                contentDescription = pauseLabel
-                                onClick {
-                                    if (!state.pauseBusy) {
-                                        callbacks.onTogglePause()
-                                    }
-                                    true
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (state.pauseBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                color = colors.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (state.paused) {
-                                    Icons.Filled.PlayArrow
-                                } else {
-                                    Icons.Filled.Pause
-                                },
-                                contentDescription = null,
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(MashySpacing.xs))
-                    FitText(
-                        text = stringResource(
-                            when {
-                                state.pauseBusy && state.paused ->
-                                    R.string.live_resuming
-                                state.pauseBusy -> R.string.live_pausing
-                                state.paused -> R.string.live_resume
-                                else -> R.string.live_pause
-                            }
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSurface
-                    )
-                }
-                if (state.pauseError == "pause") {
-                    ErrorText(stringResource(R.string.live_pause_error))
-                } else if (state.pauseError == "resume") {
-                    ErrorText(stringResource(R.string.live_resume_error))
-                }
-
-                // R3a.1 hierarchy: pause is primary; End is
-                // outlined/tonal and discard lives inside the
-                // end sheet (its own confirm in the wrapper).
-                SecondaryButton(
-                    text = stringResource(
-                        if (state.finishing) {
-                            R.string.live_finishing
-                        } else {
-                            R.string.live_finish
-                        }
-                    ),
-                    onClick = { showFinishConfirm = true },
-                    enabled = !state.finishing,
-                    loading = state.finishing
-                )
-                if (state.finishError == "failed") {
-                    ErrorText(stringResource(R.string.live_finish_error))
-                } else if (state.finishError == "no-session") {
-                    ErrorText(stringResource(R.string.live_no_session))
-                }
-                if (state.discardError == "failed") {
-                    ErrorText(stringResource(R.string.live_discard_error))
-                }
-
                 // Existing two-channel SOS card (SMS + WhatsApp,
                 // drill kept) renders here when opened.
                 Box(
@@ -611,11 +547,148 @@ fun LiveWalkContent(
                     }
                 }
             }
+
+            // B16: pause/end pinned below the scroll area —
+            // always visible without scrolling, whatever
+            // warnings the panel is showing. Their errors
+            // render here too, next to the controls.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.outlineVariant)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .padding(
+                        horizontal = MashySpacing.screenMargin,
+                        vertical = MashySpacing.s
+                    ),
+                verticalArrangement = Arrangement.spacedBy(
+                    MashySpacing.xs
+                )
+            ) {
+                if (state.pauseError == "pause") {
+                    ErrorText(stringResource(R.string.live_pause_error))
+                } else if (state.pauseError == "resume") {
+                    ErrorText(stringResource(R.string.live_resume_error))
+                }
+                if (state.finishError == "failed") {
+                    ErrorText(stringResource(R.string.live_finish_error))
+                } else if (state.finishError == "no-session") {
+                    ErrorText(stringResource(R.string.live_no_session))
+                }
+                if (state.discardError == "failed") {
+                    ErrorText(stringResource(R.string.live_discard_error))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.m
+                    )
+                ) {
+                    // Large pause/resume beside End.
+                    val pauseLabel = stringResource(
+                        if (state.paused) R.string.live_resume
+                        else R.string.live_pause
+                    )
+                    Column(
+                        horizontalAlignment =
+                            Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (state.pauseBusy) {
+                                        colors.surfaceContainerHigh
+                                    } else {
+                                        colors.primary
+                                    }
+                                )
+                                .pointerInput(state.pauseBusy) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (!state.pauseBusy) {
+                                                callbacks.onTogglePause()
+                                            }
+                                        }
+                                    )
+                                }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = pauseLabel
+                                    onClick {
+                                        if (!state.pauseBusy) {
+                                            callbacks.onTogglePause()
+                                        }
+                                        true
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (state.pauseBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(32.dp),
+                                    color = colors.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.paused) {
+                                        Icons.Filled.PlayArrow
+                                    } else {
+                                        Icons.Filled.Pause
+                                    },
+                                    contentDescription = null,
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(MashySpacing.xs))
+                        FitText(
+                            text = stringResource(
+                                when {
+                                    state.pauseBusy && state.paused ->
+                                        R.string.live_resuming
+                                    state.pauseBusy -> R.string.live_pausing
+                                    state.paused -> R.string.live_resume
+                                    else -> R.string.live_pause
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface
+                        )
+                    }
+                    // R3a.1 hierarchy: pause is primary; End is
+                    // outlined/tonal and discard lives inside
+                    // the end sheet (its own confirm in the
+                    // wrapper).
+                    Box(Modifier.weight(1f)) {
+                        SecondaryButton(
+                            text = stringResource(
+                                if (state.finishing) {
+                                    R.string.live_finishing
+                                } else {
+                                    R.string.live_finish
+                                }
+                            ),
+                            onClick = { setFinishConfirm(true) },
+                            enabled = !state.finishing,
+                            loading = state.finishing
+                        )
+                    }
+                }
+            }
         }
     }
 
     if (showFinishConfirm) {
-        AppBottomSheet(onDismiss = { showFinishConfirm = false }) {
+        AppBottomSheet(onDismiss = { setFinishConfirm(false) }) {
             Text(
                 text = stringResource(R.string.live_finish_confirm_title),
                 style = MaterialTheme.typography.headlineMedium,
@@ -631,7 +704,7 @@ fun LiveWalkContent(
             PrimaryButton(
                 text = stringResource(R.string.live_finish_save),
                 onClick = {
-                    showFinishConfirm = false
+                    setFinishConfirm(false)
                     callbacks.onFinish()
                 },
                 enabled = !state.finishing,
@@ -641,14 +714,14 @@ fun LiveWalkContent(
             SecondaryButton(
                 text = stringResource(R.string.live_discard_no_save),
                 onClick = {
-                    showFinishConfirm = false
+                    setFinishConfirm(false)
                     callbacks.onDiscardRequest()
                 }
             )
             Spacer(Modifier.height(MashySpacing.s))
             TextButton(
                 text = stringResource(R.string.common_cancel),
-                onClick = { showFinishConfirm = false },
+                onClick = { setFinishConfirm(false) },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -659,8 +732,9 @@ fun LiveWalkContent(
  * Red SOS button: 2 s long-press with a visible progress
  * ring, then the existing SOS flow opens. TalkBack gets a
  * click action with the hold label. With no trusted contacts
- * the hint says to add one — the card it opens is where the
- * contact is added; nobody is ever invented.
+ * the button is disabled and says to add one (R6) — it never
+ * opens a send flow with nobody to alert, and nobody is ever
+ * invented.
  */
 @Composable
 private fun SosLongPressButton(
@@ -673,6 +747,8 @@ private fun SosLongPressButton(
     var heldMs by remember { mutableLongStateOf(0L) }
     var triggered by remember { mutableStateOf(false) }
     val holdLabel = stringResource(R.string.live_sos_hold)
+    val enabled = sosButtonEnabled(contactsCount)
+    val addContactLabel = stringResource(R.string.r6_sos_add_contact_first)
 
     LaunchedEffect(pressing) {
         if (!pressing) {
@@ -698,27 +774,39 @@ private fun SosLongPressButton(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(colors.error)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            pressing = true
-                            try {
-                                tryAwaitRelease()
-                            } finally {
-                                pressing = false
-                            }
+                .background(
+                    if (enabled) colors.error else colors.surfaceContainer
+                )
+                .then(
+                    if (enabled) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    pressing = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        pressing = false
+                                    }
+                                }
+                            )
                         }
-                    )
-                }
+                    } else {
+                        Modifier
+                    }
+                )
                 .semantics {
                     role = Role.Button
-                    contentDescription = holdLabel
-                    // TalkBack: same deliberate hold, no tap
-                    // bypass (double-tap-and-hold).
-                    onLongClick(label = holdLabel) {
-                        onTrigger()
-                        true
+                    contentDescription =
+                        if (enabled) holdLabel else addContactLabel
+                    if (!enabled) disabled()
+                    if (enabled) {
+                        // TalkBack: same deliberate hold, no tap
+                        // bypass (double-tap-and-hold).
+                        onLongClick(label = holdLabel) {
+                            onTrigger()
+                            true
+                        }
                     }
                 },
             contentAlignment = Alignment.Center
@@ -726,15 +814,18 @@ private fun SosLongPressButton(
             CircularProgressIndicator(
                 progress = { SosLongPress.progress(heldMs) },
                 modifier = Modifier.size(72.dp),
-                color = colors.onError,
-                trackColor = colors.onError.copy(alpha = 0.35f),
+                color = if (enabled) colors.onError
+                else colors.onSurfaceVariant,
+                trackColor = (if (enabled) colors.onError
+                else colors.onSurfaceVariant).copy(alpha = 0.35f),
                 strokeWidth = 5.dp
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     imageVector = Icons.Filled.Warning,
                     contentDescription = null,
-                    tint = colors.onError,
+                    tint = if (enabled) colors.onError
+                    else colors.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
                 )
                 FitText(
@@ -742,14 +833,14 @@ private fun SosLongPressButton(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold
                     ),
-                    color = colors.onError
+                    color = if (enabled) colors.onError
+                    else colors.onSurfaceVariant
                 )
             }
         }
-        if (contactsCount == 0) {
-            Spacer(Modifier.height(MashySpacing.xs))
-            LabelChip(stringResource(R.string.live_sos_add_contact_hint))
-        }
+        // F2: the add-contact chip lives in the panel below
+        // the map, not under the SOS button where it overlapped
+        // the map-unavailable line.
     }
 }
 

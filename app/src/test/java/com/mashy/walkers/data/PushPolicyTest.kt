@@ -20,9 +20,9 @@ class PushPolicyTest {
         assertTrue(PushPolicy.isPushConfigured("https://mashy-push.example.workers.dev"))
         // Plaintext would leak the ID token every notify carries.
         assertFalse(PushPolicy.isPushConfigured("http://mashy-push.example.workers.dev"))
-        // The shipped default is empty: no deploy, no push.
-        assertEquals("", com.mashy.walkers.BuildConfig.PUSH_WORKER_URL)
-        assertFalse(PushPolicy.isPushConfigured())
+        // Worker deployed 2026-12-12 on Cloudflare free plan.
+        assertEquals("https://mashy-push.mimosamirptc.workers.dev", com.mashy.walkers.BuildConfig.PUSH_WORKER_URL)
+        assertTrue(PushPolicy.isPushConfigured())
     }
 
     @Test

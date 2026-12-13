@@ -280,12 +280,21 @@ service cloud.firestore {
         // BZ: text is 1..1000 chars, exact field whitelist.
         allow read: if isSignedIn() && isRequestParticipant(requestId);
         // BZ2 block gate: either direction blocked denies send.
+        // TTL proposal (not deployed): messages may carry an
+        // optional deleteAt timestamp so a collection-group TTL
+        // policy on messages.deleteAt can clean subcollections
+        // (parent TTL does not cascade). Rules accept it now;
+        // the client starts sending it only AFTER these rules
+        // are published, so old rules never reject a send.
         allow create: if isSignedIn() && isRequestParticipant(requestId)
             && !eitherBlocked(requestId)
             && request.resource.data.keys().hasOnly(
-                ['senderUid', 'senderName', 'text', 'time'])
+                ['senderUid', 'senderName', 'text', 'time',
+                 'deleteAt'])
             && request.resource.data.keys().hasAll(
                 ['senderUid', 'senderName', 'text', 'time'])
+            && (!('deleteAt' in request.resource.data)
+                || request.resource.data.deleteAt is timestamp)
             && request.resource.data.senderUid == request.auth.uid
             && request.resource.data.senderName is string
             && request.resource.data.senderName.size() > 0
@@ -296,6 +305,29 @@ service cloud.firestore {
             && request.resource.data.time is int
             && request.resource.data.time > 0;
       }
+    }
+
+    // Reports: write-only. A signed-in walker may report another
+    // walker with a fixed reason; nobody can read, update or
+    // delete reports from a client (review is console/admin).
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(
+              ['reporterUid', 'reportedUid', 'requestId',
+               'reason', 'createdAt'])
+          && request.resource.data.keys().hasAll(
+              ['reporterUid', 'reportedUid', 'requestId',
+               'reason', 'createdAt'])
+          && request.resource.data.reporterUid == request.auth.uid
+          && request.resource.data.reportedUid is string
+          && request.resource.data.reportedUid.size() > 0
+          && request.resource.data.reportedUid != request.auth.uid
+          && request.resource.data.requestId is string
+          && request.resource.data.requestId.size() <= 200
+          && request.resource.data.reason in
+              ['spam', 'harassment', 'unsafe', 'other']
+          && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
     }
   }
 }

@@ -26,6 +26,9 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.IconButton as MaterialIconButton
+import androidx.core.content.FileProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +56,8 @@ import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.CsvExport
+import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.DetectedWorkoutEntity
 import com.mashy.walkers.data.HealthMath
@@ -85,7 +90,10 @@ import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.Month
@@ -432,6 +440,82 @@ fun HistoryScreen(navController: NavController) {
         }
     }
 
+    // fx_share CSV export: same pattern as the JSON backup export
+    // (ProfileScreen.exportBackup) — real files in cacheDir/backup
+    // (the only FileProvider path) shared via the Android share
+    // sheet, here ACTION_SEND_MULTIPLE with both CSVs. All walks are
+    // paged in full (never just the loaded page) and daily steps use
+    // the backup export's full date range.
+    val context = LocalContext.current
+    var exportBusy by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf(false) }
+    var exportEmpty by remember { mutableStateOf(false) }
+    fun exportCsv() {
+        if (exportBusy) return
+        exportBusy = true
+        exportError = false
+        exportEmpty = false
+        val weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
+        scope.launch {
+            try {
+                val uris = withContext(Dispatchers.IO) {
+                    val allWalks = mutableListOf<WalkEntity>()
+                    var at = 0
+                    while (true) {
+                        val page = repository.walksPage(500, at)
+                        allWalks += page
+                        if (page.size < 500) break
+                        at += page.size
+                    }
+                    val days = repository.daysInRange("2000-01-01", "2100-01-01")
+                    if (allWalks.isEmpty() && days.isEmpty()) {
+                        null
+                    } else {
+                        val dir = File(context.cacheDir, "backup")
+                            .apply { mkdirs() }
+                        val walksFile = File(dir, CsvExport.WALKS_FILE_NAME)
+                            .apply {
+                                writeText(CsvExport.walksCsv(allWalks, weightKg))
+                            }
+                        val daysFile = File(
+                            dir, CsvExport.DAILY_STEPS_FILE_NAME
+                        ).apply { writeText(CsvExport.dailyStepsCsv(days)) }
+                        arrayListOf(walksFile, daysFile).map { file ->
+                            FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                        }
+                    }
+                }
+                if (uris == null) {
+                    exportEmpty = true
+                } else {
+                    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "text/csv"
+                        putParcelableArrayListExtra(
+                            Intent.EXTRA_STREAM, ArrayList(uris)
+                        )
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(
+                            intent,
+                            context.getString(R.string.fx_share_export_title)
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                exportError = true
+            } finally {
+                exportBusy = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) { load(reset = true); loadPending() }
     HistoryContent(
         state = HistoryState(
@@ -449,7 +533,10 @@ fun HistoryScreen(navController: NavController) {
             savedIds = savedSuggestionIds.value,
             saveErrorIds = saveErrorSuggestionIds.value,
             discardingIds = discardingSuggestionIds.value,
-            discardErrorIds = discardErrorSuggestionIds.value
+            discardErrorIds = discardErrorSuggestionIds.value,
+            exportBusy = exportBusy,
+            exportError = exportError,
+            exportEmpty = exportEmpty
         ),
         callbacks = HistoryCallbacks(
             onBack = { navController.popBackStack() },
@@ -460,7 +547,8 @@ fun HistoryScreen(navController: NavController) {
             onRetryLoad = { load(reset = !loaded) },
             onSaveSuggestion = { saveSuggestionNow(it) },
             onDiscardSuggestion = { discardSuggestion = it },
-            onRetryDiscard = { discardSuggestionNow(it) }
+            onRetryDiscard = { discardSuggestionNow(it) },
+            onExportCsv = { exportCsv() }
         )
     )
 
@@ -517,6 +605,9 @@ data class HistoryState(
     val saveErrorIds: Set<Long> = emptySet(),
     val discardingIds: Set<Long> = emptySet(),
     val discardErrorIds: Set<Long> = emptySet(),
+    val exportBusy: Boolean = false,
+    val exportError: Boolean = false,
+    val exportEmpty: Boolean = false,
     val isSample: Boolean = false
 )
 
@@ -529,7 +620,8 @@ data class HistoryCallbacks(
     val onRetryLoad: () -> Unit = {},
     val onSaveSuggestion: (DetectedWorkoutEntity) -> Unit = {},
     val onDiscardSuggestion: (DetectedWorkoutEntity) -> Unit = {},
-    val onRetryDiscard: (DetectedWorkoutEntity) -> Unit = {}
+    val onRetryDiscard: (DetectedWorkoutEntity) -> Unit = {},
+    val onExportCsv: () -> Unit = {}
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -572,6 +664,36 @@ fun HistoryContent(
                 )
                 if (state.isSample) {
                     LabelChip(stringResource(R.string.design_catalog_example))
+                }
+            }
+        }
+        item {
+            DesignCard {
+                FitText(
+                    text = stringResource(R.string.fx_share_export_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(MashySpacing.s))
+                SecondaryButton(
+                    text = stringResource(R.string.fx_share_export_csv),
+                    onClick = callbacks.onExportCsv,
+                    enabled = !state.exportBusy,
+                    loading = state.exportBusy
+                )
+                if (state.exportError) {
+                    Spacer(Modifier.height(MashySpacing.s))
+                    InlineBanner(
+                        text = stringResource(R.string.fx_share_export_error),
+                        tone = BannerTone.ERROR
+                    )
+                }
+                if (state.exportEmpty) {
+                    Spacer(Modifier.height(MashySpacing.s))
+                    InlineBanner(
+                        text = stringResource(R.string.fx_share_export_empty),
+                        tone = BannerTone.ERROR
+                    )
                 }
             }
         }
@@ -873,8 +995,8 @@ private fun WalkHistoryCard(
     val dateText = formatDisplayDate(walk.date, arabic) +
         (if (arabic) "، " else ", ") + timePart
     val isGps = walk.gpsKm != null
-    val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    val kcal = Constants.kcalForSteps(walk.steps, weightKg)
+    val km = Constants.effectiveWalkKm(walk.steps, walk.gpsKm)
+    val kcal = Constants.kcalForWalk(walk.steps, walk.gpsKm, weightKg)
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
     val coincident = points.size >= 2 && points.distinct().size == 1
     val shareText = dateText + "\n" +
@@ -1094,6 +1216,16 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf(false) }
     var shareError by remember { mutableStateOf(false) }
+    // fx_share post-walk rating from history detail (for a buddy walk
+    // whose finish summary was dismissed unrated). Local only, via
+    // the existing Features.rateWalker / walker_ratings store — no
+    // cloud write. ratingChecked gates the stars until hasRatedWalk
+    // answers, so an already-rated walk never flashes rateable.
+    var ratingChecked by remember { mutableStateOf(false) }
+    var ratingAlready by remember { mutableStateOf(false) }
+    var ratingBusy by remember { mutableStateOf(false) }
+    var ratingSaved by remember { mutableStateOf(false) }
+    var ratingError by remember { mutableStateOf(false) }
 
     LaunchedEffect(walkId, reloadToken) {
         try {
@@ -1103,7 +1235,9 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
                 points = features.walkRoutePoints(walkId)
                 if (w.kind == WalkKind.BUDDY.name && w.buddyId != null) {
                     buddyName = features.getWalker(w.buddyId)?.name
+                    ratingAlready = features.hasRatedWalk(w.id, w.buddyId)
                 }
+                ratingChecked = true
             }
             loaded = true
         } catch (e: CancellationException) {
@@ -1124,7 +1258,12 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             buddyName = buddyName,
             deleting = deleting,
             deleteError = deleteError,
-            shareError = shareError
+            shareError = shareError,
+            ratingChecked = ratingChecked,
+            ratingAlready = ratingAlready,
+            ratingBusy = ratingBusy,
+            ratingSaved = ratingSaved,
+            ratingError = ratingError
         ),
         callbacks = WalkDetailCallbacks(
             onBack = { navController.popBackStack() },
@@ -1146,7 +1285,32 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
                     shareError = true
                 }
             },
-            onDelete = { confirmDelete = true }
+            onDelete = { confirmDelete = true },
+            onRate = { stars ->
+                val w = walk
+                val buddyId = w?.buddyId
+                if (!ratingBusy && !ratingSaved && !ratingAlready &&
+                    w != null && buddyId != null && stars in 1..5
+                ) {
+                    ratingBusy = true
+                    ratingError = false
+                    scope.launch {
+                        try {
+                            if (features.rateWalker(buddyId, w.id, stars)) {
+                                ratingSaved = true
+                            } else {
+                                ratingError = true
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            ratingError = true
+                        } finally {
+                            ratingBusy = false
+                        }
+                    }
+                }
+            }
         )
     )
 
@@ -1195,6 +1359,11 @@ data class WalkDetailState(
     val deleting: Boolean = false,
     val deleteError: Boolean = false,
     val shareError: Boolean = false,
+    val ratingChecked: Boolean = false,
+    val ratingAlready: Boolean = false,
+    val ratingBusy: Boolean = false,
+    val ratingSaved: Boolean = false,
+    val ratingError: Boolean = false,
     val isSample: Boolean = false
 )
 
@@ -1202,7 +1371,8 @@ data class WalkDetailCallbacks(
     val onBack: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onShare: (String) -> Unit = {},
-    val onDelete: () -> Unit = {}
+    val onDelete: () -> Unit = {},
+    val onRate: (Int) -> Unit = {}
 )
 
 @Composable
@@ -1288,8 +1458,8 @@ private fun WalkDetailBody(
     val dateText = formatDisplayDate(walk.date, arabic) +
         (if (arabic) "، " else ", ") + timePart
     val isGps = walk.gpsKm != null
-    val km = walk.gpsKm ?: Constants.kmForSteps(walk.steps)
-    val kcal = Constants.kcalForSteps(walk.steps, state.weightKg)
+    val km = Constants.effectiveWalkKm(walk.steps, walk.gpsKm)
+    val kcal = Constants.kcalForWalk(walk.steps, walk.gpsKm, state.weightKg)
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
     val coincident = points.size >= 2 && points.distinct().size == 1
     val kindText = if (walk.kind == WalkKind.BUDDY.name) {
@@ -1300,7 +1470,7 @@ private fun WalkDetailBody(
     } else {
         stringResource(R.string.home_walk_solo)
     }
-    val shareText = dateText + "\n" +
+    val shareText = dateText + "\n" + kindText + "\n" +
         pluralStringResource(R.plurals.his_steps_fmt, walk.steps, formatNum(walk.steps.toLong(), arabic)) +
         " · " + pluralStringResource(R.plurals.his_duration_min_fmt, mins, formatNum(mins.toLong(), arabic)) +
         " · " + stringResource(R.string.his_distance_fmt, formatKm(km, arabic)) +
@@ -1446,6 +1616,95 @@ private fun WalkDetailBody(
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant
     )
+    // fx_share: rate a finished buddy walk from its detail. Stars
+    // only select; the explicit Confirm button saves (a rating is
+    // one-per-walk and cannot be changed, so no tap-to-save).
+    if (walk.kind == WalkKind.BUDDY.name && walk.buddyId != null &&
+        walk.status == WalkStatus.FINISHED.name && state.ratingChecked
+    ) {
+        DesignCard {
+            FitText(
+                text = if (state.buddyName != null) {
+                    stringResource(
+                        R.string.fx_share_rate_title, state.buddyName
+                    )
+                } else {
+                    stringResource(R.string.fx_share_rate_title_generic)
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface
+            )
+            Spacer(Modifier.height(MashySpacing.xs))
+            when {
+                state.ratingSaved -> FitText(
+                    text = stringResource(R.string.fx_share_rate_saved),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.primary
+                )
+                state.ratingAlready -> FitText(
+                    text = stringResource(R.string.fx_share_rate_already),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                else -> {
+                    var selectedStars by remember(walk.id) {
+                        mutableIntStateOf(0)
+                    }
+                    Text(
+                        text = stringResource(R.string.fx_share_rate_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement
+                            .spacedBy(MashySpacing.xs)
+                    ) {
+                        for (star in 1..5) {
+                            MaterialIconButton(
+                                onClick = { selectedStars = star },
+                                enabled = !state.ratingBusy
+                            ) {
+                                Icon(
+                                    Icons.Filled.Star,
+                                    contentDescription = stringResource(
+                                        R.string.fx_share_rate_star_desc,
+                                        star
+                                    ),
+                                    modifier = Modifier.size(
+                                        if (star <= selectedStars) 32.dp
+                                        else 24.dp
+                                    ),
+                                    tint = if (star <= selectedStars) {
+                                        colors.primary
+                                    } else {
+                                        colors.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    PrimaryButton(
+                        text = stringResource(
+                            R.string.fx_share_rate_confirm
+                        ),
+                        onClick = { callbacks.onRate(selectedStars) },
+                        enabled = selectedStars in 1..5 &&
+                            !state.ratingBusy,
+                        loading = state.ratingBusy
+                    )
+                    if (state.ratingError) {
+                        Spacer(Modifier.height(MashySpacing.s))
+                        InlineBanner(
+                            text = stringResource(
+                                R.string.fx_share_rate_error
+                            ),
+                            tone = BannerTone.ERROR
+                        )
+                    }
+                }
+            }
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
         Box(Modifier.weight(1f)) {
             SecondaryButton(

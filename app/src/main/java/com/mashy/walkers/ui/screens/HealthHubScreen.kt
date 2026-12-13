@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.HorizontalDivider
@@ -35,6 +36,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.Calories
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.service.HealthConnectManager
@@ -73,6 +75,10 @@ data class HealthHubState(
     val waterGoalMl: Int = 2000,
     val activeMinutesWeek: Int? = null,
     val walksThisMonth: Int? = null,
+    /** P3: today's food kcal in (null = not loaded yet). */
+    val foodKcalIn: Int? = null,
+    /** P3: داخل / خارج (تقديري) / الفرق tile state. */
+    val calories: CaloriesUiState = CaloriesUiState(),
     val isSample: Boolean = false
 )
 
@@ -82,6 +88,7 @@ data class HealthHubCallbacks(
     val onOpenWeight: () -> Unit = {},
     val onOpenWater: () -> Unit = {},
     val onOpenActive: () -> Unit = {},
+    val onOpenFood: () -> Unit = {},
     val onOpenReports: () -> Unit = {},
     val onOpenHistory: () -> Unit = {},
     val onRetry: () -> Unit = {}
@@ -95,7 +102,8 @@ fun HealthHubScreen(
     onOpenWeight: () -> Unit,
     onOpenWater: () -> Unit,
     onOpenReports: () -> Unit,
-    onOpenActive: () -> Unit = onOpenSteps
+    onOpenActive: () -> Unit = onOpenSteps,
+    onOpenFood: () -> Unit = {}
 ) {
     val repository = AppContainer.repository
     val context = LocalContext.current
@@ -104,7 +112,10 @@ fun HealthHubScreen(
     var state by remember { mutableStateOf(HealthHubState()) }
     var reloadToken by remember { mutableStateOf(0) }
 
-    LaunchedEffect(profile?.language, reloadToken) {
+    LaunchedEffect(
+        profile?.language, profile?.birthYear, profile?.sex,
+        profile?.heightCm, profile?.weightKg, reloadToken
+    ) {
         val todayLocal = Dates.todayLocalDate()
         val todayStr = Dates.format(todayLocal)
         try {
@@ -167,6 +178,7 @@ fun HealthHubScreen(
                 .maxByOrNull { it.date }
             val weekStart = Dates.weekStart(todayLocal)
             val monthStart = todayLocal.withDayOfMonth(1)
+            val foodKcalIn = repository.foodKcalForDate(todayStr)
             state = HealthHubState(
                 arabic = arabic,
                 loaded = true,
@@ -190,7 +202,19 @@ fun HealthHubScreen(
                 ),
                 walksThisMonth = repository.walksFinishedInRange(
                     Dates.format(monthStart), todayStr
-                ).size
+                ).size,
+                foodKcalIn = foodKcalIn,
+                calories = caloriesUiState(
+                    Calories.summary(
+                        kcalIn = foodKcalIn,
+                        steps = today.steps.coerceAtLeast(0),
+                        weightKg = profile?.weightKg ?: 0,
+                        heightCm = profile?.heightCm,
+                        birthYear = profile?.birthYear,
+                        sex = profile?.sex,
+                        nowMs = System.currentTimeMillis()
+                    )
+                )
             )
         } catch (e: CancellationException) {
             throw e
@@ -207,6 +231,7 @@ fun HealthHubScreen(
             onOpenWeight = onOpenWeight,
             onOpenWater = onOpenWater,
             onOpenActive = onOpenActive,
+            onOpenFood = onOpenFood,
             onOpenReports = onOpenReports,
             onOpenHistory = onOpenHistory,
             onRetry = { reloadToken++ }
@@ -253,6 +278,14 @@ fun HealthHubContent(
                 title = stringResource(R.string.common_loading)
             )
             else -> {
+                // P3 calories tile: داخل / خارج (تقديري) / الفرق,
+                // or the age/sex card until both are given.
+                CaloriesTileContent(
+                    state = state.calories,
+                    arabic = arabic,
+                    onOpenFood = callbacks.onOpenFood
+                )
+                Spacer(Modifier.height(MashySpacing.l))
                 SectionTitle(stringResource(R.string.health_section_today))
                 DesignCard {
                     HealthRow(
@@ -266,6 +299,18 @@ fun HealthHubContent(
                             )
                         } ?: noneYet,
                         onClick = callbacks.onOpenSteps
+                    )
+                    HealthDivider()
+                    HealthRow(
+                        icon = Icons.Outlined.RestaurantMenu,
+                        title = stringResource(R.string.p3_food_title),
+                        value = state.foodKcalIn?.takeIf { it > 0 }?.let {
+                            stringResource(
+                                R.string.p3_food_today_value_fmt,
+                                formatNum(it, arabic)
+                            )
+                        } ?: noneYet,
+                        onClick = callbacks.onOpenFood
                     )
                     HealthDivider()
                     HealthRow(
@@ -441,5 +486,7 @@ internal fun healthHubSampleState(arabic: Boolean) = HealthHubState(
     waterGoalMl = 2000,
     activeMinutesWeek = 96,
     walksThisMonth = 9,
+    foodKcalIn = 1450,
+    calories = caloriesSampleState(),
     isSample = true
 )

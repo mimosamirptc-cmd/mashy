@@ -59,6 +59,8 @@
     <string name="today_water">Water</string>
     <string name="today_water_fmt">%1$s / %2$s ml</string>
     <string name="today_water_add_fmt">+%1$s ml</string>
+    <string name="today_water_add_water_fmt">+ %1$s ml water</string>
+    <string name="prof_avatar_change">Change avatar</string>
     <string name="today_water_added_fmt">Added %1$s ml</string>
     <string name="today_water_error">Could not update water. Try again.</string>
     <string name="today_undo">Undo</string>

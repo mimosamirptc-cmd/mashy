@@ -139,15 +139,15 @@ fun toArabicDigits(text: String): String =
  */
 fun formatNum(n: Int, arabic: Boolean): String {
     val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
-    // Arabic grouping separator is ٫ (same separator as the decimal fix
+    // Arabic grouping separator is ٬ U+066C (٫ is decimal
     // in formatKm) — a Latin comma must never leak into Arabic numbers.
-    return if (arabic) toArabicDigits(grouped.replace(',', '٫')) else grouped
+    return if (arabic) toArabicDigits(grouped.replace(',', '٬')) else grouped
 }
 
 /** Format a long the same way as [formatNum]. */
 fun formatNum(n: Long, arabic: Boolean): String {
     val grouped = NumberFormat.getIntegerInstance(Locale.US).format(n)
-    return if (arabic) toArabicDigits(grouped.replace(',', '٫')) else grouped
+    return if (arabic) toArabicDigits(grouped.replace(',', '٬')) else grouped
 }
 
 /**

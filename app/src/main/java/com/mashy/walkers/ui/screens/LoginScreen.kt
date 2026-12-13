@@ -3,10 +3,13 @@ package com.mashy.walkers.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +18,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,13 +48,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -58,7 +72,13 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.MashyScreenSidePadding
+import com.mashy.walkers.ui.design.DesignCard
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.LabelChip
+import com.mashy.walkers.ui.design.PrimaryButton
 import com.mashy.walkers.ui.navigation.Routes
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -119,6 +139,12 @@ private const val TAG = "LoginScreen"
  * currently in the repo HAS oauth_client populated (one type-3 web
  * client, swapped in ~17:35), so Google sign-in is configured; the
  * runtime lookup is kept as a guard in case the file ever regresses.
+ *
+ * R6: offline shows a banner (internet is needed to create an
+ * account / sign in) with Try again re-checking connectivity;
+ * a cancelled Google flow shows nothing; a Google error wraps
+ * over as many lines as it needs; the email field is always LTR.
+ * Rendering lives in stateless [LoginContent].
  */
 @Composable
 fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_SIGNUP) {
@@ -141,6 +167,15 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     // pops back to the caller.
     val profile by AppContainer.repository.profileFlow().collectAsState(initial = null)
     val onboardingDone = profile?.onboardingDone == true
+
+    // R6 offline banner: checked on entry, on resume and on the
+    // banner's Try again. No VALIDATED claim — an internet-capable
+    // network is enough to hide the banner; a real failure still
+    // reports through the mapped auth errors below.
+    var offline by remember { mutableStateOf(!isOnlineLogin(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        offline = !isOnlineLogin(context)
+    }
 
     // Chooser state: false shows the sign-up options, true shows the
     // email form in place. Saveable so rotation keeps the form open
@@ -331,61 +366,263 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     }
     BackHandler(onBack = ::onBack)
 
-    // The header follows the mode: the sign-up framing on the chooser
-    // and on the create-account form, the existing sign-in framing on
-    // the sign-in form.
-    val isSignInForm = showEmailForm && !emailIsSignUp
-    // No back target on the start destination (fresh install): the
-    // arrow is hidden there and the title keeps its position via the
-    // placeholder. previousBackStackEntry is fixed for this screen
-    // instance, so reading it once per composition is enough.
-    val isRoot = navController.previousBackStackEntry == null
+    // R6.1 language toggle at the top of the create-account
+    // screen (moved off onboarding step 1; Settings keeps its
+    // own). Same mechanism as before: persist the profile
+    // language at once and MainActivity applies the locale, so
+    // this screen itself switches. Guarded against rapid taps;
+    // a persist failure surfaces instead of silently reverting.
+    var languageSaving by remember { mutableStateOf(false) }
+    var languageErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    val language = profile?.language
+        ?.let { if (it == "en" || it == "ar") it else "en" } ?: "en"
+    fun pickLanguage(picked: String) {
+        if (languageSaving || picked == language) return
+        languageSaving = true
+        languageErrorRes = null
+        scope.launch {
+            try {
+                AppContainer.repository.updateProfileAtomically {
+                    it.copy(language = picked)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                languageErrorRes = R.string.dt2_ob_save_error
+            } finally {
+                languageSaving = false
+            }
+        }
+    }
 
+    LoginContent(
+        state = LoginState(
+            isSignInMode = isSignInMode,
+            showEmailForm = showEmailForm,
+            emailIsSignUp = emailIsSignUp,
+            isRoot = navController.previousBackStackEntry == null,
+            offline = offline,
+            googleBusy = googleBusy,
+            googleErrorRes = googleErrorRes,
+            email = email,
+            password = password,
+            emailErrorRes = emailErrorRes,
+            emailBusy = emailBusy,
+            language = language,
+            languageSaving = languageSaving,
+            languageErrorRes = languageErrorRes
+        ),
+        callbacks = LoginCallbacks(
+            onBack = ::onBack,
+            onGoogle = ::startGoogleSignIn,
+            onEmailSignUp = { emailIsSignUp = true; showEmailForm = true },
+            onHaveAccount = { emailIsSignUp = false; showEmailForm = true },
+            onEmailChange = { email = it; emailErrorRes = null },
+            onPasswordChange = { password = it; emailErrorRes = null },
+            onSubmit = { submitEmail(createAccount = emailIsSignUp) },
+            onSwitchMode = {
+                emailIsSignUp = !emailIsSignUp
+                emailErrorRes = null
+            },
+            onRetryOffline = { offline = !isOnlineLogin(context) },
+            onLanguage = ::pickLanguage
+        )
+    )
+}
+
+data class LoginState(
+    val isSignInMode: Boolean = false,
+    val showEmailForm: Boolean = false,
+    val emailIsSignUp: Boolean = true,
+    val isRoot: Boolean = true,
+    val offline: Boolean = false,
+    val googleBusy: Boolean = false,
+    val googleErrorRes: Int? = null,
+    val email: String = "",
+    val password: String = "",
+    val emailErrorRes: Int? = null,
+    val emailBusy: Boolean = false,
+    /** Stored profile language ("en" / "ar") for the toggle. */
+    val language: String = "en",
+    val languageSaving: Boolean = false,
+    val languageErrorRes: Int? = null,
+    val isSample: Boolean = false
+) {
+    /** The header follows the mode: sign-up framing on the chooser
+     * and the create-account form, sign-in on the sign-in form. */
+    val isSignInForm: Boolean get() = showEmailForm && !emailIsSignUp
+}
+
+data class LoginCallbacks(
+    val onBack: () -> Unit = {},
+    val onGoogle: () -> Unit = {},
+    val onEmailSignUp: () -> Unit = {},
+    val onHaveAccount: () -> Unit = {},
+    val onEmailChange: (String) -> Unit = {},
+    val onPasswordChange: (String) -> Unit = {},
+    val onSubmit: () -> Unit = {},
+    val onSwitchMode: () -> Unit = {},
+    val onRetryOffline: () -> Unit = {},
+    val onLanguage: (String) -> Unit = {}
+)
+
+/**
+ * Stateless login rendering (R6): create-account chooser with
+ * "Already have an account? Sign in" underneath, the email form
+ * (always LTR), the offline banner with Try again, and honest
+ * busy/error states. Labels shrink to one line (D12); errors
+ * wrap over as many lines as they need.
+ */
+@Composable
+fun LoginContent(
+    state: LoginState,
+    callbacks: LoginCallbacks = LoginCallbacks()
+) {
+    val colors = LocalMashyColors.current
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // B02: keyboard shrinks the form area below (which
+            // scrolls) instead of covering the fields / button.
+            .imePadding()
             .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
+        // R6.1: small language toggle at the very top, so the
+        // first screen is usable in Arabic at once.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = state.language == "ar",
+                enabled = !state.languageSaving,
+                onClick = { callbacks.onLanguage("ar") },
+                label = {
+                    FitText(
+                        text = stringResource(R.string.ob_lang_ar),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+            Spacer(Modifier.size(8.dp))
+            FilterChip(
+                selected = state.language == "en",
+                enabled = !state.languageSaving,
+                onClick = { callbacks.onLanguage("en") },
+                label = {
+                    FitText(
+                        text = stringResource(R.string.ob_lang_en),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+        }
+        state.languageErrorRes?.let {
+            Spacer(Modifier.height(8.dp))
+            ErrorText(stringResource(it))
+        }
+        Spacer(Modifier.height(8.dp))
+        // F13: app identity — logo + name, not a bare form.
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_splash_logo),
+                contentDescription = null,
+                modifier = Modifier.size(width = 150.dp, height = 104.dp)
+            )
+            FitText(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = colors.onSurface
+            )
+        }
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (isRoot) {
-                Box(modifier = Modifier.size(48.dp))
-            } else {
-                IconButton(onClick = { onBack() }) {
+            // B03: no 48dp placeholder on the root screen — the
+            // title starts at the same edge as the note and the
+            // buttons below it.
+            if (!state.isRoot) {
+                IconButton(onClick = callbacks.onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.back)
                     )
                 }
             }
-            Text(
+            FitText(
                 text = stringResource(
-                    if (isSignInForm) R.string.login_title else R.string.login_signup_title
+                    if (state.isSignInForm) R.string.login_title
+                    else R.string.login_signup_title
                 ),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            if (state.isSample) {
+                LabelChip(stringResource(R.string.design_catalog_example))
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(
-                if (isSignInForm) R.string.login_sign_in_needed_note else R.string.login_signup_note
+                if (state.isSignInForm) {
+                    R.string.login_sign_in_needed_note
+                } else {
+                    R.string.login_signup_note
+                }
             ),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = colors.onSurfaceVariant
         )
+        if (state.offline) {
+            Spacer(Modifier.height(MashySpacing.m))
+            DesignCard {
+                FitText(
+                    text = stringResource(
+                        if (state.isSignInForm) {
+                            R.string.r6_login_offline_signin
+                        } else {
+                            R.string.r6_login_offline_signup
+                        }
+                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(MashySpacing.s))
+                Text(
+                    text = stringResource(R.string.r6_login_offline_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(MashySpacing.m))
+                PrimaryButton(
+                    text = stringResource(R.string.common_retry),
+                    onClick = callbacks.onRetryOffline
+                )
+            }
+        }
 
-        // The sign-up options (or the email form) sit centered
-        // vertically in the middle of the page, with generous spacing.
-        // The inner column scrolls if the form ever outgrows the space
-        // (small screen + open keyboard) instead of clipping.
+        // B03: options/form follow the header with a normal gap
+        // (they used to be vertically centred, leaving a huge
+        // empty band under the title). The inner column scrolls
+        // if the form outgrows the space (small screen + open
+        // keyboard, B02) instead of clipping.
+        Spacer(Modifier.height(24.dp))
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
@@ -397,58 +634,36 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                 // Sign-up mode only: in sign-in mode the form opens
                 // directly (showEmailForm starts true and Back never
                 // collapses it), so this chooser never renders there.
-                if (!showEmailForm) {
+                if (!state.showEmailForm) {
                     // (1) Google sign-up — starts the flow directly.
-                    Button(
-                        onClick = { startGoogleSignIn() },
-                        enabled = !googleBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                    ) {
-                        if (googleBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .padding(end = 8.dp)
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                if (googleBusy) R.string.login_signing_in else R.string.login_signup_google
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    googleErrorRes?.let {
+                    LoginGoogleButton(
+                        busy = state.googleBusy,
+                        signUp = true,
+                        onClick = callbacks.onGoogle
+                    )
+                    state.googleErrorRes?.let {
                         ErrorText(stringResource(it))
                     }
                     // (2) Email sign-up — expands the email form in
                     // create mode.
                     OutlinedButton(
-                        onClick = { emailIsSignUp = true; showEmailForm = true },
+                        onClick = callbacks.onEmailSignUp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
                     ) {
-                        Text(
+                        FitText(
                             text = stringResource(R.string.login_signup_email),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                     // (3) Returning user — a quieter line under the
                     // sign-up options; opens the same email form in
                     // sign-in mode.
-                    TextButton(onClick = { emailIsSignUp = false; showEmailForm = true }) {
-                        Text(
+                    TextButton(onClick = callbacks.onHaveAccount) {
+                        FitText(
                             text = stringResource(R.string.login_have_account),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 } else {
@@ -460,124 +675,217 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
                     // below flips the whole screen between sign-in
                     // and sign-up). In the create-account form the
                     // chooser's Google button is the only one.
-                    if (isSignInMode || !emailIsSignUp) {
-                        Button(
-                            onClick = { startGoogleSignIn() },
-                            enabled = !googleBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                        ) {
-                            if (googleBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .padding(end = 8.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(
-                                    when {
-                                        googleBusy -> R.string.login_signing_in
-                                        emailIsSignUp -> R.string.login_signup_google
-                                        else -> R.string.login_signin_google
-                                    }
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        googleErrorRes?.let {
+                    if (state.isSignInMode || !state.emailIsSignUp) {
+                        LoginGoogleButton(
+                            busy = state.googleBusy,
+                            signUp = state.emailIsSignUp,
+                            onClick = callbacks.onGoogle
+                        )
+                        state.googleErrorRes?.let {
                             ErrorText(stringResource(it))
                         }
                     }
                     // Email form, revealed in place. Its title and
                     // primary button follow the mode: create account
                     // for sign-up, sign in for the returning user.
-                    Text(
+                    FitText(
                         text = stringResource(
-                            if (emailIsSignUp) R.string.login_create_account else R.string.login_sign_in
+                            if (state.emailIsSignUp) {
+                                R.string.login_create_account
+                            } else {
+                                R.string.login_sign_in
+                            }
                         ),
-                        // Defect 8: the form title uses the shared
-                        // titleLarge scale, like other section titles.
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.onSurface,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it; emailErrorRes = null },
-                        label = { Text(stringResource(R.string.login_email_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        enabled = !emailBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it; emailErrorRes = null },
-                        label = { Text(stringResource(R.string.login_password_label)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        enabled = !emailBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    emailErrorRes?.let {
+                    // Email and password are always LTR, even in
+                    // the Arabic UI (design section 1).
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides LayoutDirection.Ltr
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = state.email,
+                                onValueChange = callbacks.onEmailChange,
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.login_email_label
+                                        )
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = {
+                                        focusManager.moveFocus(
+                                            FocusDirection.Down
+                                        )
+                                    }
+                                ),
+                                enabled = !state.emailBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = state.password,
+                                onValueChange = callbacks.onPasswordChange,
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.login_password_label
+                                        )
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation =
+                                    PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                // B02: Done on the last field submits
+                                // (same validation/busy guard as the
+                                // button; submitEmail ignores re-entry).
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (!state.emailBusy) {
+                                            callbacks.onSubmit()
+                                        }
+                                    }
+                                ),
+                                enabled = !state.emailBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    state.emailErrorRes?.let {
                         ErrorText(stringResource(it))
                     }
                     // One primary button for the current mode — the
                     // other mode is one quiet tap away below it.
-                    // Defect 8: 56dp like the Google / Email buttons
-                    // above, so all primary actions match.
+                    // 56dp like the Google / Email buttons above, so
+                    // all primary actions match.
                     Button(
-                        onClick = { submitEmail(createAccount = emailIsSignUp) },
-                        enabled = !emailBusy,
+                        onClick = callbacks.onSubmit,
+                        enabled = !state.emailBusy,
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        if (emailBusy) {
+                        if (state.emailBusy) {
                             CircularProgressIndicator(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .padding(end = 8.dp)
                             )
                         }
-                        Text(
+                        FitText(
                             text = stringResource(
                                 when {
-                                    emailBusy && emailIsSignUp -> R.string.login_creating
-                                    emailBusy -> R.string.login_signing_in
-                                    emailIsSignUp -> R.string.login_create_account
+                                    state.emailBusy && state.emailIsSignUp ->
+                                        R.string.login_creating
+                                    state.emailBusy ->
+                                        R.string.login_signing_in
+                                    state.emailIsSignUp ->
+                                        R.string.login_create_account
                                     else -> R.string.login_sign_in
                                 }
                             ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                     // Switch modes without leaving the form; the typed
                     // email/password stay, the error clears.
-                    TextButton(
-                        onClick = { emailIsSignUp = !emailIsSignUp; emailErrorRes = null }
-                    ) {
-                        Text(
+                    TextButton(onClick = callbacks.onSwitchMode) {
+                        FitText(
                             text = stringResource(
-                                if (emailIsSignUp) R.string.login_have_account else R.string.login_new_to_mashy
+                                if (state.emailIsSignUp) {
+                                    R.string.login_have_account
+                                } else {
+                                    R.string.login_new_to_mashy
+                                }
                             ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LoginGoogleButton(
+    busy: Boolean,
+    signUp: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = !busy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .size(18.dp)
+                    .padding(end = 8.dp)
+            )
+        }
+        FitText(
+            text = stringResource(
+                when {
+                    busy -> R.string.login_signing_in
+                    signUp -> R.string.login_signup_google
+                    else -> R.string.login_signin_google
+                }
+            ),
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+}
+
+/** Screenshot sample states, clearly labelled مثال/Example. */
+internal fun loginSampleState(
+    kind: String,
+    arabic: Boolean = false
+): LoginState = when (kind) {
+    "signin" -> LoginState(
+        isSignInMode = true,
+        showEmailForm = true,
+        emailIsSignUp = false,
+        isRoot = false,
+        language = if (arabic) "ar" else "en",
+        isSample = true
+    )
+    "offline" -> LoginState(
+        offline = true,
+        language = if (arabic) "ar" else "en",
+        isSample = true
+    )
+    else -> LoginState(
+        language = if (arabic) "ar" else "en",
+        isSample = true
+    )
+}
+
+/** Connectivity for the offline banner (no VALIDATED claim). */
+private fun isOnlineLogin(context: Context): Boolean = try {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? ConnectivityManager
+    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+} catch (_: Exception) {
+    true
 }
 
 /**

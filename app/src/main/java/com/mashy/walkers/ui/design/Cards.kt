@@ -227,7 +227,10 @@ fun MetricTile(
     onClick: (() -> Unit)? = null,
     // R3b.1: compact tiles for the Live walk panel, so
     // pause + end fit a real phone height without scrolling.
-    compact: Boolean = false
+    compact: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true
 ) {
     val colors = LocalMashyColors.current
     val accent = if (color == Color.Unspecified) colors.primary else color
@@ -285,6 +288,17 @@ fun MetricTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant
             )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(MashySpacing.s))
+                Box(
+                    modifier = Modifier.clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f))
+                        .clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    FitText(text = actionLabel, style = MaterialTheme.typography.labelMedium, color = accent, minScale = 0.6f)
+                }
+            }
         }
     }
 }

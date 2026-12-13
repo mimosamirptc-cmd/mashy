@@ -44,6 +44,9 @@ object Backup {
          * like the live-walk session, not history. Defaults keep old
          * backups importable. */
         val sleepEntries: List<SleepEntryJson> = emptyList(),
+        /** P3 (v15): food-diary entries. Default keeps old backups
+         * importable (they restore with no food entries). */
+        val foodEntries: List<FoodEntryJson> = emptyList(),
         /** L1: best-ever displayed level (milestone title badges).
          * Default 0 keeps old backups importable. */
         val bestLevelEver: Int = 0
@@ -61,7 +64,11 @@ object Backup {
         /** Phase 1 health (v12): null = height unset. Defaults keep old backups readable. */
         val heightCm: Int? = null, val waterGoalMl: Int = 2000,
         /** Phase 2 health (v13): daily sleep goal in minutes, 480 = 8 h. Default keeps old backups readable. */
-        val sleepGoalMin: Int = 480
+        val sleepGoalMin: Int = 480,
+        /** P3 (v15): birth YEAR only (never a full date) and sex
+         * "MALE"/"FEMALE" for the calories estimate. Defaults keep
+         * old backups readable — they restore as null (unset). */
+        val birthYear: Int? = null, val sex: String? = null
     )
     @Serializable data class DailyStepJson(val date: String, val steps: Int, val goal: Int, val liveWalkSteps: Int, val healthSteps: Int, val manualSteps: Int, val backgroundSteps: Int = 0)
     @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null, val id: Long = 0,
@@ -90,6 +97,8 @@ object Backup {
     @Serializable data class WaterEntryJson(val date: String, val ml: Int, val time: Long = 0L)
     /** Phase 2 health (v13): manual sleep logs. No id — nothing references them. */
     @Serializable data class SleepEntryJson(val nightDate: String, val bedtimeMs: Long, val wakeMs: Long, val source: String = "manual", val time: Long = 0L)
+    /** P3 (v15): food-diary rows. No id — nothing references them. */
+    @Serializable data class FoodEntryJson(val date: String, val meal: String, val name: String, val kcal: Int, val portionLabel: String = "", val time: Long = 0L, val source: String = "LIST")
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
