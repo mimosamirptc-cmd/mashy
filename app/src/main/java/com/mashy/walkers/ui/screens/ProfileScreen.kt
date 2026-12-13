@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -42,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1748,39 +1751,6 @@ private fun ProfileHost(
                         Routes.login(Routes.LOGIN_MODE_SIGNIN)
                     )
                 },
-                onAutoRouteChange = { enabled ->
-                    autoRouteEnabled = enabled
-                    com.mashy.walkers.data.AutoRoutePolicy
-                        .setEnabled(context, enabled)
-                },
-                onThemeModeChange = { mode ->
-                    com.mashy.walkers.data.AppPrefs.setThemeMode(
-                        context,
-                        runCatching {
-                            com.mashy.walkers.data.AppPrefs
-                                .ThemeMode.valueOf(mode)
-                        }.getOrDefault(
-                            com.mashy.walkers.data.AppPrefs
-                                .ThemeMode.SYSTEM
-                        )
-                    )
-                },
-                onBedtimeReminderChange = { enabled ->
-                    bedtimeReminder = enabled
-                    com.mashy.walkers.data.AppPrefs
-                        .setBedtimeReminderEnabled(context, enabled)
-                    com.mashy.walkers.service
-                        .HealthReminderScheduler.sync(context)
-                },
-                onWaterReminderChange = { enabled ->
-                    waterReminder = enabled
-                    com.mashy.walkers.data.AppPrefs
-                        .setWaterReminderEnabled(context, enabled)
-                    com.mashy.walkers.service
-                        .HealthReminderScheduler.sync(context)
-                },
-                onOpenPrivacy = { showPrivacy = true },
-                onDeleteAccount = { showDeleteAccount = true }
             ),
             historyContent = {
             // ---- walk history -------------------------------------------------------------
@@ -1910,6 +1880,40 @@ private fun ProfileHost(
                         Routes.login(Routes.LOGIN_MODE_SIGNIN)
                     )
                 }
+                },
+                onAutoRouteChange = { enabled ->
+                    autoRouteEnabled = enabled
+                    com.mashy.walkers.data.AutoRoutePolicy
+                        .setEnabled(context, enabled)
+                },
+                onThemeModeChange = { mode ->
+                    com.mashy.walkers.data.AppPrefs.setThemeMode(
+                        context,
+                        runCatching {
+                            com.mashy.walkers.data.AppPrefs
+                                .ThemeMode.valueOf(mode)
+                        }.getOrDefault(
+                            com.mashy.walkers.data.AppPrefs
+                                .ThemeMode.SYSTEM
+                        )
+                    )
+                },
+                onBedtimeReminderChange = { enabled ->
+                    bedtimeReminder = enabled
+                    com.mashy.walkers.data.AppPrefs
+                        .setBedtimeReminderEnabled(context, enabled)
+                    com.mashy.walkers.service
+                        .HealthReminderScheduler.sync(context)
+                },
+                onWaterReminderChange = { enabled ->
+                    waterReminder = enabled
+                    com.mashy.walkers.data.AppPrefs
+                        .setWaterReminderEnabled(context, enabled)
+                    com.mashy.walkers.service
+                        .HealthReminderScheduler.sync(context)
+                },
+                onOpenPrivacy = { showPrivacy = true },
+                onDeleteAccount = { showDeleteAccount = true }
             )
         )
         ProfileDestination.DETAIL -> {

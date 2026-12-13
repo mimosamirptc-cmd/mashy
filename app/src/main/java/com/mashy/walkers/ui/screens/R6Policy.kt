@@ -121,3 +121,30 @@ fun sosDrillPreview(
  * it never opens a send flow with nobody to alert.
  */
 fun sosButtonEnabled(contactsCount: Int): Boolean = contactsCount > 0
+
+/** Typed word that arms a backup import (R6). */
+fun backupConfirmWord(arabic: Boolean): String =
+    if (arabic) "استبدال" else "REPLACE"
+
+/**
+ * Import confirm gate: the typed text must be the confirm word
+ * for the current language (surrounding spaces ignored; the
+ * Latin word is case-insensitive, the Arabic word is exact).
+ * Anything else keeps Import disabled — there is no bypass.
+ */
+fun backupConfirmMatches(input: String, arabic: Boolean): Boolean {
+    val typed = input.trim()
+    return if (arabic) {
+        typed == backupConfirmWord(arabic = true)
+    } else {
+        typed.equals(backupConfirmWord(arabic = false), ignoreCase = true)
+    }
+}
+
+/** Real counts read from a parsed backup file, for the summary. */
+data class ImportSummaryCounts(
+    val walks: Int,
+    val stepDays: Int,
+    val weights: Int,
+    val contacts: Int
+)
