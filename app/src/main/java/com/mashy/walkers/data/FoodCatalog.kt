@@ -106,6 +106,26 @@ object FoodCatalog {
         return rounded.coerceIn(5, MANUAL_KCAL_MAX)
     }
 
+    const val CUSTOM_GRAMS_MIN = 1
+    const val CUSTOM_GRAMS_MAX = 2000
+
+    /** Per-100g kcal from the sourced note, else the 100 g unit. */
+    fun per100Kcal(item: FoodCatalogItem): Int? {
+        Regex("""([0-9]+(?:\.[0-9]+)?) kcal/100g""").find(item.source)
+            ?.groupValues?.get(1)?.toDoubleOrNull()?.let { return it.roundToInt() }
+        return item.units.firstOrNull { it.labelEn == "100 g" }?.kcal
+    }
+
+    fun isValidCustomGrams(grams: Int): Boolean =
+        grams in CUSTOM_GRAMS_MIN..CUSTOM_GRAMS_MAX
+
+    /** Custom grams -> kcal, rounded nearest 5, capped like entries. */
+    fun customGramsKcal(item: FoodCatalogItem, grams: Int): Int {
+        val per100 = per100Kcal(item) ?: return 0
+        if (!isValidCustomGrams(grams) || per100 <= 0) return 0
+        return entryKcal(per100, grams / 100.0)
+    }
+
     /** Manual entry validation: a name and kcal 1..5000. */
     fun isValidManual(name: String, kcal: Int): Boolean =
         name.isNotBlank() && kcal in MANUAL_KCAL_MIN..MANUAL_KCAL_MAX

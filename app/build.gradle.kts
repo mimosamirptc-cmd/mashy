@@ -53,6 +53,10 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // Delivered APKs are tested on a real phone: a debuggable
+            // Compose build runs far slower (JIT/no AOT optimisation)
+            // and made taps lag seconds. Keep debug signing/install-over.
+            isDebuggable = false
         }
         release {
             isMinifyEnabled = false

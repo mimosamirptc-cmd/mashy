@@ -170,13 +170,19 @@ fun InlineBanner(
 fun AppBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    // B11: long sheets (add-food) open fully expanded instead of
+    // at half height, so search + quantity + Add are all reachable
+    // without first dragging the sheet up.
+    skipPartiallyExpanded: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colors = LocalMashyColors.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        sheetState = rememberModalBottomSheetState(),
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = skipPartiallyExpanded
+        ),
         shape = RoundedCornerShape(
             topStart = MashyRadius.sheetTop,
             topEnd = MashyRadius.sheetTop

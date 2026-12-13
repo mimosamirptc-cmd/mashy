@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -53,10 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -598,10 +603,39 @@ fun OnboardingContent(
     avatarContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalMashyColors.current
+    val focusManager = LocalFocusManager.current
     val step = state.step.coerceIn(0, 2)
+    // B04: which field the current validation error belongs to,
+    // so it is marked + explained next to that field instead of
+    // only in a line at the very bottom (below the goal slider).
+    val nameError = step == 0 &&
+        state.errorRes == R.string.ob_name_required
+    val cityError = step == 0 &&
+        state.errorRes == R.string.ob_city_required
+    val ageSexErrorRes = state.errorRes?.takeIf {
+        step == 1 && (it == R.string.p3_age_sex_required ||
+            it == R.string.p3_birth_year_invalid)
+    }
+    val birthYearError = step == 1 && (
+        state.errorRes == R.string.p3_birth_year_invalid ||
+            (state.errorRes == R.string.p3_age_sex_required &&
+                state.birthYearText.isBlank())
+        )
+    val sexError = step == 1 &&
+        state.errorRes == R.string.p3_age_sex_required &&
+        state.sex == null
+    val heightError = step == 1 &&
+        state.errorRes == R.string.r6_ob_height_invalid
+    val weightError = step == 1 &&
+        state.errorRes == R.string.ob_weight_invalid
+    val fieldErrorShown = nameError || cityError ||
+        ageSexErrorRes != null || heightError || weightError
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // B02: shrink for the keyboard; the column scrolls so
+            // the focused field and Continue stay reachable.
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
@@ -662,6 +696,18 @@ fun OnboardingContent(
                     label = { Text(stringResource(R.string.ob_name_label)) },
                     placeholder = { Text(stringResource(R.string.ob_name_hint)) },
                     singleLine = true,
+                    isError = nameError,
+                    supportingText = if (nameError) {
+                        { Text(stringResource(R.string.ob_name_required)) }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = {
+                            focusManager.moveFocus(FocusDirection.Down)
+                        }
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))
@@ -671,6 +717,18 @@ fun OnboardingContent(
                     label = { Text(stringResource(R.string.ob_city_label)) },
                     placeholder = { Text(stringResource(R.string.ob_city_hint)) },
                     singleLine = true,
+                    isError = cityError,
+                    supportingText = if (cityError) {
+                        { Text(stringResource(R.string.ob_city_required)) }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Done
+                    ),
+                    // B02: last field of the step — Done = Continue
+                    // (same validation as the button).
+                    keyboardActions = KeyboardActions(
+                        onDone = { callbacks.onPrimary() }
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(24.dp))
@@ -709,7 +767,11 @@ fun OnboardingContent(
                     birthYearText = state.birthYearText,
                     sex = state.sex,
                     onBirthYearChange = callbacks.onBirthYearChange,
-                    onSexChange = callbacks.onSexChange
+                    onSexChange = callbacks.onSexChange,
+                    // B04: message + marking right at these fields.
+                    errorRes = ageSexErrorRes,
+                    birthYearError = birthYearError,
+                    sexError = sexError
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -731,8 +793,18 @@ fun OnboardingContent(
                         Text(stringResource(R.string.r6_ob_height_hint))
                     },
                     singleLine = true,
+                    isError = heightError,
+                    supportingText = if (heightError) {
+                        { Text(stringResource(R.string.r6_ob_height_invalid)) }
+                    } else null,
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = {
+                            focusManager.moveFocus(FocusDirection.Down)
+                        }
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -749,8 +821,18 @@ fun OnboardingContent(
                     },
                     placeholder = { Text(stringResource(R.string.ob_weight_hint)) },
                     singleLine = true,
+                    isError = weightError,
+                    supportingText = if (weightError) {
+                        { Text(stringResource(R.string.ob_weight_invalid)) }
+                    } else null,
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    // B02: last text field of the step — Done runs
+                    // the same validation/advance as Continue.
+                    keyboardActions = KeyboardActions(
+                        onDone = { callbacks.onPrimary() }
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -818,13 +900,17 @@ fun OnboardingContent(
             }
         }
 
-        state.errorRes?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(it),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.error
-            )
+        // B04: field errors already show at their field above;
+        // this bottom line is only for the rest (save / photo).
+        if (!fieldErrorShown) {
+            state.errorRes?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.error
+                )
+            }
         }
 
         Spacer(Modifier.height(MashySpacing.xxl))

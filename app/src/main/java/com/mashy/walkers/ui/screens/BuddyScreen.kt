@@ -1744,7 +1744,7 @@ private fun QuickTab(
     val walkerFallback = stringResource(R.string.chat_walker_fallback)
 
     var rangeKm by rememberSaveable { mutableStateOf(Constants.DEFAULT_WALK_NOW_RANGE_KM) }
-    var fallbackOn by rememberSaveable { mutableStateOf(true) } // default ON
+    var fallbackOn by rememberSaveable { mutableStateOf(false) } // B20 default OFF
     var fallbackDate by rememberSaveable { mutableStateOf(Dates.addDays(Dates.today(), 1)) }
     var fallbackTime by rememberSaveable { mutableStateOf("18:00") }
     var fallbackDurationMin by rememberSaveable { mutableStateOf(45) }

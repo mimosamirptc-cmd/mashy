@@ -151,6 +151,7 @@ fun MeContent(
     callbacks: MeCallbacks = MeCallbacks()
 ) {
     val colors = LocalMashyColors.current
+    var showAvatarPicker by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -207,12 +208,14 @@ fun MeContent(
                 }
                 // Header: photo / name / city.
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clickable { showAvatarPicker = !showAvatarPicker }) {
                     AvatarView(
                         uri = state.avatarUri,
                         index = state.avatarIndex,
                         name = state.name,
                         size = 72.dp
                     )
+                    }
                     Spacer(Modifier.width(MashySpacing.l))
                     Column(Modifier.weight(1f)) {
                         FitText(
@@ -246,9 +249,13 @@ fun MeContent(
                     }
                 }
 
-                // R6.1: preset avatar grid on Me (moved off
-                // onboarding step 1 and out of Settings).
-                PresetAvatarGridContent(state, callbacks)
+                TextButton(
+                    text = stringResource(R.string.prof_avatar_change),
+                    onClick = { showAvatarPicker = !showAvatarPicker }
+                )
+                if (showAvatarPicker) {
+                    PresetAvatarGridContent(state, callbacks)
+                }
 
                 LevelCardContent(
                     arabic = state.arabic,

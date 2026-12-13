@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -746,7 +749,12 @@ fun FoodContent(
     }
 
     addSheetMeal?.let { meal ->
-        AppBottomSheet(onDismiss = { addSheetMeal = null }) {
+        // B11: fully expanded — search, results, quantity/custom
+        // grams and Add are reachable without dragging up first.
+        AppBottomSheet(
+            onDismiss = { addSheetMeal = null },
+            skipPartiallyExpanded = true
+        ) {
             AddFoodSheetContent(
                 arabic = arabic,
                 catalog = state.catalog,
@@ -765,7 +773,10 @@ fun FoodContent(
         }
     }
     manualSheetMeal?.let { meal ->
-        AppBottomSheet(onDismiss = { manualSheetMeal = null }) {
+        AppBottomSheet(
+            onDismiss = { manualSheetMeal = null },
+            skipPartiallyExpanded = true
+        ) {
             ManualEntrySheetContent(
                 arabic = arabic,
                 initialMeal = meal,
@@ -1023,6 +1034,8 @@ fun AddFoodSheetContent(
     }
     var unitIndex by rememberSaveable { mutableIntStateOf(0) }
     var quantity by rememberSaveable { mutableStateOf(1f) }
+    var customGramsMode by rememberSaveable { mutableStateOf(false) }
+    var customGramsText by rememberSaveable { mutableStateOf("") }
     // No result cap: a cap silently hid every food past it
     // from browsing (only search could reach them).
     val results = remember(catalog, query) {
@@ -1046,7 +1059,16 @@ fun AddFoodSheetContent(
     } ?: 20f
     val effectiveQuantity = quantity.coerceAtMost(maxQuantity)
 
-    Column {
+    // B11: the whole sheet body scrolls (and pads for the
+    // keyboard) so the selected food, custom-grams field and
+    // Add button stay reachable at full expansion; the custom
+    // grams state itself is unchanged (rememberSaveable above).
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1081,6 +1103,9 @@ fun AddFoodSheetContent(
                 )
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                imeAction = ImeAction.Search
+            ),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(MashySpacing.m))
@@ -1121,6 +1146,8 @@ fun AddFoodSheetContent(
                                 selectedNameEn = item.nameEn
                                 unitIndex = 0
                                 quantity = 1f
+                                customGramsMode = false
+                                customGramsText = ""
                             }
                             .padding(
                                 horizontal = MashySpacing.m,
@@ -1178,12 +1205,64 @@ fun AddFoodSheetContent(
                         } else {
                             option.labelEn
                         }) + " · " + formatNum(option.kcal, arabic),
-                        selected = index == unitIndex,
-                        onClick = { unitIndex = index }
+                        selected = !customGramsMode && index == unitIndex,
+                        onClick = { unitIndex = index; customGramsMode = false }
                     )
                 }
+                MashyChip(
+                    label = stringResource(R.string.p3_custom_grams),
+                    selected = customGramsMode,
+                    onClick = { customGramsMode = true }
+                )
             }
             Spacer(Modifier.height(MashySpacing.m))
+            if (customGramsMode) {
+                val grams = normaliseFoodDigits(customGramsText).toIntOrNull()
+                val gramsValid = grams != null && FoodCatalog.isValidCustomGrams(grams)
+                OutlinedTextField(
+                    value = customGramsText,
+                    onValueChange = { customGramsText = it.filter { c -> isFoodDigit(c) }.take(4) },
+                    label = { FitText(text = stringResource(R.string.p3_custom_grams_label), style = MaterialTheme.typography.bodyMedium, minScale = 0.6f) },
+                    placeholder = { FitText(text = stringResource(R.string.p3_custom_grams_hint), style = MaterialTheme.typography.bodyMedium, minScale = 0.6f) },
+                    singleLine = true,
+                    isError = customGramsText.isNotEmpty() && !gramsValid,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!busy && gramsValid) {
+                                val g = grams!!
+                                val kcal = FoodCatalog.customGramsKcal(selected, g)
+                                onAdd(meal, selected, FoodUnit(labelAr = formatNum(g, true) + " جم", labelEn = "$g g", kcal = kcal), 1.0)
+                            }
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (customGramsText.isNotEmpty() && !gramsValid) {
+                    Spacer(Modifier.height(MashySpacing.s))
+                    Text(text = stringResource(R.string.p3_custom_grams_error), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                }
+                Spacer(Modifier.height(MashySpacing.m))
+                FitText(
+                    text = stringResource(R.string.p3_total_kcal_fmt, formatNum(if (gramsValid) FoodCatalog.customGramsKcal(selected, grams!!) else 0, arabic)),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.metricCalories
+                )
+                Spacer(Modifier.height(MashySpacing.m))
+                PrimaryButton(
+                    text = stringResource(R.string.p3_add_short),
+                    onClick = {
+                        val g = grams!!
+                        val kcal = FoodCatalog.customGramsKcal(selected, g)
+                        onAdd(meal, selected, FoodUnit(labelAr = formatNum(g, true) + " جم", labelEn = "$g g", kcal = kcal), 1.0)
+                    },
+                    enabled = !busy && gramsValid,
+                    loading = busy
+                )
+            } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1259,6 +1338,7 @@ fun AddFoodSheetContent(
                 enabled = !busy,
                 loading = busy
             )
+            }
         } else if (!catalogError) {
             FitText(
                 text = stringResource(R.string.p3_choose_food),
@@ -1300,7 +1380,22 @@ fun ManualEntrySheetContent(
     var kcalText by rememberSaveable { mutableStateOf(initialKcalText) }
     var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    Column {
+    fun submitManual() {
+        val kcal = normaliseFoodDigits(kcalText).toIntOrNull()
+        when {
+            name.isBlank() -> errorRes = R.string.p3_manual_name_error
+            kcal == null || !FoodCatalog.isValidManual(name, kcal) ->
+                errorRes = R.string.p3_manual_kcal_error
+            else -> onAddManual(meal, name.trim(), kcal)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1369,7 +1464,11 @@ fun ManualEntrySheetContent(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (!busy) submitManual() }
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -1383,17 +1482,7 @@ fun ManualEntrySheetContent(
         Spacer(Modifier.height(MashySpacing.m))
         PrimaryButton(
             text = stringResource(R.string.p3_add_short),
-            onClick = {
-                val kcal = normaliseFoodDigits(kcalText).toIntOrNull()
-                when {
-                    name.isBlank() ->
-                        errorRes = R.string.p3_manual_name_error
-                    kcal == null ||
-                        !FoodCatalog.isValidManual(name, kcal) ->
-                        errorRes = R.string.p3_manual_kcal_error
-                    else -> onAddManual(meal, name.trim(), kcal)
-                }
-            },
+            onClick = { submitManual() },
             enabled = !busy,
             loading = busy
         )

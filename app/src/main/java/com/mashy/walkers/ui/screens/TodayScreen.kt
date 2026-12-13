@@ -593,7 +593,8 @@ fun TodayContent(
             )
             MetricTile(
                 icon = Icons.Outlined.LocalFireDepartment,
-                value = formatKcal(state.kcal, arabic),
+                value = formatKcal(state.kcal, arabic) + " " +
+                    stringResource(R.string.common_kcal),
                 label = stringResource(R.string.home_calories),
                 color = colors.metricCalories,
                 onClick = callbacks.onOpenSteps,
@@ -683,7 +684,10 @@ fun TodayContent(
                 label = stringResource(R.string.today_water),
                 color = colors.metricWater,
                 onClick = callbacks.onOpenWater,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                actionLabel = stringResource(R.string.today_water_add_water_fmt, formatNum(250, arabic)),
+                onAction = callbacks.onAddWater250,
+                actionEnabled = !state.waterBusy
             )
             MetricTile(
                 icon = Icons.Outlined.MonitorWeight,
@@ -703,22 +707,8 @@ fun TodayContent(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)
-        ) {
-            Box(Modifier.weight(1f)) {
-                SecondaryButton(
-                    text = stringResource(
-                        R.string.today_water_add_fmt,
-                        formatNum(250, arabic)
-                    ),
-                    onClick = callbacks.onAddWater250,
-                    enabled = !state.waterBusy,
-                    loading = state.waterBusy
-                )
-            }
-            if (state.waterUndoVisible) {
+        if (state.waterUndoVisible) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     text = stringResource(R.string.today_undo),
                     onClick = callbacks.onUndoWater,

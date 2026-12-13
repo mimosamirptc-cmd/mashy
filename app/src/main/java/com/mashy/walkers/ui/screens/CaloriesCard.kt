@@ -1,5 +1,6 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -14,8 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import com.mashy.walkers.R
 import com.mashy.walkers.data.CaloriesDaySummary
@@ -228,9 +235,15 @@ fun AgeSexFormContent(
     onSexChange: (String) -> Unit,
     errorRes: Int? = null,
     onSave: (() -> Unit)? = null,
-    saving: Boolean = false
+    saving: Boolean = false,
+    // B04: hosts that validate (onboarding step 2) mark the
+    // exact field(s) at fault; the message renders right under
+    // the form via errorRes, not at the bottom of the screen.
+    birthYearError: Boolean = false,
+    sexError: Boolean = false
 ) {
     val colors = LocalMashyColors.current
+    val focusManager = LocalFocusManager.current
     Column {
         OutlinedTextField(
             value = birthYearText,
@@ -252,8 +265,13 @@ fun AgeSexFormContent(
                 )
             },
             singleLine = true,
+            isError = birthYearError,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Next
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) }
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -261,11 +279,17 @@ fun AgeSexFormContent(
         FitText(
             text = stringResource(R.string.p3_sex_label),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant
+            color = if (sexError) colors.error else colors.onSurfaceVariant
         )
         Spacer(Modifier.height(MashySpacing.s))
         Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.s)) {
-            Box(Modifier.weight(1f)) {
+            Box(
+                Modifier.weight(1f).then(
+                    if (sexError) Modifier.border(
+                        1.dp, colors.error, RoundedCornerShape(50)
+                    ) else Modifier
+                )
+            ) {
                 MashyChip(
                     label = stringResource(R.string.p3_sex_male),
                     selected = sex == ProfileSex.MALE.name,
@@ -273,7 +297,13 @@ fun AgeSexFormContent(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Box(Modifier.weight(1f)) {
+            Box(
+                Modifier.weight(1f).then(
+                    if (sexError) Modifier.border(
+                        1.dp, colors.error, RoundedCornerShape(50)
+                    ) else Modifier
+                )
+            ) {
                 MashyChip(
                     label = stringResource(R.string.p3_sex_female),
                     selected = sex == ProfileSex.FEMALE.name,

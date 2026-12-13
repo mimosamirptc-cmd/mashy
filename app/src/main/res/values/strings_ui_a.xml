@@ -126,9 +126,9 @@
     <string name="buddy_tab_quick">Now</string>
     <string name="buddy_tab_scheduled">Scheduled</string>
     <string name="buddy_walk_now">Now</string>
-    <string name="buddy_fallback">Also schedule a walk if no one accepts</string>
-    <string name="buddy_fallback_date">Fallback date</string>
-    <string name="buddy_fallback_time">Fallback time</string>
+    <string name="buddy_fallback">Also post a scheduled walk now, even if someone accepts the Walk Now request</string>
+    <string name="buddy_fallback_date">Scheduled date</string>
+    <string name="buddy_fallback_time">Scheduled time</string>
     <string name="buddy_send_request">Send Walk Now request</string>
     <string name="buddy_sending">Sending…</string>
     <string name="buddy_send_error">Could not send the request. Try again.</string>
@@ -204,6 +204,8 @@
     <string name="live_summary_rated">Thanks — your rating was saved.</string>
     <string name="live_summary_rate_error">Could not save the rating. Try again.</string>
     <string name="live_summary_share">Share walk</string>
+    <!-- B18: short-walk encouragement in the summary. -->
+    <string name="live_summary_short_walk">Short walk — every step counts. Keep going, the next one can be longer.</string>
     <!-- R15 H-7: plurals — the walked-steps count (%1$s) governs. -->
     <plurals name="live_share_text_fmt">
         <item quantity="one">I walked %1$s step (%2$s km) in %3$s and burned %4$s kcal with Mashy.</item>

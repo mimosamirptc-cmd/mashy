@@ -215,7 +215,7 @@ fun WeightScreen(navController: NavController) {
             onSaveWeight = { weightText ->
                 if (!saving) {
                     val normalised = normaliseDigits(weightText)
-                        .replace('٫', '.')
+                        .replace('٫', '.').replace(',', '.').replace('،', '.')
                     val weight = normalised.toDoubleOrNull()
                     ?.let { kotlin.math.round(it * 10) / 10.0 }
                     if (weight == null || weight !in 30.0..300.0) {

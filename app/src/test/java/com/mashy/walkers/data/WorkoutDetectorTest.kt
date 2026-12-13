@@ -76,6 +76,20 @@ class WorkoutDetectorTest {
     }
 
     @Test
+    fun `over 500 continuous steps qualifies, 500 does not`() {
+        val d = WorkoutDetector()
+        assertNull(d.onSteps(1_000_000L, 250))
+        assertNull(d.onSteps(1_060_000L, 250))
+        assertNull(d.onIdle(1_121_000L))
+        val d2 = WorkoutDetector()
+        assertNull(d2.onSteps(1_000_000L, 251))
+        assertNull(d2.onSteps(1_060_000L, 250))
+        val bout = d2.onIdle(1_121_000L)
+        assertNotNull(bout)
+        assertEquals(501, bout!!.steps)
+    }
+
+    @Test
     fun `exactly 60 second gap does not end bout`() {
         val d = WorkoutDetector()
         val end = feed(d, 1_000_000L, minutes = 12, stepsPer10s = 18)

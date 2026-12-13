@@ -543,7 +543,7 @@ object SosHelper {
             try {
                 AppContainer.features.notify(
                     "sos", "SOS",
-                    if (arabic) "تم إرسال SOS إلى ${newlySent.joinToString(separator)}"
+                    if (arabic) "SOS اتبعت لـ ${newlySent.joinToString(separator)}"
                     else "SOS sent to ${newlySent.joinToString(separator)}"
                 )
             } catch (e: CancellationException) {

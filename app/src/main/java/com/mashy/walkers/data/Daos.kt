@@ -61,6 +61,9 @@ interface WalkDao {
     @Query("SELECT * FROM walks WHERE id = :id")
     suspend fun get(id: Long): WalkEntity?
 
+    @Query("SELECT * FROM walks WHERE startedAt = :startedAt LIMIT 1")
+    suspend fun byStartedAt(startedAt: Long): WalkEntity?
+
     @Query("SELECT * FROM walks ORDER BY startedAt DESC LIMIT :limit OFFSET :offset")
     suspend fun page(limit: Int, offset: Int): List<WalkEntity>
 
@@ -72,7 +75,7 @@ interface WalkDao {
      * non-detected FINISHED walks. A saved detected walk earns its
      * distance XP through the daily steps, never the +50.
      */
-    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0")
+    @Query("SELECT COUNT(*) FROM walks WHERE status = 'FINISHED' AND isDetected = 0 AND (steps >= 100 OR COALESCE(gpsKm, 0) >= 0.1)")
     suspend fun count(): Int
 
     /** Every walk row, detected included (local-data detection). */

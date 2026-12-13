@@ -109,6 +109,22 @@ class FoodCatalogTest {
     }
 
     @Test
+    fun customGramsUsesPer100AndValidates() {
+        val item = FoodCatalogItem(
+            nameAr = "فول", nameEn = "Ful",
+            units = listOf(FoodUnit("طبق", "bowl", 185)),
+            source = "USDA FoodData Central FDC 173753, 110 kcal/100g"
+        )
+        assertEquals(110, FoodCatalog.per100Kcal(item))
+        assertEquals(165, FoodCatalog.customGramsKcal(item, 150))
+        assertEquals(45, FoodCatalog.customGramsKcal(item, 40))
+        assertEquals(0, FoodCatalog.customGramsKcal(item, 0))
+        assertEquals(0, FoodCatalog.customGramsKcal(item, 2001))
+        assertTrue(FoodCatalog.isValidCustomGrams(1))
+        assertTrue(FoodCatalog.isValidCustomGrams(2000))
+    }
+
+    @Test
     fun shippedAssetIsSourcedAndRounded() {
         val raw = readCatalogAsset()
         val items = FoodCatalog.parse(raw)

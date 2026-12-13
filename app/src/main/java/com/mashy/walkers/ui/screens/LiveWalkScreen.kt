@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,8 +28,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,7 +87,12 @@ import com.mashy.walkers.ui.formatDuration
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
+import com.mashy.walkers.ui.design.FitText
+import com.mashy.walkers.ui.design.MetricTile
 import com.mashy.walkers.ui.joinNames
+import com.mashy.walkers.ui.theme.LocalMashyColors
+import com.mashy.walkers.ui.theme.MashySpacing
+import com.mashy.walkers.ui.theme.displayNumberStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,6 +110,29 @@ import kotlinx.coroutines.withTimeoutOrNull
 private fun sendServiceAction(context: Context, action: String) {
     TrackingService.sendAction(context, action)
 }
+
+/**
+ * B17: the "Still walking?" dialog must never stack over the
+ * location explainer, an in-flight location permission prompt,
+ * the open SOS card, or the discard confirm. It reappears once
+ * the overlay above it closes (its auto-pause stamp is kept).
+ */
+internal fun shouldShowStillWalking(
+    base: Boolean,
+    locationExplainer: Boolean,
+    locationPermissionBusy: Boolean,
+    sosOpen: Boolean,
+    showDiscardConfirm: Boolean,
+    finishConfirmOpen: Boolean = false
+): Boolean = base && !locationExplainer && !locationPermissionBusy &&
+    !sosOpen && !showDiscardConfirm && !finishConfirmOpen
+
+/**
+ * B18: a finished walk under both thresholds gets the
+ * short-walk encouragement note in the summary.
+ */
+internal fun isShortWalk(steps: Int, km: Double): Boolean =
+    steps < 100 && km < 0.1
 
 // M-AJOR-2: the pending cloud-request link BuddyScreen stores at walk
 // start (same SharedPreferences file + keys it writes in
@@ -144,8 +177,8 @@ fun LiveWalkScreen(
     val arabic = profile?.language == "ar"
 
     var session by remember { mutableStateOf<LiveWalkSessionEntity?>(null) }
-    // False until the first getLiveSession() has run: the start-confirm UI
-    // must never flash before the session is known to exist or not.
+    // False until the first getLiveSession() has run: auto-start
+    // (B14) must never fire before the session is known.
     var sessionLoaded by remember { mutableStateOf(false) }
     // True when the initial load threw: the screen shows a visible error
     // + retry instead of an infinite spinner (see loadInitial).
@@ -206,7 +239,15 @@ fun LiveWalkScreen(
     var ratingBusy by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
-    var needsStartConfirm by remember { mutableStateOf(false) }
+    // B14: centre Walk auto-starts a solo walk straight away —
+    // no start-confirm interstitial. autoStartAttempted latches
+    // the one automatic attempt per entry (a failed start shows
+    // error + manual retry + Back instead of looping), and
+    // sawSession distinguishes "no walk yet on entry" from a
+    // walk that ended externally while this screen was open
+    // (which must never be silently resurrected by auto-start).
+    var autoStartAttempted by remember { mutableStateOf(false) }
+    var sawSession by remember { mutableStateOf(false) }
     var sosOpen by remember { mutableStateOf(false) }
     // R6: one-line location explainer before the system prompt
     // at the first live walk.
@@ -284,6 +325,8 @@ fun LiveWalkScreen(
     var drillBusy by remember { mutableStateOf(false) }
     var stillWalkingDismissedFor by remember { mutableStateOf<Long?>(null) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    // B17: End-sheet visibility, reported by LiveWalkContent.
+    var finishConfirmOpen by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
     var discardError by remember { mutableStateOf("") }
     var pauseBusy by remember { mutableStateOf(false) }
@@ -369,9 +412,11 @@ fun LiveWalkScreen(
         if (granted) TrackingService.start(context, liveWalk = true)
     }
 
-    // H7: opening this screen does NOT auto-create a walk any more. When
-    // no session exists (Home navigates here without starting one) the
-    // user confirms first; Buddy walks arrive with a session already made.
+    // B14: opening this screen with no session auto-starts a solo
+    // walk (centre Walk goes straight into the walk, no confirm
+    // tap — see the auto-start effect below). Buddy walks arrive
+    // with a session already made and are adopted as-is. A load
+    // failure never auto-starts: error + retry + Back instead.
     // Guarded: a DB throw must never kill this effect before
     // sessionLoaded = true (which would leave the screen stuck on the
     // loading branch forever) — on failure sessionLoaded is still set
@@ -391,7 +436,7 @@ fun LiveWalkScreen(
                 ) == PackageManager.PERMISSION_GRANTED
             )
             val existing = repository.getLiveSession()
-            if (existing == null) needsStartConfirm = true
+            if (existing != null) sawSession = true
             session = existing
             loadError = false
         } catch (e: CancellationException) {
@@ -511,7 +556,7 @@ fun LiveWalkScreen(
 
     // Tick: refresh the session and the timer — ONLY while a live walk is
     // actually running. The old loop polled forever: on the finished
-    // summary and on the start-confirm screen too. Stopping here also
+    // summary and on the loading / no-session screens too. Stopping here also
     // keeps a finished walk's summary (and its finishedWalk state) from
     // being disturbed by further reloads.
     val isLiveWalk = session != null && !finishDone && finishedWalk == null
@@ -534,16 +579,18 @@ fun LiveWalkScreen(
         }
     }
 
-    // L-6: while the start-confirm screen is showing, poll for a session
-    // created elsewhere (a Buddy walk accepted on another screen, or the
-    // notification action) — without this the screen sat on "Start a solo
-    // walk now?" until the user tapped Start, even though a walk was
-    // already running. Gated to the confirm UI only: it never runs while
-    // a walk is live, while starting, or while the initial load failed.
+    // L-6 / B14: while a no-session recovery state is showing
+    // (auto-start failed, or the walk ended externally), poll for
+    // a session created elsewhere (a Buddy walk accepted on
+    // another screen, or the notification action) and adopt it.
+    // It never runs while a walk is live, while starting, while
+    // the initial load failed, or before the one auto-start
+    // attempt (startSoloWalk itself re-checks and adopts).
     // A failed poll keeps the last known state and never kills the loop.
     // (Uses session directly — the `s` alias is declared further below.)
     val awaitingSession = sessionLoaded && session == null && !finishDone &&
-        finishedWalk == null && !loadError && !starting
+        finishedWalk == null && !loadError && !starting &&
+        (autoStartAttempted || sawSession)
     LaunchedEffect(awaitingSession) {
         while (awaitingSession) {
             delay(1_000L)
@@ -551,7 +598,8 @@ fun LiveWalkScreen(
                 val found = repository.getLiveSession()
                 if (found != null) {
                     session = found
-                    needsStartConfirm = false
+                    sawSession = true
+                    startError = ""
                     // L-1: the adopted walk supersedes a stale finish
                     // error — "No walk is running" is false once one is.
                     finishError = ""
@@ -591,6 +639,9 @@ fun LiveWalkScreen(
     // genuinely new walk, the restored value after rotation / re-entry).
     LaunchedEffect(session?.startedAt) {
         val sess = session
+        // B14: any live session seen this entry means a later
+        // null is an ended walk, not a fresh entry to auto-start.
+        if (sess != null) sawSession = true
         totalPausedMs = sess?.totalPausedMs ?: 0L
         // R3-12: a paused walk re-entered mid-pause re-seeds its open
         // interval from the persisted pause start — it is not "now".
@@ -803,7 +854,7 @@ fun LiveWalkScreen(
                 val existing = repository.getLiveSession()
                 if (existing != null) {
                     session = existing
-                    needsStartConfirm = false
+                    sawSession = true
                 } else {
                     repository.startLiveWalk(WalkKind.SOLO, null, null)
                     // B0: live-walk start — location type claimable
@@ -813,7 +864,7 @@ fun LiveWalkScreen(
                     // the start is refused and both cards show).
                     TrackingService.start(context, liveWalk = true)
                     session = repository.getLiveSession()
-                    needsStartConfirm = false
+                    if (session != null) sawSession = true
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -823,6 +874,55 @@ fun LiveWalkScreen(
             } finally {
                 starting = false
             }
+        }
+    }
+
+    // B14: auto-start the solo walk straight away when this
+    // entry found no session — centre Walk has no extra
+    // interstitial / confirm tap. One attempt per entry only:
+    // a load failure keeps error + retry + Back (retrying the
+    // load re-arms this, as no attempt was made), a start
+    // failure keeps startError + manual retry + Back, and a
+    // walk that ended externally (sawSession) is never
+    // resurrected. startSoloWalk re-checks for a session
+    // created elsewhere and adopts it instead of overwriting.
+    LaunchedEffect(
+        sessionLoaded, loadError, session?.startedAt, finishedWalk,
+        finishDone, sawSession, autoStartAttempted, starting
+    ) {
+        if (sessionLoaded && !loadError && session == null &&
+            finishedWalk == null && !finishDone && !sawSession &&
+            !autoStartAttempted && !starting
+        ) {
+            autoStartAttempted = true
+            startSoloWalk()
+        }
+    }
+
+    // B15: first-walk location explainer, once ever, after the
+    // walk has started and only when the fine-location
+    // permission GPS needs is missing. The shown flag is
+    // persisted before the sheet opens, so Allow / Later /
+    // process death all count as shown; later walks never
+    // re-prompt from here (the GPS banner's Allow button still
+    // opens the explainer on demand). Keyed on the session
+    // identity: revoking the permission mid-walk does not
+    // re-trigger it for the same walk.
+    LaunchedEffect(session?.startedAt) {
+        if (session == null || finishDone || finishedWalk != null) {
+            return@LaunchedEffect
+        }
+        if (sosPrefs.getBoolean("live_location_explainer_shown", false)) {
+            return@LaunchedEffect
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted && !locationExplainer && !locationPermissionBusy) {
+            sosPrefs.edit()
+                .putBoolean("live_location_explainer_shown", true)
+                .apply()
+            locationExplainer = true
         }
     }
 
@@ -1177,22 +1277,31 @@ fun LiveWalkScreen(
     // is NOT dismissed when "No, finish" is tapped — it stays until the
     // finish actually succeeds (finishDone hides it).
     val autoPauseAt by TrackingService.lastAutoPauseAt.collectAsState()
-    val showStillWalking = s != null && s.paused && !finishDone && finishedWalk == null &&
-        autoPauseAt > 0L && stillWalkingDismissedFor != autoPauseAt
+    // B17: never stack this dialog over the location explainer,
+    // an in-flight location permission prompt, the SOS card, or
+    // the discard confirm — it waits underneath and appears
+    // once that overlay closes (the stamp is not consumed).
+    val showStillWalking = shouldShowStillWalking(
+        base = s != null && s.paused && !finishDone &&
+            finishedWalk == null && autoPauseAt > 0L &&
+            stillWalkingDismissedFor != autoPauseAt,
+        locationExplainer = locationExplainer,
+        locationPermissionBusy = locationPermissionBusy,
+        sosOpen = sosOpen,
+        showDiscardConfirm = showDiscardConfirm,
+        finishConfirmOpen = finishConfirmOpen
+    )
 
-    // R10-3: a walk ended externally (notification Stop) while this
-    // screen is open leaves sessionLoaded=true, s=null,
-    // needsStartConfirm=false, finishDone=false — the old loading
-    // condition matched that state forever (the tick loop has already
-    // exited), with no retry and no in-UI back button. Treat it as
-    // "no session": the screen falls through to the start-confirm UI
-    // below, which has Start + Back.
-    // M1: loadError is excluded — a failed load is not an externally
-    // ended walk. Without this the load-error state fell through to
-    // the start-confirm branch, which never rendered loadError, so
-    // the user saw "Start a solo walk now?" as if nothing had failed.
-    val walkEndedExternally = sessionLoaded && s == null && !needsStartConfirm &&
-        !finishDone && finishedWalk == null && !loadError
+    // R10-3 / B14: a walk ended externally (notification Stop)
+    // while this screen is open leaves sessionLoaded=true,
+    // s=null, sawSession=true, finishDone=false. It is NOT
+    // auto-restarted; the screen falls through to the
+    // no-session recovery UI below, which has Start + Back.
+    // M1: loadError is excluded — a failed load is not an
+    // externally ended walk and keeps its own error + retry +
+    // Back branch below.
+    val walkEndedExternally = sessionLoaded && s == null && sawSession &&
+        !finishDone && finishedWalk == null && !loadError && !starting
 
     // M1: shared load retry — the loading branch and the no-session
     // branch both offer it. D5: synchronous guard — `enabled` only
@@ -1210,7 +1319,7 @@ fun LiveWalkScreen(
 
     // R3a: the live walk renders the stateless design
     // content (map 45% + panel); finished / loading /
-    // start-confirm keep the column below. All service,
+    // no-session states keep the column below. All service,
     // session and SOS logic stays in this wrapper.
     val liveSession = s
     if (finishedWalk == null && liveSession != null &&
@@ -1304,6 +1413,13 @@ fun LiveWalkScreen(
                 },
                 onAllowLocation = {
                     if (!locationPermissionBusy) {
+                        // B15: an on-demand explainer counts as
+                        // the once-ever showing too.
+                        sosPrefs.edit()
+                            .putBoolean(
+                                "live_location_explainer_shown", true
+                            )
+                            .apply()
                         locationExplainer = true
                     }
                 },
@@ -1328,7 +1444,8 @@ fun LiveWalkScreen(
                     drillNames = emptyList()
                     drillChannel = null
                     drillPreview = ""
-                }
+                },
+                onFinishConfirmChange = { finishConfirmOpen = it }
             ),
             mapContent = {
                 if (routePoints.size >= 2) {
@@ -1586,49 +1703,96 @@ fun LiveWalkScreen(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(MashyCardGap))
-            // Defect 8: the finish summary is a proper card with the
-            // step total as its hero number (Google Fit's big-value
-            // style), not bare text.
+            // B18: redesigned summary — steps as the hero
+            // number, then distance / time / kcal tiles.
+            // Labels reuse existing strings (Egyptian Arabic
+            // where they already are: live_steps, live_time,
+            // his_stat_calories); only the short-walk note
+            // below is new.
+            val summaryColors = LocalMashyColors.current
             MashyCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(
-                            R.string.live_steps
-                        ) + ": " + formatNum(fwSteps, arabic),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector =
+                            Icons.AutoMirrored.Filled.DirectionsWalk,
+                        contentDescription = null,
+                        tint = summaryColors.metricSteps,
+                        modifier = Modifier.size(32.dp)
                     )
-                    Text(
-                        text = (if (finishedIsGps) {
-                            stringResource(R.string.live_gps_distance)
-                        } else {
-                            stringResource(R.string.live_estimated_distance)
-                        }) + ": " + formatKm(fwKm, arabic) + " " +
+                    Spacer(modifier = Modifier.height(MashySpacing.xs))
+                    FitText(
+                        text = formatNum(fwSteps, arabic),
+                        style = displayNumberStyle(arabic),
+                        color = summaryColors.onSurface,
+                        minScale = 0.6f
+                    )
+                    FitText(
+                        text = stringResource(R.string.live_steps),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = summaryColors.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(MashySpacing.s))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    MashySpacing.s
+                )
+            ) {
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.Place,
+                        value = formatKm(fwKm, arabic) + " " +
                             stringResource(R.string.common_km),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        label = stringResource(
+                            if (finishedIsGps) {
+                                R.string.live_gps_distance
+                            } else {
+                                R.string.live_estimated_distance
+                            }
+                        ),
+                        color = summaryColors.metricDistance,
+                        compact = true
                     )
-                    Text(
-                        text = stringResource(R.string.live_time) + ": " +
-                            formatDuration(finishedDurationSec, arabic),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                }
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.Timer,
+                        value = formatDuration(
+                            finishedDurationSec, arabic
+                        ),
+                        label = stringResource(R.string.live_time),
+                        color = summaryColors.metricActive,
+                        compact = true
                     )
-                    Text(
-                        text = stringResource(R.string.live_calories) + ": " +
-                            formatKcal(fwKcal, arabic) + " " +
+                }
+                Box(Modifier.weight(1f)) {
+                    MetricTile(
+                        icon = Icons.Outlined.LocalFireDepartment,
+                        value = formatKcal(fwKcal, arabic) + " " +
                             stringResource(R.string.common_kcal),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        label = stringResource(
+                            R.string.his_stat_calories
+                        ),
+                        color = summaryColors.metricCalories,
+                        compact = true
                     )
+                }
+            }
+            if (isShortWalk(fwSteps, fwKm)) {
+                Spacer(modifier = Modifier.height(MashySpacing.s))
+                Text(
+                    text = stringResource(
+                        R.string.live_summary_short_walk
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             if (finishedPoints.size >= 2) {
                 Spacer(modifier = Modifier.height(MashyCardGap))
@@ -1774,80 +1938,58 @@ fun LiveWalkScreen(
                 onClick = onWalkFinished,
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) { Text(stringResource(R.string.common_done)) }
-        } else if (!sessionLoaded || starting || (s == null && !needsStartConfirm && !walkEndedExternally)) {
-            // Loading state first: the confirm UI must never render
-            // before the session is known, and it is gated on
-            // needsStartConfirm (a loaded null session with no confirm
-            // pending is a transient state, not a prompt). A failed
-            // initial load shows a visible error + retry, never an
-            // infinite spinner.
+        } else if (loadError && s == null) {
+            // B14: a failed load never auto-starts and never
+            // spins forever — visible error + retry + Back.
+            // Retrying the load re-arms the one auto-start
+            // attempt (none was made under the load error).
             Spacer(modifier = Modifier.height(24.dp))
-            if (loadError) {
-                ErrorText(stringResource(R.string.common_error))
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    // M1: shared retry (see retryLoad above).
-                    onClick = retryLoad,
-                    enabled = !loadBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.retry)) }
-            } else {
-                CircularProgressIndicator()
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.loading),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        } else if (s == null) {
-            // H7: no session — ask before creating anything.
+            ErrorText(stringResource(R.string.common_error))
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                // M1: shared retry (see retryLoad above).
+                onClick = retryLoad,
+                enabled = !loadBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.retry)) }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_back)) }
+        } else if (s == null &&
+            (walkEndedExternally || startError == "failed" ||
+                autoStartAttempted)
+        ) {
+            // B14 recovery only — NOT the centre-Walk entry
+            // path (that auto-starts above with no tap). This
+            // shows when the auto-start failed, when a walk
+            // ended externally, or when a start completed
+            // without a readable session: manual Start retry
+            // + Back, with the errors that brought us here.
             Spacer(modifier = Modifier.height(24.dp))
-            // M1: backstop — a failed load must never render as a plain
-            // start-confirm with no error. The loading branch is the
-            // primary render (walkEndedExternally now excludes
-            // loadError); this covers the state if it ever reaches
-            // this branch, including a Retry that then throws again.
-            if (loadError) {
-                ErrorText(stringResource(R.string.common_error))
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = retryLoad,
-                    enabled = !loadBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.retry)) }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            // R15 H-6: the start-confirm text and Start button only
-            // render when the load did NOT fail — under a load error
-            // they invited a walk whose precondition (a readable DB)
-            // had just failed. Retry (above) and Back (below) stay
-            // visible so the user can recover or leave.
-            if (!loadError) {
-                Text(
-                    text = stringResource(R.string.live_start_confirm),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.live_start_confirm_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { startSoloWalk() },
-                    enabled = !starting,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) { Text(stringResource(R.string.live_start)) }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+            Text(
+                text = stringResource(R.string.live_start_confirm),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.live_start_confirm_body),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { startSoloWalk() },
+                enabled = !starting,
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) { Text(stringResource(R.string.live_start)) }
+            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onWalkFinished,
                 modifier = Modifier.fillMaxWidth()
@@ -1865,6 +2007,24 @@ fun LiveWalkScreen(
             } else if (finishError == "no-session") {
                 ErrorText(stringResource(R.string.live_no_session))
             }
+        } else if (!sessionLoaded || starting || s == null) {
+            // Loading: initial load, or the brief auto-start
+            // (B14) before the live walk renders. Back stays
+            // available so a hung load/start is never a trap.
+            Spacer(modifier = Modifier.height(24.dp))
+            CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.loading),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            OutlinedButton(
+                onClick = onWalkFinished,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.common_back)) }
         }
     }
     }

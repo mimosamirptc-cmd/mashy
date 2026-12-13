@@ -74,7 +74,7 @@
     <!-- Cloud Buddy -->
     <string name="buddy_cloud_no_walkers">No walkers yet — be the first to invite a friend to Mashy.</string>
     <string name="buddy_cloud_published">Request published. You will see it below while waiting for someone to accept.</string>
-    <string name="buddy_cloud_scheduled">Request sent. Your backup walk is scheduled for %1$s at %2$s.</string>
+    <string name="buddy_cloud_scheduled">Request sent. A scheduled walk was also posted for %1$s at %2$s.</string>
     <string name="buddy_cloud_block_message">You will no longer see %1$s in the walker list. Any shared walks stay as they are. You can unblock them later.</string>
     <string name="buddy_incoming_title">Walk requests from others</string>
     <string name="buddy_accept">Accept</string>

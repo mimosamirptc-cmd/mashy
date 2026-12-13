@@ -70,7 +70,7 @@ class SosPolicyTest {
     fun message_gpsSnapshot_arabicAndEnglish() {
         val gps = fix(SosFixProvider.GPS, 1_000, accuracyM = 5)
         val ar = SosMessage.build("محمود", "١٤:٣٢", gps, arabic = true)
-        assertTrue(ar.startsWith("تنبيه SOS من محمود — أحتاج مساعدة الآن (١٤:٣٢). "))
+        assertTrue(ar.startsWith("تنبيه SOS من محمود — محتاج مساعدة دلوقتي (١٤:٣٢). "))
         assertTrue(ar.contains("الموقع (لقطة وقت الإرسال، ±٥ م): https://maps.google.com/?q=30.0444,31.2357"))
         val en = SosMessage.build("Mahmoud", "14:32", gps, arabic = false)
         assertTrue(en.contains("Location (snapshot at send time, ±5 m): https://maps.google.com/?q=30.0444,31.2357"))
@@ -89,7 +89,7 @@ class SosPolicyTest {
     @Test
     fun message_noFix_unavailable_andBlankNameOmitted() {
         assertEquals(
-            "تنبيه SOS — أحتاج مساعدة الآن (١٤:٣٢). الموقع غير متاح",
+            "تنبيه SOS — محتاج مساعدة دلوقتي (١٤:٣٢). الموقع مش متاح",
             SosMessage.build("  ", "١٤:٣٢", null, arabic = true)
         )
         assertEquals(
@@ -128,7 +128,7 @@ class SosPolicyTest {
 
     @Test
     fun waUrl_encodesArabicAndEnglishMessage() {
-        val ar = WhatsAppSos.url("01012345678", "تنبيه SOS — أحتاج مساعدة الآن")
+        val ar = WhatsAppSos.url("01012345678", "تنبيه SOS — محتاج مساعدة دلوقتي")
         assertTrue(ar!!.startsWith("https://wa.me/201012345678?text="))
         assertFalse(ar.contains(" "))
         assertFalse(ar.contains("+")) // spaces are %20, never form-style +

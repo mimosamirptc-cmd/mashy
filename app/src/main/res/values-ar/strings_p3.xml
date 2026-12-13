@@ -65,4 +65,8 @@
     <string name="p3_source_note">قيم السعرات من USDA FoodData Central ومتقربة لأقرب ٥ سعرات.</string>
     <string name="p3_action_error">حصلت مشكلة، حاول تاني.</string>
     <string name="p3_age_sex_save_error">ما قدرناش نحفظ. راجع سنة الميلاد وحاول تاني.</string>
+    <string name="p3_custom_grams">كمية بالجرام</string>
+    <string name="p3_custom_grams_label">الجرامات</string>
+    <string name="p3_custom_grams_hint">مثال: ١٥٠</string>
+    <string name="p3_custom_grams_error">اكتب جرامات من ١ لـ ٢٠٠٠.</string>
 </resources>

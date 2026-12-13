@@ -151,6 +151,10 @@ class TrackingService : Service(), SensorEventListener {
      * import, Repository.resetDetectorBout). Guarded by detectorMutex
      * after onCreate seeds it. */
     private var lastDetectorResetAt: Long = 0L
+    // Auto-walk route: only while a background bout is open and
+    // fine location + GPS are already on. Points are real fixes.
+    private var autoGpsTracker: GpsTracker? = null
+    private val autoRoutePoints = mutableListOf<Triple<Double, Double, Double?>>()
 
     /** True while an endLiveWalk save is in flight (H13 idempotency guard). */
     @Volatile private var finishingLiveWalk: Boolean = false
@@ -1398,17 +1402,48 @@ class TrackingService : Service(), SensorEventListener {
             persistWorkoutDetectorStateLocked()
             emitted
         }
-        if (bout != null) saveDetectedBout(bout)
+        if (bout != null) saveDetectedBout(bout) else ensureAutoGps()
+    }
+
+    private fun ensureAutoGps() {
+        if (autoGpsTracker != null || gpsTracker != null) return
+        if (!fineLocationGranted(this) || !locationServicesEnabled(this)) return
+        val tracker = GpsTracker(this)
+        synchronized(autoRoutePoints) { autoRoutePoints.clear() }
+        if (tracker.start { lat, lng, alt ->
+                synchronized(autoRoutePoints) { autoRoutePoints.add(Triple(lat, lng, alt)) }
+            }) {
+            autoGpsTracker = tracker
+        }
+    }
+
+    private fun takeAutoRoute(): Pair<String?, Double?> {
+        autoGpsTracker?.stop(); autoGpsTracker = null
+        val points = synchronized(autoRoutePoints) {
+            val copy = autoRoutePoints.toList(); autoRoutePoints.clear(); copy
+        }
+        if (points.size < 2) return null to null
+        var km = 0.0
+        for (i in 1 until points.size) {
+            val a = android.location.Location("").apply { latitude = points[i-1].first; longitude = points[i-1].second }
+            val b = android.location.Location("").apply { latitude = points[i].first; longitude = points[i].second }
+            km += a.distanceTo(b) / 1000.0
+        }
+        val json = points.joinToString(prefix = "[", postfix = "]") { (lat, lng, alt) ->
+            if (alt != null) "[$lat,$lng,$alt]" else "[$lat,$lng]"
+        }
+        return json to km.takeIf { it > 0.0 }
     }
 
     /** Persist one emitted bout as a pending suggestion (deduped by
      * startedAtMs in the repository, so a re-emission after a restart
      * cannot stack a duplicate card). */
     private fun saveDetectedBout(bout: WorkoutDetector.DetectedBout) {
+        val (routeJson, gpsKm) = takeAutoRoute()
         scope.launch {
             try {
                 AppContainer.repository.createDetectedWorkout(
-                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind
+                    bout.startedAtMs, bout.endedAtMs, bout.steps, bout.kind, routeJson, gpsKm
                 )
             } catch (e: CancellationException) {
                 // R8-4: never swallow cancellation.
@@ -1439,6 +1474,7 @@ class TrackingService : Service(), SensorEventListener {
             emitted
         }
         if (bout != null) saveDetectedBout(bout)
+        else if (!workoutDetector.hasBout) takeAutoRoute()
     }
 
     /**

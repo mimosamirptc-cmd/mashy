@@ -53,7 +53,7 @@ object Levels {
         val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
         // Arabic grouping separator is ٫, not the Latin "," from Locale.US.
         return grouped.map { if (it in '0'..'9') digits[it - '0'] else it }
-            .joinToString("").replace(',', '٫')
+            .joinToString("").replace(',', '٬')
     }
 
     /**

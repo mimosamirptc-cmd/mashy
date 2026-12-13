@@ -62,6 +62,8 @@
     <string name="today_water">المياه</string>
     <string name="today_water_fmt">%1$s / %2$s مل</string>
     <string name="today_water_add_fmt">+%1$s مل</string>
+    <string name="today_water_add_water_fmt">+ %1$s مل مية</string>
+    <string name="prof_avatar_change">غيّر الصورة</string>
     <string name="today_water_added_fmt">اتضاف %1$s مل</string>
     <string name="today_water_error">ما قدرناش نحدّث المياه. حاول تاني.</string>
     <string name="today_undo">تراجع</string>

@@ -407,14 +407,31 @@ class MashyRepository(
      * else is a caller bug, so it throws (mirroring [logWeight] /
      * [logWater]).
      */
-    suspend fun createDetectedWorkout(startedAtMs: Long, endedAtMs: Long, steps: Int, kind: String): DetectedWorkoutEntity? {
+    suspend fun createDetectedWorkout(
+        startedAtMs: Long, endedAtMs: Long, steps: Int, kind: String,
+        routeJson: String? = null, gpsKm: Double? = null
+    ): DetectedWorkoutEntity? {
         require(kind == "WALK" || kind == "RUN") { "kind must be WALK or RUN" }
-        require(steps > 0) { "steps must be > 0" }
+        require(steps > 500) { "steps must be over 500" }
         require(endedAtMs > startedAtMs) { "endedAtMs must be after startedAtMs" }
         return pauseMutex.withLock {
+            // Auto-recorded in Walk history (Mahmoud): no pending
+            // suggestion tap. Dedupe by bout start against both a
+            // legacy pending suggestion and an already-saved walk.
             if (detectedDao.byStartedAt(startedAtMs) != null) return@withLock null
-            val id = detectedDao.insert(
-                DetectedWorkoutEntity(startedAtMs = startedAtMs, endedAtMs = endedAtMs, steps = steps, kind = kind)
+            if (walkDao.byStartedAt(startedAtMs) != null) return@withLock null
+            val durationSec = ((endedAtMs - startedAtMs) / 1000).toInt().coerceIn(0, 86_400)
+            val id = walkDao.insert(
+                WalkEntity(
+                    startedAt = startedAtMs, endedAt = endedAtMs,
+                    durationSec = durationSec, steps = steps,
+                    gpsKm = gpsKm?.takeIf { it > 0.0 },
+                    routeJson = routeJson?.takeIf { it != "[]" },
+                    kind = WalkKind.SOLO.name,
+                    date = Dates.dateOf(startedAtMs),
+                    status = WalkStatus.FINISHED.name,
+                    isDetected = true
+                )
             )
             DetectedWorkoutEntity(id = id, startedAtMs = startedAtMs, endedAtMs = endedAtMs, steps = steps, kind = kind)
         }

@@ -57,13 +57,13 @@
 
     <!-- Profile — Account section -->
     <string name="login_account_title">الحساب</string>
-    <string name="login_signed_in_via_fmt">تم تسجيل الدخول عبر %1$s</string>
-    <string name="login_signed_in">تم تسجيل الدخول</string>
+    <string name="login_signed_in_via_fmt">اتسجل دخولك عن طريق %1$s</string>
+    <string name="login_signed_in">اتسجل دخولك</string>
     <string name="login_method_google">Google</string>
     <string name="login_method_phone">الهاتف</string>
     <string name="login_method_email">البريد الإلكتروني</string>
     <string name="login_sign_out">تسجيل الخروج</string>
-    <string name="login_sign_out_tap_again">اضغط مرة أخرى لتأكيد تسجيل الخروج</string>
+    <string name="login_sign_out_tap_again">دوس مرة كمان عشان تأكد تسجيل الخروج</string>
     <string name="login_error_sign_out">ما قدرناش نسجّلك خروج. حاول تاني.</string>
 
     <!-- Sign-in gate (Buddy / chat when signed out) -->
@@ -71,9 +71,9 @@
     <string name="gate_body">تسجيل الدخول ضروري لمقابلة أشخاص حقيقيين والمحادثة وإرسال طلبات المشي.</string>
 
     <!-- Cloud Buddy -->
-    <string name="buddy_cloud_no_walkers">لا يوجد مشاة بعد — كن أول من يدعو صديقًا إلى ماشي.</string>
-    <string name="buddy_cloud_published">تم نشر الطلب. ستراه بالأسفل أثناء انتظار قبول أحدهم.</string>
-    <string name="buddy_cloud_scheduled">تم إرسال الطلب. مشيتك الاحتياطية مجدولة ليوم %1$s الساعة %2$s.</string>
+    <string name="buddy_cloud_no_walkers">لسه مفيش مشّائين — خليك أول واحد يدعو صاحب ليه لماشي.</string>
+    <string name="buddy_cloud_published">الطلب اتنشر. هتشوفه تحت وإنت مستني حد يقبله.</string>
+    <string name="buddy_cloud_scheduled">الطلب اتبعت، وكمان اتنشرت مشية مجدولة يوم %1$s الساعة %2$s.</string>
     <string name="buddy_cloud_block_message">لن ترى %1$s بعد الآن في قائمة المشاة. أي مشيات مشتركة بينكما ستبقى كما هي. يمكنك إلغاء الحظر لاحقًا.</string>
     <string name="buddy_incoming_title">طلبات قريبة منك</string>
     <string name="buddy_accept">قبول</string>
@@ -82,7 +82,7 @@
     <string name="buddy_accept_error">ما قدرناش نقبل الطلب ده. حاول تاني.</string>
 
     <!-- Cloud chat -->
-    <string name="chat_not_real_user">هذا المشاة ليس مستخدمًا حقيقيًا في ماشي، لذا لا يمكنك إرسال الرسائل هنا. رسائلك السابقة ما زالت ظاهرة أعلاه.</string>
+    <string name="chat_not_real_user">المشّاء ده مش مستخدم حقيقي في ماشي، فمش هتقدر تبعتله رسايل هنا. رسايلك اللي فاتت لسه باينة فوق.</string>
     <string name="chat_cloud_member_note">هذه محادثة مع مستخدم حقيقي في ماشي.</string>
 
     <!-- Cloud walker card: daily goal line -->

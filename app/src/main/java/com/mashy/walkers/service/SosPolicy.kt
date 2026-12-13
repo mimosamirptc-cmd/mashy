@@ -96,7 +96,7 @@ object SosMessage {
      * approximate («تقريبي»). No usable fix is stated plainly.
      */
     fun locationText(fix: SosFix?, arabic: Boolean): String {
-        if (fix == null) return if (arabic) "الموقع غير متاح" else "Location unavailable"
+        if (fix == null) return if (arabic) "الموقع مش متاح" else "Location unavailable"
         val link = "https://maps.google.com/?q=${fix.latitude},${fix.longitude}"
         val accuracy = fix.accuracyM?.let {
             if (arabic) "±${digits(it, true)} م" else "±${digits(it, false)} m"
@@ -128,8 +128,8 @@ object SosMessage {
         val sender = senderName?.takeIf { it.isNotBlank() }
         val location = locationText(fix, arabic)
         return if (arabic) {
-            if (sender != null) "تنبيه SOS من $sender — أحتاج مساعدة الآن ($timeText). $location"
-            else "تنبيه SOS — أحتاج مساعدة الآن ($timeText). $location"
+            if (sender != null) "تنبيه SOS من $sender — محتاج مساعدة دلوقتي ($timeText). $location"
+            else "تنبيه SOS — محتاج مساعدة دلوقتي ($timeText). $location"
         } else {
             if (sender != null) "SOS alert from $sender — I need help now ($timeText). $location"
             else "SOS alert — I need help now ($timeText). $location"

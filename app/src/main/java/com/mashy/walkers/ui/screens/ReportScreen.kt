@@ -288,7 +288,7 @@ private fun buildReportState(
     val isCurrentPeriod = when (period) {
         "month" -> viewedMonthYear == today.year && viewedMonth == today.monthValue
         "year" -> year == today.year
-        else -> true
+        else -> viewedWeekStart == Dates.weekStart(today)
     }
     val base = ReportState(
         arabic = arabic, loaded = loaded, loadError = loadError,

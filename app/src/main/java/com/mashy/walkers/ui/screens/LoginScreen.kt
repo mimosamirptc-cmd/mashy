@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,9 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
@@ -472,9 +477,13 @@ fun LoginContent(
     callbacks: LoginCallbacks = LoginCallbacks()
 ) {
     val colors = LocalMashyColors.current
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // B02: keyboard shrinks the form area below (which
+            // scrolls) instead of covering the fields / button.
+            .imePadding()
             .padding(horizontal = MashyScreenSidePadding, vertical = 24.dp)
     ) {
         // R6.1: small language toggle at the very top, so the
@@ -514,9 +523,10 @@ fun LoginContent(
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (state.isRoot) {
-                Box(modifier = Modifier.size(48.dp))
-            } else {
+            // B03: no 48dp placeholder on the root screen — the
+            // title starts at the same edge as the note and the
+            // buttons below it.
+            if (!state.isRoot) {
                 IconButton(onClick = callbacks.onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
@@ -581,15 +591,17 @@ fun LoginContent(
             }
         }
 
-        // The sign-up options (or the email form) sit centered
-        // vertically in the middle of the page, with generous spacing.
-        // The inner column scrolls if the form ever outgrows the space
-        // (small screen + open keyboard) instead of clipping.
+        // B03: options/form follow the header with a normal gap
+        // (they used to be vertically centred, leaving a huge
+        // empty band under the title). The inner column scrolls
+        // if the form outgrows the space (small screen + open
+        // keyboard, B02) instead of clipping.
+        Spacer(Modifier.height(24.dp))
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
@@ -689,7 +701,15 @@ fun LoginContent(
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Email
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = {
+                                        focusManager.moveFocus(
+                                            FocusDirection.Down
+                                        )
+                                    }
                                 ),
                                 enabled = !state.emailBusy,
                                 modifier = Modifier.fillMaxWidth()
@@ -708,7 +728,18 @@ fun LoginContent(
                                 visualTransformation =
                                     PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                // B02: Done on the last field submits
+                                // (same validation/busy guard as the
+                                // button; submitEmail ignores re-entry).
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (!state.emailBusy) {
+                                            callbacks.onSubmit()
+                                        }
+                                    }
                                 ),
                                 enabled = !state.emailBusy,
                                 modifier = Modifier.fillMaxWidth()

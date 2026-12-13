@@ -952,8 +952,9 @@ fun ChatScreen(
         if (sending || !isCloudChat || blockedChat ||
             otherBlocked != false
         ) return
-        val uid = myUid ?: return
-        if (!AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
+        val uid = myUid
+        if (uid == null || !AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
+            if (rawText.isNotBlank()) { failedText = rawText.trim(); sendError = "failed" }
             return
         }
         val text = rawText.trim()
