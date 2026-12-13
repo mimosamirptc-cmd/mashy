@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -22,7 +23,7 @@ val releaseStorePath = releaseSigningValue(
     "MASHY_RELEASE_STORE_FILE", "mashy.release.storeFile"
 )
 val releaseStoreFile = releaseStorePath?.let { path ->
-    val candidate = java.io.File(path)
+    val candidate = File(path)
     if (candidate.isAbsolute) candidate else rootProject.file(path)
 }
 val releaseStorePassword = releaseSigningValue(
