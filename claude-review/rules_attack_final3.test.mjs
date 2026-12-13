@@ -1,0 +1,33 @@
+import { describe, it, before, after, beforeEach } from "node:test";
+import { readFileSync } from "node:fs";
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
+import { doc, setDoc, addDoc, collection, Timestamp, serverTimestamp } from "firebase/firestore";
+let env; const A="alice",B="bob",C="carol";
+before(async()=>{ env=await initializeTestEnvironment({projectId:"mashy-y",firestore:{rules:readFileSync(new URL("../firestore.rules",import.meta.url),"utf8"),host:"127.0.0.1",port:8080}}); });
+after(async()=>env.cleanup()); beforeEach(async()=>env.clearFirestore());
+const seed=async(p,d)=>env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),...p),d));
+const DEL=Timestamp.fromMillis(Date.now()+8*86400000);
+const req=(o={})=>({creatorUid:A,creatorName:"A",accepterUid:B,accepterName:"B",status:"ACCEPTED",deleteAt:DEL,...o});
+const rep=(o={})=>({reporterUid:A,reportedUid:B,requestId:"r1",reason:"spam",createdAt:serverTimestamp(),...o});
+const put=(u,id,d)=>setDoc(doc(env.authenticatedContext(u).firestore(),"reports",id),d);
+describe("report attacks",()=>{
+  it("creator reports accepter OK", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(put(A,"alice_r1",rep())); });
+  it("accepter reports creator OK", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(put(B,"bob_r1",rep({reporterUid:B,reportedUid:A}))); });
+  it("stranger denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(put(C,"carol_r1",rep({reporterUid:C,reportedUid:B}))); });
+  it("invented requestId denied", async()=>{ await assertFails(put(A,"alice_zz",rep({requestId:"zz"}))); });
+  it("reporting third uid denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(put(A,"alice_r1",rep({reportedUid:C}))); });
+  it("OPEN no accepter denied", async()=>{ await seed(["walkRequests","r1"],req({status:"OPEN",accepterUid:"",accepterName:""})); await assertFails(put(A,"alice_r1",rep({reportedUid:"x"}))); });
+  it("random doc id denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(addDoc(collection(env.authenticatedContext(A).firestore(),"reports"),rep())); });
+  it("duplicate denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(put(A,"alice_r1",rep())); await assertFails(put(A,"alice_r1",rep({reason:"other"}))); });
+  it("cancelled (after block) still reportable", async()=>{ await seed(["walkRequests","r1"],req({status:"CANCELLED"})); await assertSucceeds(put(A,"alice_r1",rep())); });
+});
+describe("message deleteAt",()=>{
+  const m=(o={})=>({senderUid:A,senderName:"A",text:"hi",time:Date.now(),...o});
+  const add=(d)=>addDoc(collection(env.authenticatedContext(A).firestore(),"walkRequests","r1","messages"),d);
+  it("parent deleteAt OK", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(add(m({deleteAt:DEL}))); });
+  it("+10d OK", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(add(m({deleteAt:Timestamp.fromMillis(Date.now()+10*86400000)}))); });
+  it("+100y denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(add(m({deleteAt:Timestamp.fromMillis(Date.now()+100*365*86400000)}))); });
+  it("past non-parent denied", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(add(m({deleteAt:Timestamp.fromMillis(Date.now()-86400000)}))); });
+  it("absent OK", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(add(m())); });
+  it("parent without deleteAt +31d denied", async()=>{ await seed(["walkRequests","r1"],req({deleteAt:null})); await assertFails(add(m({deleteAt:Timestamp.fromMillis(Date.now()+31*86400000)}))); });
+});
