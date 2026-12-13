@@ -12,8 +12,8 @@ package com.mashy.walkers.data
  * Exact cloud scope for a uid (rules checked 2026-12-13):
  * DELETED (owner delete allowed by the rules):
  *  - profiles/{uid}                       (name/city/goal/avatar/stats)
- *  - profiles/{uid}/private/*             (the FCM token doc)
- *  - profiles/{uid}/blocked/*             (server block mirror)
+ *  - profiles/{uid}/private/…             (the FCM token doc)
+ *  - profiles/{uid}/blocked/…             (server block mirror)
  *  - the Firebase Auth user itself        (after recent-login check)
  * CANCELLED, THEN RETAINED (client delete is `allow delete: if
  * false` for walkRequests, so the document cannot be erased by
@@ -25,7 +25,7 @@ package com.mashy.walkers.data
  *  - every walkRequests document itself (creator/accepter name,
  *    city, district, coarse geohash cell, times), including
  *    COMPLETED / CANCELLED / EXPIRED history
- *  - walkRequests/{id}/messages/* sent by uid (sender name + text);
+ *  - walkRequests/{id}/messages/… sent by uid (sender name + text);
  *    the other participant keeps reading them
  *  - walkRequests/{id}/private/match (accepter district + rounded
  *    distance) when uid accepted

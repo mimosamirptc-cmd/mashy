@@ -613,7 +613,7 @@ class AuthRepository(
      *  3. Unlink the local profile (keeping lastLinkedUid) so the
      *     cloud-sync observer cannot re-upsert the profile doc
      *     while it is being deleted.
-     *  4. Delete blocked/*, private/* (FCM token), then the
+     *  4. Delete blocked/…, private/… (FCM token), then the
      *     profile doc. A failure keeps the Auth user and local
      *     data; the link is restored so the app keeps working.
      *  5. Delete the Firebase Auth user. A recent-login refusal

@@ -1202,7 +1202,7 @@ class FirestoreRepository(context: Context) {
     /**
      * FX account deletion, step 2: delete everything under
      * `profiles/{uid}` that the rules let the owner delete —
-     * every `blocked/*` doc, every `private/*` doc (the FCM
+     * every `blocked/…` doc, every `private/…` doc (the FCM
      * token), then the profile doc itself. Subcollections first:
      * deleting a Firestore document does NOT cascade, so deleting
      * the profile first would orphan the token/block docs under a
