@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.R
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
@@ -42,14 +41,15 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * R1 debug-only design catalog: every component in all states with
- * sample data clearly labelled "مثال / Example". Gated on
- * BuildConfig.DEBUG and never wired into navigation; in release
- * it early-returns and is unreachable. Screenshot tests render it.
+ * R1 design catalog: every component in all states with sample
+ * data clearly labelled "مثال / Example". Never wired into
+ * navigation (unreachable in the app); screenshot tests render it.
+ * Not gated on BuildConfig.DEBUG: the delivered build is
+ * non-debuggable for performance, which made DEBUG false and the
+ * catalog screenshot blank.
  */
 @Composable
 fun DesignCatalogScreen(modifier: Modifier = Modifier) {
-    if (!BuildConfig.DEBUG) return
     val colors = LocalMashyColors.current
     // R2 (R1 note a): sample data goes through the app's real
     // formatters with the app language (the activity locale,
