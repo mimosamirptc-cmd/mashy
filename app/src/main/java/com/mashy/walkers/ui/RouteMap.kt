@@ -1031,7 +1031,7 @@ private fun GoogleRouteMap(
         MapLibreMapView(
             modifier = Modifier.fillMaxSize(),
             initialCenter = center ?: (30.0444 to 31.2357),
-            initialZoom = if (center == null) 5.0 else 15.0,
+            initialZoom = if (center == null) 12.0 else 16.0,
             updateKey = points to center
         ) { map, style ->
             // Idempotent redraw: live route points arrive over time.
@@ -1098,7 +1098,7 @@ private fun GoogleRouteMap(
                 }
                 center != null -> map.moveCamera(
                     CameraUpdateFactory.newLatLngZoom(
-                        LatLng(center.first, center.second), 15.0
+                        LatLng(center.first, center.second), 16.0
                     )
                 )
             }
@@ -1131,7 +1131,7 @@ fun LiveRouteMap(
         points = points,
         modifier = modifier,
         fallbackCenter = fallbackCenter,
-        waitingForGps = points.isEmpty()
+        waitingForGps = points.isEmpty() && fallbackCenter == null
     )
 }
 

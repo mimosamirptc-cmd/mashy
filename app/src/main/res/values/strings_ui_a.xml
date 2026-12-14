@@ -154,6 +154,9 @@
     <string name="buddy_near_you">Other walkers</string>
     <!-- R15 sweep: plurals — total walked steps (%1$s) govern. -->
     <string name="buddy_message">Open chat</string>
+    <string name="buddy_chat">Chat</string>
+    <string name="buddy_add_friend">Add friend</string>
+    <string name="buddy_friend_added">Friend</string>
     <string name="buddy_block">Block</string>
     <string name="buddy_block_title">Block %1$s?</string>
     <string name="buddy_blocked">%1$s blocked.</string>

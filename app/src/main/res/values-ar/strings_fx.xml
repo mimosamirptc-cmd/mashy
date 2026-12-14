@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="fx_auto_route_title">سجل مسار المشيات التلقائية</string>
-    <string name="fx_auto_route_sub">بيستخدم GPS في الخلفية أثناء المشيات المكتشفة تلقائيًا. مقفول افتراضيًا — دوس عشان تعرف بيشتغل إزاي قبل ما تشغّله.</string>
+    <string name="fx_auto_route_sub">بيستخدم GPS في الخلفية أثناء المشيات المكتشفة تلقائيًا. مفتوح افتراضيًا — اقفله من هنا في أي وقت.</string>
     <string name="fx_theme_title">المظهر</string>
     <string name="fx_theme_system">النظام</string>
     <string name="fx_theme_light">فاتح</string>

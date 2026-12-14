@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="fx_auto_route_title">Record auto-walk routes</string>
-    <string name="fx_auto_route_sub">Uses GPS in the background during auto-detected walks. Off by default — tap to see how it works before turning it on.</string>
+    <string name="fx_auto_route_sub">Uses GPS in the background during auto-detected walks. On by default — turn it off here any time.</string>
     <string name="fx_theme_title">Appearance</string>
     <string name="fx_theme_system">System</string>
     <string name="fx_theme_light">Light</string>

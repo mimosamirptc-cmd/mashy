@@ -9,8 +9,8 @@ import com.mashy.walkers.BuildConfig
  * Before this, GPS started on the first step of any bout whenever
  * fine location was granted — moving around the house kept GPS on
  * all day (battery + location indicator). Now:
- *  - opt-in only ([isEnabled], default OFF): the user turns on
- *    «سجل مسار المشيات التلقائية» in Settings;
+ *  - default ON ([isEnabled]): Mahmoud asked for it on by
+ *    default; an explicit off in Settings is respected;
  *  - and only once the bout looks like a real walk: at least
  *    [MIN_BOUT_STEPS] steps or [MIN_BOUT_MS] of continuous
  *    stepping. The route then covers the walk from that point;
@@ -29,7 +29,7 @@ object AutoRoutePolicy {
 
     fun isEnabled(context: Context): Boolean =
         isAvailable && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ENABLED, false)
+            .getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

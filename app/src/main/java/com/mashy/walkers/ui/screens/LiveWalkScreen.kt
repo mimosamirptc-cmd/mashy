@@ -118,6 +118,52 @@ private fun sendServiceAction(context: Context, action: String) {
 }
 
 /**
+ * Map-centre only (never a route point / SOS position): the newest
+ * last-known fix from ANY provider, however old, else the centre
+ * saved from a previous walk. Indoors the second phone often has no
+ * fresh GPS fix, and the map used to open on the whole country.
+ */
+internal fun lastKnownMapCenter(context: Context): Pair<Double, Double>? {
+    val prefs = context.getSharedPreferences(
+        "mashy_map_center", Context.MODE_PRIVATE
+    )
+    if (ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    ) {
+        try {
+            val manager = context.getSystemService(
+                Context.LOCATION_SERVICE
+            ) as android.location.LocationManager
+            val fix = manager.allProviders.mapNotNull { provider ->
+                try {
+                    manager.getLastKnownLocation(provider)
+                } catch (_: Exception) {
+                    null
+                }
+            }.maxByOrNull { it.time }
+            if (fix != null) return fix.latitude to fix.longitude
+        } catch (_: Exception) {
+        }
+    }
+    val lat = prefs.getFloat("lat", Float.NaN)
+    val lng = prefs.getFloat("lng", Float.NaN)
+    return if (lat.isNaN() || lng.isNaN()) null
+        else lat.toDouble() to lng.toDouble()
+}
+
+internal fun saveMapCenter(context: Context, lat: Double, lng: Double) {
+    context.getSharedPreferences("mashy_map_center", Context.MODE_PRIVATE)
+        .edit()
+        .putFloat("lat", lat.toFloat())
+        .putFloat("lng", lng.toFloat())
+        .apply()
+}
+
+/**
  * B17: the "Still walking?" prompt must never stack over the
  * location explainer, an in-flight location permission prompt,
  * the open SOS card, or the discard confirm. It reappears once
@@ -1168,18 +1214,33 @@ fun LiveWalkScreen(
     val s = session
     val routePoints = remember(s?.routeJson) { repository.decodePoints(s?.routeJson) }
     var mapFallbackCenter by remember {
-        mutableStateOf<Pair<Double, Double>?>(null)
+        mutableStateOf(lastKnownMapCenter(context))
     }
-    LaunchedEffect(s?.startedAt) {
-        if (s == null) return@LaunchedEffect
-        val fix = try {
-            GpsTracker(context).lastKnownFix()
-                ?: lastKnownNetworkFix(context)
-        } catch (_: Exception) {
-            null
+    // Keep acquiring a real fix while the route is still empty, so
+    // the map centres at street zoom as soon as any provider answers
+    // instead of sitting on the country view with "Waiting for GPS".
+    LaunchedEffect(s?.startedAt, routePoints.isEmpty()) {
+        if (s == null || routePoints.isNotEmpty()) return@LaunchedEffect
+        lastKnownMapCenter(context)?.let { mapFallbackCenter = it }
+        while (routePoints.isEmpty()) {
+            val fix = try {
+                acquireFreshFix(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (fix != null) {
+                mapFallbackCenter = fix.latitude to fix.longitude
+                saveMapCenter(context, fix.latitude, fix.longitude)
+                break
+            }
+            delay(5_000L)
         }
-        if (fix != null) {
-            mapFallbackCenter = fix.latitude to fix.longitude
+    }
+    LaunchedEffect(routePoints.lastOrNull()) {
+        routePoints.lastOrNull()?.let { (lat, lng) ->
+            saveMapCenter(context, lat, lng)
         }
     }
     LaunchedEffect(routePoints.size, s?.gpsKm) {

@@ -97,8 +97,23 @@ class FinalQaTest {
     }
 
     @Test
+    fun autoRouteDefaultOnExplicitOffRespected() {
+        val context = ApplicationProvider
+            .getApplicationContext<android.content.Context>()
+        context.getSharedPreferences(
+            "mashy_auto_route", android.content.Context.MODE_PRIVATE
+        ).edit().clear().commit()
+        // Mahmoud: on by default, no hunting for the switch.
+        assertTrue(AutoRoutePolicy.isEnabled(context))
+        AutoRoutePolicy.setEnabled(context, false)
+        assertFalse(AutoRoutePolicy.isEnabled(context))
+        AutoRoutePolicy.setEnabled(context, true)
+        assertTrue(AutoRoutePolicy.isEnabled(context))
+    }
+
+    @Test
     fun f14_autoRouteGpsNeedsOptInAndRealBout() {
-        // Default off: never GPS, however long the bout.
+        // Switched off: never GPS, however long the bout.
         assertFalse(AutoRoutePolicy.shouldStartGps(false, 5000, 3_600_000))
         // Opted in but pottering around the house: no GPS.
         assertFalse(AutoRoutePolicy.shouldStartGps(true, 10, 30_000))

@@ -294,12 +294,8 @@ fun LiveWalkContent(
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // F2: add-contact hint below the map.
-                if (state.contactsCount == 0) {
-                    LabelChip(
-                        stringResource(R.string.r6_sos_add_contact_first)
-                    )
-                }
+                // Add-contact hint lives only at the top, under the
+                // SOS button (Mahmoud: not duplicated below the map).
                 // Buddy line + chat (real name only, never an id).
                 val buddyName = state.buddyName
                 if (buddyName != null) {
@@ -319,7 +315,8 @@ fun LiveWalkContent(
                                 style = MaterialTheme.typography
                                     .titleMedium,
                                 color = colors.onSurface,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1.2f),
+                                minScale = 0.5f
                             )
                             if (state.canOpenChat) {
                                 Box(Modifier.weight(1f)) {
@@ -329,7 +326,8 @@ fun LiveWalkContent(
                                                 .live_buddy_message_fmt,
                                             buddyName
                                         ),
-                                        onClick = callbacks.onOpenChat
+                                        onClick = callbacks.onOpenChat,
+                                        minScale = 0.5f
                                     )
                                 }
                             }

@@ -29,7 +29,8 @@ import androidx.compose.material3.TextButton as M3TextButton
 private fun ButtonContent(
     text: String,
     loading: Boolean,
-    spinnerColor: androidx.compose.ui.graphics.Color
+    spinnerColor: androidx.compose.ui.graphics.Color,
+    minScale: Float = 0.75f
 ) {
     if (loading) {
         CircularProgressIndicator(
@@ -39,7 +40,7 @@ private fun ButtonContent(
         )
         Spacer(Modifier.width(8.dp))
     }
-    FitText(text = text, style = MaterialTheme.typography.labelLarge)
+    FitText(text = text, style = MaterialTheme.typography.labelLarge, minScale = minScale)
 }
 
 @Composable
@@ -69,7 +70,8 @@ fun SecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    loading: Boolean = false
+    loading: Boolean = false,
+    minScale: Float = 0.75f
 ) {
     val colors = LocalMashyColors.current
     OutlinedButton(
@@ -78,7 +80,7 @@ fun SecondaryButton(
         enabled = enabled && !loading,
         shape = RoundedCornerShape(MashyRadius.button),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary)
-    ) { ButtonContent(text, loading, colors.primary) }
+    ) { ButtonContent(text, loading, colors.primary, minScale) }
 }
 
 @Composable

@@ -220,6 +220,16 @@ service cloud.firestore {
             && request.resource.data.updatedAt is timestamp;
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
+      // Friends the owner added: owner-only list.
+      match /friends/{friendUid} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create, update: if isSignedIn()
+            && request.auth.uid == uid && friendUid != uid
+            && request.resource.data.keys().hasOnly(['createdAt'])
+            && request.resource.data.keys().hasAll(['createdAt'])
+            && request.resource.data.createdAt is timestamp;
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+      }
       // BZ server block mirror: owner-only. The rules read it (via
       // blockedBy) to refuse accepts from a blocked user; nobody
       // else can read who you blocked.
@@ -383,6 +393,67 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && validReport(reportId, request.resource.data);
       allow read, update, delete: if false;
+    }
+
+    // Direct 1:1 chats between two walkers (Other walkers -> Chat).
+    // Doc id is the sorted uid pair joined with '_'; participantUids
+    // must be exactly that pair, so nobody can plant a chat naming
+    // strangers. Messages: participants only, sender is the caller,
+    // either-direction block denies send (same gate as request chat).
+    match /directChats/{chatId} {
+      function isDirectParticipant() {
+        return isSignedIn()
+            && request.auth.uid in resource.data.participantUids;
+      }
+      allow read: if isDirectParticipant();
+      allow create, update: if isSignedIn()
+          && request.resource.data.keys().hasOnly(
+              ['participantUids', 'updatedAt'])
+          && request.resource.data.keys().hasAll(
+              ['participantUids', 'updatedAt'])
+          && request.resource.data.participantUids is list
+          && request.resource.data.participantUids.size() == 2
+          && request.auth.uid in request.resource.data.participantUids
+          && request.resource.data.participantUids[0]
+              < request.resource.data.participantUids[1]
+          && chatId == request.resource.data.participantUids[0] + '_'
+              + request.resource.data.participantUids[1]
+          && request.resource.data.updatedAt is timestamp;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function directParent() {
+          return get(/databases/$(database)/documents/directChats/$(chatId)).data;
+        }
+        function directBlocked() {
+          let p = directParent().participantUids;
+          return exists(/databases/$(database)/documents/profiles/$(p[0])/blocked/$(p[1]))
+              || exists(/databases/$(database)/documents/profiles/$(p[1])/blocked/$(p[0]));
+        }
+        allow read: if isSignedIn()
+            && request.auth.uid in directParent().participantUids;
+        allow create: if isSignedIn()
+            && request.auth.uid in directParent().participantUids
+            && !directBlocked()
+            && request.resource.data.keys().hasOnly(
+                ['senderUid', 'senderName', 'text', 'time', 'deleteAt'])
+            && request.resource.data.keys().hasAll(
+                ['senderUid', 'senderName', 'text', 'time', 'deleteAt'])
+            && request.resource.data.senderUid == request.auth.uid
+            && request.resource.data.senderName is string
+            && request.resource.data.senderName.size() > 0
+            && request.resource.data.senderName.size() <= 120
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 1000
+            && request.resource.data.time is int
+            && request.resource.data.time > 0
+            && request.resource.data.deleteAt is timestamp
+            && request.resource.data.deleteAt > request.time
+            && request.resource.data.deleteAt
+                <= request.time + duration.value(30, 'd');
+        allow update, delete: if false;
+      }
     }
   }
 }

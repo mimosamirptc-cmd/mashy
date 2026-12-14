@@ -112,8 +112,8 @@ data class SettingsState(
     val contactsCount: Int = 0,
     /** "en" / "ar" — the stored profile language. */
     val language: String = "en",
-    /** F14 opt-in auto-walk route recording (default off). */
-    val autoRouteEnabled: Boolean = false,
+    /** Auto-walk route recording (default on, explicit off respected). */
+    val autoRouteEnabled: Boolean = true,
     /** "SYSTEM" / "LIGHT" / "DARK". */
     val themeMode: String = "SYSTEM",
     val bedtimeReminderEnabled: Boolean = false,
@@ -429,30 +429,6 @@ fun SettingsContent(
                             callbacks.onOpenSection(
                                 Routes.SECTION_PRIVACY_BLOCKED
                             )
-                        }
-                    )
-                    SettingsRow(
-                        icon = Icons.Outlined.Lock,
-                        title = stringResource(
-                            R.string.fx_privacy_web_title
-                        ),
-                        subtitle = stringResource(
-                            R.string.fx_privacy_web_sub
-                        ),
-                        onClick = {
-                            openExternalUrl(context, PRIVACY_POLICY_URL)
-                        }
-                    )
-                    SettingsRow(
-                        icon = Icons.Outlined.Block,
-                        title = stringResource(
-                            R.string.fx_delete_web_title
-                        ),
-                        subtitle = stringResource(
-                            R.string.fx_delete_web_sub
-                        ),
-                        onClick = {
-                            openExternalUrl(context, DELETE_ACCOUNT_URL)
                         }
                     )
                 }

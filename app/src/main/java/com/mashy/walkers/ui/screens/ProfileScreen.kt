@@ -4208,13 +4208,6 @@ private fun ProfileHost(
                     Text(stringResource(R.string.common_done))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    openExternalUrl(context, PRIVACY_POLICY_URL)
-                }) {
-                    Text(stringResource(R.string.fx_privacy_web_title))
-                }
-            }
         )
     }
     if (showDeleteAccount) {

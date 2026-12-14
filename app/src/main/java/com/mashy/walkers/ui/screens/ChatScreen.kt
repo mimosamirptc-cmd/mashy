@@ -186,6 +186,9 @@ fun ChatScreen(
     val myName = profile?.name?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.chat_walker_fallback)
     val firestore = AppContainer.firestoreRepository
+    // Direct 1:1 chat from Other walkers: chatId = "direct:<otherUid>".
+    val directOtherUid = chatId.removePrefix("direct:")
+        .takeIf { chatId.startsWith("direct:") && it.isNotBlank() }
 
     // Cloud phase 1 — which kind of chat is this? A local 1:1 chat
     // always has a walker row (seed walkers are never deleted) and a
@@ -219,7 +222,8 @@ fun ChatScreen(
             return@LaunchedEffect
         }
         try {
-            val walker = features.getWalker(chatId)
+            val walker = if (directOtherUid != null) null
+                else features.getWalker(chatId)
             isCloudChat = walker == null &&
                 AccountSwitchPolicy.canUseCloud(profileFirebaseUid, myUid)
         } catch (e: CancellationException) {
@@ -409,7 +413,9 @@ fun ChatScreen(
         chatId, isGroup, isCloudChat, myUid, cloudRequestRetryNonce
     ) {
         val uid = myUid
-        if (!isCloudChat || uid == null) return@LaunchedEffect
+        if (!isCloudChat || uid == null || directOtherUid != null) {
+            return@LaunchedEffect
+        }
         try {
             firestore.observeMyRequests(uid).collect { result ->
                 result.onSuccess { requests ->
@@ -430,7 +436,7 @@ fun ChatScreen(
     // their uid must be non-blank — a blank creatorUid (or a
     // request I do not take part in) must never expose
     // Block/Report/Start against "" or a stranger.
-    val otherUid = cloudRequest?.let { req ->
+    val otherUid = directOtherUid ?: cloudRequest?.let { req ->
         when {
             myUid == null -> null
             req.creatorUid == myUid ->
@@ -440,10 +446,15 @@ fun ChatScreen(
             else -> null
         }
     }
-    LaunchedEffect(chatId, isGroup, isCloudChat, cloudRetryNonce) {
+    LaunchedEffect(chatId, isGroup, isCloudChat, cloudRetryNonce, myUid) {
         if (!isCloudChat) return@LaunchedEffect
         try {
-            firestore.observeMessages(chatId).collect { result ->
+            val flow = if (directOtherUid != null && myUid != null) {
+                firestore.observeDirectMessages(myUid, directOtherUid)
+            } else {
+                firestore.observeMessages(chatId)
+            }
+            flow.collect { result ->
                 result.onSuccess {
                     cloudMessages = it
                     cloudLoadError = false
@@ -989,15 +1000,21 @@ fun ChatScreen(
                     sendError = "failed"
                     return@launch
                 }
-                val messageId = firestore.sendMessage(
-                    chatId, uid, myName, text
-                )
+                val messageId = if (directOtherUid != null) {
+                    firestore.sendDirectMessage(
+                        uid, directOtherUid, myName, text
+                    )
+                } else {
+                    firestore.sendMessage(chatId, uid, myName, text)
+                }
                 if (messageId.isBlank()) {
                     pendingSendText = null
                     failedText = text
                     sendError = "failed"
                 } else {
-                    PushNotifier.messageSent(chatId, messageId, uid)
+                    if (directOtherUid == null) {
+                        PushNotifier.messageSent(chatId, messageId, uid)
+                    }
                     pendingSendText = null
                     failedText = null
                     if (input == text) input = ""
@@ -1035,7 +1052,7 @@ fun ChatScreen(
             arabic = arabic == true,
             showMembersButton = isGroup,
             showMenu = isCloudChat && !otherUid.isNullOrBlank(),
-            reportEnabled = !cloudReported,
+            reportEnabled = !cloudReported && directOtherUid == null,
             memberNoticeText = if (
                 memberNotice.isNotBlank() && !showMembers
             ) {
@@ -1055,9 +1072,9 @@ fun ChatScreen(
             },
             memberActionError = memberActionError && !showMembers,
             pinnedRequest = if (isCloudChat) cloudRequest else null,
-            pinnedError = isCloudChat && cloudRequest == null &&
-                cloudRequestError,
-            pinnedUnavailable = isCloudChat &&
+            pinnedError = isCloudChat && directOtherUid == null &&
+                cloudRequest == null && cloudRequestError,
+            pinnedUnavailable = isCloudChat && directOtherUid == null &&
                 cloudRequest == null && cloudRequestLoaded &&
                 !cloudRequestError,
             matchLine = matchLine,

@@ -1248,6 +1248,119 @@ class FirestoreRepository(context: Context) {
         }
     }
 
+    // ------------------------------------------------------------------ friends + direct chat
+
+    /** Friend ids the owner added (profiles/{uid}/friends). */
+    fun observeFriendIds(uid: String): Flow<Result<Set<String>>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(Result.success(emptySet()))
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection(COLLECTION_PROFILES).document(uid)
+            .collection(COLLECTION_FRIENDS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                trySend(Result.success(
+                    snapshot?.documents?.map { it.id }?.toSet() ?: emptySet()
+                ))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun setFriend(uid: String, friendUid: String, added: Boolean): Boolean {
+        if (uid.isBlank() || friendUid.isBlank() || uid == friendUid) return false
+        return try {
+            val ref = db.collection(COLLECTION_PROFILES).document(uid)
+                .collection(COLLECTION_FRIENDS).document(friendUid)
+            if (added) {
+                ref.set(mapOf("createdAt" to Timestamp.now())).awaitTask()
+            } else {
+                ref.delete().awaitTask()
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "setFriend failed", e)
+            false
+        }
+    }
+
+    /** Deterministic direct-chat doc id for a uid pair. */
+    fun directChatId(uid: String, otherUid: String): String =
+        listOf(uid, otherUid).sorted().joinToString("_")
+
+    fun observeDirectMessages(
+        uid: String,
+        otherUid: String
+    ): Flow<Result<List<CloudMessage>>> = callbackFlow {
+        if (uid.isBlank() || otherUid.isBlank() || uid == otherUid) {
+            trySend(Result.success(emptyList()))
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection(COLLECTION_DIRECT_CHATS)
+            .document(directChatId(uid, otherUid))
+            .collection(COLLECTION_MESSAGES)
+            .orderBy("time", Query.Direction.DESCENDING)
+            .limit(100)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                trySend(Result.success(
+                    snapshot?.documents?.map { it.toCloudMessage() }
+                        ?.reversed() ?: emptyList()
+                ))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun sendDirectMessage(
+        senderUid: String,
+        otherUid: String,
+        senderName: String,
+        text: String
+    ): String {
+        if (senderUid.isBlank() || otherUid.isBlank() ||
+            senderUid == otherUid || text.isBlank() ||
+            text.codePointCount(0, text.length) > 1000
+        ) return ""
+        return try {
+            val chatRef = db.collection(COLLECTION_DIRECT_CHATS)
+                .document(directChatId(senderUid, otherUid))
+            // Parent doc carries the participant pair the rules check.
+            chatRef.set(
+                mapOf(
+                    "participantUids" to listOf(senderUid, otherUid).sorted(),
+                    "updatedAt" to Timestamp.now()
+                )
+            ).awaitTask()
+            val nowMs = System.currentTimeMillis()
+            chatRef.collection(COLLECTION_MESSAGES).add(
+                mapOf(
+                    "senderUid" to senderUid,
+                    "senderName" to senderName.take(120),
+                    "text" to text,
+                    "time" to nowMs,
+                    "deleteAt" to Timestamp(
+                        Date(nowMs + 29L * 24 * 60 * 60 * 1000)
+                    )
+                )
+            ).awaitTask().id
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "sendDirectMessage failed", e)
+            ""
+        }
+    }
+
     // ------------------------------------------------------------------ account deletion (FX)
 
     /** Outcome of [cancelLiveRequestsForAccountDeletion]. */
@@ -1480,6 +1593,8 @@ class FirestoreRepository(context: Context) {
         private const val COLLECTION_PRIVATE = "private"
         /** Owner-only BZ server-block mirror under `profiles/{uid}`. */
         private const val COLLECTION_BLOCKED = "blocked"
+        private const val COLLECTION_FRIENDS = "friends"
+        private const val COLLECTION_DIRECT_CHATS = "directChats"
         private const val KEY_BLOCK_OUTBOX = "bz_block_outbox"
         /** Doc id holding the FCM token inside [COLLECTION_PRIVATE]. */
         private const val DOC_TOKEN = "token"

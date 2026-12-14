@@ -168,6 +168,9 @@
     <string name="buddy_near_you">ناس ماشية حواليك</string>
     <!-- R15 sweep: صيغ الجمع — إجمالي الخطوات (%1$s) يحدد الصيغة. -->
     <string name="buddy_message">افتح المحادثة</string>
+    <string name="buddy_chat">محادثة</string>
+    <string name="buddy_add_friend">ضيف صديق</string>
+    <string name="buddy_friend_added">صديق</string>
     <string name="buddy_block">حظر</string>
     <string name="buddy_block_title">حظر %1$s؟</string>
     <string name="buddy_blocked">اتحظر %1$s.</string>

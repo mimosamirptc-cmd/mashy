@@ -1908,6 +1908,13 @@ private fun QuickTab(
         it.id == cancelTargetId &&
             it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
     }
+    var friendIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var friendBusyId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(myUid) {
+        firestore.observeFriendIds(myUid).collect { result ->
+            result.onSuccess { friendIds = it }
+        }
+    }
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
     var blockNotice by rememberSaveable { mutableStateOf("") }
     var blockError by rememberSaveable { mutableStateOf(false) }
@@ -2828,6 +2835,31 @@ private fun QuickTab(
             CloudWalkerCard(
                 walker = walker,
                 arabic = arabic,
+                isFriend = walker.uid in friendIds,
+                friendBusy = friendBusyId == walker.uid,
+                onToggleFriend = {
+                    if (friendBusyId == null) {
+                        friendBusyId = walker.uid
+                        val added = walker.uid !in friendIds
+                        scope.launch {
+                            if (firestore.setFriend(myUid, walker.uid, added)) {
+                                friendIds = if (added) {
+                                    friendIds + walker.uid
+                                } else {
+                                    friendIds - walker.uid
+                                }
+                            }
+                            friendBusyId = null
+                        }
+                    }
+                },
+                onChat = {
+                    onOpenChat(
+                        "direct:" + walker.uid, false,
+                        walker.name.takeIf { it.isNotBlank() }
+                            ?: walkerFallback
+                    )
+                },
                 onBlock = { blockTargetId = walker.uid }
             )
         }
@@ -3369,6 +3401,10 @@ private fun CloudCompletedRequestCard(
 private fun CloudWalkerCard(
     walker: CloudProfile,
     arabic: Boolean,
+    isFriend: Boolean = false,
+    friendBusy: Boolean = false,
+    onToggleFriend: () -> Unit = {},
+    onChat: () -> Unit = {},
     onBlock: () -> Unit
 ) {
     // R51/D6: a blank walker name must never render a blank title —
@@ -3418,20 +3454,47 @@ private fun CloudWalkerCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            // No Message button in phase 1: a cloud chat needs a walk
-            // request doc id, and there is no direct-message channel
-            // without a matched request. Messaging happens from an
-            // accepted request's card, where the request id exists.
-            // A button that opened a chat with nobody on the other side
-            // would be a fake affordance.
-            // D12: the label stays one line (maxLines=1 + Ellipsis) —
-            // at an enlarged font the button used to be squeezed and its
-            // label wrapped.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onBlock) {
-                    Icon(Icons.Filled.Block, contentDescription = null)
+            // Mahmoud: Add friend + Chat + Block all visible — Block
+            // alone read as "block the person you walk with".
+            // D12: labels shrink to one line via FitText.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onToggleFriend,
+                    enabled = !friendBusy,
+                    modifier = Modifier.weight(1.2f)
+                ) {
                     FitText(
-                        text = stringResource(R.string.buddy_block)
+                        text = stringResource(
+                            if (isFriend) R.string.buddy_friend_added
+                            else R.string.buddy_add_friend
+                        ),
+                        minScale = 0.55f
+                    )
+                }
+                OutlinedButton(
+                    onClick = onChat,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    FitText(
+                        text = stringResource(R.string.buddy_chat),
+                        minScale = 0.55f
+                    )
+                }
+                OutlinedButton(
+                    onClick = onBlock,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Filled.Block,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    FitText(
+                        text = stringResource(R.string.buddy_block),
+                        minScale = 0.55f
                     )
                 }
             }
