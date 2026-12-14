@@ -46,16 +46,22 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mashy.walkers.BuildConfig
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.MapStyleOptions
-import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.PolylineOptions
 import com.mashy.walkers.R
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -627,7 +633,7 @@ private fun DrawScope.drawOsmTiles(
  */
 @Composable
 fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
-    if (BuildConfig.GOOGLE_MAPS_ENABLED && points.size >= 2) {
+    if (points.size >= 2) {
         GoogleRouteMap(points, modifier)
         return
     }
@@ -768,7 +774,7 @@ fun SearchAreaMap(
     radiusKm: Int,
     modifier: Modifier = Modifier
 ) {
-    if (BuildConfig.GOOGLE_MAPS_ENABLED) {
+    if (true) {
         GoogleSearchAreaMap(centerLat, centerLng, radiusKm, modifier)
         return
     }
@@ -901,24 +907,22 @@ fun SearchAreaMap(
 }
 
 
-private const val GOOGLE_DARK_STYLE = """
-[
- {"elementType":"geometry","stylers":[{"color":"#1d2c4d"}]},
- {"elementType":"labels.text.fill","stylers":[{"color":"#8ec3b9"}]},
- {"elementType":"labels.text.stroke","stylers":[{"color":"#1a3646"}]},
- {"featureType":"road","elementType":"geometry","stylers":[{"color":"#304a7d"}]},
- {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]}
-]
-"""
+
+private const val OPENFREEMAP_STYLE =
+    "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
-private fun GoogleMapView(
+private fun MapLibreMapView(
     modifier: Modifier,
-    configure: (GoogleMap) -> Unit
+    configure: (MapLibreMap, org.maplibre.android.maps.Style) -> Unit
 ) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val mapView = remember { MapView(context) }
+    var loaded by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val mapView = remember {
+        MapLibre.getInstance(context)
+        MapView(context)
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -935,30 +939,37 @@ private fun GoogleMapView(
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
+            mapView.onPause(); mapView.onStop(); mapView.onDestroy()
         }
     }
-    AndroidView(
-        factory = {
-            mapView.getMapAsync { map ->
-                map.uiSettings.isZoomControlsEnabled = false
-                map.uiSettings.isMyLocationButtonEnabled = false
-                map.uiSettings.isMapToolbarEnabled = false
-                if (dark) {
-                    runCatching {
-                        map.setMapStyle(
-                            MapStyleOptions(GOOGLE_DARK_STYLE)
-                        )
+    Box(modifier) {
+        AndroidView(
+            factory = {
+                mapView.addOnDidFailLoadingMapListener { failed = true }
+                mapView.getMapAsync { map ->
+                    map.uiSettings.isCompassEnabled = false
+                    map.uiSettings.isLogoEnabled = false
+                    map.uiSettings.setAttributionMargins(8, 8, 8, 8)
+                    map.setStyle(OPENFREEMAP_STYLE) { style ->
+                        loaded = true
+                        configure(map, style)
                     }
                 }
-                configure(map)
-            }
-            mapView
-        },
-        modifier = modifier
-    )
+                mapView
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (!loaded && !failed) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+        if (failed) {
+            Text(
+                text = stringResource(R.string.his_map_unavailable),
+                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
 }
 
 @Composable
@@ -966,29 +977,38 @@ private fun GoogleRouteMap(
     points: List<Pair<Double, Double>>,
     modifier: Modifier
 ) {
-    val route = remember(points) {
-        points.map { LatLng(it.first, it.second) }
-    }
-    GoogleMapView(modifier) { map ->
-        map.clear()
-        map.addPolyline(
-            PolylineOptions()
-                .addAll(route)
-                .width(10f)
-                .color(android.graphics.Color.rgb(0, 180, 120))
+    val route = remember(points) { points.map { LatLng(it.first, it.second) } }
+    MapLibreMapView(modifier) { map, style ->
+        val line = LineString.fromLngLats(
+            route.map { Point.fromLngLat(it.longitude, it.latitude) }
         )
-        map.addMarker(MarkerOptions().position(route.first()))
-        map.addMarker(MarkerOptions().position(route.last()))
-        val bounds = LatLngBounds.builder().apply {
-            route.forEach { include(it) }
-        }.build()
-        map.setOnMapLoadedCallback {
-            runCatching {
-                map.moveCamera(
-                    CameraUpdateFactory.newLatLngBounds(bounds, 64)
+        style.addSource(GeoJsonSource("route", Feature.fromGeometry(line)))
+        style.addLayer(
+            LineLayer("route-line", "route").withProperties(
+                PropertyFactory.lineColor("#00B478"),
+                PropertyFactory.lineWidth(5f)
+            )
+        )
+        val ends = FeatureCollection.fromFeatures(
+            listOf(route.first(), route.last()).map {
+                Feature.fromGeometry(
+                    Point.fromLngLat(it.longitude, it.latitude)
                 )
             }
-        }
+        )
+        style.addSource(GeoJsonSource("route-ends", ends))
+        style.addLayer(
+            CircleLayer("route-end-circles", "route-ends").withProperties(
+                PropertyFactory.circleColor("#00B478"),
+                PropertyFactory.circleRadius(7f),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2f)
+            )
+        )
+        val bounds = LatLngBounds.Builder().apply {
+            route.forEach { include(it) }
+        }.build()
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 64))
     }
 }
 
@@ -999,27 +1019,49 @@ private fun GoogleSearchAreaMap(
     radiusKm: Int,
     modifier: Modifier
 ) {
-    val center = remember(centerLat, centerLng) {
-        LatLng(centerLat, centerLng)
-    }
-    GoogleMapView(modifier) { map ->
-        map.clear()
-        map.addCircle(
-            CircleOptions()
-                .center(center)
-                .radius(radiusKm * 1000.0)
-                .strokeWidth(3f)
-                .strokeColor(android.graphics.Color.rgb(0, 180, 120))
-                .fillColor(android.graphics.Color.argb(35, 0, 180, 120))
-        )
-        map.addMarker(MarkerOptions().position(center))
-        val zoom = when {
-            radiusKm <= 1 -> 14f
-            radiusKm <= 3 -> 12.5f
-            else -> 11.5f
+    val center = remember(centerLat, centerLng) { LatLng(centerLat, centerLng) }
+    MapLibreMapView(modifier) { map, style ->
+        val circlePoints = (0..64).map { i ->
+            val angle = i * 2.0 * PI / 64.0
+            val dLat = radiusKm * 1000.0 * cos(angle) / 111320.0
+            val dLng = radiusKm * 1000.0 * kotlin.math.sin(angle) /
+                (111320.0 * cos(Math.toRadians(centerLat)).coerceAtLeast(0.2))
+            Point.fromLngLat(centerLng + dLng, centerLat + dLat)
         }
-        map.moveCamera(
-            CameraUpdateFactory.newLatLngZoom(center, zoom)
+        style.addSource(
+            GeoJsonSource(
+                "search-area",
+                Feature.fromGeometry(LineString.fromLngLats(circlePoints))
+            )
         )
+        style.addLayer(
+            LineLayer("search-area-line", "search-area").withProperties(
+                PropertyFactory.lineColor("#00B478"),
+                PropertyFactory.lineWidth(3f)
+            )
+        )
+        style.addSource(
+            GeoJsonSource(
+                "search-center",
+                Feature.fromGeometry(
+                    Point.fromLngLat(centerLng, centerLat)
+                )
+            )
+        )
+        style.addLayer(
+            CircleLayer("search-center-dot", "search-center").withProperties(
+                PropertyFactory.circleColor("#00B478"),
+                PropertyFactory.circleRadius(8f),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2f)
+            )
+        )
+        val zoom = when {
+            radiusKm <= 1 -> 14.0
+            radiusKm <= 3 -> 12.5
+            else -> 11.5
+        }
+        map.cameraPosition = CameraPosition.Builder()
+            .target(center).zoom(zoom).build()
     }
 }

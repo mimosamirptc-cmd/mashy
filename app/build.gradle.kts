@@ -35,9 +35,6 @@ val releaseKeyAlias = releaseSigningValue(
 val releaseKeyPassword = releaseSigningValue(
     "MASHY_RELEASE_KEY_PASSWORD", "mashy.release.keyPassword"
 )
-val googleMapsApiKey = releaseSigningValue(
-    "GOOGLE_MAPS_API_KEY", "google.maps.apiKey"
-).orEmpty()
 val releaseSigningConfigured = releaseStoreFile?.exists() == true &&
     releaseStorePassword != null && releaseKeyAlias != null &&
     releaseKeyPassword != null
@@ -57,11 +54,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        manifestPlaceholders["MAPS_API_KEY"] = googleMapsApiKey
-        buildConfigField(
-            "boolean", "GOOGLE_MAPS_ENABLED",
-            googleMapsApiKey.isNotBlank().toString()
-        )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // BP: Cloudflare push Worker base URL, e.g.
@@ -257,7 +249,7 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging-ktx")
     // Google Sign-In (play-services-auth) for Firebase Auth
     implementation("com.google.android.gms:play-services-auth:21.2.0")
-    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("org.maplibre.gl:android-sdk-opengl:11.11.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
