@@ -71,6 +71,16 @@ import java.util.TimeZone
  * shared with AuthRepository) wraps addOnCompleteListener in
  * [suspendCancellableCoroutine] instead.
  */
+
+private fun DocumentSnapshot.safeString(field: String): String? =
+    get(field) as? String
+private fun DocumentSnapshot.safeLong(field: String): Long? =
+    (get(field) as? Number)?.toLong()
+private fun DocumentSnapshot.safeDouble(field: String): Double? =
+    (get(field) as? Number)?.toDouble()
+private fun DocumentSnapshot.safeTimestamp(field: String): Timestamp? =
+    get(field) as? Timestamp
+
 class FirestoreRepository(context: Context) {
     private val appContext = context.applicationContext
     /** Serialises block-outbox read-modify-write cycles. */
@@ -116,12 +126,12 @@ class FirestoreRepository(context: Context) {
         val badges = statInt("badges")
         return CloudProfile(
             uid = id,
-            name = getString("name").orEmpty(),
-            city = getString("city").orEmpty(),
-            goal = getLong("goal")?.toInt() ?: Constants.DEFAULT_GOAL,
-            avatarIndex = getLong("avatarIndex")?.toInt() ?: -1,
-            fcmToken = getString("fcmToken").orEmpty(),
-            updatedAt = getTimestamp("updatedAt")?.toDate()?.time,
+            name = safeString("name").orEmpty(),
+            city = safeString("city").orEmpty(),
+            goal = safeLong("goal")?.toInt() ?: Constants.DEFAULT_GOAL,
+            avatarIndex = safeLong("avatarIndex")?.toInt() ?: -1,
+            fcmToken = safeString("fcmToken").orEmpty(),
+            updatedAt = safeTimestamp("updatedAt")?.toDate()?.time,
             stats = if (totalKm != null && level != null && bestStreak != null && badges != null) {
                 ProfileStats(totalKm, level, bestStreak, badges)
             } else {
@@ -413,26 +423,26 @@ class FirestoreRepository(context: Context) {
 
     private fun DocumentSnapshot.toCloudWalkRequest(): CloudWalkRequest = CloudWalkRequest(
         id = id,
-        creatorUid = getString("creatorUid").orEmpty(),
-        creatorName = getString("creatorName").orEmpty(),
-        creatorCity = getString("creatorCity").orEmpty(),
-        kind = getString("kind") ?: RequestKind.NOW.name,
-        date = getString("date").orEmpty(),
-        time = getString("time").orEmpty(),
-        area = getString("area").orEmpty(),
-        durationMin = getLong("durationMin")?.toInt() ?: 45,
-        rangeKm = getLong("rangeKm")?.toInt() ?: Constants.DEFAULT_WALK_NOW_RANGE_KM,
-        status = getString("status") ?: RequestStatus.OPEN.name,
-        accepterUid = getString("accepterUid").orEmpty(),
-        accepterName = getString("accepterName").orEmpty(),
-        createdAt = getLong("createdAt") ?: 0L,
-        geohash6 = getString("geohash6").orEmpty(),
-        geohash5 = getString("geohash5").orEmpty(),
-        district = getString("district").orEmpty(),
-        districtSource = getString("districtSource").orEmpty(),
-        expiresAt = getTimestamp("expiresAt")?.toDate()?.time,
-        plannedAt = getTimestamp("plannedAt")?.toDate()?.time,
-        schemaVersion = getLong("schemaVersion")?.toInt() ?: 1
+        creatorUid = safeString("creatorUid").orEmpty(),
+        creatorName = safeString("creatorName").orEmpty(),
+        creatorCity = safeString("creatorCity").orEmpty(),
+        kind = safeString("kind") ?: RequestKind.NOW.name,
+        date = safeString("date").orEmpty(),
+        time = safeString("time").orEmpty(),
+        area = safeString("area").orEmpty(),
+        durationMin = safeLong("durationMin")?.toInt() ?: 45,
+        rangeKm = safeLong("rangeKm")?.toInt() ?: Constants.DEFAULT_WALK_NOW_RANGE_KM,
+        status = safeString("status") ?: RequestStatus.OPEN.name,
+        accepterUid = safeString("accepterUid").orEmpty(),
+        accepterName = safeString("accepterName").orEmpty(),
+        createdAt = safeLong("createdAt") ?: 0L,
+        geohash6 = safeString("geohash6").orEmpty(),
+        geohash5 = safeString("geohash5").orEmpty(),
+        district = safeString("district").orEmpty(),
+        districtSource = safeString("districtSource").orEmpty(),
+        expiresAt = safeTimestamp("expiresAt")?.toDate()?.time,
+        plannedAt = safeTimestamp("plannedAt")?.toDate()?.time,
+        schemaVersion = safeLong("schemaVersion")?.toInt() ?: 1
     )
 
     /**
@@ -711,10 +721,10 @@ class FirestoreRepository(context: Context) {
     )
 
     private fun DocumentSnapshot.toMatchInfo(): MatchInfo = MatchInfo(
-        acceptorDistrict = getString("acceptorDistrict").orEmpty(),
+        acceptorDistrict = safeString("acceptorDistrict").orEmpty(),
         // Missing distance = malformed doc: NaN makes the
         // mapping show name only, never an invented 0.0.
-        approxDistanceKm = getDouble("approxDistanceKm")
+        approxDistanceKm = safeDouble("approxDistanceKm")
             ?: Double.NaN
     )
 
@@ -808,7 +818,7 @@ class FirestoreRepository(context: Context) {
             db.runTransaction { transaction ->
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
-                val status = snapshot.getString("status")
+                val status = snapshot.safeString("status")
                 // BZ2.1/M2: TAKEN only when this read proved a
                 // status other than OPEN; a missing doc is
                 // UNAVAILABLE, not a lost race.
@@ -823,14 +833,14 @@ class FirestoreRepository(context: Context) {
                     // expiresAt and are refused too. The rules
                     // enforce the same against server time.
                     WalkRequestTiming.isExpired(
-                        snapshot.getTimestamp("expiresAt")?.toDate()?.time,
+                        snapshot.safeTimestamp("expiresAt")?.toDate()?.time,
                         System.currentTimeMillis()
                     ) -> AcceptRequestResult.EXPIRED
                     else -> {
                         val requestCell =
-                            snapshot.getString("geohash6").orEmpty()
+                            snapshot.safeString("geohash6").orEmpty()
                         val deleteAt = snapshot
-                            .getTimestamp("deleteAt")
+                            .safeTimestamp("deleteAt")
                         if (requestCell.length != 6 ||
                             !GeoHash.isValid(requestCell) ||
                             deleteAt == null
@@ -903,36 +913,36 @@ class FirestoreRepository(context: Context) {
                 val now = System.currentTimeMillis()
                 fun validOpenNow(snap: DocumentSnapshot) =
                     snap.exists() &&
-                        snap.getString("status") == RequestStatus.OPEN.name &&
-                        snap.getString("kind") == RequestKind.NOW.name &&
+                        snap.safeString("status") == RequestStatus.OPEN.name &&
+                        snap.safeString("kind") == RequestKind.NOW.name &&
                         !WalkRequestTiming.isExpired(
-                            snap.getTimestamp("expiresAt")?.toDate()?.time, now
+                            snap.safeTimestamp("expiresAt")?.toDate()?.time, now
                         )
                 if (!validOpenNow(mine) || !validOpenNow(other)) {
                     false
-                } else if (mine.getString("creatorUid") != uid ||
-                    other.getString("creatorUid").isNullOrBlank() ||
-                    other.getString("creatorUid") == uid
+                } else if (mine.safeString("creatorUid") != uid ||
+                    other.safeString("creatorUid").isNullOrBlank() ||
+                    other.safeString("creatorUid") == uid
                 ) {
                     false
                 } else {
-                    val myCell = mine.getString("geohash6").orEmpty()
-                    val otherCell = other.getString("geohash6").orEmpty()
-                    val myCreated = mine.getLong("createdAt") ?: Long.MAX_VALUE
-                    val otherCreated = other.getLong("createdAt") ?: Long.MAX_VALUE
+                    val myCell = mine.safeString("geohash6").orEmpty()
+                    val otherCell = other.safeString("geohash6").orEmpty()
+                    val myCreated = mine.safeLong("createdAt") ?: Long.MAX_VALUE
+                    val otherCreated = other.safeLong("createdAt") ?: Long.MAX_VALUE
                     val otherWins = otherCreated < myCreated ||
                         (otherCreated == myCreated &&
-                            ((other.getString("creatorUid") ?: "") < uid ||
-                                (other.getString("creatorUid") == uid &&
+                            ((other.safeString("creatorUid") ?: "") < uid ||
+                                (other.safeString("creatorUid") == uid &&
                                     otherRequestId < myRequestId)))
                     val distance = if (myCell.length == 6 && otherCell.length == 6 &&
                         GeoHash.isValid(myCell) && GeoHash.isValid(otherCell)
                     ) GeoHash.approxDistanceKm(myCell, otherCell) else Double.NaN
                     val maxRange = minOf(
-                        mine.getLong("rangeKm")?.toInt() ?: 0,
-                        other.getLong("rangeKm")?.toInt() ?: 0
+                        mine.safeLong("rangeKm")?.toInt() ?: 0,
+                        other.safeLong("rangeKm")?.toInt() ?: 0
                     )
-                    val deleteAt = other.getTimestamp("deleteAt")
+                    val deleteAt = other.safeTimestamp("deleteAt")
                     if (!otherWins || distance.isNaN() || distance > maxRange ||
                         deleteAt == null
                     ) {
@@ -984,9 +994,9 @@ class FirestoreRepository(context: Context) {
             db.runTransaction { transaction ->
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
-                val expiresAtMs = snapshot.getTimestamp("expiresAt")?.toDate()?.time
+                val expiresAtMs = snapshot.safeTimestamp("expiresAt")?.toDate()?.time
                 if (!snapshot.exists()) false
-                else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
+                else if (snapshot.safeString("status") != RequestStatus.OPEN.name) false
                 else if (expiresAtMs == null || expiresAtMs > System.currentTimeMillis()) false
                 else {
                     transaction.update(ref, "status", RequestStatus.EXPIRED.name)
@@ -1014,9 +1024,9 @@ class FirestoreRepository(context: Context) {
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
                 if (!snapshot.exists()) false
-                else if (snapshot.getString("status") != RequestStatus.OPEN.name) false
-                else if (snapshot.getString("kind") != RequestKind.NOW.name) false
-                else if (snapshot.getString("creatorUid") != uid) false
+                else if (snapshot.safeString("status") != RequestStatus.OPEN.name) false
+                else if (snapshot.safeString("kind") != RequestKind.NOW.name) false
+                else if (snapshot.safeString("creatorUid") != uid) false
                 else {
                     transaction.update(ref, "status", RequestStatus.CANCELLED.name)
                     true
@@ -1043,9 +1053,9 @@ class FirestoreRepository(context: Context) {
                 val snapshot = transaction.get(ref)
                 if (!snapshot.exists()) false
                 else {
-                    val status = snapshot.getString("status")
-                    val isCreator = snapshot.getString("creatorUid") == uid
-                    val isAccepter = snapshot.getString("accepterUid") == uid
+                    val status = snapshot.safeString("status")
+                    val isCreator = snapshot.safeString("creatorUid") == uid
+                    val isAccepter = snapshot.safeString("accepterUid") == uid
                     if (!isCreator && !isAccepter) false
                     else if (status != RequestStatus.OPEN.name && status != RequestStatus.ACCEPTED.name) false
                     else {
@@ -1079,9 +1089,9 @@ class FirestoreRepository(context: Context) {
                 val snapshot = transaction.get(ref)
                 if (!snapshot.exists()) false
                 else {
-                    val status = snapshot.getString("status")
-                    val isCreator = snapshot.getString("creatorUid") == uid
-                    val isAccepter = snapshot.getString("accepterUid") == uid
+                    val status = snapshot.safeString("status")
+                    val isCreator = snapshot.safeString("creatorUid") == uid
+                    val isAccepter = snapshot.safeString("accepterUid") == uid
                     if (!isCreator && !isAccepter) false
                     else if (status != RequestStatus.ACCEPTED.name) false
                     else {
@@ -1110,7 +1120,7 @@ class FirestoreRepository(context: Context) {
         return try {
             val snapshot = db.collection(COLLECTION_REQUESTS)
                 .document(requestId).get().awaitTask()
-            if (!snapshot.exists()) null else snapshot.getString("status")
+            if (!snapshot.exists()) null else snapshot.safeString("status")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1140,10 +1150,10 @@ class FirestoreRepository(context: Context) {
 
     private fun DocumentSnapshot.toCloudMessage(): CloudMessage = CloudMessage(
         id = id,
-        senderUid = getString("senderUid").orEmpty(),
-        senderName = getString("senderName").orEmpty(),
-        text = getString("text").orEmpty(),
-        time = getLong("time") ?: 0L,
+        senderUid = safeString("senderUid").orEmpty(),
+        senderName = safeString("senderName").orEmpty(),
+        text = safeString("text").orEmpty(),
+        time = safeLong("time") ?: 0L,
         hasPendingWrites = metadata.hasPendingWrites()
     )
 
@@ -1212,7 +1222,7 @@ class FirestoreRepository(context: Context) {
             val requestRef = db.collection(COLLECTION_REQUESTS)
                 .document(requestId)
             val parentDeleteAtMs = requestRef.get().awaitTask()
-                .getTimestamp("deleteAt")?.toDate()?.time
+                .safeTimestamp("deleteAt")?.toDate()?.time
             val nowMs = System.currentTimeMillis()
             val fields = mapOf(
                 "senderUid" to senderUid,
@@ -1287,9 +1297,9 @@ class FirestoreRepository(context: Context) {
         var failed = 0
         for (doc in requests) {
             val disposition = AccountDeletionPolicy.requestDisposition(
-                status = doc.getString("status").orEmpty(),
-                isCreator = doc.getString("creatorUid") == uid,
-                isAccepter = doc.getString("accepterUid") == uid
+                status = doc.safeString("status").orEmpty(),
+                isCreator = doc.safeString("creatorUid") == uid,
+                isAccepter = doc.safeString("accepterUid") == uid
             )
             if (disposition ==
                 AccountDeletionPolicy.RequestDisposition.CANCEL
