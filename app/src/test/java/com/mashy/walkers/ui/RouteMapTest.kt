@@ -225,10 +225,10 @@ class RouteMapTest {
     }
 
     @Test
-    fun `empty points return a three by three tiles grid instead of throwing`() {
+    fun `empty points return a one tile grid instead of throwing`() {
         val grid = tileGridFor(emptyList())
         assertEquals(16, grid.zoom)
-        assertEquals(3, grid.tileCountX)
-        assertEquals(3, grid.tileCountY)
+        assertEquals(1, grid.tileCountX)
+        assertEquals(1, grid.tileCountY)
     }
 }
