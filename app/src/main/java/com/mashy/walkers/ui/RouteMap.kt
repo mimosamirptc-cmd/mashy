@@ -282,7 +282,7 @@ internal data class TileGrid(
         }
 }
 
-private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int, targetTilesY: Int = OSM_MAX_TILES_PER_AXIS): TileGrid {
+private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int, targetTilesY: Int = OSM_MAX_TILES_PER_AXIS, targetTilesX: Int = OSM_MAX_TILES_PER_AXIS): TileGrid {
     val xs = points.map { lonToTileX(it.second, zoom) }
     val ys = points.map { latToTileY(it.first, zoom) }
     val minX = floor(xs.minOrNull() ?: 0.0).toInt()
@@ -291,7 +291,7 @@ private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int, targetTile
     val maxY = floor(ys.maxOrNull() ?: 0.0).toInt()
     val countX = maxX - minX + 1
     val countY = maxY - minY + 1
-    val targetX = maxOf(countX, OSM_MAX_TILES_PER_AXIS)
+    val targetX = maxOf(countX, targetTilesX)
     val targetY = maxOf(countY, targetTilesY)
     val maxTile = (1 shl zoom) - 1
     val startX = (minX - (targetX - countX) / 2).coerceIn(0, maxOf(0, maxTile - targetX + 1))
@@ -309,17 +309,17 @@ private fun gridAtZoom(points: List<Pair<Double, Double>>, zoom: Int, targetTile
  * tile. Assumes points.size >= 2 (the composable's contract); an
  * empty list still returns a 1x1 grid at 17 rather than throwing.
  */
-internal fun tileGridFor(points: List<Pair<Double, Double>>, targetTilesY: Int = OSM_MAX_TILES_PER_AXIS): TileGrid {
+internal fun tileGridFor(points: List<Pair<Double, Double>>, targetTilesY: Int = OSM_MAX_TILES_PER_AXIS, targetTilesX: Int = OSM_MAX_TILES_PER_AXIS): TileGrid {
     if (points.isEmpty()) return TileGrid(OSM_MAX_ZOOM, 0, 0, 1, 1)
     var zoom = OSM_MAX_ZOOM
     while (zoom > 0) {
-        val grid = gridAtZoom(points, zoom, targetTilesY)
+        val grid = gridAtZoom(points, zoom, targetTilesY, targetTilesX)
         if (grid.tileCountX <= OSM_MAX_TILES_PER_AXIS &&
             grid.tileCountY <= OSM_MAX_TILES_PER_AXIS
         ) return grid
         zoom--
     }
-    return gridAtZoom(points, 0, targetTilesY)
+    return gridAtZoom(points, 0, targetTilesY, targetTilesX)
 }
 
 /**
@@ -339,7 +339,7 @@ internal fun mapTransform(
     val mapH = grid.tileCountY * OSM_TILE_SIZE_PX.toFloat()
     val availW = (canvasWidthPx - paddingPx * 2).coerceAtLeast(1f)
     val availH = (canvasHeightPx - paddingPx * 2).coerceAtLeast(1f)
-    val scale = availW / mapW
+    val scale = min(availW / mapW, availH / mapH)
     val offsetX = (canvasWidthPx - mapW * scale) / 2f
     val offsetY = (canvasHeightPx - mapH * scale) / 2f
     return Triple(scale, offsetX, offsetY)
@@ -650,7 +650,7 @@ fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) 
     // system theme flip refetches the map in the new style instead
     // of keeping the old style's tiles.
     val dark = isSystemInDarkTheme()
-    val grid = remember(points) { tileGridFor(points) }
+    val grid = remember(points) { tileGridFor(points, targetTilesX = 5) }
     var state by remember(grid, dark) { mutableStateOf<RouteMapState>(RouteMapState.Loading) }
     var retryToken by remember { mutableIntStateOf(0) }
 
