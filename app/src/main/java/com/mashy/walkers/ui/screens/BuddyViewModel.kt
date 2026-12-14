@@ -194,6 +194,38 @@ class BuddyViewModel(
             }.minWithOrNull(compareBy<CloudWalkRequest>({ it.createdAt }, { it.creatorUid }, { it.id }))
         }
 
+        /**
+         * Which request the Walk Now search screen shows.
+         * Mutual-match race (Claude REVIEW_589b110 blocker):
+         * the claim transaction cancels my own request and
+         * accepts the earlier one atomically, so one snapshot
+         * can contain BOTH my CANCELLED request and the
+         * ACCEPTED match where I am the accepter. The match
+         * must win — preferring my own request left the phone
+         * stuck on the cancelled screen with no walk started.
+         * Order: an already-switched effective request, then
+         * an attempted mutual match now ACCEPTED by me, then
+         * my own request.
+         */
+        fun selectSearchRequest(
+            requests: List<CloudWalkRequest>,
+            ownRequestId: String,
+            effectiveRequestId: String,
+            mutualAttemptedIds: Set<String>,
+            myUid: String
+        ): CloudWalkRequest? {
+            if (effectiveRequestId != ownRequestId) {
+                requests.firstOrNull { it.id == effectiveRequestId }
+                    ?.let { return it }
+            }
+            requests.firstOrNull {
+                it.id in mutualAttemptedIds &&
+                    it.status == RequestStatus.ACCEPTED.name &&
+                    it.accepterUid == myUid
+            }?.let { return it }
+            return requests.firstOrNull { it.id == ownRequestId }
+        }
+
         fun filterIncoming(
             requests: List<CloudWalkRequest>,
             myUid: String,

@@ -144,12 +144,22 @@ fun WalkNowSearchScreen(
         try {
             firestore.observeMyRequests(uid).collect { result ->
                 result.onSuccess { list ->
-                    request = list.firstOrNull { it.id == effectiveRequestId }
-                        ?: list.firstOrNull {
-                            it.id in mutualAttemptedIds &&
-                                it.status == RequestStatus.ACCEPTED.name &&
-                                it.accepterUid == uid
-                        }?.also { effectiveRequestId = it.id }
+                    // Mutual-match race: my own request turning
+                    // CANCELLED and the matched request turning
+                    // ACCEPTED arrive together; the match must
+                    // win over my cancelled request, otherwise
+                    // this phone stays on the wrong screen.
+                    val selected = BuddyViewModel.selectSearchRequest(
+                        requests = list,
+                        ownRequestId = requestId,
+                        effectiveRequestId = effectiveRequestId,
+                        mutualAttemptedIds = mutualAttemptedIds,
+                        myUid = uid
+                    )
+                    if (selected != null && selected.id != effectiveRequestId) {
+                        effectiveRequestId = selected.id
+                    }
+                    request = selected
                     requestLoaded = true
                     requestError = false
                 }.onFailure {
@@ -197,24 +207,31 @@ fun WalkNowSearchScreen(
                     ) ?: return@collect
                     mutualClaimInFlight = true
                     mutualAttemptedIds = mutualAttemptedIds + candidate.id
-                    try {
-                        val matched = firestore.claimMutualMatch(
-                            myRequestId = mine.id,
-                            otherRequestId = candidate.id,
-                            uid = uid,
-                            name = mine.creatorName,
-                            district = mine.district
-                        )
-                        if (matched) {
-                            effectiveRequestId = candidate.id
-                            PushNotifier.requestAccepted(candidate.id, uid)
+                    // Non-interruptible: this effect restarts when
+                    // my request status changes (the claim itself
+                    // cancels it), which used to cancel the claim
+                    // coroutine before it could switch screens.
+                    // The composition scope outlives effect restarts.
+                    scope.launch {
+                        try {
+                            val matched = firestore.claimMutualMatch(
+                                myRequestId = mine.id,
+                                otherRequestId = candidate.id,
+                                uid = uid,
+                                name = mine.creatorName,
+                                district = mine.district
+                            )
+                            if (matched) {
+                                effectiveRequestId = candidate.id
+                                PushNotifier.requestAccepted(candidate.id, uid)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Keep searching; attempted id prevents a tight retry loop.
+                        } finally {
+                            mutualClaimInFlight = false
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Keep searching; attempted id prevents a tight retry loop.
-                    } finally {
-                        mutualClaimInFlight = false
                     }
                 }
         } catch (e: CancellationException) {

@@ -1093,6 +1093,26 @@ private fun BuddySignedIn(
                 ) {
                     BuddyAcceptOutcome.ACCEPTED -> {
                         PushNotifier.requestAccepted(req.id, myUid)
+                        // M5 (REVIEW_589b110): accepting someone
+                        // else's Walk Now cancels my own still-
+                        // OPEN Walk Now request, so I cannot be
+                        // booked into two walks at once.
+                        myRequests.filter {
+                            it.creatorUid == myUid &&
+                                it.kind == RequestKind.NOW.name &&
+                                it.status == RequestStatus.OPEN.name &&
+                                it.id != req.id
+                        }.forEach { own ->
+                            try {
+                                firestore.autoCancelOwnNowRequest(
+                                    own.id, myUid
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Best-effort; expiry is backstop.
+                            }
+                        }
                         refresh()
                     }
                     BuddyAcceptOutcome.TAKEN -> {

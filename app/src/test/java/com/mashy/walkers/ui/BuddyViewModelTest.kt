@@ -139,6 +139,59 @@ class BuddyViewModelTest {
     }
 
     @Test
+    fun searchScreenPrefersMatchedRequestOverOwnCancelled() {
+        // Claude REVIEW_589b110 blocker: one snapshot holds my
+        // CANCELLED request and the ACCEPTED mutual match.
+        val ownCancelled = request(
+            id = "mine", creatorUid = "me",
+            status = RequestStatus.CANCELLED.name
+        )
+        val matched = request(
+            id = "earlier", creatorUid = "other",
+            status = RequestStatus.ACCEPTED.name,
+            accepterUid = "me"
+        )
+        assertEquals(
+            "earlier",
+            BuddyViewModel.selectSearchRequest(
+                requests = listOf(ownCancelled, matched),
+                ownRequestId = "mine",
+                effectiveRequestId = "mine",
+                mutualAttemptedIds = setOf("earlier"),
+                myUid = "me"
+            )?.id
+        )
+        // No match yet: my own request is shown as before.
+        assertEquals(
+            "mine",
+            BuddyViewModel.selectSearchRequest(
+                requests = listOf(
+                    ownCancelled.copy(status = RequestStatus.OPEN.name)
+                ),
+                ownRequestId = "mine",
+                effectiveRequestId = "mine",
+                mutualAttemptedIds = emptySet(),
+                myUid = "me"
+            )?.id
+        )
+        // An attempted request accepted by someone else is
+        // never adopted.
+        assertEquals(
+            "mine",
+            BuddyViewModel.selectSearchRequest(
+                requests = listOf(
+                    ownCancelled,
+                    matched.copy(accepterUid = "third")
+                ),
+                ownRequestId = "mine",
+                effectiveRequestId = "mine",
+                mutualAttemptedIds = setOf("earlier"),
+                myUid = "me"
+            )?.id
+        )
+    }
+
+    @Test
     fun mutualClaimRejectsBlockedAndAsymmetricRange() {
         val mine = request(id = "mine", creatorUid = "me", createdAt = now, rangeKm = 1)
         val farCell = GeoHash.encode(29.99, 31.2569, 6)

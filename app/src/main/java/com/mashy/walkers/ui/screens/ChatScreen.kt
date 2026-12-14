@@ -2208,6 +2208,12 @@ internal fun ChatWalkCard(
             line = matchLine, arabic = arabic,
             includeName = false
         )
+        // M1 (REVIEW_589b110): no Start/Cancel actions on a
+        // cancelled/completed/expired walk — disabled buttons
+        // still invited a tap that started a solo walk.
+        if (request.status == RequestStatus.ACCEPTED.name ||
+            request.status == RequestStatus.OPEN.name
+        ) {
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
@@ -2231,6 +2237,7 @@ internal fun ChatWalkCard(
                         request.status == RequestStatus.OPEN.name)
                 )
             }
+        }
         }
     }
 }

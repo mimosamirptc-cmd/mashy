@@ -93,8 +93,8 @@ Connect، وما بيشاركش بيانات صحتك مع أي حد. تقدر �
   سيرفر. لو قفلت الاختيار ده، التسجيل بيقف. من غير ما تشغّله،
   ماشي ما بيستخدمش GPS في الخلفية لتسجيل مسارات تلقائية.
 - **الخرائط:** لما خريطة مسار تتعرض، التطبيق بيجيب صور الخريطة
-  (tiles) عن طريق الإنترنت من Esri (الوضع الليلي) أو
-  OpenStreetMap (الوضع النهاري). مزوّد الخريطة بيوصله عنوان
+  (tiles) عن طريق الإنترنت من OpenFreeMap
+  (بيانات OpenStreetMap). مزوّد الخريطة بيوصله عنوان
   الـIP بتاعك وإحداثيات صور الخريطة المطلوبة (اللي بتكشف
   المنطقة التقريبية اللي الخريطة بتعرضها) ووقت الطلب، حسب
   سياسة الخصوصية بتاعته. ماشي ما بيبعتش للمزوّد اسمك ولا حسابك
@@ -291,8 +291,8 @@ Connect settings.
   the setting off stops the recording. Without turning it on,
   Mashy does not use background GPS to record automatic routes.
 - **Maps:** when a route map is shown, the app fetches map
-  tiles over the internet from Esri (dark mode) or
-  OpenStreetMap (light mode). The tile provider receives your
+  tiles over the internet from OpenFreeMap
+  (OpenStreetMap data). The tile provider receives your
   IP address, the coordinates of the tiles requested (which
   reveal the approximate area the map is showing) and the time
   of the request, under that provider's own privacy policy.
