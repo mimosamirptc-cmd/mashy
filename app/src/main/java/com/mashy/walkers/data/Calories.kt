@@ -8,8 +8,9 @@ import kotlin.math.roundToInt
  * One day's calories in / out (P3). [kcalOut] is null exactly
  * when [missingAgeSex] is true: without a birth year and sex
  * the UI shows the "محتاجين سنك ونوعك" card instead of numbers
- * and never guesses. [missingHeightWeight] means [kcalOut] is
- * steps kcal only (no BMR part) and the UI says so.
+ * and never guesses. [missingHeightWeight] also hides
+ * [kcalOut]/difference: incomplete body data must not produce
+ * a partial-looking total.
  */
 data class CaloriesDaySummary(
     val kcalIn: Int,
@@ -144,11 +145,11 @@ object Calories {
             age(birthYear, currentYear)?.coerceIn(MIN_AGE, MAX_AGE)
         )
         if (bmr == null) {
-            // Age/sex known but height or weight missing: steps
-            // kcal only, and the UI says what to add.
+            // Height or weight missing: hide out/difference until
+            // required profile data is complete.
             return CaloriesDaySummary(
                 kcalIn = kcalIn.coerceAtLeast(0),
-                kcalOut = stepsKcal.roundToInt(),
+                kcalOut = null,
                 missingAgeSex = false,
                 missingHeightWeight = true
             )

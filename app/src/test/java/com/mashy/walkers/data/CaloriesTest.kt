@@ -92,15 +92,15 @@ class CaloriesTest {
     }
 
     @Test
-    fun missingHeightOrWeightIsStepsKcalOnly() {
-        // No height: out = steps kcal only, flag set so the UI
-        // shows «ضيف طولك ووزنك عشان نحسب الحرق الأساسي».
+    fun missingHeightOrWeightHidesOutAndDifference() {
+        // No height: out/difference hidden until data complete.
         val noHeight = Calories.summary(
             kcalIn = 500, steps = 10_000, weightKg = 80,
             heightCm = null, birthYear = 1996, sex = "MALE",
             nowMs = noon
         )
-        assertEquals(440, noHeight.kcalOut)
+        assertNull(noHeight.kcalOut)
+        assertNull(noHeight.difference)
         assertTrue(noHeight.missingHeightWeight)
         assertFalse(noHeight.missingAgeSex)
 
@@ -110,7 +110,8 @@ class CaloriesTest {
             heightCm = 180, birthYear = 1996, sex = "MALE",
             nowMs = noon
         )
-        assertEquals(440, noWeight.kcalOut)
+        assertNull(noWeight.kcalOut)
+        assertNull(noWeight.difference)
         assertTrue(noWeight.missingHeightWeight)
     }
 

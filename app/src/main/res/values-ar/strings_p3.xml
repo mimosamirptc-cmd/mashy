@@ -69,4 +69,5 @@
     <string name="p3_custom_grams_label">الجرامات</string>
     <string name="p3_custom_grams_hint">مثال: ١٥٠</string>
     <string name="p3_custom_grams_error">اكتب جرامات من ١ لـ ٢٠٠٠.</string>
+    <string name="p3_calories_out_explanation">الخارج تقديري = الحرق الأساسي لحد دلوقتي النهارده + نشاط المشي.</string>
 </resources>

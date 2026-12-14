@@ -69,4 +69,5 @@
     <string name="p3_custom_grams_label">Grams</string>
     <string name="p3_custom_grams_hint">e.g. 150</string>
     <string name="p3_custom_grams_error">Enter grams between 1 and 2000.</string>
+    <string name="p3_calories_out_explanation">Estimated out = basal burn so far today + walking activity.</string>
 </resources>

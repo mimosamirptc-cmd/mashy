@@ -118,10 +118,16 @@ fun CaloriesTileContent(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant
             )
-            state.missingAgeSex -> {
+            state.missingAgeSex || state.missingHeightWeight -> {
                 // Sentence: wraps (D12 label exception).
                 Text(
-                    text = stringResource(R.string.p3_missing_age_sex),
+                    text = stringResource(
+                        if (state.missingAgeSex) {
+                            R.string.p3_missing_age_sex
+                        } else {
+                            R.string.p3_missing_height_weight
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onSurface
                 )
@@ -180,16 +186,12 @@ fun CaloriesTileContent(
                         minScale = 0.55f
                     )
                 }
-                if (state.missingHeightWeight) {
-                    Spacer(Modifier.height(MashySpacing.s))
-                    Text(
-                        text = stringResource(
-                            R.string.p3_missing_height_weight
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.height(MashySpacing.s))
+                Text(
+                    text = stringResource(R.string.p3_calories_out_explanation),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
             }
         }
     }
