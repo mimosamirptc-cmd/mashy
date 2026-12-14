@@ -404,4 +404,5 @@
     <string name="chat_report">إبلاغ</string>
     <string name="chat_no_members">لسه مفيش أعضاء.</string>
     <string name="chat_blocked_walker">رفيق المشي ده اتحظر. تقدر تلغي الحظر من البروفايل.</string>
+    <string name="live_partner_ended">رفيقك أنهى المشية، فمشيتك اتحفظت هي كمان.</string>
 </resources>

@@ -76,6 +76,7 @@ import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.ForegroundServicePolicy
+import com.mashy.walkers.service.GpsTracker
 import com.mashy.walkers.service.SosChannel
 import com.mashy.walkers.service.SmsSos
 import com.mashy.walkers.service.SosHelper
@@ -232,6 +233,7 @@ fun LiveWalkScreen(
     // is gone by the time the summary renders, and the rating title must
     // show the name, never a raw walker id.
     var finishedBuddyName by remember { mutableStateOf<String?>(null) }
+    var partnerEndedWalk by remember { mutableStateOf(false) }
     // D-NEW-A: finished-distance snapshot — captured in finishWalk()
     // alongside finishedWalk/finishedDurationSec, BEFORE session = null.
     // The startedAt effect resets gpsReliable when the session nulls
@@ -1038,6 +1040,34 @@ fun LiveWalkScreen(
         }
     }
 
+    // Partner sync: if the other walker finishes/cancels the cloud
+    // walk, finish this phone immediately too and show the summary.
+    LaunchedEffect(cloudRequestId, myUid, session?.startedAt) {
+        val requestId = cloudRequestId ?: return@LaunchedEffect
+        val uid = myUid ?: return@LaunchedEffect
+        if (session == null) return@LaunchedEffect
+        try {
+            firestore.observeMyRequests(uid).collect { result ->
+                val request = result.getOrNull()
+                    ?.firstOrNull { it.id == requestId }
+                    ?: return@collect
+                if (request.status in setOf(
+                        RequestStatus.COMPLETED.name,
+                        RequestStatus.CANCELLED.name
+                    ) && session != null && !finishing && !finishDone &&
+                    finishedWalk == null
+                ) {
+                    partnerEndedWalk = true
+                    finishWalk()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline: local walk continues; Buddy reconcile is backstop.
+        }
+    }
+
     fun togglePause(onDone: ((Boolean) -> Unit)? = null) {
         val cur = session ?: return
         if (pauseBusy) return
@@ -1101,6 +1131,14 @@ fun LiveWalkScreen(
         discardError = ""
         scope.launch {
             try {
+                // Sync partner: cancelling/discarding ends cloud walk.
+                val cloudId = cloudRequestId
+                val uid = myUid
+                if (cloudId != null && uid != null) {
+                    try { firestore.cancelRequest(cloudId, uid) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { }
+                }
                 repository.discardLiveWalk()
                 // Discard must also stop GPS and clear any pending
                 // Still-Walking prompt: STOP ends the live walk in the
@@ -1129,6 +1167,21 @@ fun LiveWalkScreen(
 
     val s = session
     val routePoints = remember(s?.routeJson) { repository.decodePoints(s?.routeJson) }
+    var mapFallbackCenter by remember {
+        mutableStateOf<Pair<Double, Double>?>(null)
+    }
+    LaunchedEffect(s?.startedAt) {
+        if (s == null) return@LaunchedEffect
+        val fix = try {
+            GpsTracker(context).lastKnownFix()
+                ?: lastKnownNetworkFix(context)
+        } catch (_: Exception) {
+            null
+        }
+        if (fix != null) {
+            mapFallbackCenter = fix.latitude to fix.longitude
+        }
+    }
     LaunchedEffect(routePoints.size, s?.gpsKm) {
         if (routePoints.size >= 2 && (s?.gpsKm ?: 0.0) > 0.0) gpsReliable = true
     }
@@ -1351,26 +1404,11 @@ fun LiveWalkScreen(
                 onStillWalkingNo = { finishWalk() }
             ),
             mapContent = {
-                if (routePoints.size >= 2) {
-                    com.mashy.walkers.ui.RouteMap(
-                        points = routePoints,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.live_gps_waiting
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme
-                                .onSurfaceVariant
-                        )
-                    }
-                }
+                com.mashy.walkers.ui.LiveRouteMap(
+                    points = routePoints,
+                    fallbackCenter = mapFallbackCenter,
+                    modifier = Modifier.fillMaxSize()
+                )
             },
             sosContent = {
                 if (sosOpen) {
@@ -1492,6 +1530,14 @@ fun LiveWalkScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
+            if (partnerEndedWalk) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.live_partner_ended),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(modifier = Modifier.height(MashyCardGap))
             // B18: redesigned summary — steps as the hero
             // number, then distance / time / kcal tiles.

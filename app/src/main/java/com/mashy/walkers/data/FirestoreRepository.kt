@@ -875,6 +875,102 @@ class FirestoreRepository(context: Context) {
     }
 
     /**
+     * Mutual Walk Now claim, one transaction: accept the earlier
+     * request and cancel my later request. Re-validates both docs,
+     * ranges and deterministic winner inside the transaction, so
+     * simultaneous claims cannot create two matches.
+     */
+    suspend fun claimMutualMatch(
+        myRequestId: String,
+        otherRequestId: String,
+        uid: String,
+        name: String,
+        district: String
+    ): Boolean {
+        if (myRequestId.isBlank() || otherRequestId.isBlank() ||
+            myRequestId == otherRequestId || uid.isBlank() || name.isBlank()
+        ) return false
+        val cleanDistrict = district.trim().let {
+            if (it.codePointCount(0, it.length) <= 60) it
+            else it.substring(0, it.offsetByCodePoints(0, 60))
+        }
+        return try {
+            db.runTransaction { transaction ->
+                val mineRef = db.collection(COLLECTION_REQUESTS).document(myRequestId)
+                val otherRef = db.collection(COLLECTION_REQUESTS).document(otherRequestId)
+                val mine = transaction.get(mineRef)
+                val other = transaction.get(otherRef)
+                val now = System.currentTimeMillis()
+                fun validOpenNow(snap: DocumentSnapshot) =
+                    snap.exists() &&
+                        snap.getString("status") == RequestStatus.OPEN.name &&
+                        snap.getString("kind") == RequestKind.NOW.name &&
+                        !WalkRequestTiming.isExpired(
+                            snap.getTimestamp("expiresAt")?.toDate()?.time, now
+                        )
+                if (!validOpenNow(mine) || !validOpenNow(other)) {
+                    false
+                } else if (mine.getString("creatorUid") != uid ||
+                    other.getString("creatorUid").isNullOrBlank() ||
+                    other.getString("creatorUid") == uid
+                ) {
+                    false
+                } else {
+                    val myCell = mine.getString("geohash6").orEmpty()
+                    val otherCell = other.getString("geohash6").orEmpty()
+                    val myCreated = mine.getLong("createdAt") ?: Long.MAX_VALUE
+                    val otherCreated = other.getLong("createdAt") ?: Long.MAX_VALUE
+                    val otherWins = otherCreated < myCreated ||
+                        (otherCreated == myCreated &&
+                            ((other.getString("creatorUid") ?: "") < uid ||
+                                (other.getString("creatorUid") == uid &&
+                                    otherRequestId < myRequestId)))
+                    val distance = if (myCell.length == 6 && otherCell.length == 6 &&
+                        GeoHash.isValid(myCell) && GeoHash.isValid(otherCell)
+                    ) GeoHash.approxDistanceKm(myCell, otherCell) else Double.NaN
+                    val maxRange = minOf(
+                        mine.getLong("rangeKm")?.toInt() ?: 0,
+                        other.getLong("rangeKm")?.toInt() ?: 0
+                    )
+                    val deleteAt = other.getTimestamp("deleteAt")
+                    if (!otherWins || distance.isNaN() || distance > maxRange ||
+                        deleteAt == null
+                    ) {
+                        false
+                    } else {
+                        transaction.set(
+                            otherRef.collection(COLLECTION_PRIVATE).document(DOC_MATCH),
+                            mapOf(
+                                "acceptorDistrict" to cleanDistrict,
+                                "approxDistanceKm" to
+                                    GeoHash.roundedApproxDistanceKm(myCell, otherCell),
+                                "deleteAt" to deleteAt
+                            )
+                        )
+                        transaction.update(
+                            otherRef,
+                            mapOf(
+                                "status" to RequestStatus.ACCEPTED.name,
+                                "accepterUid" to uid,
+                                "accepterName" to name.take(120)
+                            )
+                        )
+                        transaction.update(
+                            mineRef, "status", RequestStatus.CANCELLED.name
+                        )
+                        true
+                    }
+                }
+            }.awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "claimMutualMatch failed", e)
+            false
+        }
+    }
+
+    /**
      * BZ: flip an OPEN request past its expiry to EXPIRED (status
      * only). Any signed-in user may do this — the rules allow exactly
      * this transition after expiresAt — so the first client to notice

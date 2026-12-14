@@ -633,7 +633,7 @@ private fun DrawScope.drawOsmTiles(
  */
 @Composable
 fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
-    if (points.size >= 2) {
+    if (points.isNotEmpty()) {
         GoogleRouteMap(points, modifier)
         return
     }
@@ -914,11 +914,19 @@ private const val OPENFREEMAP_STYLE =
 @Composable
 private fun MapLibreMapView(
     modifier: Modifier,
+    initialCenter: Pair<Double, Double>? = null,
+    initialZoom: Double = 15.0,
+    updateKey: Any? = Unit,
     configure: (MapLibreMap, org.maplibre.android.maps.Style) -> Unit
 ) {
     val context = LocalContext.current
     var loaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var readyMap by remember { mutableStateOf<MapLibreMap?>(null) }
+    var readyStyle by remember {
+        mutableStateOf<org.maplibre.android.maps.Style?>(null)
+    }
+    val latestConfigure by androidx.compose.runtime.rememberUpdatedState(configure)
     val mapView = remember {
         MapLibre.getInstance(context)
         MapView(context)
@@ -942,17 +950,36 @@ private fun MapLibreMapView(
             mapView.onPause(); mapView.onStop(); mapView.onDestroy()
         }
     }
-    Box(modifier) {
+    LaunchedEffect(readyMap, readyStyle, updateKey) {
+        val map = readyMap
+        val style = readyStyle
+        if (map != null && style != null) {
+            runCatching { latestConfigure(map, style) }
+        }
+    }
+    Box(
+        modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
         AndroidView(
             factory = {
                 mapView.addOnDidFailLoadingMapListener { failed = true }
                 mapView.getMapAsync { map ->
+                    // Camera first: tiles render around the real
+                    // centre immediately instead of a black blank.
+                    initialCenter?.let { (lat, lng) ->
+                        map.cameraPosition = CameraPosition.Builder()
+                            .target(LatLng(lat, lng))
+                            .zoom(initialZoom)
+                            .build()
+                    }
                     map.uiSettings.isCompassEnabled = false
                     map.uiSettings.isLogoEnabled = false
                     map.uiSettings.setAttributionMargins(8, 8, 8, 8)
                     map.setStyle(OPENFREEMAP_STYLE) { style ->
                         loaded = true
-                        configure(map, style)
+                        readyMap = map
+                        readyStyle = style
+                        runCatching { latestConfigure(map, style) }
                     }
                 }
                 mapView
@@ -960,7 +987,17 @@ private fun MapLibreMapView(
             modifier = Modifier.fillMaxSize()
         )
         if (!loaded && !failed) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.loading),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
         if (failed) {
             Text(
@@ -975,41 +1012,119 @@ private fun MapLibreMapView(
 @Composable
 private fun GoogleRouteMap(
     points: List<Pair<Double, Double>>,
-    modifier: Modifier
+    modifier: Modifier,
+    fallbackCenter: Pair<Double, Double>? = null,
+    waitingForGps: Boolean = false
 ) {
     val route = remember(points) { points.map { LatLng(it.first, it.second) } }
-    MapLibreMapView(modifier) { map, style ->
-        val line = LineString.fromLngLats(
-            route.map { Point.fromLngLat(it.longitude, it.latitude) }
-        )
-        style.addSource(GeoJsonSource("route", Feature.fromGeometry(line)))
-        style.addLayer(
-            LineLayer("route-line", "route").withProperties(
-                PropertyFactory.lineColor("#00B478"),
-                PropertyFactory.lineWidth(5f)
-            )
-        )
-        val ends = FeatureCollection.fromFeatures(
-            listOf(route.first(), route.last()).map {
-                Feature.fromGeometry(
-                    Point.fromLngLat(it.longitude, it.latitude)
+    val center = route.lastOrNull()?.let { it.latitude to it.longitude }
+        ?: fallbackCenter
+    Box(modifier) {
+        MapLibreMapView(
+            modifier = Modifier.fillMaxSize(),
+            initialCenter = center ?: (30.0444 to 31.2357),
+            initialZoom = if (center == null) 5.0 else 15.0,
+            updateKey = points to center
+        ) { map, style ->
+            // Idempotent redraw: live route points arrive over time.
+            listOf("route-line", "route-end-circles").forEach {
+                runCatching { style.removeLayer(it) }
+            }
+            listOf("route", "route-ends").forEach {
+                runCatching { style.removeSource(it) }
+            }
+            if (route.size >= 2) {
+                val line = LineString.fromLngLats(
+                    route.map { Point.fromLngLat(it.longitude, it.latitude) }
+                )
+                style.addSource(GeoJsonSource("route", Feature.fromGeometry(line)))
+                style.addLayer(
+                    LineLayer("route-line", "route").withProperties(
+                        PropertyFactory.lineColor("#00B478"),
+                        PropertyFactory.lineWidth(5f)
+                    )
                 )
             }
-        )
-        style.addSource(GeoJsonSource("route-ends", ends))
-        style.addLayer(
-            CircleLayer("route-end-circles", "route-ends").withProperties(
-                PropertyFactory.circleColor("#00B478"),
-                PropertyFactory.circleRadius(7f),
-                PropertyFactory.circleStrokeColor("#FFFFFF"),
-                PropertyFactory.circleStrokeWidth(2f)
+            if (route.isNotEmpty()) {
+                val ends = FeatureCollection.fromFeatures(
+                    listOf(route.first(), route.last()).distinct().map {
+                        Feature.fromGeometry(
+                            Point.fromLngLat(it.longitude, it.latitude)
+                        )
+                    }
+                )
+                style.addSource(GeoJsonSource("route-ends", ends))
+                style.addLayer(
+                    CircleLayer("route-end-circles", "route-ends").withProperties(
+                        PropertyFactory.circleColor("#00B478"),
+                        PropertyFactory.circleRadius(7f),
+                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeWidth(2f)
+                    )
+                )
+            } else if (center != null) {
+                style.addSource(
+                    GeoJsonSource(
+                        "route-ends",
+                        Feature.fromGeometry(
+                            Point.fromLngLat(center.second, center.first)
+                        )
+                    )
+                )
+                style.addLayer(
+                    CircleLayer("route-end-circles", "route-ends").withProperties(
+                        PropertyFactory.circleColor("#00B478"),
+                        PropertyFactory.circleRadius(7f),
+                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeWidth(2f)
+                    )
+                )
+            }
+            val distinct = route.distinct()
+            when {
+                distinct.size >= 2 -> {
+                    val bounds = LatLngBounds.Builder().apply {
+                        distinct.forEach { include(it) }
+                    }.build()
+                    map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 64))
+                }
+                center != null -> map.moveCamera(
+                    CameraUpdateFactory.newLatLngZoom(
+                        LatLng(center.first, center.second), 15.0
+                    )
+                )
+            }
+        }
+        if (waitingForGps) {
+            Text(
+                text = stringResource(R.string.live_gps_waiting),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             )
-        )
-        val bounds = LatLngBounds.Builder().apply {
-            route.forEach { include(it) }
-        }.build()
-        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 64))
+        }
     }
+}
+
+/** Live map: renders immediately, centred on route/last-known/coarse. */
+@Composable
+fun LiveRouteMap(
+    points: List<Pair<Double, Double>>,
+    fallbackCenter: Pair<Double, Double>?,
+    modifier: Modifier = Modifier
+) {
+    GoogleRouteMap(
+        points = points,
+        modifier = modifier,
+        fallbackCenter = fallbackCenter,
+        waitingForGps = points.isEmpty()
+    )
 }
 
 @Composable
@@ -1020,7 +1135,22 @@ private fun GoogleSearchAreaMap(
     modifier: Modifier
 ) {
     val center = remember(centerLat, centerLng) { LatLng(centerLat, centerLng) }
-    MapLibreMapView(modifier) { map, style ->
+    MapLibreMapView(
+        modifier = modifier,
+        initialCenter = centerLat to centerLng,
+        initialZoom = when {
+            radiusKm <= 1 -> 14.0
+            radiusKm <= 3 -> 12.5
+            else -> 11.5
+        },
+        updateKey = Triple(centerLat, centerLng, radiusKm)
+    ) { map, style ->
+        listOf("search-area-line", "search-center-dot").forEach {
+            runCatching { style.removeLayer(it) }
+        }
+        listOf("search-area", "search-center").forEach {
+            runCatching { style.removeSource(it) }
+        }
         val circlePoints = (0..64).map { i ->
             val angle = i * 2.0 * PI / 64.0
             val dLat = radiusKm * 1000.0 * cos(angle) / 111320.0

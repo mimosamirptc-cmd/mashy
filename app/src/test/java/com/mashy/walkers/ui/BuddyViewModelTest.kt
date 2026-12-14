@@ -118,6 +118,47 @@ class BuddyViewModelTest {
     }
 
     @Test
+    fun mutualClaimLaterRequesterClaimsEarlier() {
+        val mine = request(id = "mine", creatorUid = "me", createdAt = now - 60_000L)
+        val earlier = request(id = "earlier", createdAt = now - 120_000L)
+        val later = request(id = "later", creatorUid = "third", createdAt = now)
+        assertEquals(
+            "earlier",
+            BuddyViewModel.mutualClaimCandidate(
+                mine, listOf(later, earlier), "me", emptySet(), now
+            )?.id
+        )
+        // Earlier requester waits; later requester is sole claimer.
+        assertNull(
+            BuddyViewModel.mutualClaimCandidate(
+                earlier.copy(creatorUid = "me"),
+                listOf(mine.copy(creatorUid = "other")),
+                "me", emptySet(), now
+            )
+        )
+    }
+
+    @Test
+    fun mutualClaimRejectsBlockedAndAsymmetricRange() {
+        val mine = request(id = "mine", creatorUid = "me", createdAt = now, rangeKm = 1)
+        val farCell = GeoHash.encode(29.99, 31.2569, 6)
+        val other = request(id = "other", createdAt = now - 60_000L, rangeKm = 5)
+            .copy(geohash6 = farCell, geohash5 = farCell.take(5))
+        assertNull(
+            BuddyViewModel.mutualClaimCandidate(
+                mine, listOf(other), "me", emptySet(), now
+            )
+        )
+        assertNull(
+            BuddyViewModel.mutualClaimCandidate(
+                mine.copy(rangeKm = 5),
+                listOf(request(id = "blocked", creatorUid = "bad", createdAt = now - 60_000L)),
+                "me", setOf("bad"), now
+            )
+        )
+    }
+
+    @Test
     fun requestRowMinutesAgoAndDistrictFallback() {
         val row = BuddyViewModel.requestRow(request(), now)
         assertEquals(5L, row.minutesAgo)

@@ -5,6 +5,7 @@ import com.mashy.walkers.data.FirestoreRepository
 import com.mashy.walkers.data.FirestoreRepository.AcceptRequestResult
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.GeoHash
+import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.WalkRequestTiming
 import kotlinx.coroutines.CancellationException
@@ -154,6 +155,45 @@ class BuddyViewModel(
     }
 
     companion object {
+        /**
+         * Mutual Walk Now: when both people are searching, the
+         * earlier request deterministically wins (createdAt, then
+         * id). Only the later requester claims it, accepting the
+         * winner and cancelling their own request atomically.
+         * Both chosen ranges must contain the coarse distance.
+         */
+        fun mutualClaimCandidate(
+            mine: CloudWalkRequest,
+            incoming: List<CloudWalkRequest>,
+            myUid: String,
+            blockedIds: Set<String>,
+            nowMs: Long
+        ): CloudWalkRequest? {
+            if (mine.creatorUid != myUid ||
+                mine.kind != RequestKind.NOW.name ||
+                mine.status != RequestStatus.OPEN.name ||
+                WalkRequestTiming.isExpired(mine.expiresAt, nowMs) ||
+                mine.geohash6.length != 6 ||
+                !GeoHash.isValid(mine.geohash6)
+            ) return null
+            return incoming.filter { other ->
+                other.id != mine.id &&
+                    other.creatorUid != myUid &&
+                    other.creatorUid !in blockedIds &&
+                    other.kind == RequestKind.NOW.name &&
+                    other.status == RequestStatus.OPEN.name &&
+                    !WalkRequestTiming.isExpired(other.expiresAt, nowMs) &&
+                    other.geohash6.length == 6 &&
+                    GeoHash.isValid(other.geohash6) &&
+                    GeoHash.approxDistanceKm(mine.geohash6, other.geohash6) <=
+                        minOf(mine.rangeKm, other.rangeKm) &&
+                    (other.createdAt < mine.createdAt ||
+                        (other.createdAt == mine.createdAt &&
+                        (other.creatorUid < mine.creatorUid ||
+                            (other.creatorUid == mine.creatorUid && other.id < mine.id))))
+            }.minWithOrNull(compareBy<CloudWalkRequest>({ it.createdAt }, { it.creatorUid }, { it.id }))
+        }
+
         fun filterIncoming(
             requests: List<CloudWalkRequest>,
             myUid: String,

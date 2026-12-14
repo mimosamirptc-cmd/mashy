@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
@@ -595,28 +596,6 @@ fun LiveWalkContent(
                     sosContent()
                 }
 
-                DesignCard {
-                    FitText(
-                        text = stringResource(R.string.live_share_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSurface
-                    )
-                    Spacer(Modifier.height(MashySpacing.xs))
-                    Text(
-                        text = stringResource(R.string.live_share_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(MashySpacing.s))
-                    SecondaryButton(
-                        text = stringResource(R.string.live_summary_share),
-                        onClick = callbacks.onShare,
-                        enabled = !state.shareBusy
-                    )
-                    if (state.shareError) {
-                        ErrorText(stringResource(R.string.live_share_error))
-                    }
-                }
             }
 
             // B16: pause/end pinned below the scroll area —
@@ -803,10 +782,9 @@ fun LiveWalkContent(
 /**
  * Red SOS button: 2 s long-press with a visible progress
  * ring, then the existing SOS flow opens. TalkBack gets a
- * click action with the hold label. With no trusted contacts
- * the button is disabled and says to add one (R6) — it never
- * opens a send flow with nobody to alert, and nobody is ever
- * invented.
+ * click action with the hold label. With no trusted contacts,
+ * a tap opens the SOS setup card so the user can add one; it
+ * never opens a send flow with nobody to alert.
  */
 @Composable
 private fun SosLongPressButton(
@@ -818,6 +796,7 @@ private fun SosLongPressButton(
     var pressing by remember { mutableStateOf(false) }
     var heldMs by remember { mutableLongStateOf(0L) }
     var triggered by remember { mutableStateOf(false) }
+    var showHoldHint by remember { mutableStateOf(false) }
     val holdLabel = stringResource(R.string.live_sos_hold)
     val enabled = sosButtonEnabled(contactsCount)
     val addContactLabel = stringResource(R.string.r6_sos_add_contact_first)
@@ -852,32 +831,32 @@ private fun SosLongPressButton(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(
-                    if (enabled) colors.error else colors.surfaceContainer
-                )
-                .then(
-                    if (enabled) {
-                        Modifier.pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = {
-                                    pressing = true
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        pressing = false
-                                    }
+                .background(colors.error)
+                .pointerInput(enabled) {
+                    detectTapGestures(
+                        onTap = {
+                            if (enabled) showHoldHint = true else onTrigger()
+                        },
+                        onPress = {
+                            if (enabled) {
+                                pressing = true
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    pressing = false
                                 }
-                            )
+                            }
                         }
-                    } else {
-                        Modifier
-                    }
-                )
+                    )
+                }
                 .semantics {
                     role = Role.Button
                     contentDescription =
                         if (enabled) holdLabel else addContactLabel
-                    if (!enabled) disabled()
+                    onClick(label = if (enabled) holdLabel else addContactLabel) {
+                        if (enabled) showHoldHint = true else onTrigger()
+                        true
+                    }
                     if (enabled) {
                         // TalkBack: same deliberate hold, no tap
                         // bypass (double-tap-and-hold).
@@ -892,18 +871,15 @@ private fun SosLongPressButton(
             CircularProgressIndicator(
                 progress = { SosLongPress.progress(heldMs) },
                 modifier = Modifier.size(64.dp),
-                color = if (enabled) colors.onError
-                else colors.onSurfaceVariant,
-                trackColor = (if (enabled) colors.onError
-                else colors.onSurfaceVariant).copy(alpha = 0.35f),
+                color = colors.onError,
+                trackColor = colors.onError.copy(alpha = 0.35f),
                 strokeWidth = 5.dp
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     imageVector = Icons.Filled.Warning,
                     contentDescription = null,
-                    tint = if (enabled) colors.onError
-                    else colors.onSurfaceVariant,
+                    tint = colors.onError,
                     modifier = Modifier.size(22.dp)
                 )
                 FitText(
@@ -911,14 +887,21 @@ private fun SosLongPressButton(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold
                     ),
-                    color = if (enabled) colors.onError
-                    else colors.onSurfaceVariant
+                    color = colors.onError
                 )
             }
         }
-        // F2: the add-contact chip lives in the panel below
-        // the map, not under the SOS button where it overlapped
-        // the map-unavailable line.
+        if (!enabled || showHoldHint) {
+            Spacer(Modifier.height(4.dp))
+            FitText(
+                text = if (enabled) holdLabel else addContactLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurface,
+                modifier = Modifier
+                    .background(colors.surface.copy(alpha = 0.9f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
     }
 }
 

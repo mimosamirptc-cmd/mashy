@@ -40,8 +40,11 @@ import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.BuildConfig
+import com.mashy.walkers.data.GeoHash
 import com.mashy.walkers.data.PushPolicy
+import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.service.PushNotifier
 import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.SearchAreaMap
@@ -130,6 +133,9 @@ fun WalkNowSearchScreen(
     var requestLoaded by remember { mutableStateOf(false) }
     var requestError by remember { mutableStateOf(false) }
     var requestRetryNonce by remember { mutableIntStateOf(0) }
+    var effectiveRequestId by remember(requestId) { mutableStateOf(requestId) }
+    var mutualClaimInFlight by remember { mutableStateOf(false) }
+    var mutualAttemptedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(myUid, requestRetryNonce) {
         val uid = myUid ?: return@LaunchedEffect
         requestLoaded = false
@@ -138,7 +144,12 @@ fun WalkNowSearchScreen(
         try {
             firestore.observeMyRequests(uid).collect { result ->
                 result.onSuccess { list ->
-                    request = list.firstOrNull { it.id == requestId }
+                    request = list.firstOrNull { it.id == effectiveRequestId }
+                        ?: list.firstOrNull {
+                            it.id in mutualAttemptedIds &&
+                                it.status == RequestStatus.ACCEPTED.name &&
+                                it.accepterUid == uid
+                        }?.also { effectiveRequestId = it.id }
                     requestLoaded = true
                     requestError = false
                 }.onFailure {
@@ -149,6 +160,67 @@ fun WalkNowSearchScreen(
             throw e
         } catch (_: Exception) {
             requestError = true
+        }
+    }
+
+    // Mutual Walk Now: if another searching walker is already
+    // waiting, the later requester atomically accepts the earlier
+    // request and cancels their own. The earlier phone simply sees
+    // its request become ACCEPTED.
+    LaunchedEffect(myUid, request?.id, request?.status, request?.geohash6) {
+        val uid = myUid ?: return@LaunchedEffect
+        val mine = request ?: return@LaunchedEffect
+        if (mine.id != requestId || mine.creatorUid != uid ||
+            mine.kind != RequestKind.NOW.name ||
+            mine.status != RequestStatus.OPEN.name ||
+            mine.geohash6.length != 6 || !GeoHash.isValid(mine.geohash6)
+        ) return@LaunchedEffect
+        val blockedIds = try {
+            AppContainer.features.allBlockedIds().toSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@LaunchedEffect
+        }
+        val cells = GeoHash.cellsCoveringRadius(mine.geohash6, 5.0)
+        try {
+            firestore.observeIncomingRequests(RequestKind.NOW.name, cells)
+                .collect { result ->
+                    val incoming = result.getOrNull() ?: return@collect
+                    if (mutualClaimInFlight) return@collect
+                    val candidate = BuddyViewModel.mutualClaimCandidate(
+                        mine = mine,
+                        incoming = incoming.filter { it.id !in mutualAttemptedIds },
+                        myUid = uid,
+                        blockedIds = blockedIds,
+                        nowMs = System.currentTimeMillis()
+                    ) ?: return@collect
+                    mutualClaimInFlight = true
+                    mutualAttemptedIds = mutualAttemptedIds + candidate.id
+                    try {
+                        val matched = firestore.claimMutualMatch(
+                            myRequestId = mine.id,
+                            otherRequestId = candidate.id,
+                            uid = uid,
+                            name = mine.creatorName,
+                            district = mine.district
+                        )
+                        if (matched) {
+                            effectiveRequestId = candidate.id
+                            PushNotifier.requestAccepted(candidate.id, uid)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Keep searching; attempted id prevents a tight retry loop.
+                    } finally {
+                        mutualClaimInFlight = false
+                    }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Incoming observation failure leaves normal searching intact.
         }
     }
 
@@ -295,7 +367,7 @@ fun WalkNowSearchScreen(
     // req.geohash6/district (the creator's own). Missing doc
     // (old request) = name only.
     val matchInfo = rememberMatchInfo(
-        requestId,
+        effectiveRequestId,
         enabled = req?.status == RequestStatus.ACCEPTED.name
     )
     val matchLine = req?.let {
@@ -329,7 +401,7 @@ fun WalkNowSearchScreen(
         ),
         callbacks = WalkNowCallbacks(
             onBack = onBack,
-            onOpenChat = { onOpenChat(requestId) },
+            onOpenChat = { onOpenChat(effectiveRequestId) },
             onCancelRequest = { showCancelConfirm = true },
             onTryAgain = {
                 if (phase == WalkNowPhase.EXPIRED) {

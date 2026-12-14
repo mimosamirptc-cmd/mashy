@@ -1114,6 +1114,10 @@ private fun BuddySignedIn(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: Exception) {
+                // Accept must never crash the app: any unexpected
+                // failure is the honest generic accept error.
+                acceptError = "failed"; touchBanners()
             } finally {
                 acceptingId = null
                 acceptAlive = false
@@ -2596,7 +2600,7 @@ private fun QuickTab(
                         )
                     )
                 }
-                items(incomingRows, key = { it.request.id }) { row ->
+                items(incomingRows, key = { "incoming-now-" + it.request.id }) { row ->
                     IncomingRequestCard(
                         row = row,
                         arabic = arabic,
@@ -2672,7 +2676,7 @@ private fun QuickTab(
 
         // Accepted panel — every ACCEPTED Walk Now row gets the same
         // Message / Start / Cancel card (see acceptedNowList above).
-        items(acceptedNowList, key = { it.id }) { req ->
+        items(acceptedNowList, key = { "accepted-now-" + it.id }) { req ->
             CloudAcceptedRequestCard(
                 request = req,
                 myUid = myUid,
@@ -2694,13 +2698,13 @@ private fun QuickTab(
                 // Defect 8: the shared section header.
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
-            items(completedNow, key = { it.id }) { req ->
+            items(completedNow, key = { "completed-now-" + it.id }) { req ->
                 CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
             }
         }
 
         // Open (waiting) requests
-        items(openNow, key = { it.id }) { req ->
+        items(openNow, key = { "open-now-" + it.id }) { req ->
             // Defect 8: 24dp soft card; "Waiting" is the bold line
             // (titleMedium), one line (D12).
             MashyCard(modifier = Modifier.fillMaxWidth()) {
@@ -3918,7 +3922,7 @@ private fun ScheduledTab(
         }
         // Accepted scheduled walks get the same Message / Start /
         // Cancel panel as accepted Walk Now requests.
-        items(acceptedPlanned, key = { it.id }) { req ->
+        items(acceptedPlanned, key = { "accepted-planned-" + it.id }) { req ->
             CloudAcceptedRequestCard(
                 request = req,
                 myUid = myUid,
@@ -3935,11 +3939,11 @@ private fun ScheduledTab(
             item {
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
-            items(completedPlanned, key = { it.id }) { req ->
+            items(completedPlanned, key = { "completed-planned-" + it.id }) { req ->
                 CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
             }
         }
-        items(openPlanned, key = { it.id }) { req ->
+        items(openPlanned, key = { "open-planned-" + it.id }) { req ->
             OpenPlannedRequestCard(
                 request = req,
                 arabic = arabic,
