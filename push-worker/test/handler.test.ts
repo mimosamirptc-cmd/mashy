@@ -474,7 +474,13 @@ describe("handleNotify", () => {
     expect(h.fcmBodies).toHaveLength(1);
     const message = h.fcmBodies[0].message as Record<string, unknown>;
     expect(message.token).toBe("bbb-token");
-    expect(message.notification).toBeUndefined();
+    // Chat alerts carry a generic system notification (no name,
+    // no text) so they surface even when the app is killed.
+    const android = message.android as Record<string, unknown>;
+    const notif = android.notification as Record<string, unknown>;
+    expect(notif.title).toBe("ماشي · Mashy");
+    expect(notif.body).toBe("رسالة جديدة · New message");
+    expect(notif.channel_id).toBe("mashy_alerts");
     expect((message.android as Record<string, unknown>).priority).toBe("HIGH");
     expect(message.data).toEqual({
       type: "direct_message",

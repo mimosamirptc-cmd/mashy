@@ -1,8 +1,13 @@
-// BP: FCM HTTP v1 sends. DATA messages only — no notification
-// payload — so MashyMessagingService decides what to show (and can
-// silently drop an out-of-range Walk Now). Android priority is
-// HIGH for Walk Now and user-visible token alerts; NORMAL data-only
-// messages can be Doze-delayed and fail to wake a killed app.
+// BP: FCM HTTP v1 sends. Mostly DATA messages so
+// MashyMessagingService decides what to show (and can silently
+// drop an out-of-range Walk Now). Chat token alerts additionally
+// carry a generic notification payload (no sender name, no text):
+// data-only HIGH messages still failed to surface on the
+// recipient phone (Samsung background restrictions), while a
+// notification payload is displayed by the system even when the
+// app is killed. Block is already checked server-side before
+// this send; the data payload still rides along so a foreground
+// app routes through MashyMessagingService as before.
 import { CONFIG } from "./config";
 
 export interface FcmResult {
@@ -22,6 +27,7 @@ export async function sendDataMessage(
   // this the FCM default is 4 WEEKS: a Walk Now alert for a request
   // that expired 30 minutes after creation could land days later.
   ttlSeconds: number = 3600,
+  notification?: { title: string; body: string; tag: string },
   // While the phone is offline, only the newest message per
   // collapse key is kept (one queued alert per request).
   collapseKey?: string,
@@ -42,6 +48,17 @@ export async function sendDataMessage(
           priority: highPriority ? "HIGH" : "NORMAL",
           ttl: `${Math.max(0, Math.floor(ttlSeconds))}s`,
           ...(collapseKey ? { collapse_key: collapseKey } : {}),
+          ...(notification
+            ? {
+                notification: {
+                  title: notification.title,
+                  body: notification.body,
+                  icon: "ic_notification",
+                  tag: notification.tag,
+                  channel_id: "mashy_alerts",
+                },
+              }
+            : {}),
         },
       },
     }),

@@ -30,6 +30,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -440,13 +443,14 @@ private val BOTTOM_TABS = listOf(
  * Walk Now (Buddy Quick tab), also exposed as a TalkBack custom
  * action so the long-press is not the only way in.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun MashyBottomBar(
     currentRoute: String?,
     onTab: (String) -> Unit,
     onWalk: () -> Unit,
-    onWalkNow: () -> Unit
+    onWalkNow: () -> Unit,
+    buddyUnreadCount: Int = 0
 ) {
     val colors = LocalMashyColors.current
     NavigationBar(containerColor = colors.surface) {
@@ -513,7 +517,24 @@ internal fun MashyBottomBar(
             NavigationBarItem(
                 selected = currentRoute == tab.matchRoute,
                 onClick = { onTab(tab.route) },
-                icon = { Icon(tab.icon, contentDescription = null) },
+                icon = {
+                    // Unread direct-chat badge on Buddies: realtime
+                    // from the inbox listener in MashyNavHost.
+                    if (tab.route == Routes.BUDDY && buddyUnreadCount > 0) {
+                        BadgedBox(badge = {
+                            Badge {
+                                Text(
+                                    if (buddyUnreadCount > 9) "9+"
+                                    else buddyUnreadCount.toString()
+                                )
+                            }
+                        }) {
+                            Icon(tab.icon, contentDescription = null)
+                        }
+                    } else {
+                        Icon(tab.icon, contentDescription = null)
+                    }
+                },
                 // D12: labels shrink to one line (FitText),
                 // never wrap or split.
                 label = {
@@ -658,10 +679,42 @@ fun MashyNavHost(
         }
     }
 
+    // Realtime unread direct-chat count for the Buddies badge.
+    // Blocked senders never badge (same filter as the inbox).
+    var buddyUnreadCount by remember { mutableStateOf(0) }
+    LaunchedEffect(navUser?.uid) {
+        val uid = navUser?.uid
+        if (uid == null) {
+            buddyUnreadCount = 0
+            return@LaunchedEffect
+        }
+        try {
+            AppContainer.firestoreRepository.observeDirectChats(uid)
+                .collect { result ->
+                    val chats = result.getOrNull() ?: return@collect
+                    val blocked = try {
+                        AppContainer.features.allBlockedIds().toSet()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptySet()
+                    }
+                    buddyUnreadCount = chats.count {
+                        it.unread && it.otherUid !in blocked
+                    }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline: badge keeps its last honest value.
+        }
+    }
+
     MashyRootScaffold(
         showBottomBar = showBottomBar,
         bottomBar = {
             MashyBottomBar(
+                buddyUnreadCount = buddyUnreadCount,
                 currentRoute = currentRoute,
                 onTab = { route -> navController.navigateToTab(route) },
                 onWalk = {

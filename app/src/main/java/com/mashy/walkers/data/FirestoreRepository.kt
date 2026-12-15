@@ -1443,6 +1443,27 @@ class FirestoreRepository(context: Context) {
         catch (e: Exception) { Log.w(TAG, "getWalkerRatings failed", e); emptyList() }
     }
 
+    /** Stars of my existing rating for this walk, or null. The
+     * rating doc id is deterministic, so re-entry can detect the
+     * already-rated state instead of offering the form again and
+     * failing on the rules' no-update denial. */
+    suspend fun existingWalkerRatingStars(
+        raterUid: String, ratedUid: String, requestId: String
+    ): Int? {
+        if (raterUid.isBlank() || ratedUid.isBlank() ||
+            requestId.isBlank()) return null
+        return try {
+            val doc = db.collection(COLLECTION_PROFILES)
+                .document(ratedUid).collection("ratings")
+                .document("${raterUid}_$requestId").get().awaitTask()
+            if (!doc.exists()) null
+            else doc.safeLong("stars")?.toInt()?.takeIf { it in 1..5 }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            Log.w(TAG, "existingWalkerRatingStars failed", e); null
+        }
+    }
+
     suspend fun submitWalkerRating(
         raterUid: String, ratedUid: String, requestId: String,
         raterName: String, stars: Int, comment: String = ""
@@ -1450,6 +1471,12 @@ class FirestoreRepository(context: Context) {
         if (raterUid.isBlank() || ratedUid.isBlank() || raterUid == ratedUid ||
             requestId.isBlank() || stars !in 1..5) return false
         return try {
+            // Idempotent: an existing rating is success, not an
+            // error. Rules deny rating updates, so a blind set()
+            // on the deterministic doc would fail and the UI would
+            // show an error for a rating that already saved.
+            if (existingWalkerRatingStars(raterUid, ratedUid, requestId)
+                != null) return true
             // Rules require raterName == the rater's public profile
             // name (no free-text impersonation), so read it back
             // instead of trusting the local name, which may differ

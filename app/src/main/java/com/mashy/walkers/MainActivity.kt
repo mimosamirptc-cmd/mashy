@@ -301,6 +301,7 @@ class MainActivity : ComponentActivity() {
             pendingDestinations = restoredDestinations
         } else {
             enqueueDestination(intent?.getStringExtra(Notifications.EXTRA_DESTINATION))
+            enqueueDestination(fcmChatDestination(intent))
         }
 
         // Safety net: complete any accepted Buddy request whose walk
@@ -1075,6 +1076,33 @@ class MainActivity : ComponentActivity() {
         // below navigates on top of the existing stack instead of
         // restarting the app.
         enqueueDestination(intent.getStringExtra(Notifications.EXTRA_DESTINATION))
+        enqueueDestination(fcmChatDestination(intent))
+    }
+
+    /** System-displayed FCM chat notification tap: the data payload
+     * arrives as intent extras (type/senderUid or requestId).
+     * Route to that chat; anything else is ignored. */
+    private fun fcmChatDestination(intent: Intent?): String? {
+        intent ?: return null
+        return when (intent.getStringExtra("type")) {
+            "direct_message" -> intent.getStringExtra("senderUid")
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Notifications.chatDestination(
+                        "direct:$it", false,
+                        intent.getStringExtra("firstName").orEmpty()
+                    )
+                }
+            "message" -> intent.getStringExtra("requestId")
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Notifications.chatDestination(
+                        it, false,
+                        intent.getStringExtra("firstName").orEmpty()
+                    )
+                }
+            else -> null
+        }
     }
 
     /**

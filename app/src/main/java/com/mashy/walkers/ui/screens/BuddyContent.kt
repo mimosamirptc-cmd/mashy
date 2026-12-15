@@ -49,7 +49,8 @@ data class BuddyContentState(
     val tab: Int = 0,
     val online: Boolean = true,
     val pushNote: String = "",
-    val isSample: Boolean = false
+    val isSample: Boolean = false,
+    val chatsUnreadCount: Int = 0
 )
 
 @Composable
@@ -91,6 +92,7 @@ fun BuddyContent(
             ),
             selectedIndex = state.tab,
             onSelect = onTab,
+            badges = listOf(0, 0, state.chatsUnreadCount),
             modifier = Modifier.padding(
                 horizontal = MashyScreenSidePadding
             )

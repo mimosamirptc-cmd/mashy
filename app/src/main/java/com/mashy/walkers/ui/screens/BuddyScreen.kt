@@ -1191,6 +1191,11 @@ private fun BuddySignedIn(
     BuddyContent(
         state = BuddyContentState(
             tab = tab,
+            chatsUnreadCount = if (blockedLoaded) {
+                (directChats ?: emptyList()).count {
+                    it.unread && it.otherUid !in blockedIds
+                }
+            } else 0,
             online = buddyOnline,
             pushNote = stringResource(
                 if (PushPolicy.usePushBuddyCopy(
@@ -3589,6 +3594,18 @@ private fun CloudCompletedRequestCard(
     val otherUid = when (myUid) { request.creatorUid -> request.accepterUid.takeIf { it.isNotBlank() }; request.accepterUid -> request.creatorUid.takeIf { it.isNotBlank() }; else -> null }
     val fallbackName = stringResource(R.string.chat_walker_fallback)
     val name = request.otherName(myUid, fallbackName)
+    // Already rated this walk? Show the rated state on entry
+    // instead of the form again (re-submit used to error).
+    LaunchedEffect(request.id, otherUid) {
+        val other = otherUid ?: return@LaunchedEffect
+        if (!saved) {
+            val existing = firestore
+                .existingWalkerRatingStars(myUid, other, request.id)
+            if (existing != null) {
+                stars = existing; saved = true; error = false
+            }
+        }
+    }
     // Defect 8: 24dp soft card; the "walk done" title is the bold
     // hero line (titleLarge), one line (D12).
     MashyCard(modifier = Modifier.fillMaxWidth()) {

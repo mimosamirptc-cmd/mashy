@@ -123,11 +123,13 @@ private fun MapLibreMapView(
         MapView(context)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var mapDestroyed by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle, mapView) {
         var destroyed = false
         fun destroyOnce() {
             if (destroyed) return
             destroyed = true
+            mapDestroyed = true
             runCatching { mapView.onPause() }
             runCatching { mapView.onStop() }
             runCatching { mapView.onDestroy() }
@@ -163,6 +165,10 @@ private fun MapLibreMapView(
             factory = {
                 mapView.addOnDidFailLoadingMapListener { failed = true }
                 mapView.getMapAsync { map ->
+                    // Never touch a destroyed MapView: the async
+                    // callback can land after disposal (fast tab
+                    // switch) and native calls then crash.
+                    if (mapDestroyed) return@getMapAsync
                     // Camera first: tiles render around the real
                     // centre immediately instead of a black blank.
                     initialCenter?.let { (lat, lng) ->
@@ -175,6 +181,7 @@ private fun MapLibreMapView(
                     map.uiSettings.isLogoEnabled = false
                     map.uiSettings.setAttributionMargins(8, 8, 8, 8)
                     map.setStyle(OPENFREEMAP_STYLE) { style ->
+                        if (mapDestroyed) return@setStyle
                         loaded = true
                         readyMap = map
                         readyStyle = style
@@ -259,12 +266,14 @@ private fun MapLibreRouteMap(
                     )
                 )
             } else if (center != null) {
-                style.addSource(
-                    GeoJsonSource(
-                        "route-ends",
-                        Feature.fromGeometry(
-                            Point.fromLngLat(center.second, center.first)
-                        )
+                // MUST upsert, never addSource: configure runs on
+                // style load AND every updateKey change, and adding
+                // a second source with the same id crashes MapLibre
+                // natively (centre-Walk crash, GPS on or off).
+                upsertSource(
+                    style, "route-ends",
+                    Feature.fromGeometry(
+                        Point.fromLngLat(center.second, center.first)
                     )
                 )
                 ensureLayer(style,

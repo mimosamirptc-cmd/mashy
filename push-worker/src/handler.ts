@@ -441,6 +441,9 @@ export async function handleNotify(
 
   // Topic fan-out in parallel: up to ~10 cells, sequential sends
   // would stack FCM round-trips inside the request.
+  const isChatAlert =
+    body.eventType === "direct_message_sent" ||
+    body.eventType === "message_sent";
   const results: FcmResult[] = await Promise.all(
     targets.map((target) =>
       sendDataMessage(
@@ -453,8 +456,24 @@ export async function handleNotify(
         body.eventType === "direct_message_sent"
           ? `mashy_direct_message_${uid}`
           : `mashy_${data.type}_${body.requestId}`,
+        // Generic bilingual text only — never the sender name or
+        // message text in a system-displayed payload.
+        isChatAlert
+          ? {
+              title: "ماشي · Mashy",
+              body: "رسالة جديدة · New message",
+              tag:
+                body.eventType === "direct_message_sent"
+                  ? `mashy_direct_${uid}`
+                  : `mashy_chat_${body.requestId}`,
+            }
+          : undefined,
       ),
     ),
+  );
+  console.log(
+    `notify event=${body.eventType} request=${body.requestId} ` +
+      `targets=${targets.length} sent=${results.filter((r) => r.ok).length}`,
   );
   const sent = results.filter((r) => r.ok).length;
   for (const result of results) {

@@ -1763,6 +1763,23 @@ fun LiveWalkScreen(
             if (fw.kind == WalkKind.BUDDY.name && fw.buddyId != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 val rateName = finishedBuddyName ?: buddyName
+                // Detect an already-saved cloud rating on entry:
+                // show the rated state, never the form + an error
+                // from re-submitting the deterministic doc.
+                LaunchedEffect(finishedCloudRequestId, finishedMyUid) {
+                    val cloudReq = finishedCloudRequestId
+                    val uid = finishedMyUid
+                    if (cloudReq != null && uid != null && !ratingSaved) {
+                        val existing = firestore
+                            .existingWalkerRatingStars(uid, fw.buddyId!!, cloudReq)
+                        if (existing != null) {
+                            ratingStars = existing
+                            ratingSaved = true
+                            ratingError = false
+                        }
+                    }
+                }
+                if (!ratingSaved) {
                 Text(
                     text = if (rateName != null) {
                         stringResource(R.string.live_summary_rate_title, rateName)
@@ -1807,6 +1824,7 @@ fun LiveWalkScreen(
                             )
                         }
                     }
+                }
                 }
                 if (!ratingSaved) {
                     Spacer(modifier = Modifier.height(8.dp))

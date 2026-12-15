@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -402,7 +403,8 @@ fun SegmentedTabs(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badges: List<Int> = emptyList()
 ) {
     val colors = LocalMashyColors.current
     Surface(
@@ -424,13 +426,41 @@ fun SegmentedTabs(
                         .selectable(selected = selected, role = Role.Tab) { onSelect(index) },
                     contentAlignment = Alignment.Center
                 ) {
-                    FitText(
-                        text = option,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.onPrimary
-                        else colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = MashySpacing.s)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(6.dp)
+                    ) {
+                        FitText(
+                            text = option,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.onPrimary
+                            else colors.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                horizontal = MashySpacing.s
+                            )
+                        )
+                        val badgeCount = badges.getOrNull(index) ?: 0
+                        if (badgeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.error)
+                                    .padding(
+                                        horizontal = 6.dp, vertical = 1.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (badgeCount > 9) "9+"
+                                    else badgeCount.toString(),
+                                    style = MaterialTheme.typography
+                                        .labelSmall,
+                                    color = colors.onError
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
