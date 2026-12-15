@@ -27,10 +27,10 @@ export async function sendDataMessage(
   // this the FCM default is 4 WEEKS: a Walk Now alert for a request
   // that expired 30 minutes after creation could land days later.
   ttlSeconds: number = 3600,
-  notification?: { title: string; body: string; tag: string },
   // While the phone is offline, only the newest message per
   // collapse key is kept (one queued alert per request).
   collapseKey?: string,
+  notification?: { title: string; body: string; tag: string },
 ): Promise<FcmResult> {
   const url =
     `https://fcm.googleapis.com/v1/projects/${CONFIG.projectId}/messages:send`;
