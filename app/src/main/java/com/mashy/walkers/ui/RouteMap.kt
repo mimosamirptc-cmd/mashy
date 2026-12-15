@@ -53,6 +53,31 @@ import kotlin.math.cos
  * before Play release; only the MapLibre path ships.
  */
 
+private fun upsertSource(
+    style: org.maplibre.android.maps.Style,
+    id: String,
+    feature: Feature
+) {
+    val existing = style.getSourceAs<GeoJsonSource>(id)
+    if (existing != null) existing.setGeoJson(feature)
+    else style.addSource(GeoJsonSource(id, feature))
+}
+private fun upsertCollection(
+    style: org.maplibre.android.maps.Style,
+    id: String,
+    collection: FeatureCollection
+) {
+    val existing = style.getSourceAs<GeoJsonSource>(id)
+    if (existing != null) existing.setGeoJson(collection)
+    else style.addSource(GeoJsonSource(id, collection))
+}
+private fun ensureLayer(
+    style: org.maplibre.android.maps.Style,
+    layer: org.maplibre.android.style.layers.Layer
+) {
+    if (style.getLayer(layer.id) == null) style.addLayer(layer)
+}
+
 /** Walked route on the map. Empty points render an empty box. */
 @Composable
 fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
@@ -191,6 +216,7 @@ private fun MapLibreRouteMap(
     waitingForGps: Boolean = false
 ) {
     val route = remember(points) { points.map { LatLng(it.first, it.second) } }
+    var cameraFramed by remember { mutableStateOf(false) }
     val center = route.lastOrNull()?.let { it.latitude to it.longitude }
         ?: fallbackCenter
     Box(modifier) {
@@ -200,19 +226,15 @@ private fun MapLibreRouteMap(
             initialZoom = if (center == null) 12.0 else 16.0,
             updateKey = points to center
         ) { map, style ->
-            // Idempotent redraw: live route points arrive over time.
-            listOf("route-line", "route-end-circles").forEach {
-                runCatching { style.removeLayer(it) }
-            }
-            listOf("route", "route-ends").forEach {
-                runCatching { style.removeSource(it) }
-            }
+            // Stable sources/layers: update GeoJSON in place.
+            // Removing/re-adding on every GPS fix made tiles and
+            // markers flicker/reload.
             if (route.size >= 2) {
                 val line = LineString.fromLngLats(
                     route.map { Point.fromLngLat(it.longitude, it.latitude) }
                 )
-                style.addSource(GeoJsonSource("route", Feature.fromGeometry(line)))
-                style.addLayer(
+                upsertSource(style, "route", Feature.fromGeometry(line))
+                ensureLayer(style,
                     LineLayer("route-line", "route").withProperties(
                         PropertyFactory.lineColor("#00B478"),
                         PropertyFactory.lineWidth(5f)
@@ -227,8 +249,8 @@ private fun MapLibreRouteMap(
                         )
                     }
                 )
-                style.addSource(GeoJsonSource("route-ends", ends))
-                style.addLayer(
+                upsertCollection(style, "route-ends", ends)
+                ensureLayer(style,
                     CircleLayer("route-end-circles", "route-ends").withProperties(
                         PropertyFactory.circleColor("#00B478"),
                         PropertyFactory.circleRadius(7f),
@@ -245,7 +267,7 @@ private fun MapLibreRouteMap(
                         )
                     )
                 )
-                style.addLayer(
+                ensureLayer(style,
                     CircleLayer("route-end-circles", "route-ends").withProperties(
                         PropertyFactory.circleColor("#00B478"),
                         PropertyFactory.circleRadius(7f),
@@ -255,18 +277,22 @@ private fun MapLibreRouteMap(
                 )
             }
             val distinct = route.distinct()
-            when {
+            if (!cameraFramed) when {
                 distinct.size >= 2 -> {
                     val bounds = LatLngBounds.Builder().apply {
                         distinct.forEach { include(it) }
                     }.build()
-                    map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 64))
+                    map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 64)); cameraFramed = true
                 }
-                center != null -> map.moveCamera(
-                    CameraUpdateFactory.newLatLngZoom(
-                        LatLng(center.first, center.second), 16.0
-                    )
-                )
+                center != null -> {
+                    // Live route: ease only if current point left view.
+                    val visible = map.projection.visibleRegion.latLngBounds
+                    if (!visible.contains(LatLng(center.first, center.second))) {
+                        map.easeCamera(CameraUpdateFactory.newLatLngZoom(
+                            LatLng(center.first, center.second), 16.0), 500)
+                    }
+                    cameraFramed = true
+                }
             }
         }
         if (waitingForGps) {
@@ -323,6 +349,24 @@ fun BuddyLiveMap(
     val center = own ?: partner ?: routePoints.lastOrNull()
         ?: fallbackCenter
     var lastCameraKey by remember { mutableStateOf<String?>(null) }
+    var shownOwn by remember { mutableStateOf(own) }
+    var shownPartner by remember { mutableStateOf(partner) }
+    LaunchedEffect(own, partner) {
+        val fromOwn = shownOwn; val fromPartner = shownPartner
+        val steps = 8
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps
+            fun lerp(a: Pair<Double,Double>?, b: Pair<Double,Double>?) =
+                if (a == null || b == null) b else
+                    (a.first + (b.first-a.first)*t) to (a.second + (b.second-a.second)*t)
+            shownOwn = lerp(fromOwn, own)
+            shownPartner = lerp(fromPartner, partner)
+            kotlinx.coroutines.delay(70)
+        }
+        shownOwn = own; shownPartner = partner
+    }
+    val own = shownOwn
+    val partner = shownPartner
     Box(modifier) {
         MapLibreMapView(
             modifier = Modifier.fillMaxSize(),
@@ -333,14 +377,7 @@ fun BuddyLiveMap(
                 routePoints.lastOrNull(), follow, recenterNonce
             )
         ) { map, style ->
-            listOf(
-                "buddy-route-line", "buddy-connector-line",
-                "buddy-own-circle", "buddy-partner-circle"
-            ).forEach { runCatching { style.removeLayer(it) } }
-            listOf(
-                "buddy-route", "buddy-connector",
-                "buddy-own", "buddy-partner"
-            ).forEach { runCatching { style.removeSource(it) } }
+            // Stable sources/layers updated in place (no reload).
 
             if (routePoints.size >= 2) {
                 val line = LineString.fromLngLats(
@@ -348,12 +385,8 @@ fun BuddyLiveMap(
                         Point.fromLngLat(it.second, it.first)
                     }
                 )
-                style.addSource(
-                    GeoJsonSource(
-                        "buddy-route", Feature.fromGeometry(line)
-                    )
-                )
-                style.addLayer(
+                upsertSource(style, "buddy-route", Feature.fromGeometry(line))
+                ensureLayer(style,
                     LineLayer("buddy-route-line", "buddy-route")
                         .withProperties(
                             PropertyFactory.lineColor("#00B478"),
@@ -368,13 +401,8 @@ fun BuddyLiveMap(
                         Point.fromLngLat(partner.second, partner.first)
                     )
                 )
-                style.addSource(
-                    GeoJsonSource(
-                        "buddy-connector",
-                        Feature.fromGeometry(connector)
-                    )
-                )
-                style.addLayer(
+                upsertSource(style, "buddy-connector", Feature.fromGeometry(connector))
+                ensureLayer(style,
                     LineLayer("buddy-connector-line", "buddy-connector")
                         .withProperties(
                             PropertyFactory.lineColor("#FF7A00"),
@@ -389,15 +417,9 @@ fun BuddyLiveMap(
                 point: Pair<Double, Double>,
                 color: String
             ) {
-                style.addSource(
-                    GeoJsonSource(
-                        sourceId,
-                        Feature.fromGeometry(
-                            Point.fromLngLat(point.second, point.first)
-                        )
-                    )
-                )
-                style.addLayer(
+                upsertSource(style, sourceId,
+                    Feature.fromGeometry(Point.fromLngLat(point.second, point.first)))
+                ensureLayer(style,
                     CircleLayer(layerId, sourceId).withProperties(
                         PropertyFactory.circleColor(color),
                         PropertyFactory.circleRadius(9f),
@@ -430,7 +452,11 @@ fun BuddyLiveMap(
                     )
                 } ?: "no-partner"
             ).joinToString("|")
-            val shouldMove = follow || lastCameraKey == null ||
+            val visibleBounds = map.projection.visibleRegion.latLngBounds
+            val outsideView = listOfNotNull(own, partner).any {
+                !visibleBounds.contains(LatLng(it.first, it.second))
+            }
+            val shouldMove = (follow && outsideView) || lastCameraKey == null ||
                 lastCameraKey?.substringBefore("|") !=
                     follow.toString() ||
                 lastCameraKey?.split("|")?.getOrNull(1) !=

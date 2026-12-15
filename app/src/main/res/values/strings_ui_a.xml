@@ -368,4 +368,16 @@
     <string name="chat_no_members">No members yet.</string>
     <string name="chat_blocked_walker">This walker is blocked. You can unblock them in Profile.</string>
     <string name="live_partner_ended">Your walking partner ended the walk, so yours was saved too.</string>
+    <string name="meetup_found_manual">I found %1$s</string>
+    <string name="buddy_my_friends">My friends</string>
+    <string name="buddy_no_friends">No friends yet. Add a walker and they will appear here.</string>
+    <string name="buddy_remove_friend">Remove friend</string>
+    <string name="buddy_view_profile">View profile</string>
+    <string name="buddy_rating_fmt">★ %1$s (%2$s)</string>
+    <string name="buddy_no_rating">No ratings yet</string>
+    <string name="buddy_profile_title">Walker profile</string>
+    <string name="buddy_trust_fmt">Level %1$s · %2$s km · %3$s badges · best streak %4$s</string>
+    <string name="buddy_comments">Ratings and comments</string>
+    <string name="buddy_rate_comment_hint">Comment (optional)</string>
+    <string name="buddy_close">Close</string>
 </resources>

@@ -345,6 +345,35 @@ service cloud.firestore {
             && request.resource.data.createdAt is timestamp;
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
+      // Public post-walk ratings/comments. One deterministic doc
+      // per rater+request; rules prove both walked together and
+      // the request completed/cancelled after acceptance.
+      match /ratings/{ratingId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+            && request.auth.uid != uid
+            && ratingId == request.auth.uid + '_' + request.resource.data.requestId
+            && request.resource.data.keys().hasOnly(
+                ['raterUid','raterName','requestId','stars','comment','createdAt'])
+            && request.resource.data.raterUid == request.auth.uid
+            && request.resource.data.raterName is string
+            && request.resource.data.raterName.size() > 0
+            && request.resource.data.raterName.size() <= 120
+            && request.resource.data.requestId is string
+            && request.resource.data.stars is int
+            && request.resource.data.stars >= 1
+            && request.resource.data.stars <= 5
+            && request.resource.data.comment is string
+            && request.resource.data.comment.size() <= 300
+            && request.resource.data.createdAt == request.time
+            && exists(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId))
+            && get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.status in ['COMPLETED','CANCELLED']
+            && ((get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.creatorUid == request.auth.uid
+                 && get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.accepterUid == uid)
+                || (get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.accepterUid == request.auth.uid
+                 && get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.creatorUid == uid));
+        allow update, delete: if false;
+      }
       // BZ server block mirror: owner-only. The rules read it (via
       // blockedBy) to refuse accepts from a blocked user; nobody
       // else can read who you blocked.
@@ -559,11 +588,26 @@ service cloud.firestore {
     // participants only, sender is the caller, either-direction block
     // denies send (same gate as request chat).
     match /directChats/{chatId} {
+      function directChatIdParts() {
+        return chatId.split('_');
+      }
+      function isDirectChatIdParticipant() {
+        let parts = directChatIdParts();
+        return isSignedIn()
+            && parts.size() == 2
+            && parts[0] < parts[1]
+            && request.auth.uid in parts;
+      }
       function isDirectParticipant() {
         return isSignedIn()
+            && resource != null
             && request.auth.uid in resource.data.participantUids;
       }
-      allow read: if isDirectParticipant();
+      // A brand-new chat has no parent/messages yet. Reading it must
+      // succeed as empty for either named participant, not fail with
+      // permission-denied before the first message creates the parent.
+      allow read: if isDirectParticipant()
+          || (resource == null && isDirectChatIdParticipant());
       allow create: if isSignedIn()
           && validDirectSend(chatId, request.resource.data);
       allow update: if isSignedIn()
@@ -584,8 +628,9 @@ service cloud.firestore {
         function directBlocked() {
           return directPairBlocked(directParentAfter().participantUids);
         }
-        allow read: if isSignedIn()
-            && request.auth.uid in directParent().participantUids;
+        allow read: if isDirectChatIdParticipant()
+            && (!exists(/databases/$(database)/documents/directChats/$(chatId))
+                || request.auth.uid in directParent().participantUids);
         allow create: if isSignedIn()
             && request.auth.uid in directParentAfter().participantUids
             && !directBlocked()

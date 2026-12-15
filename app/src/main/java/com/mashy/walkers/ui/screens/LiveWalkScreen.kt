@@ -293,6 +293,9 @@ fun LiveWalkScreen(
     var ratingError by remember { mutableStateOf(false) }
     // D2: see finishing — plain remember, not rememberSaveable.
     var ratingBusy by remember { mutableStateOf(false) }
+    var ratingComment by remember { mutableStateOf("") }
+    var finishedCloudRequestId by remember { mutableStateOf<String?>(null) }
+    var finishedMyUid by remember { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
     // B14: centre Walk auto-starts a solo walk straight away —
@@ -949,6 +952,8 @@ fun LiveWalkScreen(
                 // in which case there is no cloud walk to complete).
                 val cloudIdAtFinish = cloudRequestId
                 val uidAtFinish = myUid
+                finishedCloudRequestId = cloudIdAtFinish
+                finishedMyUid = uidAtFinish
                 if (isBuddyAtFinish) {
                     // NEW-1: the buddy name is display-only — a Room
                     // throw from getWalker must not abort the finish
@@ -1805,6 +1810,13 @@ fun LiveWalkScreen(
                 }
                 if (!ratingSaved) {
                     Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = ratingComment,
+                        onValueChange = { ratingComment = it.take(300) },
+                        label = { Text(stringResource(R.string.buddy_rate_comment_hint)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.fx_share_rate_hint),
                         style = MaterialTheme.typography.bodySmall,
@@ -1827,9 +1839,19 @@ fun LiveWalkScreen(
                             scope.launch {
                                 try {
                                     val ok = try {
-                                        features.rateWalker(
-                                            fw.buddyId, fw.id, star
-                                        )
+                                        val cloudReq = finishedCloudRequestId
+                                        val uid = finishedMyUid
+                                        if (cloudReq != null && uid != null) {
+                                            firestore.submitWalkerRating(
+                                                uid, fw.buddyId, cloudReq,
+                                                profile?.name.orEmpty(), star,
+                                                ratingComment
+                                            )
+                                        } else {
+                                            features.rateWalker(
+                                                fw.buddyId, fw.id, star
+                                            )
+                                        }
                                     } catch (e: CancellationException) {
                                         // R8-11: never swallow cancellation.
                                         throw e

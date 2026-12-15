@@ -475,6 +475,7 @@ describe("handleNotify", () => {
     const message = h.fcmBodies[0].message as Record<string, unknown>;
     expect(message.token).toBe("bbb-token");
     expect(message.notification).toBeUndefined();
+    expect((message.android as Record<string, unknown>).priority).toBe("HIGH");
     expect(message.data).toEqual({
       type: "direct_message",
       chatId: "aaa_bbb",

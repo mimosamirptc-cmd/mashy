@@ -128,7 +128,7 @@ class LiveLocationPolicyTest {
         val t0 = 1_000_000L
         var state = LiveLocationPolicy.ProximityState()
         repeat(3) { i ->
-            val r = near(state, t0 + i * 5_000L, ownAcc = 60.0)
+            val r = near(state, t0 + i * 5_000L, ownAcc = 160.0)
             assertFalse(r.showPrompt)
             state = r.state
         }
@@ -137,7 +137,7 @@ class LiveLocationPolicyTest {
         repeat(3) { i ->
             val r = near(
                 state, t0 + i * 5_000L,
-                ownAcc = 40.0, partnerAcc = 40.0
+                ownAcc = 120.0, partnerAcc = 120.0
             )
             assertFalse(r.showPrompt)
             state = r.state
@@ -152,10 +152,20 @@ class LiveLocationPolicyTest {
         // Beyond 100 m never prompts.
         state = LiveLocationPolicy.ProximityState()
         repeat(3) { i ->
-            val r = near(state, t0 + i * 5_000L, distanceM = 120.0)
+            val r = near(state, t0 + i * 5_000L, distanceM = 180.0)
             assertFalse(r.showPrompt)
             state = r.state
         }
+    }
+
+    @Test
+    fun screenshotCase31mCombined125Prompts() {
+        val t0 = 1_000_000L
+        val first = near(LiveLocationPolicy.ProximityState(), t0,
+            distanceM = 31.0, ownAcc = 65.0, partnerAcc = 60.0)
+        assertFalse(first.showPrompt)
+        assertTrue(near(first.state, t0 + 5_000,
+            distanceM = 31.0, ownAcc = 65.0, partnerAcc = 60.0).showPrompt)
     }
 
     @Test

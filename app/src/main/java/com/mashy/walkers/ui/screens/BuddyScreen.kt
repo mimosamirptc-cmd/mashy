@@ -20,6 +20,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,6 +112,7 @@ import com.mashy.walkers.ui.design.StateView
 import com.mashy.walkers.ui.SuccessText
 import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatDisplayTime
+import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
 import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.navigation.navigateToChat
@@ -1990,6 +1993,13 @@ private fun QuickTab(
     }
     var friendIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var friendBusyId by remember { mutableStateOf<String?>(null) }
+    var profileWalker by remember { mutableStateOf<CloudProfile?>(null) }
+    var ratingsByUid by remember {
+        mutableStateOf<Map<String, List<com.mashy.walkers.data.FirestoreRepository.WalkerRating>>>(emptyMap())
+    }
+    LaunchedEffect(walkers.map { it.uid }) {
+        ratingsByUid = walkers.associate { it.uid to firestore.getWalkerRatings(it.uid) }
+    }
     LaunchedEffect(myUid) {
         firestore.observeFriendIds(myUid).collect { result ->
             result.onSuccess { friendIds = it }
@@ -2476,6 +2486,29 @@ private fun QuickTab(
         }
     }
 
+    profileWalker?.let { walker ->
+        WalkerProfileDialog(
+            walker = walker,
+            ratings = ratingsByUid[walker.uid].orEmpty(),
+            arabic = arabic,
+            isFriend = walker.uid in friendIds,
+            onDismiss = { profileWalker = null },
+            onChat = {
+                profileWalker = null
+                onOpenChat("direct:" + walker.uid, false,
+                    walker.name.ifBlank { walkerFallback })
+            },
+            onToggleFriend = {
+                val added = walker.uid !in friendIds
+                scope.launch {
+                    if (firestore.setFriend(myUid, walker.uid, added)) {
+                        if (added) PushNotifier.friendAdded(walker.uid, myUid)
+                        friendIds = if (added) friendIds + walker.uid else friendIds - walker.uid
+                    }
+                }
+            }
+        )
+    }
     LazyColumn(
         // M-AJOR-1: weighted by the caller (see the modifier param),
         // never fillMaxSize on its own — the banners below the tab
@@ -2807,7 +2840,7 @@ private fun QuickTab(
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedNow, key = { "completed-now-" + it.id }) { req ->
-                CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
+                CloudCompletedRequestCard(request = req, myUid = myUid, myName = myName, arabic = arabic)
             }
         }
 
@@ -2859,6 +2892,30 @@ private fun QuickTab(
             }
         }
 
+        item { SectionTitle(text = stringResource(R.string.buddy_my_friends)) }
+        val friendWalkers = walkers.filter { it.uid in friendIds }
+        if (friendWalkers.isEmpty()) {
+            item { Text(stringResource(R.string.buddy_no_friends)) }
+        } else {
+            items(friendWalkers, key = { "friend-" + it.uid }) { walker ->
+                CloudWalkerCard(
+                    walker = walker, arabic = arabic,
+                    ratings = ratingsByUid[walker.uid].orEmpty(),
+                    isFriend = true, friendBusy = friendBusyId == walker.uid,
+                    onProfile = { profileWalker = walker },
+                    onToggleFriend = {
+                        scope.launch {
+                            if (firestore.setFriend(myUid, walker.uid, false)) {
+                                friendIds = friendIds - walker.uid
+                            }
+                        }
+                    },
+                    onChat = { onOpenChat("direct:" + walker.uid, false,
+                        walker.name.ifBlank { walkerFallback }) },
+                    onBlock = { blockTargetId = walker.uid }
+                )
+            }
+        }
         // Other-walker cards
         item {
             // Defect 8: the shared section header.
@@ -2916,6 +2973,8 @@ private fun QuickTab(
             CloudWalkerCard(
                 walker = walker,
                 arabic = arabic,
+                ratings = ratingsByUid[walker.uid].orEmpty(),
+                onProfile = { profileWalker = walker },
                 isFriend = walker.uid in friendIds,
                 friendBusy = friendBusyId == walker.uid,
                 onToggleFriend = {
@@ -3345,6 +3404,37 @@ internal fun CloudAcceptedRequestCard(
             val metaDistrict = BuddyViewModel.acceptedMetaDistrict(
                 request, myUid, matchLine
             )
+            if (otherUid != null && !saved) {
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    for (star in 1..5) {
+                        TextButton(onClick = { stars = star }, enabled = !busy) {
+                            Text(if (star <= stars) "★" else "☆")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(300) },
+                    label = { Text(stringResource(R.string.buddy_rate_comment_hint)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        busy = true; error = false
+                        scope.launch {
+                            saved = firestore.submitWalkerRating(
+                                myUid, otherUid, request.id, myName, stars, comment
+                            )
+                            error = !saved; busy = false
+                        }
+                    },
+                    enabled = stars in 1..5 && !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { FitText(stringResource(R.string.fx_share_rate_confirm)) }
+                if (error) ErrorText(stringResource(R.string.live_summary_rate_error))
+            }
+            if (saved) SuccessText(stringResource(R.string.live_summary_rated))
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
@@ -3457,8 +3547,17 @@ internal fun CloudAcceptedRequestCard(
 private fun CloudCompletedRequestCard(
     request: CloudWalkRequest,
     myUid: String,
+    myName: String = "",
     arabic: Boolean
 ) {
+    val firestore = AppContainer.firestoreRepository
+    val scope = rememberCoroutineScope()
+    var stars by remember(request.id) { mutableStateOf(0) }
+    var comment by remember(request.id) { mutableStateOf("") }
+    var busy by remember(request.id) { mutableStateOf(false) }
+    var saved by remember(request.id) { mutableStateOf(false) }
+    var error by remember(request.id) { mutableStateOf(false) }
+    val otherUid = when (myUid) { request.creatorUid -> request.accepterUid.takeIf { it.isNotBlank() }; request.accepterUid -> request.creatorUid.takeIf { it.isNotBlank() }; else -> null }
     val fallbackName = stringResource(R.string.chat_walker_fallback)
     val name = request.otherName(myUid, fallbackName)
     // Defect 8: 24dp soft card; the "walk done" title is the bold
@@ -3490,9 +3589,62 @@ private fun CloudCompletedRequestCard(
 }
 
 @Composable
+private fun WalkerProfileDialog(
+    walker: CloudProfile,
+    ratings: List<com.mashy.walkers.data.FirestoreRepository.WalkerRating>,
+    arabic: Boolean,
+    isFriend: Boolean,
+    onDismiss: () -> Unit,
+    onChat: () -> Unit,
+    onToggleFriend: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(walker.name.ifBlank { stringResource(R.string.chat_walker_fallback) }) },
+        text = {
+            Column {
+                if (walker.city.isNotBlank()) Text(walker.city)
+                Text(
+                    if (ratings.isEmpty()) stringResource(R.string.buddy_no_rating)
+                    else stringResource(R.string.buddy_rating_fmt,
+                        formatKm(ratings.map { it.stars }.average(), arabic),
+                        formatNum(ratings.size, arabic))
+                )
+                walker.stats?.let { stats ->
+                    Text(stringResource(R.string.buddy_trust_fmt,
+                        formatNum(stats.level, arabic), formatNum(stats.totalKm, arabic),
+                        formatNum(stats.badges, arabic), formatNum(stats.bestStreak, arabic)))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.buddy_comments), fontWeight = FontWeight.Bold)
+                if (ratings.isEmpty()) Text(stringResource(R.string.buddy_no_rating))
+                ratings.take(20).forEach { rating ->
+                    Text("★ ${formatNum(rating.stars, arabic)} · ${rating.raterName}")
+                    if (rating.comment.isNotBlank()) Text(rating.comment)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onToggleFriend, modifier = Modifier.weight(1f)) {
+                        FitText(stringResource(if (isFriend) R.string.buddy_remove_friend else R.string.buddy_add_friend))
+                    }
+                    Button(onClick = onChat, modifier = Modifier.weight(1f)) {
+                        FitText(stringResource(R.string.buddy_chat))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.buddy_close)) }
+        }
+    )
+}
+
+@Composable
 private fun CloudWalkerCard(
     walker: CloudProfile,
     arabic: Boolean,
+    ratings: List<com.mashy.walkers.data.FirestoreRepository.WalkerRating> = emptyList(),
+    onProfile: () -> Unit = {},
     isFriend: Boolean = false,
     friendBusy: Boolean = false,
     onToggleFriend: () -> Unit = {},
@@ -3508,7 +3660,17 @@ private fun CloudWalkerCard(
     MashyCard(modifier = Modifier.fillMaxWidth()) {
             FitText(
                 text = displayName,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier.clickable { onProfile() }
+            )
+            FitText(
+                text = if (ratings.isEmpty()) stringResource(R.string.buddy_no_rating)
+                else stringResource(
+                    R.string.buddy_rating_fmt,
+                    formatKm(ratings.map { it.stars }.average(), arabic),
+                    formatNum(ratings.size, arabic)
+                ),
+                style = MaterialTheme.typography.bodyMedium
             )
             // The cloud profile carries a city, not a district, and no
             // distance: the city is shown bare, never with an invented
@@ -3560,7 +3722,7 @@ private fun CloudWalkerCard(
                 ) {
                     FitText(
                         text = stringResource(
-                            if (isFriend) R.string.buddy_friend_added
+                            if (isFriend) R.string.buddy_remove_friend
                             else R.string.buddy_add_friend
                         ),
                         minScale = 0.55f
@@ -4117,7 +4279,7 @@ private fun ScheduledTab(
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedPlanned, key = { "completed-planned-" + it.id }) { req ->
-                CloudCompletedRequestCard(request = req, myUid = myUid, arabic = arabic)
+                CloudCompletedRequestCard(request = req, myUid = myUid, myName = myName, arabic = arabic)
             }
         }
         items(openPlanned, key = { "open-planned-" + it.id }) { req ->

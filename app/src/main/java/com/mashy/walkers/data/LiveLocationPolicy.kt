@@ -27,11 +27,11 @@ object LiveLocationPolicy {
     const val SESSION_TTL_MS = 35L * 60L * 1000L
     const val FRESH_MS = 60_000L
     const val PROMPT_FRESH_MS = 30_000L
-    const val PROMPT_DISTANCE_M = 100.0
+    const val PROMPT_DISTANCE_M = 150.0
     const val REARM_DISTANCE_M = 150.0
     const val MAX_PUBLISH_ACCURACY_M = 100.0
-    const val MAX_PROMPT_ACCURACY_M = 50.0
-    const val MAX_PROMPT_COMBINED_ACCURACY_M = 75.0
+    const val MAX_PROMPT_ACCURACY_M = 150.0
+    const val MAX_PROMPT_COMBINED_ACCURACY_M = 200.0
     const val PROMPT_COOLDOWN_MS = 5L * 60L * 1000L
     const val PROMPT_SNOOZE_MS = 2L * 60L * 1000L
     const val MIN_PROMPT_SAMPLE_GAP_MS = 4_000L

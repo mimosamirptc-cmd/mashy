@@ -301,10 +301,23 @@ internal class LiveLocationSessionState(
         if (now - fix.time !in 0..LiveLocationPolicy.FRESH_MS) return
         val current = ownFix
         val accept = current == null ||
-            fix.accuracy <= current.accuracy + 20f ||
-            fix.time - current.time > 10_000L
+            fix.accuracy <= current.accuracy + 35f ||
+            fix.time - current.time > 6_000L
         if (accept) {
-            ownFix = fix
+            // Smooth GPS jitter instead of teleporting the marker:
+            // blend a close fix toward the previous point. A real
+            // move (>60m) is accepted as-is so walking is not lagged.
+            ownFix = if (current != null &&
+                LiveLocationPolicy.distanceMeters(
+                    current.latitude, current.longitude,
+                    fix.latitude, fix.longitude
+                ) in 3.0..60.0
+            ) {
+                Location(fix).apply {
+                    latitude = current.latitude * 0.45 + fix.latitude * 0.55
+                    longitude = current.longitude * 0.45 + fix.longitude * 0.55
+                }
+            } else fix
             nowMs = now
             if (sharing) publishLatest(force = false)
         }
@@ -329,7 +342,7 @@ internal class LiveLocationSessionState(
                 it.first, it.second, point.first, point.second
             )
         } ?: Double.MAX_VALUE
-        if (!force && now - lastPublishAtMs < 5_000L && movedM < 10.0) {
+        if (!force && now - lastPublishAtMs < 3_000L && movedM < 5.0) {
             return
         }
         publishInFlight = true
@@ -388,6 +401,10 @@ internal class LiveLocationSessionState(
                     context.getString(R.string.notif_proximity_body, name), Notifications.DEST_BUDDY) }
             }
         }
+    }
+
+    fun showManualFoundPrompt() {
+        if (sharing && !proximityState.answered) promptVisible = true
     }
 
     fun onPromptYes() {
@@ -595,7 +612,7 @@ internal fun rememberLiveLocationSession(
                             ?.let { session.acceptFix(it) }
                         if (manager.isProviderEnabled(provider)) {
                             manager.requestLocationUpdates(
-                                provider, 3_000L, 0f,
+                                provider, 2_000L, 0f,
                                 listener, Looper.getMainLooper()
                             )
                         }
@@ -895,6 +912,16 @@ internal fun LiveLocationControls(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme
                                     .onSurfaceVariant
+                            )
+                        }
+                        if (distance <= 200.0) {
+                            Spacer(Modifier.height(8.dp))
+                            PrimaryButton(
+                                text = stringResource(
+                                    R.string.meetup_found_manual,
+                                    partnerName
+                                ),
+                                onClick = { session.showManualFoundPrompt() }
                             )
                         }
                     }

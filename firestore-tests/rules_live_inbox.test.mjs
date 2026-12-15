@@ -74,6 +74,23 @@ function directSendBatch(firestore, sender, text, overrides = {}) {
 }
 
 describe("direct inbox parent", () => {
+  it("brand-new empty direct chat loads for participants only", async () => {
+    const empty = await assertSucceeds(
+      getDocs(query(
+        collection(db(AAA), "directChats", CHAT, "messages")
+      ))
+    );
+    if (!empty.empty) throw new Error("expected empty new chat");
+    const parent = await assertSucceeds(
+      getDoc(doc(db(BBB), "directChats", CHAT))
+    );
+    if (parent.exists()) throw new Error("expected no parent yet");
+    await assertFails(
+      getDocs(collection(db(CCC), "directChats", CHAT, "messages"))
+    );
+    await assertFails(getDoc(doc(db(CCC), "directChats", CHAT)));
+  });
+
   it("atomic send succeeds; participants read, outsider cannot", async () => {
     await assertSucceeds(directSendBatch(db(AAA), AAA, "hello"));
     await assertSucceeds(getDoc(doc(db(BBB), "directChats", CHAT)));
@@ -121,6 +138,25 @@ describe("direct inbox parent", () => {
       createdAt: Timestamp.now(),
     });
     await assertFails(directSendBatch(db(AAA), AAA, "hello"));
+  });
+});
+
+describe("walker ratings", () => {
+  it("participant rates completed walk once; outsider denied", async () => {
+    await seed(["walkRequests", "req-rate"], {
+      creatorUid: AAA, accepterUid: BBB, status: "COMPLETED",
+    });
+    const rating = {
+      raterUid: AAA, raterName: "Walker", requestId: "req-rate",
+      stars: 5, comment: "Great", createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating));
+    await assertFails(setDoc(
+      doc(db(CCC), "profiles", BBB, "ratings", `${CCC}_req-rate`),
+      { ...rating, raterUid: CCC }));
+    await assertSucceeds(getDoc(
+      doc(db(CCC), "profiles", BBB, "ratings", `${AAA}_req-rate`)));
   });
 });
 

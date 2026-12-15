@@ -1301,6 +1301,57 @@ class FirestoreRepository(context: Context) {
         awaitClose { registration.remove() }
     }
 
+    data class WalkerRating(
+        val raterUid: String = "",
+        val raterName: String = "",
+        val requestId: String = "",
+        val stars: Int = 0,
+        val comment: String = "",
+        val createdAtMs: Long? = null
+    )
+
+    suspend fun getWalkerRatings(uid: String): List<WalkerRating> {
+        if (uid.isBlank()) return emptyList()
+        return try {
+            db.collection(COLLECTION_PROFILES).document(uid)
+                .collection("ratings").limit(100).get().awaitTask()
+                .documents.mapNotNull { doc ->
+                    val stars = doc.safeLong("stars")?.toInt() ?: return@mapNotNull null
+                    if (stars !in 1..5) null else WalkerRating(
+                        raterUid = doc.safeString("raterUid").orEmpty(),
+                        raterName = doc.safeString("raterName").orEmpty(),
+                        requestId = doc.safeString("requestId").orEmpty(),
+                        stars = stars,
+                        comment = doc.safeString("comment").orEmpty(),
+                        createdAtMs = doc.safeTimestamp("createdAt")?.toDate()?.time
+                    )
+                }.sortedByDescending { it.createdAtMs ?: 0L }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w(TAG, "getWalkerRatings failed", e); emptyList() }
+    }
+
+    suspend fun submitWalkerRating(
+        raterUid: String, ratedUid: String, requestId: String,
+        raterName: String, stars: Int, comment: String = ""
+    ): Boolean {
+        if (raterUid.isBlank() || ratedUid.isBlank() || raterUid == ratedUid ||
+            requestId.isBlank() || stars !in 1..5) return false
+        return try {
+            db.collection(COLLECTION_PROFILES).document(ratedUid)
+                .collection("ratings").document("${raterUid}_$requestId")
+                .set(mapOf(
+                    "raterUid" to raterUid,
+                    "raterName" to raterName.take(120),
+                    "requestId" to requestId,
+                    "stars" to stars,
+                    "comment" to comment.trim().take(300),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )).awaitTask()
+            true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w(TAG, "submitWalkerRating failed", e); false }
+    }
+
     suspend fun setFriend(uid: String, friendUid: String, added: Boolean): Boolean {
         if (uid.isBlank() || friendUid.isBlank() || uid == friendUid) return false
         return try {

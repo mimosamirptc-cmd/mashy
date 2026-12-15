@@ -408,4 +408,16 @@
     <string name="chat_no_members">لسه مفيش أعضاء.</string>
     <string name="chat_blocked_walker">رفيق المشي ده اتحظر. تقدر تلغي الحظر من البروفايل.</string>
     <string name="live_partner_ended">رفيقك أنهى المشية، فمشيتك اتحفظت هي كمان.</string>
+    <string name="meetup_found_manual">لقيت %1$s</string>
+    <string name="buddy_my_friends">أصحابي</string>
+    <string name="buddy_no_friends">لسه مفيش أصحاب. ضيف حد وهايظهر هنا.</string>
+    <string name="buddy_remove_friend">شيل من الأصحاب</string>
+    <string name="buddy_view_profile">شوف البروفايل</string>
+    <string name="buddy_rating_fmt">★ %1$s (%2$s)</string>
+    <string name="buddy_no_rating">لسه مفيش تقييمات</string>
+    <string name="buddy_profile_title">بروفايل الشخص</string>
+    <string name="buddy_trust_fmt">مستوى %1$s · %2$s كم · %3$s شارة · أطول سلسلة %4$s</string>
+    <string name="buddy_comments">التقييمات والتعليقات</string>
+    <string name="buddy_rate_comment_hint">تعليق (اختياري)</string>
+    <string name="buddy_close">اقفل</string>
 </resources>

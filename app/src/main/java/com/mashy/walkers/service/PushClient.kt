@@ -146,6 +146,39 @@ object PushNotifier {
     }
 }
 
+object PushTokenSync {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Reconcile the current FCM token on every foreground resume.
+     * onNewToken can fire before sign-in/profile linking; without
+     * this, profiles/{uid}/private/token may never be written and
+     * the Worker correctly skips every push as no_recipient_token.
+     */
+    fun refresh(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch {
+            try {
+                val token = FirebaseMessaging.getInstance().token.awaitTask()
+                    ?.takeIf { it.isNotBlank() } ?: return@launch
+                appContext.getSharedPreferences("mashy_prefs", Context.MODE_PRIVATE)
+                    .edit().putString("fcm_token", token).apply()
+                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                    ?: return@launch
+                val profile = AppContainer.repository.getProfile()
+                if (!AccountSwitchPolicy.canUseCloud(profile.firebaseUid, uid)) {
+                    return@launch
+                }
+                AppContainer.firestoreRepository.updateMyFcmToken(uid, token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("PushTokenSync", "FCM token refresh failed", e)
+            }
+        }
+    }
+}
+
 object PushTopics {
 
     private const val TAG = "PushTopics"

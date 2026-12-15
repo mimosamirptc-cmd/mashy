@@ -1,8 +1,8 @@
 // BP: FCM HTTP v1 sends. DATA messages only — no notification
 // payload — so MashyMessagingService decides what to show (and can
 // silently drop an out-of-range Walk Now). Android priority is
-// HIGH only for Walk Now (30-minute expiry; a doze-delayed alert
-// is useless); accept/message stay normal priority.
+// HIGH for Walk Now and user-visible token alerts; NORMAL data-only
+// messages can be Doze-delayed and fail to wake a killed app.
 import { CONFIG } from "./config";
 
 export interface FcmResult {

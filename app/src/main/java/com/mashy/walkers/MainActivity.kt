@@ -62,6 +62,7 @@ import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.HealthSyncWorker
 import com.mashy.walkers.service.AchievementNotifier
 import com.mashy.walkers.service.Notifications
+import com.mashy.walkers.service.PushTokenSync
 import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.ReminderScheduler
 import com.mashy.walkers.service.StepCountingOptIn
@@ -910,6 +911,7 @@ class MainActivity : ComponentActivity() {
         // the current coarse cell if a fresh fix exists (no-op
         // when opted out / no Worker configured; never prompts,
         // never starts location updates).
+        PushTokenSync.refresh(this)
         PushTopics.refreshFromLastKnownFix(this)
         lifecycleScope.launch { AchievementNotifier.check(this@MainActivity) }
         // M2: pick up a result the LiveWalk/Profile launchers

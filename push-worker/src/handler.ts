@@ -420,6 +420,9 @@ export async function handleNotify(
     };
   }
 
+  // Chat/accept/friend/ended alerts are user-visible and time-sensitive:
+  // data-only NORMAL messages can sit in Doze and never wake a killed app.
+  if (body.eventType !== "request_created") highPriority = true;
   const docId =
     body.messageId
       ? body.messageId
