@@ -794,6 +794,16 @@ class MashyRepository(
         dayDao.range(from, to).filter { isValidBackupDate(it.date) }.sumOf { it.steps.coerceAtLeast(0) }
     suspend fun daysInRange(from: String, to: String): List<DailyStepEntity> = dayDao.range(from, to)
 
+    /** Real local step totals for the opt-in ranking. */
+    suspend fun leaderboardTotals(): LeaderboardTotals {
+        val today = Dates.todayLocalDate()
+        val rows = dayDao.range(
+            Dates.format(LeaderboardPolicy.rangeStart(today)),
+            Dates.format(today)
+        ).filter { isValidBackupDate(it.date) }
+        return LeaderboardPolicy.totals(today, rows.associate { it.date to it.steps })
+    }
+
     /**
      * All daily-steps rows, bounded below by the earliest date that
      * actually has data (MIN(date)) instead of the old 2000-01-01

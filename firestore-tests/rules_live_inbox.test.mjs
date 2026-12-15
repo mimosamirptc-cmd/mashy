@@ -404,3 +404,41 @@ describe("live locations", () => {
     await assertSucceeds(deleteDoc(doc(db(AAA), ...path)));
   });
 });
+
+describe("leaderboard ranking", () => {
+  const row = (overrides = {}) => ({
+    name: "Mahmoud",
+    city: "Cairo",
+    avatarIndex: -1,
+    level: 3,
+    dayKey: "2026-12-15",
+    dailySteps: 8000,
+    weekKey: "2026-12-12",
+    weeklySteps: 30000,
+    monthKey: "2026-12",
+    monthlySteps: 90000,
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  it("owner joins, others read capped list, owner leaves", async () => {
+    await assertSucceeds(setDoc(doc(db(AAA), "leaderboard", AAA), row()));
+    await assertSucceeds(getDoc(doc(db(BBB), "leaderboard", AAA)));
+    await assertSucceeds(
+      getDocs(query(collection(db(BBB), "leaderboard"), limit(50)))
+    );
+    await assertFails(getDocs(collection(db(BBB), "leaderboard")));
+    await assertFails(deleteDoc(doc(db(BBB), "leaderboard", AAA)));
+    await assertSucceeds(deleteDoc(doc(db(AAA), "leaderboard", AAA)));
+  });
+
+  it("cannot write another user's row or absurd steps", async () => {
+    await assertFails(setDoc(doc(db(BBB), "leaderboard", AAA), row()));
+    await assertFails(
+      setDoc(doc(db(AAA), "leaderboard", AAA), row({ dailySteps: 999999 }))
+    );
+    await assertFails(
+      setDoc(doc(db(AAA), "leaderboard", AAA), row({ dayKey: "today" }))
+    );
+  });
+});

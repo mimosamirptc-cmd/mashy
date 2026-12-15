@@ -161,6 +161,10 @@ Firebase Firestore:
   ومافيش تقييم لو حد فيكم حظر التاني. تقدر تمسح تقييم إنت
   كتبته، وصاحب البروفايل يقدر يمسح التقييمات اللي على
   بروفايله، وتقدر تبلّغ عن تعليق من بروفايل صاحبه.
+- **الترتيب (اختياري بس):** لو دخلت ترتيب الخطوات، اسمك
+  ومدينتك ومستواك وعدد خطواتك النهاردة والأسبوع ده والشهر ده
+  هيبانوا للمستخدمين المسجلين. الخروج من الترتيب أو حذف حسابك
+  بيمسح سطرك في الترتيب.
 - **قائمة الحظر:** مين حظرته، ودي خاصة بيك إنت بس ومش باينة
   لحد تاني.
 - **توكن الإشعارات:** معرّف جهازك عند Firebase Cloud Messaging،
@@ -231,7 +235,7 @@ https://mashy1.firebaseapp.com/delete-account — الطلبات
 بتتنفذ يدويًا خلال 7 أيام من استلامها والتحقق منها، ومش
 هنطلب كلمة السر أبدًا. الحذف بيشيل: حساب تسجيل الدخول،
 وبروفايلك العام، وقائمة حظرك، وقائمة أصحابك، وتوكن إشعاراتك،
-ومستندات مكانك المباشر، والتقييمات والتعليقات اللي استلمتها
+ومستندات مكانك المباشر، وسطرك في الترتيب، والتقييمات والتعليقات اللي استلمتها
 على بروفايلك واللي إنت كتبتها على بروفايلات غيرك، وكل بيانات
 ماشي اللي على الموبايل ده،
 وبيقفل أي طلب مشي لسه مفتوح أو مقبول. اللي بيتبقى: طلبات
@@ -408,6 +412,10 @@ Firestore:
   you has blocked the other. You can delete a rating you wrote,
   the profile owner can delete ratings on their profile, and you
   can report a comment from the walker's profile.
+- **Ranking (opt-in only):** if you join the step ranking, your
+  name, city, level and step totals for today, this week and this
+  month are visible to signed-in users. Leaving the ranking or
+  deleting your account deletes that ranking row.
 - **Block list:** who you blocked; private to you and visible to
   nobody else.
 - **Notification token:** your device's Firebase Cloud
@@ -488,7 +496,7 @@ handled manually within 7 days of receipt and verification, and
 we will never ask for your password. Deletion removes: your
 sign-in account, your public profile, your block list, your
 friends list, your notification token, your live-location
-documents, ratings and comments you received on your profile
+documents, your ranking row, ratings and comments you received on your profile
 and ratings and comments you wrote on other profiles, and all
 Mashy data on this phone, and it closes any
 walk request that is still open or accepted. What

@@ -240,6 +240,7 @@ data class TodayCallbacks(
     val onOpenFood: () -> Unit = {},
     val onOpenWeight: () -> Unit = {},
     val onOpenChallenges: () -> Unit = {},
+    val onOpenLeaderboard: () -> Unit = {},
     val onAddWater250: () -> Unit = {},
     val onUndoWater: () -> Unit = {},
     val onSaveDetected: () -> Unit = {},
@@ -835,6 +836,21 @@ fun TodayContent(
             }
         }
 
+        // Ranking entry: daily / weekly / monthly by steps.
+        DesignCard(onClick = callbacks.onOpenLeaderboard) {
+            FitText(
+                text = stringResource(R.string.lb_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurface
+            )
+            Spacer(Modifier.height(MashySpacing.xs))
+            Text(
+                text = stringResource(R.string.lb_entry_sub),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+        }
+
         // Weekly challenge.
         state.weeklyChallengeProgress?.let { progressSteps ->
             DesignCard(onClick = callbacks.onOpenChallenges) {
@@ -1273,6 +1289,7 @@ fun TodayScreen(
     onOpenSleep: () -> Unit,
     onOpenWeight: () -> Unit,
     onOpenChallenges: () -> Unit,
+    onOpenLeaderboard: () -> Unit = {},
     onOpenHealthConnectSection: () -> Unit = {},
     // B0.1: true once MainActivity's activity-recognition prompt
     // is settled; the one-time Health Connect offer waits for it
@@ -1808,6 +1825,7 @@ fun TodayScreen(
             onOpenFood = onOpenFood,
             onOpenWeight = onOpenWeight,
             onOpenChallenges = onOpenChallenges,
+            onOpenLeaderboard = onOpenLeaderboard,
             onAddWater250 = {
                 if (!waterBusy) {
                     waterBusy = true

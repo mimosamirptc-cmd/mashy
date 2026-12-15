@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lb_title">الترتيب</string>
+    <string name="lb_entry_sub">ترتيب يومي وأسبوعي وشهري بعدد الخطوات</string>
+    <string name="lb_day">النهاردة</string>
+    <string name="lb_week">الأسبوع ده</string>
+    <string name="lb_month">الشهر ده</string>
+    <string name="lb_join_title">ادخل الترتيب</string>
+    <string name="lb_join_body">لو دخلت بس: اسمك ومدينتك ومستواك وعدد خطواتك النهاردة والأسبوع ده والشهر ده هيبانوا للمشاة المسجلين. تقدر تخرج في أي وقت وسطرك في الترتيب يتمسح.</string>
+    <string name="lb_join">ادخل الترتيب</string>
+    <string name="lb_leave">اخرج من الترتيب</string>
+    <string name="lb_you">إنت</string>
+    <string name="lb_steps">%1$s خطوة</string>
+    <string name="lb_level">مستوى %1$s</string>
+    <string name="lb_empty">لسه محدش دخل الترتيب ده. كن أول واحد.</string>
+    <string name="lb_error">مش قادر أحمّل الترتيب. جرّب تاني.</string>
+    <string name="lb_retry">جرّب تاني</string>
+    <string name="lb_sign_in">سجّل دخول عشان تشوف الترتيب وتدخله.</string>
+    <string name="lb_action_error">ما نفعش. جرّب تاني.</string>
+    <string name="lb_my_steps">خطواتك: النهاردة %1$s · الأسبوع %2$s · الشهر %3$s</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lb_title">Ranking</string>
+    <string name="lb_entry_sub">Daily, weekly and monthly ranking by steps</string>
+    <string name="lb_day">Today</string>
+    <string name="lb_week">This week</string>
+    <string name="lb_month">This month</string>
+    <string name="lb_join_title">Join the ranking</string>
+    <string name="lb_join_body">Only if you join: your name, city, level and step totals for today, this week and this month are shown to signed-in walkers. Leave any time and your ranking row is deleted.</string>
+    <string name="lb_join">Join ranking</string>
+    <string name="lb_leave">Leave ranking</string>
+    <string name="lb_you">You</string>
+    <string name="lb_steps">%1$s steps</string>
+    <string name="lb_level">Level %1$s</string>
+    <string name="lb_empty">Nobody has joined this ranking yet. Be the first.</string>
+    <string name="lb_error">Could not load the ranking. Try again.</string>
+    <string name="lb_retry">Try again</string>
+    <string name="lb_sign_in">Sign in to see the ranking and join it.</string>
+    <string name="lb_action_error">That did not work. Try again.</string>
+    <string name="lb_my_steps">Your steps: today %1$s · week %2$s · month %3$s</string>
+</resources>

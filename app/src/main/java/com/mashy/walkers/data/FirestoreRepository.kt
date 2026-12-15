@@ -384,6 +384,117 @@ class FirestoreRepository(context: Context) {
         awaitClose { registration.remove() }
     }
 
+    // ------------------------------------------------------------------ leaderboard
+
+    /** One opt-in ranking row (`leaderboard/{uid}`). Existence of
+     * the doc IS the consent; leaving ranking deletes it. */
+    data class LeaderboardEntry(
+        val uid: String = "",
+        val name: String = "",
+        val city: String = "",
+        val avatarIndex: Int = -1,
+        val level: Int = 1,
+        val dailySteps: Int = 0,
+        val weeklySteps: Int = 0,
+        val monthlySteps: Int = 0
+    ) {
+        fun stepsFor(period: LeaderboardPeriod): Int = when (period) {
+            LeaderboardPeriod.DAY -> dailySteps
+            LeaderboardPeriod.WEEK -> weeklySteps
+            LeaderboardPeriod.MONTH -> monthlySteps
+        }
+    }
+
+    private fun DocumentSnapshot.toLeaderboardEntry() = LeaderboardEntry(
+        uid = id,
+        name = safeString("name").orEmpty(),
+        city = safeString("city").orEmpty(),
+        avatarIndex = safeLong("avatarIndex")?.toInt() ?: -1,
+        level = (safeLong("level")?.toInt() ?: 1).coerceAtLeast(1),
+        dailySteps = (safeLong("dailySteps")?.toInt() ?: 0).coerceAtLeast(0),
+        weeklySteps = (safeLong("weeklySteps")?.toInt() ?: 0).coerceAtLeast(0),
+        monthlySteps = (safeLong("monthlySteps")?.toInt() ?: 0).coerceAtLeast(0)
+    )
+
+    /** Top 50 for the current period key, most steps first. Stale
+     * docs from an earlier day/week/month never match the key. */
+    fun observeLeaderboard(
+        period: LeaderboardPeriod,
+        periodKey: String
+    ): Flow<Result<List<LeaderboardEntry>>> = callbackFlow {
+        val (keyField, stepsField) = when (period) {
+            LeaderboardPeriod.DAY -> "dayKey" to "dailySteps"
+            LeaderboardPeriod.WEEK -> "weekKey" to "weeklySteps"
+            LeaderboardPeriod.MONTH -> "monthKey" to "monthlySteps"
+        }
+        val registration = db.collection(COLLECTION_LEADERBOARD)
+            .whereEqualTo(keyField, periodKey)
+            .orderBy(stepsField, Query.Direction.DESCENDING)
+            .limit(50)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeLeaderboard failed", error)
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                trySend(
+                    Result.success(
+                        snapshot?.documents?.map { it.toLeaderboardEntry() }
+                            ?: emptyList()
+                    )
+                )
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** Publish my ranking row. Caller must have explicit opt-in. */
+    suspend fun syncLeaderboard(
+        profile: ProfileEntity,
+        totals: LeaderboardTotals,
+        level: Int
+    ): Boolean {
+        val uid = profile.firebaseUid
+        if (uid.isBlank() || profile.name.isBlank()) return false
+        return try {
+            db.collection(COLLECTION_LEADERBOARD).document(uid).set(
+                mapOf(
+                    "name" to profile.name.take(120),
+                    "city" to profile.city.take(80),
+                    "avatarIndex" to profile.avatarIndex,
+                    "level" to level.coerceAtLeast(1),
+                    "dayKey" to totals.dayKey,
+                    "dailySteps" to totals.dailySteps,
+                    "weekKey" to totals.weekKey,
+                    "weeklySteps" to totals.weeklySteps,
+                    "monthKey" to totals.monthKey,
+                    "monthlySteps" to totals.monthlySteps,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "syncLeaderboard failed", e)
+            false
+        }
+    }
+
+    /** Leave ranking: delete the public row entirely. */
+    suspend fun deleteLeaderboard(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            db.collection(COLLECTION_LEADERBOARD).document(uid)
+                .delete().awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteLeaderboard failed", e)
+            false
+        }
+    }
+
     // ------------------------------------------------------------------ walk requests
 
     /** A walk request in `walkRequests/{id}`. `kind` / `status` are the
@@ -1954,6 +2065,8 @@ class FirestoreRepository(context: Context) {
                 deleteInBatches(page.map { it.reference })
                 deletedRatings += page.size
             }
+            db.collection(COLLECTION_LEADERBOARD).document(uid)
+                .delete().awaitTask()
             profileRef.delete().awaitTask()
         } catch (e: CancellationException) {
             throw e
@@ -2113,6 +2226,7 @@ class FirestoreRepository(context: Context) {
         )
         private const val TAG = "FirestoreRepository"
         private const val COLLECTION_PROFILES = "profiles"
+        private const val COLLECTION_LEADERBOARD = "leaderboard"
         private const val COLLECTION_REQUESTS = "walkRequests"
         private const val COLLECTION_REPORTS = "reports"
         private const val COLLECTION_MESSAGES = "messages"

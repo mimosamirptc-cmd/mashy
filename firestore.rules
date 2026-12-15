@@ -430,6 +430,53 @@ service cloud.firestore {
           && request.query.limit <= 50;
     }
 
+    // Opt-in step ranking. Existence of leaderboard/{uid} is the
+    // consent: only the owner writes/deletes it, signed-in users
+    // read it, list queries are capped, and step totals/period
+    // keys are bounded so a rogue client cannot pin absurd values.
+    match /leaderboard/{uid} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn()
+          && request.query.limit != null
+          && request.query.limit <= 50;
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(
+              ['name','city','avatarIndex','level','dayKey','dailySteps',
+               'weekKey','weeklySteps','monthKey','monthlySteps','updatedAt'])
+          && request.resource.data.keys().hasAll(
+              ['name','city','avatarIndex','level','dayKey','dailySteps',
+               'weekKey','weeklySteps','monthKey','monthlySteps','updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.city is string
+          && request.resource.data.city.size() <= 80
+          && request.resource.data.avatarIndex is int
+          && request.resource.data.avatarIndex >= -1
+          && request.resource.data.avatarIndex <= 100
+          && request.resource.data.level is int
+          && request.resource.data.level >= 1
+          && request.resource.data.level <= 1000
+          && request.resource.data.dayKey is string
+          && request.resource.data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.dailySteps is int
+          && request.resource.data.dailySteps >= 0
+          && request.resource.data.dailySteps <= 200000
+          && request.resource.data.weekKey is string
+          && request.resource.data.weekKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.weeklySteps is int
+          && request.resource.data.weeklySteps >= 0
+          && request.resource.data.weeklySteps <= 1000000
+          && request.resource.data.monthKey is string
+          && request.resource.data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+          && request.resource.data.monthlySteps is int
+          && request.resource.data.monthlySteps >= 0
+          && request.resource.data.monthlySteps <= 3000000
+          && request.resource.data.updatedAt is timestamp
+          && request.resource.data.updatedAt <= request.time + duration.value(5, 'm');
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
     match /walkRequests/{requestId} {
       // BZ2 read narrowing: OPEN requests are discoverable by
       // any signed-in user; once accepted/cancelled/completed/

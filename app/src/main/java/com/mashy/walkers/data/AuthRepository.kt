@@ -172,12 +172,29 @@ class AuthRepository(
                         AccountSwitchPolicy.canUpsert(it.firebaseUid, auth.currentUser?.uid)
                     } ?: return@collect
                     try {
-                        firestoreRepository.upsertMyProfile(linked, computeStatsOrNull())
+                        val stats = computeStatsOrNull()
+                        firestoreRepository.upsertMyProfile(linked, stats)
+                        syncLeaderboardIfOptedIn(linked, stats?.level ?: 1)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "Cloud profile sync failed (uid=${linked.firebaseUid})", e)
                     }
+                }
+        }
+        // Ranking totals refresh as steps grow, bucketed every 500
+        // steps so Firestore writes stay rare. No-op unless the
+        // signed-in account opted in.
+        cloudSyncScope.launch {
+            repository.todayFlow()
+                .distinctUntilChangedBy { row ->
+                    listOf(row?.date ?: "", ((row?.steps ?: 0) / 500).toString())
+                }
+                .collect {
+                    val linked = repository.getProfile().takeIf {
+                        AccountSwitchPolicy.canUpsert(it.firebaseUid, auth.currentUser?.uid)
+                    } ?: return@collect
+                    syncLeaderboardIfOptedIn(linked, computeStatsOrNull()?.level ?: 1)
                 }
         }
         // B1 / QA #12: a session restored at launch (app killed
@@ -190,6 +207,20 @@ class AuthRepository(
             cloudSyncScope.launch {
                 linkProfile(user.uid, methodFromProvider(user))
             }
+        }
+    }
+
+    /** Ranking is opt-in per account; sync only with consent. */
+    private suspend fun syncLeaderboardIfOptedIn(profile: ProfileEntity, level: Int) {
+        if (!AppPrefs.leaderboardOptIn(AppContainer.appContext, profile.firebaseUid)) return
+        try {
+            firestoreRepository.syncLeaderboard(
+                profile, repository.leaderboardTotals(), level
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Leaderboard sync failed", e)
         }
     }
 
@@ -457,7 +488,9 @@ class AuthRepository(
             return
         }
         try {
-            firestoreRepository.upsertMyProfile(profile, computeStatsOrNull())
+            val stats = computeStatsOrNull()
+            firestoreRepository.upsertMyProfile(profile, stats)
+            syncLeaderboardIfOptedIn(profile, stats?.level ?: 1)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

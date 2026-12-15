@@ -16,6 +16,7 @@ object AppPrefs {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_BEDTIME_REMINDER = "bedtime_reminder"
     private const val KEY_WATER_REMINDER = "water_reminder"
+    private const val KEY_LEADERBOARD_OPT_IN = "leaderboard_opt_in_"
 
     /** Live theme mode; MainActivity reads it, Settings writes it. */
     val themeModeState = mutableStateOf(ThemeMode.SYSTEM)
@@ -51,5 +52,17 @@ object AppPrefs {
     fun setWaterReminderEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_WATER_REMINDER, enabled).apply()
+    }
+
+    /** Leaderboard consent is per account and OFF by default: step
+     * totals are published only after the user joins ranking. */
+    fun leaderboardOptIn(context: Context, uid: String): Boolean =
+        uid.isNotBlank() && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LEADERBOARD_OPT_IN + uid, false)
+
+    fun setLeaderboardOptIn(context: Context, uid: String, enabled: Boolean) {
+        if (uid.isBlank()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_LEADERBOARD_OPT_IN + uid, enabled).apply()
     }
 }

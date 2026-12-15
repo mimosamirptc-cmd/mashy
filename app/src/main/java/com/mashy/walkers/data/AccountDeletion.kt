@@ -269,6 +269,11 @@ object AccountDeletionPolicy {
             ScopeDisposition.DELETED,
             "Friends list (account ids this account added)."
         ),
+                ScopeItem(
+            "leaderboard/$uid",
+            ScopeDisposition.DELETED,
+            "Opt-in ranking row (name/city/level/step totals)."
+        ),
         ScopeItem(
             "profiles/$uid/ratings/*",
             ScopeDisposition.DELETED,

@@ -79,6 +79,7 @@ import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.ui.screens.KEY_LIVE_CLOUD_REQUEST_ID
 import com.mashy.walkers.ui.screens.BuddyScreen
 import com.mashy.walkers.ui.screens.ChallengesScreen
+import com.mashy.walkers.ui.screens.LeaderboardScreen
 import com.mashy.walkers.ui.screens.ChatScreen
 import com.mashy.walkers.ui.screens.CommunityScreen
 import com.mashy.walkers.ui.screens.HistoryScreen
@@ -135,6 +136,7 @@ object Routes {
     fun buddyQuick(): String = "buddy?tab=$BUDDY_TAB_QUICK"
     const val CHAT = "chat/{chatId}/{isGroup}"
     const val CHALLENGES = "challenges"
+    const val LEADERBOARD = "leaderboard"
     const val COMMUNITY = "community"
     const val PROFILE = "profile"
 
@@ -702,6 +704,9 @@ fun MashyNavHost(
                     onOpenChallenges = {
                         navController.navigate(Routes.CHALLENGES)
                     },
+                    onOpenLeaderboard = {
+                        navController.navigate(Routes.LEADERBOARD)
+                    },
                     activityPromptSettled = activityPromptSettled,
                     permissionState = todayPermissionState,
                     onAllowActivity = onAllowActivity,
@@ -872,6 +877,7 @@ fun MashyNavHost(
             // weekly-challenge card (under Me in R5), and nothing
             // new links to Community until Phase 4.
             composable(Routes.CHALLENGES) { ChallengesScreen(navController) }
+            composable(Routes.LEADERBOARD) { LeaderboardScreen(navController) }
             composable(Routes.COMMUNITY) { CommunityScreen(navController) }
             // Defect 3: Profile takes an optional section argument
             // (Routes.PROFILE_ROUTE). The bare "profile" route still
