@@ -62,6 +62,8 @@ const EVENT_TYPES: EventType[] = [
   "request_accepted",
   "message_sent",
   "direct_message_sent",
+  "friend_added",
+  "request_ended",
 ];
 // Direct chat id = two uids joined by "_", sorted. Each uid uses
 // the same charset/length as other ids.
@@ -154,14 +156,14 @@ export async function handleNotify(
   const accessToken = await getAccessToken(env.GOOGLE_SA_JSON, deps.fetchFn, nowMs);
 
   const requestDoc =
-    body.eventType === "direct_message_sent"
+    body.eventType === "direct_message_sent" || body.eventType === "friend_added"
       ? null
       : await getDocument(
           `walkRequests/${body.requestId}`,
           accessToken,
           deps.fetchFn,
         );
-  if (body.eventType !== "direct_message_sent" && !requestDoc) {
+  if (body.eventType !== "direct_message_sent" && body.eventType !== "friend_added" && !requestDoc) {
     return json(403, { error: "request_not_found" });
   }
   // Non-direct branches read req; direct branch never touches it.
@@ -274,6 +276,33 @@ export async function handleNotify(
       firstName,
       recipientUid: creatorUid,
     };
+  } else if (body.eventType === "friend_added" || body.eventType === "request_ended") {
+    let otherUid = ""; let fallbackName = "";
+    if (body.eventType === "friend_added") {
+      otherUid = body.requestId;
+      if (otherUid === uid) return json(403, { error: "self_friend" });
+      const friendDoc = await getDocument(`profiles/${uid}/friends/${otherUid}`, accessToken, deps.fetchFn);
+      if (!friendDoc) return json(403, { error: "friend_not_found" });
+      const createdAt = numberField(friendDoc, "createdAt");
+      if (createdAt === null || createdAt > nowMs + 5*60*1000 || nowMs-createdAt > 7*24*60*60*1000) return json(403,{error:"stale_friend"});
+      // Dedupe per actual add, so remove + re-add later can notify again.
+      body.messageId = `${otherUid}-${createdAt}`;
+    } else {
+      const creatorUid = stringField(req,"creatorUid"), accepterUid = stringField(req,"accepterUid");
+      if (uid !== creatorUid && uid !== accepterUid) return json(403,{error:"not_participant"});
+      const status = stringField(req,"status");
+      if (status !== "COMPLETED" && status !== "CANCELLED") return json(403,{error:"not_ended"});
+      otherUid = uid === creatorUid ? accepterUid : creatorUid;
+      fallbackName = uid === creatorUid ? stringField(req,"creatorName") : stringField(req,"accepterName");
+      body.messageId = status;
+    }
+    if (!ID_PATTERN.test(otherUid) || otherUid === uid) return json(200,{ok:true,skipped:"no_recipient"});
+    if (await getDocument(`profiles/${otherUid}/blocked/${uid}`,accessToken,deps.fetchFn)) return json(200,{ok:true,skipped:"blocked"});
+    const tokenDoc = await getDocument(`profiles/${otherUid}/private/token`,accessToken,deps.fetchFn);
+    const recipientToken = tokenDoc ? stringField(tokenDoc,"fcmToken") : "";
+    if (!recipientToken) return json(200,{ok:true,skipped:"no_recipient_token"});
+    targets=[{token:recipientToken}];
+    data={type:body.eventType==="friend_added"?"friend_added":"partner_ended",requestId:body.requestId,senderUid:uid,firstName:await firstNameOf(uid,fallbackName,accessToken,deps.fetchFn),recipientUid:otherUid};
   } else if (body.eventType === "direct_message_sent") {
     // requestId carries the direct chat id (sorted uid pair).
     const chatDoc = await getDocument(
@@ -386,9 +415,8 @@ export async function handleNotify(
   }
 
   const docId =
-    body.eventType === "message_sent" ||
-    body.eventType === "direct_message_sent"
-      ? body.messageId!
+    body.messageId
+      ? body.messageId
       : body.requestId;
   const claim = await store.claim({
     eventType: body.eventType,

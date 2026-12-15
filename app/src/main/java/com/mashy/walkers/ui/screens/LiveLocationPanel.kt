@@ -55,6 +55,7 @@ import com.mashy.walkers.data.FirestoreRepository
 import com.mashy.walkers.data.LiveLocationPolicy
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.ui.BuddyLiveMap
 import com.mashy.walkers.ui.ErrorText
 import com.mashy.walkers.ui.design.DesignCard
@@ -355,7 +356,14 @@ internal class LiveLocationSessionState(
         )
         proximityState = result.state
         saveProximityState()
-        if (result.showPrompt) promptVisible = true
+        if (result.showPrompt) {
+            promptVisible = true
+            val name = partnerName
+            scope.launch { Notifications.showAndStore(context,
+                Notifications.requestNotifId(requestId.hashCode().toLong()), "proximity",
+                context.getString(R.string.notif_proximity_title),
+                context.getString(R.string.notif_proximity_body, name), Notifications.DEST_BUDDY) }
+        }
     }
 
     fun onPromptYes() {

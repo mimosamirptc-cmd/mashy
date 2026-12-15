@@ -60,6 +60,7 @@ import androidx.navigation.compose.rememberNavController
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.ForegroundServicePolicy
 import com.mashy.walkers.service.HealthSyncWorker
+import com.mashy.walkers.service.AchievementNotifier
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.ReminderScheduler
@@ -910,6 +911,7 @@ class MainActivity : ComponentActivity() {
         // when opted out / no Worker configured; never prompts,
         // never starts location updates).
         PushTopics.refreshFromLastKnownFix(this)
+        lifecycleScope.launch { AchievementNotifier.check(this@MainActivity) }
         // M2: pick up a result the LiveWalk/Profile launchers
         // recorded while this activity was alive, before deciding
         // anything from the in-memory flags.

@@ -2924,6 +2924,7 @@ private fun QuickTab(
                         val added = walker.uid !in friendIds
                         scope.launch {
                             if (firestore.setFriend(myUid, walker.uid, added)) {
+                                if (added) PushNotifier.friendAdded(walker.uid, myUid)
                                 friendIds = if (added) {
                                     friendIds + walker.uid
                                 } else {

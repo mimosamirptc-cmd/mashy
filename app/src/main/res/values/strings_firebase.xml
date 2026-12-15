@@ -11,6 +11,20 @@
     <string name="notif_fcm_accepted_body">%1$s accepted your walk request.</string>
     <string name="notif_fcm_message_title">New message</string>
     <string name="notif_fcm_message_body">New message from %1$s.</string>
+    <string name="notif_friend_title">New friend</string>
+    <string name="notif_friend_body">%1$s added you as a friend.</string>
+    <string name="notif_partner_ended_title">Walk ended</string>
+    <string name="notif_partner_ended_body">%1$s ended the walk.</string>
+    <string name="notif_proximity_title">You are close</string>
+    <string name="notif_proximity_body">Did you find %1$s?</string>
+    <string name="notif_achievement_title">New achievement</string>
+    <string name="notif_achievement_level">Level %1$d reached</string>
+    <string name="notif_achievement_streak">%1$d-day streak</string>
+    <string name="notif_achievement_badges">New badge: %1$s</string>
+    <string name="prof_notif_chat">Chat notifications</string>
+    <string name="prof_notif_friends">Friend notifications</string>
+    <string name="prof_notif_achievements">Achievement notifications</string>
+    <string name="prof_notif_walks">Walk and meetup notifications</string>
 
     <!-- BP: push opt-in (Profile notifications section) + Buddy copy -->
     <string name="prof_push_nearby">Alert me about nearby walk requests</string>

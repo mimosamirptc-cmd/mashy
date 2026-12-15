@@ -1073,7 +1073,7 @@ class FirestoreRepository(context: Context) {
      */
     suspend fun cancelRequest(requestId: String, uid: String): Boolean {
         if (requestId.isBlank() || uid.isBlank()) return false
-        return try {
+        val ok = try {
             db.runTransaction { transaction ->
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
@@ -1096,6 +1096,8 @@ class FirestoreRepository(context: Context) {
             Log.w(TAG, "cancelRequest failed (requestId=$requestId)", e)
             false
         }
+        if (ok) com.mashy.walkers.service.PushNotifier.requestEnded(requestId, uid)
+        return ok
     }
 
     /**
@@ -1109,7 +1111,7 @@ class FirestoreRepository(context: Context) {
      */
     suspend fun completeRequest(requestId: String, uid: String): Boolean {
         if (requestId.isBlank() || uid.isBlank()) return false
-        return try {
+        val ok = try {
             db.runTransaction { transaction ->
                 val ref = db.collection(COLLECTION_REQUESTS).document(requestId)
                 val snapshot = transaction.get(ref)
@@ -1132,6 +1134,8 @@ class FirestoreRepository(context: Context) {
             Log.w(TAG, "completeRequest failed (requestId=$requestId)", e)
             false
         }
+        if (ok) com.mashy.walkers.service.PushNotifier.requestEnded(requestId, uid)
+        return ok
     }
 
     /**

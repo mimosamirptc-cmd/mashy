@@ -103,6 +103,7 @@ import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.service.ContextualPromptPrefs
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.service.HealthConnectManager.SyncResult
+import com.mashy.walkers.service.NotificationPrefs
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.service.PushTopics
 import com.mashy.walkers.service.StepCountingOptIn
@@ -3635,6 +3636,19 @@ private fun ProfileHost(
                         }
                     }
                 )
+            }
+            // Important-notification categories (default on).
+            for ((category, labelRes) in listOf(
+                NotificationPrefs.Category.CHAT to R.string.prof_notif_chat,
+                NotificationPrefs.Category.FRIENDS to R.string.prof_notif_friends,
+                NotificationPrefs.Category.ACHIEVEMENTS to R.string.prof_notif_achievements,
+                NotificationPrefs.Category.WALKS to R.string.prof_notif_walks
+            )) {
+                var enabled by remember(category) { mutableStateOf(NotificationPrefs.isEnabled(context, category)) }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text(stringResource(labelRes), Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it; NotificationPrefs.setEnabled(context, category, it) })
+                }
             }
             // Step-counting notification toggle (default shown):
             // hides JUST the idle all-day counting notification,

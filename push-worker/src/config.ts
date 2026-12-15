@@ -30,6 +30,8 @@ export const CONFIG = {
     requestAcceptedPerDay: 20,
     messagePerMinutePerRequest: 30,
     messagePerDay: 500,
+    friendAddedPerDay: 20,
+    requestEndedPerDay: 50,
     // Overall /notify attempts per uid, counted BEFORE any
     // Firestore read: without this, one valid account could burn
     // the Spark Firestore read quota with unlimited 403 spam
@@ -52,4 +54,6 @@ export type EventType =
   | "request_created"
   | "request_accepted"
   | "message_sent"
-  | "direct_message_sent";
+  | "direct_message_sent"
+  | "friend_added"
+  | "request_ended";

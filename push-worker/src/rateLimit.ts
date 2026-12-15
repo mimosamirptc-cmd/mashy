@@ -81,6 +81,10 @@ export function counterRulesFor(request: ClaimRequest): CounterRule[] {
           label: "request_accepted/day",
         },
       ];
+    case "friend_added":
+      return [{key:`friend:d:${request.uid}:${day}`,limit:limits.friendAddedPerDay,expiresAtMs:day+DAY_MS,label:"friend_added/day"}];
+    case "request_ended":
+      return [{key:`ended:d:${request.uid}:${day}`,limit:limits.requestEndedPerDay,expiresAtMs:day+DAY_MS,label:"request_ended/day"}];
     case "message_sent":
     case "direct_message_sent":
       // Same budgets; requestId scopes per conversation (walk

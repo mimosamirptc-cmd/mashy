@@ -552,4 +552,22 @@ describe("handleNotify", () => {
     expect(h.fcmBodies).toHaveLength(0);
   });
 
+
+  it("friend_added and request_ended notify verified recipient once", async () => {
+    const h = await makeHarness({
+      "profiles/aaa/friends/bbb": { createdAt: t(NOW_MS) },
+      "profiles/aaa": { name: s("Mahmoud Samir") },
+      "profiles/bbb/private/token": { fcmToken: s("bbb-token") },
+      "walkRequests/req1": { creatorUid:s("aaa"), accepterUid:s("bbb"), status:s("COMPLETED"), creatorName:s("Mahmoud Samir") },
+    });
+    for (const body of [{eventType:"friend_added",requestId:"bbb"},{eventType:"request_ended",requestId:"req1"}]) {
+      const r=await handleNotify(request(body,await h.tokenFor("aaa")),h.env,h.deps);
+      expect(r.status).toBe(200);
+      const replay=await handleNotify(request(body,await h.tokenFor("aaa")),h.env,h.deps);
+      expect(await replay.json()).toMatchObject({deduped:true});
+    }
+    expect(h.fcmBodies).toHaveLength(2);
+    expect((h.fcmBodies[0].message as any).data.type).toBe("friend_added");
+    expect((h.fcmBodies[1].message as any).data.type).toBe("partner_ended");
+  });
 });

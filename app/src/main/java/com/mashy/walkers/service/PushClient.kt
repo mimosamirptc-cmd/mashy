@@ -72,6 +72,10 @@ object PushNotifier {
      * Worker re-verifies participants/sender/block/token from
      * Firestore and never sends message text.
      */
+    fun friendAdded(friendUid: String, uid: String) =
+        notify("friend_added", friendUid, null, uid)
+    fun requestEnded(requestId: String, uid: String) =
+        notify("request_ended", requestId, null, uid)
     fun directMessageSent(
         directChatId: String,
         messageId: String,

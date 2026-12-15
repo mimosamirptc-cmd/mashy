@@ -1237,6 +1237,15 @@ class MashyRepository(
         )
     }
 
+    data class AchievementSnapshot(val level:Int,val bestStreak:Int,val badgeIds:Set<String>,val badgeNames:Map<String,String>)
+    suspend fun achievementSnapshot(): AchievementSnapshot {
+        val rows=lifetimeDailySteps().filter{isValidBackupDate(it.date)}; val km=lifetimeKm(); val walks=totalWalks(); val streak=computeStreak(rows)
+        val level=Levels.levelForXp(Levels.xpFor(km,walks,streak.longestStreak)).index+1
+        val prefs=context.getSharedPreferences(Levels.BEST_LEVEL_PREFS,Context.MODE_PRIVATE); val best=Levels.bestLevelEver(prefs.getInt(Levels.BEST_LEVEL_KEY,0),level)
+        val arabic=getProfile().language=="ar"; val badges=Levels.badgesFor(km,streak.longestStreak,streak.currentStreak,walks,arabic,best)
+        return AchievementSnapshot(level,streak.longestStreak,badges.map{it.id}.toSet(),badges.associate{it.id to it.name})
+    }
+
     /** Walks started at or after [fromMillis] (epoch ms). */
     suspend fun countWalksSince(fromMillis: Long): Int = walkDao.countSince(fromMillis)
 

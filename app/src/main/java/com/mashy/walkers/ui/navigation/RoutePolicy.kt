@@ -153,6 +153,7 @@ object RoutePolicy {
     fun notificationRoute(destination: String): String? = when (destination) {
         Routes.BUDDY -> Routes.BUDDY
         Routes.LIVE_WALK -> Routes.LIVE_WALK
+        Routes.BADGES -> Routes.BADGES
         else -> null
     }
 

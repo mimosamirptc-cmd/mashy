@@ -94,6 +94,7 @@ object Notifications {
     /** Intent extra carrying the in-app destination a tap should open. */
     const val EXTRA_DESTINATION = "mashy_destination"
     const val DEST_BUDDY = "buddy"
+    const val DEST_BADGES = "badges"
     const val DEST_LIVE_WALK = "livewalk"
 
     /** Deep-link destination for a 1:1 or group chat. */
@@ -397,8 +398,11 @@ object Notifications {
     suspend fun isMutedForType(type: String): Boolean {
         return try {
             val profile = AppContainer.repository.getProfile()
+            val category = NotificationPrefs.categoryForType(type)
+            if (category != null && !NotificationPrefs.isEnabled(AppContainer.appContext, category)) return true
             when (type) {
-                "walk_request", "reminder" -> profile.muteRequestNotifications
+                "walk_request", "reminder", "partner_ended", "proximity" -> profile.muteRequestNotifications
+                "friend" -> profile.muteFriendNotifications
                 else -> false
             }
         } catch (e: CancellationException) {

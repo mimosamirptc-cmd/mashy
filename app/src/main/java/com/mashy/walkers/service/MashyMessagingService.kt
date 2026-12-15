@@ -245,6 +245,24 @@ class MashyMessagingService : FirebaseMessagingService() {
                     destination
                 )
             }
+            "friend_added", "partner_ended" -> {
+                if (!isForCurrentUser(data)) return
+                val senderUid = data["senderUid"]?.takeIf { it.isNotBlank() }
+                if (senderUid != null) {
+                    val blocked = try { AppContainer.features.isBlocked(senderUid) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { true }
+                    if (blocked) return
+                }
+                val senderName = data["firstName"]?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.chat_walker_fallback)
+                val friend = data["type"] == "friend_added"
+                Notifications.showAndStore(ctx,
+                    Notifications.requestNotifId((data["requestId"] ?: senderUid ?: "event").hashCode().toLong()),
+                    if (friend) "friend" else "partner_ended",
+                    ctx.getString(if (friend) R.string.notif_friend_title else R.string.notif_partner_ended_title),
+                    ctx.getString(if (friend) R.string.notif_friend_body else R.string.notif_partner_ended_body, senderName),
+                    Notifications.DEST_BUDDY)
+            }
             "chat" -> {
                 // Legacy payload (pre-BP senders): text rode the
                 // push. Kept readable; the BP Worker never sends

@@ -10,6 +10,20 @@
     <string name="notif_fcm_accepted_body">%1$s قبل طلب المشي بتاعك.</string>
     <string name="notif_fcm_message_title">رسالة جديدة</string>
     <string name="notif_fcm_message_body">رسالة جديدة من %1$s.</string>
+    <string name="notif_friend_title">صديق جديد</string>
+    <string name="notif_friend_body">%1$s ضافك كصديق.</string>
+    <string name="notif_partner_ended_title">المشية خلصت</string>
+    <string name="notif_partner_ended_body">%1$s أنهى المشية.</string>
+    <string name="notif_proximity_title">إنت قريب</string>
+    <string name="notif_proximity_body">لقيت %1$s؟</string>
+    <string name="notif_achievement_title">إنجاز جديد</string>
+    <string name="notif_achievement_level">وصلت لمستوى %1$d</string>
+    <string name="notif_achievement_streak">سلسلة %1$d يوم</string>
+    <string name="notif_achievement_badges">شارة جديدة: %1$s</string>
+    <string name="prof_notif_chat">إشعارات الشات</string>
+    <string name="prof_notif_friends">إشعارات الأصدقاء</string>
+    <string name="prof_notif_achievements">إشعارات الإنجازات</string>
+    <string name="prof_notif_walks">إشعارات المشي والمقابلة</string>
 
     <!-- BP: push opt-in (Profile notifications section) + Buddy copy -->
     <string name="prof_push_nearby">نبّهني بطلبات المشي القريبة</string>
