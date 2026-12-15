@@ -527,7 +527,16 @@ internal fun rememberLiveLocationSession(
     // They feed the on-device marker even before consent; nothing
     // is uploaded until sharing is explicitly started.
     DisposableEffect(session, session.permissionGranted, enabled) {
-        if (!enabled || !session.permissionGranted) {
+        // Explicit check (not only session state) so lint and the
+        // runtime both see the permission gate before any
+        // LocationManager call.
+        val permissionNow = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        if (!enabled || !session.permissionGranted || !permissionNow) {
             onDispose { }
         } else {
             val manager = context.getSystemService(
