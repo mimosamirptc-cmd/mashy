@@ -967,6 +967,15 @@ fun ChatScreen(
             otherUid,
             otherUid?.let { setOf(it) } ?: emptySet()
         )
+    // Finished/cancelled/expired walk chat: read-only. The walk
+    // is over, so no composer — direct chats (no request) and
+    // open/accepted walks are unaffected.
+    val finishedChat = isCloudChat && directOtherUid == null &&
+        cloudRequest?.status in setOf(
+            RequestStatus.COMPLETED.name,
+            RequestStatus.CANCELLED.name,
+            RequestStatus.EXPIRED.name
+        )
     // BZ2 private match info for the pinned card.
     val matchInfo = rememberMatchInfo(
         chatId,
@@ -982,7 +991,7 @@ fun ChatScreen(
     // in a failed bubble with retry, never faked as sent.
     fun sendChatText(rawText: String) {
         if (sending || !isCloudChat || blockedChat ||
-            otherBlocked != false
+            finishedChat || otherBlocked != false
         ) return
         val uid = myUid
         if (uid == null || !AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
@@ -1103,6 +1112,7 @@ fun ChatScreen(
             viewerIsCreator = !myUid.isNullOrBlank() &&
                 cloudRequest?.creatorUid == myUid,
             blockedChat = blockedChat,
+            finishedChat = finishedChat,
             startEnabled = !startingTogether,
             startError = startError,
             endError = endError,
@@ -1149,10 +1159,11 @@ fun ChatScreen(
             readOnlyNote = chatKindLoaded && !isCloudChat,
             input = input,
             composerEnabled = chatKindLoaded && isCloudChat &&
-                !blockedChat && otherBlocked == false,
+                !blockedChat && !finishedChat &&
+                otherBlocked == false,
             showKindSpinner = !isGroup && !chatKindLoaded,
             sendEnabled = !sending && chatKindLoaded &&
-                isCloudChat && !blockedChat &&
+                isCloudChat && !blockedChat && !finishedChat &&
                 otherBlocked == false
         ),
         callbacks = ChatContentCallbacks(
@@ -1637,6 +1648,8 @@ internal data class ChatContentState(
     // BZ2: other party is in my block list — locked chat,
     // no composer (deep-link entry included).
     val blockedChat: Boolean = false,
+    // Walk finished/cancelled/expired: read-only note, no composer.
+    val finishedChat: Boolean = false,
     val startEnabled: Boolean = true,
     val startError: String = "",
     val endError: Boolean = false,
@@ -2053,19 +2066,25 @@ internal fun ChatContent(
             "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
         }
 
-        // BZ2 blocked chat: locked note, NO composer.
-        if (state.blockedChat) {
+        // BZ2 blocked / finished walk chat: note, NO composer.
+        if (state.blockedChat || state.finishedChat) {
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 FitText(
-                    text = stringResource(R.string.chat_locked),
+                    text = stringResource(
+                        if (state.blockedChat) R.string.chat_locked
+                        else R.string.chat_finished_title
+                    ),
                     style = MaterialTheme.typography.titleMedium
                         .copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = stringResource(R.string.chat_locked_body),
+                    text = stringResource(
+                        if (state.blockedChat) R.string.chat_locked_body
+                        else R.string.chat_finished_body
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

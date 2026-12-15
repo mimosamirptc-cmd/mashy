@@ -8,4 +8,6 @@
     <string name="buddy_accepted_title_by_me">You accepted this request</string>
     <string name="chat_locked">This chat is locked</string>
     <string name="chat_locked_body">You blocked this walker, so messages cannot be sent here. You can unblock them in Profile.</string>
+    <string name="chat_finished_title">This walk has ended</string>
+    <string name="chat_finished_body">The walk is finished or cancelled, so messages cannot be sent here. Start a new walk or use a direct chat to keep talking.</string>
 </resources>

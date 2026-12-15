@@ -4222,6 +4222,18 @@ private fun ProfileHost(
                     Text(stringResource(R.string.common_done))
                 }
             },
+            // Play requires a working in-app link to the hosted
+            // policy (same URL as the Play listing). Deploy-ready:
+            // public/privacy in the repo -> mashy1.firebaseapp.com.
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        openExternalUrl(context, PRIVACY_POLICY_URL)
+                    }
+                ) {
+                    Text(stringResource(R.string.fx_privacy_web_title))
+                }
+            }
         )
     }
     if (showDeleteAccount) {

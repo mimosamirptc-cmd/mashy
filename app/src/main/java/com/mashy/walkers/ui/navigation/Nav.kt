@@ -74,6 +74,9 @@ import androidx.navigation.navArgument
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
+import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.ui.screens.KEY_LIVE_CLOUD_REQUEST_ID
 import com.mashy.walkers.ui.screens.BuddyScreen
 import com.mashy.walkers.ui.screens.ChallengesScreen
 import com.mashy.walkers.ui.screens.ChatScreen
@@ -596,6 +599,61 @@ fun MashyNavHost(
             BackAction.TO_TODAY
     ) {
         navController.navigateToTab(Routes.HOME)
+    }
+
+    // M4: partner-end sync from any tab. LiveWalkScreen's own
+    // observer only runs while that screen is composed; if the
+    // partner ends the cloud walk while the user is on another
+    // tab, bring them to the live walk so its finish/summary
+    // path runs immediately instead of the walk running on.
+    // Guarded by a real live session + the stored cloud link,
+    // once per request, and never while already there.
+    val navContext = LocalContext.current
+    val navUser by AppContainer.authRepository.currentUser
+        .collectAsState()
+    var partnerEndHandledFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentRoute, navUser?.uid) {
+        val uid = navUser?.uid ?: return@LaunchedEffect
+        if (currentRoute == Routes.LIVE_WALK ||
+            currentRoute == Routes.ONBOARDING
+        ) return@LaunchedEffect
+        val requestId = navContext
+            .getSharedPreferences("mashy_prefs", android.content.Context.MODE_PRIVATE)
+            .getString(KEY_LIVE_CLOUD_REQUEST_ID, null)
+            ?: return@LaunchedEffect
+        if (partnerEndHandledFor == requestId) return@LaunchedEffect
+        val session = try {
+            AppContainer.repository.getLiveSession()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return@LaunchedEffect
+        if (session.kind != WalkKind.BUDDY.name) {
+            return@LaunchedEffect
+        }
+        try {
+            AppContainer.firestoreRepository.observeMyRequests(uid)
+                .collect { result ->
+                    val request = result.getOrNull()
+                        ?.firstOrNull { it.id == requestId }
+                        ?: return@collect
+                    if (request.status in setOf(
+                            RequestStatus.COMPLETED.name,
+                            RequestStatus.CANCELLED.name
+                        )
+                    ) {
+                        partnerEndHandledFor = requestId
+                        navController.navigate(Routes.LIVE_WALK) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline: LiveWalkScreen/Buddy reconcile backstop.
+        }
     }
 
     MashyRootScaffold(

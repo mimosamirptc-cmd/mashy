@@ -8,4 +8,6 @@
     <string name="buddy_accepted_title_by_me">إنت قبلت الطلب ده</string>
     <string name="chat_locked">المحادثة دي مقفولة</string>
     <string name="chat_locked_body">إنت حاظر رفيق المشي ده، فمش هينفع تبعت رسايل من هنا. تقدر تلغي الحظر من الملف الشخصي.</string>
+    <string name="chat_finished_title">المشية دي خلصت</string>
+    <string name="chat_finished_body">المشية خلصت أو اتلغت، فمش هينفع تبعت رسايل من هنا. ابدأ مشية جديدة أو استخدم الشات المباشر عشان تكملوا كلام.</string>
 </resources>

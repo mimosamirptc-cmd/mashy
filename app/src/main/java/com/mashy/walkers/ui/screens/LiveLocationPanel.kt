@@ -655,7 +655,17 @@ internal fun rememberLiveLocationSession(
             session.partnerLocation = null
             return@LaunchedEffect
         }
-        try {
+        // Restart the partner listener after an error: a
+        // snapshot-listener error kills that registration, so
+        // without a retry one transient denial (e.g. rules
+        // re-evaluating mid-window) would freeze the partner
+        // marker for the rest of the meetup. Bounded backoff;
+        // stops for good on terminal/blocked/window-closed.
+        var retryDelayMs = 2_000L
+        while (session.sharing && session.windowOpen &&
+            !session.blocked && !session.terminal
+        ) {
+          try {
             AppContainer.firestoreRepository
                 .observePartnerLiveLocation(requestId, partnerUid)
                 .collect { result ->
@@ -668,6 +678,8 @@ internal fun rememberLiveLocationSession(
                         session.partnerLocation = location?.takeIf {
                             it.expiresAtMs > now
                         }
+                        session.publishError = false
+                        retryDelayMs = 2_000L
                     }.onFailure {
                         // End/block/expiry denies the read by design;
                         // that is not a publish failure.
@@ -679,14 +691,20 @@ internal fun rememberLiveLocationSession(
                         }
                     }
                 }
-        } catch (e: CancellationException) {
+          } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+          } catch (_: Exception) {
             if (session.sharing && session.windowOpen &&
                 !session.blocked && !session.terminal
             ) {
                 session.publishError = true
             }
+          }
+          if (!session.sharing || !session.windowOpen ||
+              session.blocked || session.terminal
+          ) break
+          delay(retryDelayMs)
+          retryDelayMs = (retryDelayMs * 2).coerceAtMost(30_000L)
         }
     }
 

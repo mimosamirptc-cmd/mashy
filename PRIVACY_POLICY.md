@@ -152,7 +152,8 @@ Firebase Firestore:
   الشات مش مشفّر من الطرف للطرف، والطرف التاني يقدر يحتفظ
   بالرسايل أو يصوّرها.
 - **الأصحاب:** لو ضفت مشّاء كصديق، معرّف حسابه بيتخزن في قائمة
-  خاصة بيك إنت بس.
+  خاصة بيك إنت بس، وبيوصله إشعار إنك ضفته (اسمك الأول بس) لو
+  إشعارات الأصحاب شغالة عنده.
 - **قائمة الحظر:** مين حظرته، ودي خاصة بيك إنت بس ومش باينة
   لحد تاني.
 - **توكن الإشعارات:** معرّف جهازك عند Firebase Cloud Messaging،
@@ -169,6 +170,7 @@ Firebase Firestore:
 ### الإشعارات وCloudflare
 
 إشعارات طلبات المشي والقبول والرسايل (بما فيها الشات المباشر)
+وإضافة صديق وانتهاء مشية الشريك
 بتتبعت عن طريق خدمة
 Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخدمة إثبات
 تسجيل دخولك ومعرّفات الطلب أو الرسالة بس (مش اسمك ولا نص
@@ -386,7 +388,9 @@ Firestore:
   and notifications work. Chat is not end-to-end encrypted, and
   the other walker can keep or screenshot messages.
 - **Friends:** if you add a walker as a friend, their account id
-  is stored in a list private to you.
+  is stored in a list private to you, and they get a notification
+  that you added them (your first name only) if their Friends
+  notifications are on.
 - **Block list:** who you blocked; private to you and visible to
   nobody else.
 - **Notification token:** your device's Firebase Cloud
@@ -405,8 +409,8 @@ Firestore:
 
 ### Notifications and Cloudflare
 
-Walk-request, acceptance and message notifications (including
-direct chat) are sent
+Walk-request, acceptance, message (including direct chat),
+friend-added and partner-ended notifications are sent
 through a Cloudflare Worker operated for Mashy: the app sends
 the Worker only proof of your sign-in and the request/message
 identifiers (not your name or message text), the Worker reads

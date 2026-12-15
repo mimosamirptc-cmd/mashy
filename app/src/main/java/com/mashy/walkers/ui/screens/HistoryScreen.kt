@@ -1194,7 +1194,7 @@ private fun RouteMiniMap(
 }
 
 /**
- * R4a walk detail: large map (existing RouteMap, Esri dark
+ * R4a walk detail: large map (existing RouteMap, MapLibre
  * tiles, attribution intact) + stats panel + share + delete
  * with ConfirmSheet.
  */

@@ -658,8 +658,6 @@
     <string name="his_detail_not_found">هذه المشية لم تعد متاحة.</string>
     <string name="his_map_route">المسار</string>
     <string name="his_map_unavailable">الخريطة مش متاحة. اتأكد من النت وحاول تاني.</string>
-    <string name="his_map_attribution">© OpenStreetMap contributors</string>
-    <string name="his_map_attribution_dark">Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="his_duration_min_fmt">
         <item quantity="zero">%1$s دقيقة</item>

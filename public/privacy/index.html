@@ -69,14 +69,14 @@
 <ul>
 <li><strong>البروفايل العام:</strong> اسمك ومدينتك وهدفك اليومي واختيار صورتك المرسومة وإجماليات مقرّبة (إجمالي المسافة والمستوى وأحسن سلسلة وعدد الشارات). ده باين لأي مستخدم مسجّل دخوله عشان خاصية الرفيق تشتغل. وزنك وطولك وسنة ميلادك ونوعك وسجلات نومك ومايتك وأكلك وجهات اتصالك عمرها ما بتترفع.</li>
 <li><strong>طلبات المشي:</strong> الاسم والمدينة والحي والخلية التقريبية والمواعيد والحالة.</li>
-<li><strong>رسايل الشات:</strong> بتتخزن في Firestore وباينة بس للاتنين اللي في الشات ده، بما فيه الشات المباشر اللي بيخزّن آخر رسالة وحالة القراية لصندوق المحادثات. الشات مش مشفّر من الطرف للطرف، والطرف التاني يقدر يحتفظ بالرسايل أو يصوّرها. قائمة الأصحاب خاصة بيك بس.</li>
+<li><strong>رسايل الشات:</strong> بتتخزن في Firestore وباينة بس للاتنين اللي في الشات ده، بما فيه الشات المباشر اللي بيخزّن آخر رسالة وحالة القراية لصندوق المحادثات. الشات مش مشفّر من الطرف للطرف، والطرف التاني يقدر يحتفظ بالرسايل أو يصوّرها. قائمة الأصحاب خاصة بيك بس، ولو ضفت حد كصديق بيوصله إشعار باسمك الأول بس لو إشعارات الأصحاب شغالة عنده.</li>
 <li><strong>قائمة الحظر:</strong> مين حظرته، ودي خاصة بيك إنت بس.</li>
 <li><strong>توكن الإشعارات:</strong> معرّف جهازك عند Firebase Cloud Messaging، محفوظ في مكان خاص بيك إنت بس.</li>
 <li><strong>البلاغات:</strong> معرّف حسابك ومعرّف حساب اللي بلّغت عنه ومعرّف طلب المشي وسبب البلاغ ووقته. بلاغ واحد بس لكل طلب من نفس الشخص. البلاغات مش باينة لأي مستخدم ومراجعتها يدوية. البلاغ بيتبقى بعد حذف الحساب لأسباب السلامة ومنع الإساءة، ومافيش مدة حذف تلقائية محددة ليه حاليًا؛ حذفه يدوي بس.</li>
 </ul>
 
 <h3>الإشعارات وCloudflare</h3>
-<p>إشعارات طلبات المشي والقبول والرسايل بتتبعت عن طريق خدمة Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخدمة إثبات تسجيل دخولك ومعرّفات الطلب أو الرسالة بس (مش اسمك ولا نص الرسالة)، والخدمة بتقرأ البيانات اللازمة من Firestore وتبعت الإشعار عن طريق Firebase Cloud Messaging، وبتحتفظ بسجلات محدودة لمنع الإساءة والتكرار. إشعار الرسالة بيحمل الاسم الأول للمرسِل بس، ونص الرسالة عمره ما بيطلع في الإشعار.</p>
+<p>إشعارات طلبات المشي والقبول والرسايل وإضافة صديق وانتهاء مشية الشريك بتتبعت عن طريق خدمة Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخدمة إثبات تسجيل دخولك ومعرّفات الطلب أو الرسالة بس (مش اسمك ولا نص الرسالة)، والخدمة بتقرأ البيانات اللازمة من Firestore وتبعت الإشعار عن طريق Firebase Cloud Messaging، وبتحتفظ بسجلات محدودة لمنع الإساءة والتكرار. إشعار الرسالة بيحمل الاسم الأول للمرسِل بس، ونص الرسالة عمره ما بيطلع في الإشعار.</p>
 
 <h3>الأذونات</h3>
 <p>ماشي بيطلب الأذونات بس لما تحتاجها الميزة: النشاط البدني (عدّ الخطوات)، المكان (المشي المباشر والرفيق وSOS، وفي الخلفية عن طريق خدمة أمامية بس لو شغّلت تسجيل مسار المشيات التلقائية)، الإشعارات، وقراية الخطوات والنوم من Health Connect. ماشي ما بيطلبش إذن «الموقع في الخلفية» المنفصل بتاع أندرويد. الإنترنت بيستخدم للحساب والرفيق والشات والإشعارات وصور الخرائط. ماشي ما بيبعتش SMS بنفسه. تقدر تلغي أي إذن من إعدادات أندرويد، والميزة المرتبطة بيه هتقف.</p>
@@ -141,14 +141,14 @@
 <ul>
 <li><strong>Public profile:</strong> your name, city, daily goal, illustrated-avatar choice and rounded totals (total distance, level, best streak, badge count). This is visible to any signed-in user so Buddy can work. Your weight, height, birth year, sex, sleep, water and food logs and trusted contacts are never uploaded.</li>
 <li><strong>Walk requests:</strong> name, city, district, coarse cell, times and status, as described above.</li>
-<li><strong>Chat messages:</strong> stored in Firestore and visible only to the two walkers in that chat, including direct chats which store the last message and read state for the inbox. Chat is not end-to-end encrypted, and the other walker can keep or screenshot messages. Your friends list is private to you.</li>
+<li><strong>Chat messages:</strong> stored in Firestore and visible only to the two walkers in that chat, including direct chats which store the last message and read state for the inbox. Chat is not end-to-end encrypted, and the other walker can keep or screenshot messages. Your friends list is private to you; if you add someone as a friend they get a notification with your first name only, if their Friends notifications are on.</li>
 <li><strong>Block list:</strong> who you blocked; private to you and visible to nobody else.</li>
 <li><strong>Notification token:</strong> your device's Firebase Cloud Messaging identifier, stored in a place only you can read.</li>
 <li><strong>Reports:</strong> your account id, the reported account id, the walk-request id, the report reason and its time. Only one report per request from the same person. Reports are visible to no user and are reviewed manually. A report is retained after account deletion for safety and abuse prevention, and it currently has no fixed automatic deletion period; deletion is manual only.</li>
 </ul>
 
 <h3>Notifications and Cloudflare</h3>
-<p>Walk-request, acceptance and message notifications are sent through a Cloudflare Worker operated for Mashy: the app sends the Worker only proof of your sign-in and the request/message identifiers (not your name or message text), the Worker reads what it needs from Firestore and sends the notification through Firebase Cloud Messaging, and it keeps limited records to prevent abuse and duplicates. A message notification carries only the sender's first name; message text never appears in a notification.</p>
+<p>Walk-request, acceptance, message, friend-added and partner-ended notifications are sent through a Cloudflare Worker operated for Mashy: the app sends the Worker only proof of your sign-in and the request/message identifiers (not your name or message text), the Worker reads what it needs from Firestore and sends the notification through Firebase Cloud Messaging, and it keeps limited records to prevent abuse and duplicates. A message notification carries only the sender's first name; message text never appears in a notification.</p>
 
 <h3>Permissions</h3>
 <p>Mashy asks for permissions only when a feature needs them: physical activity (step counting), location (live walk, Buddy, SOS, and in the background through a foreground service only if you turn on auto-route recording), notifications, and reading steps and sleep from Health Connect. Mashy does not request Android's separate “background location” permission. Internet access is used for the account, Buddy, chat, notifications and map tiles. Mashy never sends SMS itself. You can revoke any permission in Android settings; the related feature will stop working.</p>

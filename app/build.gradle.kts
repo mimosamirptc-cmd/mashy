@@ -65,24 +65,6 @@ android {
         // public and every call carries a Firebase ID token.
         buildConfigField("String", "PUSH_WORKER_URL", "\"https://mashy-push.mimosamirptc.workers.dev\"")
 
-        // Map tile provider config (RouteMap.kt). Templates use
-        // {z}/{x}/{y} placeholders. Defaults: OpenStreetMap tiles
-        // (light) and Esri World Dark Gray Base (dark), both
-        // keyless, with their required attribution below. Before
-        // scaling on Play, the operator must confirm entitlement
-        // under each provider's tile policy (OSMF tile usage
-        // policy: identifying User-Agent, visible attribution,
-        // >=7-day caching, max 2 download threads, no bulk/
-        // prefetch/offline download — RouteMap enforces these)
-        // or point these templates at a provider/server they are
-        // entitled to use. No API key is invented or stored here;
-        // if a chosen provider needs one, the operator supplies
-        // their own template. Attribution must always match the
-        // configured provider.
-        buildConfigField("String", "MAP_TILE_URL_LIGHT", "\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\"")
-        buildConfigField("String", "MAP_TILE_URL_DARK", "\"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}\"")
-        buildConfigField("String", "MAP_ATTRIBUTION_LIGHT", "\"© OpenStreetMap contributors\"")
-        buildConfigField("String", "MAP_ATTRIBUTION_DARK", "\"Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community\"")
     }
 
     // Stable debug signing key (app/keystore/debug.keystore — see its

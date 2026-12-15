@@ -134,7 +134,13 @@ fun CaloriesTileContent(
                 if (onOpenFood != null) {
                     Spacer(Modifier.height(MashySpacing.m))
                     PrimaryButton(
-                        text = stringResource(R.string.p3_add_age_sex),
+                        text = stringResource(
+                            if (state.missingAgeSex) {
+                                R.string.p3_add_age_sex
+                            } else {
+                                R.string.p3_add_height_weight
+                            }
+                        ),
                         onClick = onOpenFood
                     )
                 }

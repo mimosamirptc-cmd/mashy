@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -197,7 +198,7 @@ fun LiveWalkContent(
         Column(Modifier.fillMaxSize()) {
             // Map on top (~45%) with the SOS button pinned in
             // its corner. The map slot carries its own
-            // attribution (Esri dark / OSM light tiles).
+            // attribution (MapLibre/OpenFreeMap).
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -287,6 +288,10 @@ fun LiveWalkContent(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    // M2: keyboard (SOS add-contact form) shrinks
+                    // the scroll panel instead of covering the
+                    // form fields / Close under the bottom bar.
+                    .imePadding()
                     .verticalScroll(panelScroll)
                     .padding(
                         horizontal = MashySpacing.screenMargin,

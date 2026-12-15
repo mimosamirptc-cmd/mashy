@@ -1863,7 +1863,7 @@ private fun PostCard(
             }
             // Route map — only when the walk actually has a route (2+
             // points). No points, no map area at all, never a placeholder
-            // map. RouteMap renders the route on real OpenStreetMap tiles.
+            // map. RouteMap renders the route on MapLibre/OpenFreeMap.
             if (routePoints.size >= 2) {
                 Spacer(Modifier.height(12.dp))
                 RouteMap(

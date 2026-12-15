@@ -37,7 +37,7 @@
     <string name="design_catalog_delete">امسح</string>
     <string name="design_catalog_cancel">إلغاء</string>
     <string name="design_catalog_weekly_title">خطواتك آخر ٧ أيام</string>
-    <string name="design_catalog_map_attribution">© Esri, OpenStreetMap contributors</string>
+    <string name="design_catalog_map_attribution">© OpenStreetMap contributors</string>
     <string name="design_catalog_map_card">بندور على ناس تمشي معاك قريب منك</string>
     <string name="design_catalog_loading">بيحمّل…</string>
 

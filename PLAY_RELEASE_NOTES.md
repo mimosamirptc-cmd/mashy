@@ -111,23 +111,14 @@ for the opt-in auto-route feature:
 
 ## Map tiles (provider policy)
 
-- Provider is operator configuration, not hardcoded entitlement:
-  `MAP_TILE_URL_LIGHT/DARK` + `MAP_ATTRIBUTION_LIGHT/DARK`
-  BuildConfig fields in `app/build.gradle.kts`. Defaults are
-  keyless OpenStreetMap (light) and Esri World Dark Gray Base
-  (dark). **No API key is invented or stored in the repo**; if a
-  chosen provider needs one, the operator supplies their own
-  template and matching attribution.
-- Enforced in `RouteMap.kt`: distinct User-Agent naming the app
-  with the privacy-page contact URL, always-visible attribution
-  matching the configured provider, disk cache served without
-  network for 7 days (OSMF tile-policy minimum; stale copy is the
-  offline fallback after that), at most 2 concurrent tile
-  downloads, at most 9 tiles per map, no prefetch/bulk/offline
-  download, no no-cache headers.
-- Before scaling on Play, confirm entitlement under the OSMF tile
-  usage policy and Esri's basemap terms, or point the templates
-  at a provider/server Mashy is entitled to use.
+- Maps are MapLibre + OpenFreeMap Liberty vector tiles
+  (https://tiles.openfreemap.org/styles/liberty): no API key, no
+  billing account, no paid APIs. The old static raster-tile code
+  (Esri dark / OSM light) and its BuildConfig templates were
+  deleted before Play release.
+- MapLibre shows its own attribution control; OpenFreeMap data is
+  © OpenStreetMap contributors. Confirm OpenFreeMap's current
+  terms before scaling on Play.
 
 ## Message retention alignment
 

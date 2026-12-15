@@ -1615,7 +1615,13 @@ class FirestoreRepository(context: Context) {
             .document(partnerUid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    // A snapshot-listener error is terminal for
+                    // that registration: emit the failure AND
+                    // close the flow so the collector can restart
+                    // a fresh listener instead of waiting forever
+                    // on a dead one.
                     trySend(Result.failure(error))
+                    close(error)
                     return@addSnapshotListener
                 }
                 trySend(
