@@ -1,0 +1,28 @@
+import { describe, it, before, after, beforeEach } from "node:test";
+import { readFileSync } from "node:fs";
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
+import { doc, setDoc, getDoc, getDocs, collection, Timestamp, serverTimestamp } from "firebase/firestore";
+let env; const A="alice",B="bob",C="carol";
+before(async()=>{ env=await initializeTestEnvironment({projectId:"mashy-bf",firestore:{rules:readFileSync(new URL("../firestore.rules",import.meta.url),"utf8"),host:"127.0.0.1",port:8080}}); });
+after(async()=>env.cleanup()); beforeEach(async()=>env.clearFirestore());
+const seed=async(p,d)=>env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),...p),d));
+const db=u=>env.authenticatedContext(u).firestore();
+const DEL=Timestamp.fromMillis(Date.now()+7*86400000);
+const req=(o={})=>({creatorUid:A,creatorName:"A",accepterUid:B,accepterName:"B",status:"ACCEPTED",kind:"NOW",durationMin:45,plannedAt:null,deleteAt:DEL,...o});
+const fresh=()=>{const e=Timestamp.fromMillis(Date.now()+30*60000);return {latitude:30.04,longitude:31.21,accuracyM:12,updatedAt:Timestamp.now(),expiresAt:e,deleteAt:e};};
+const past=()=>{const p=Timestamp.fromMillis(Date.now()-60000);return {latitude:30,longitude:31,accuracyM:10,updatedAt:p,expiresAt:p,deleteAt:p};};
+const g=(u,uid,r="r1")=>getDoc(doc(db(u),"walkRequests",r,"liveLocations",uid));
+describe("BLOCK fix: stale exact location",()=>{
+  it("fresh + ACCEPTED: partner reads", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],fresh()); await assertSucceeds(g(B,A)); });
+  it("expired: partner DENIED", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],past()); await assertFails(g(B,A)); });
+  it("expired: owner also denied (no stale read path)", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],past()); await assertFails(g(A,A)); });
+  for (const s of ["COMPLETED","CANCELLED","OPEN","EXPIRED"]) it(`fresh doc but request ${s}: DENIED`, async()=>{ await seed(["walkRequests","r1"],req({status:s})); await seed(["walkRequests","r1","liveLocations",A],fresh()); await assertFails(g(B,A)); });
+  it("missing expiresAt field: DENIED", async()=>{ await seed(["walkRequests","r1"],req()); const d=fresh(); delete d.expiresAt; await seed(["walkRequests","r1","liveLocations",A],d); await assertFails(g(B,A)); });
+  it("partner not sharing yet (doc missing): participant get allowed (empty)", async()=>{ await seed(["walkRequests","r1"],req()); const s=await assertSucceeds(g(B,A)); if(s.exists()) throw new Error("exists"); });
+  it("outsider get of missing/existing doc: DENIED", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(g(C,A)); await seed(["walkRequests","r1","liveLocations",A],fresh()); await assertFails(g(C,A)); });
+  it("participant probing a non-participant uid: DENIED", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(g(B,C)); });
+  it("blocked: DENIED even fresh", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],fresh()); await seed(["profiles",B,"blocked",A],{createdAt:1}); await assertFails(g(B,A)); });
+  it("request doc missing: DENIED", async()=>{ await assertFails(g(B,A,"nope")); });
+  it("list query of liveLocations by participant: not usable to bypass (denied)", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],past()); await assertFails(getDocs(collection(db(B),"walkRequests","r1","liveLocations"))); });
+  it("write path unchanged: own fresh write OK", async()=>{ await seed(["walkRequests","r1"],req()); const e=Timestamp.fromMillis(Date.now()+35*60000); await assertSucceeds(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),{latitude:30.04,longitude:31.21,accuracyM:12,updatedAt:serverTimestamp(),expiresAt:e,deleteAt:e})); });
+});
