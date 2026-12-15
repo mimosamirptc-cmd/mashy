@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.mashy.walkers.service.NotificationPrefs
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -198,10 +199,10 @@ class FirestoreRepository(context: Context) {
                 db.collection(COLLECTION_PROFILES).document(uid)
                     .collection(COLLECTION_PRIVATE).document(DOC_TOKEN)
                     .set(
-                        mapOf(
+                        mapOf<String, Any>(
                             "fcmToken" to token,
                             "updatedAt" to FieldValue.serverTimestamp()
-                        ),
+                        ) + NotificationPrefs.serverFields(appContext),
                         SetOptions.merge()
                     ).awaitTask()
             }
@@ -230,16 +231,47 @@ class FirestoreRepository(context: Context) {
             db.collection(COLLECTION_PROFILES).document(uid)
                 .collection(COLLECTION_PRIVATE).document(DOC_TOKEN)
                 .set(
-                    mapOf(
+                    mapOf<String, Any>(
                         "fcmToken" to token,
                         "updatedAt" to FieldValue.serverTimestamp()
-                    ),
+                    ) + NotificationPrefs.serverFields(appContext),
                     SetOptions.merge()
                 ).awaitTask()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "updateMyFcmToken failed (uid=$uid)", e)
+        }
+    }
+
+    /**
+     * Sync only my notification-category preferences to the private
+     * token doc, so the push Worker can honour a chat mute before
+     * sending a system-displayed payload (which never reaches the
+     * local mute check when the app is killed). Called when a
+     * category switch flips; the token writes above also carry the
+     * full snapshot, so an existing mute syncs on the next foreground
+     * token refresh even if this write is missed. The stored token
+     * rides along when present so the write also satisfies the rules
+     * shape on a not-yet-created doc. Best-effort: local prefs stay
+     * authoritative on-device either way.
+     */
+    suspend fun syncNotificationPrefs(uid: String) {
+        if (uid.isBlank()) return
+        try {
+            val fields = mutableMapOf<String, Any>(
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            fields.putAll(NotificationPrefs.serverFields(appContext))
+            storedFcmToken().takeIf { it.isNotBlank() }
+                ?.let { fields["fcmToken"] = it }
+            db.collection(COLLECTION_PROFILES).document(uid)
+                .collection(COLLECTION_PRIVATE).document(DOC_TOKEN)
+                .set(fields, SetOptions.merge()).awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "syncNotificationPrefs failed (uid=$uid)", e)
         }
     }
 

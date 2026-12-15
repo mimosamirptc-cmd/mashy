@@ -139,6 +139,7 @@ function request(body: unknown, token?: string): Request {
 const s = (stringValue: string) => ({ stringValue });
 const i = (n: number) => ({ integerValue: String(n) });
 const t = (ms: number) => ({ timestampValue: new Date(ms).toISOString() });
+const b = (booleanValue: boolean) => ({ booleanValue });
 
 function nowRequestDoc(overrides: Record<string, unknown> = {}) {
   return {
@@ -559,6 +560,51 @@ describe("handleNotify", () => {
     expect(h.fcmBodies).toHaveLength(0);
   });
 
+
+  it("chat mute: recipient notifChat=false skips direct and walk chat push", async () => {
+    const arr = (values: string[]) => ({
+      arrayValue: { values: values.map((v) => s(v)) },
+    });
+    const h = await makeHarness({
+      "directChats/aaa_bbb": { participantUids: arr(["aaa", "bbb"]) },
+      "directChats/aaa_bbb/messages/msg1": {
+        senderUid: s("aaa"), senderName: s("Mahmoud Samir"),
+        text: s("hi"), time: i(NOW_MS),
+      },
+      "profiles/bbb/private/token": {
+        fcmToken: s("bbb-token"), notifChat: b(false),
+      },
+      "walkRequests/req1": nowRequestDoc({
+        status: s("ACCEPTED"), accepterUid: s("accepter-1"),
+      }),
+      "walkRequests/req1/messages/msg1": {
+        senderUid: s("creator-1"), senderName: s("Mahmoud Samir"),
+        text: s("hi"), time: i(NOW_MS),
+      },
+      "profiles/accepter-1/private/token": {
+        fcmToken: s("accepter-fcm-token"), notifChat: b(false),
+      },
+    });
+    const direct = await handleNotify(
+      request(
+        { eventType: "direct_message_sent", requestId: "aaa_bbb", messageId: "msg1" },
+        await h.tokenFor("aaa"),
+      ),
+      h.env, h.deps,
+    );
+    expect(direct.status).toBe(200);
+    expect(await direct.json()).toMatchObject({ skipped: "muted" });
+    const walk = await handleNotify(
+      request(
+        { eventType: "message_sent", requestId: "req1", messageId: "msg1" },
+        await h.tokenFor("creator-1"),
+      ),
+      h.env, h.deps,
+    );
+    expect(walk.status).toBe(200);
+    expect(await walk.json()).toMatchObject({ skipped: "muted" });
+    expect(h.fcmBodies).toHaveLength(0);
+  });
 
   it("friend_added and request_ended notify verified recipient once", async () => {
     const h = await makeHarness({

@@ -27,6 +27,7 @@ import { CONFIG, type EventType } from "./config";
 import { AuthError, verifyIdToken } from "./auth";
 import { getAccessToken } from "./googleAuth";
 import {
+  booleanField,
   districtOf,
   firstNameOf,
   getDocument,
@@ -352,6 +353,14 @@ export async function handleNotify(
     if (!recipientToken) {
       return json(200, { ok: true, skipped: "no_recipient_token" });
     }
+    // Recipient muted chat notifications: skip server-side. The
+    // system-displayed payload below bypasses the phone's local
+    // mute check when the app is killed, so the recipient's synced
+    // preference on their private token doc governs. Absent field
+    // (older app) defaults to enabled, matching the app default.
+    if (tokenDoc && booleanField(tokenDoc, "notifChat") === false) {
+      return json(200, { ok: true, skipped: "muted" });
+    }
     const firstName = await firstNameOf(
       uid,
       stringField(messageDoc, "senderName"),
@@ -404,6 +413,12 @@ export async function handleNotify(
     );
     const recipientToken = tokenDoc ? stringField(tokenDoc, "fcmToken") : "";
     if (!recipientToken) return json(200, { ok: true, skipped: "no_recipient_token" });
+    // Recipient muted chat notifications: skip server-side (see the
+    // direct-chat branch — the system payload bypasses the local
+    // mute check when the app is killed).
+    if (tokenDoc && booleanField(tokenDoc, "notifChat") === false) {
+      return json(200, { ok: true, skipped: "muted" });
+    }
     const firstName = await firstNameOf(
       uid,
       stringField(messageDoc, "senderName"),

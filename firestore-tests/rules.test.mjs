@@ -252,6 +252,31 @@ describe("profiles, stats, blocked mirror", () => {
     await assertFails(setDoc(doc(other, "profiles", CREATOR), profile));
   });
 
+  it("private token doc carries notification prefs, owner-only, booleans only", async () => {
+    const db = testEnv.authenticatedContext(CREATOR).firestore();
+    const ref = doc(db, "profiles", CREATOR, "private", "token");
+    await assertSucceeds(setDoc(ref, {
+      fcmToken: "tok", updatedAt: Timestamp.now(),
+      notifChat: false, notifFriends: true,
+      notifAchievements: true, notifWalks: false,
+    }));
+    // Prefs-only merge (toggle flip) keeps the stored token shape.
+    await assertSucceeds(setDoc(ref, {
+      notifChat: true, updatedAt: Timestamp.now(),
+    }, { merge: true }));
+    await assertFails(setDoc(ref, {
+      fcmToken: "tok", updatedAt: Timestamp.now(), notifChat: "no",
+    }));
+    await assertFails(setDoc(ref, {
+      fcmToken: "tok", updatedAt: Timestamp.now(), extra: true,
+    }));
+    const other = testEnv.authenticatedContext(OTHER).firestore();
+    await assertFails(getDoc(doc(other, "profiles", CREATOR, "private", "token")));
+    await assertFails(setDoc(doc(other, "profiles", CREATOR, "private", "token"), {
+      fcmToken: "tok", updatedAt: Timestamp.now(), notifChat: false,
+    }));
+  });
+
   it("blocked mirror is owner-only", async () => {
     const db = testEnv.authenticatedContext(CREATOR).firestore();
     await assertSucceeds(setDoc(doc(db, "profiles", CREATOR, "blocked", BLOCKED), {

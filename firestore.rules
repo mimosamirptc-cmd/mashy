@@ -335,16 +335,28 @@ service cloud.firestore {
       allow create, update: if isSignedIn() && request.auth.uid == uid
           && validProfile(request.resource.data);
       allow delete: if isSignedIn() && request.auth.uid == uid;
-      // Owner-only private data (currently just the FCM token, doc
-      // `token`): no other signed-in user may read or write it.
+      // Owner-only private data (doc `token`: the FCM token plus the
+      // notification-category preferences the push Worker reads to
+      // honour the recipient's mute server-side): no other signed-in
+      // user may read or write it.
       match /private/{docId} {
         allow read: if isSignedIn() && request.auth.uid == uid;
         allow create, update: if isSignedIn() && request.auth.uid == uid
-            && request.resource.data.keys().hasOnly(['fcmToken', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(
+                ['fcmToken', 'updatedAt', 'notifChat', 'notifFriends',
+                 'notifAchievements', 'notifWalks'])
             && request.resource.data.fcmToken is string
             && request.resource.data.fcmToken.size() > 0
             && request.resource.data.fcmToken.size() <= 4096
-            && request.resource.data.updatedAt is timestamp;
+            && request.resource.data.updatedAt is timestamp
+            && (!('notifChat' in request.resource.data)
+                || request.resource.data.notifChat is bool)
+            && (!('notifFriends' in request.resource.data)
+                || request.resource.data.notifFriends is bool)
+            && (!('notifAchievements' in request.resource.data)
+                || request.resource.data.notifAchievements is bool)
+            && (!('notifWalks' in request.resource.data)
+                || request.resource.data.notifWalks is bool);
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
       // Friends the owner added: owner-only list.

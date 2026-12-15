@@ -167,8 +167,10 @@ Firebase Firestore:
   بيمسح سطرك في الترتيب.
 - **قائمة الحظر:** مين حظرته، ودي خاصة بيك إنت بس ومش باينة
   لحد تاني.
-- **توكن الإشعارات:** معرّف جهازك عند Firebase Cloud Messaging،
-  محفوظ في مكان خاص بيك إنت بس عشان توصلك الإشعارات.
+- **توكن الإشعارات وتفضيلاتها:** معرّف جهازك عند Firebase Cloud
+  Messaging واختياراتك لتشغيل أو كتم كل نوع إشعارات، محفوظة في
+  مكان خاص بيك إنت بس عشان توصلك الإشعارات والنوع اللي كتمته ما
+  يتبعتلكش.
 - **البلاغات:** لو بلّغت عن رفيق مشي، بيتخزن معرّف حسابك
   ومعرّف حسابه ومعرّف طلب المشي وسبب البلاغ ووقته. بلاغ واحد
   بس لكل طلب من نفس الشخص. البلاغات مش باينة لأي مستخدم —
@@ -418,9 +420,11 @@ Firestore:
   deleting your account deletes that ranking row.
 - **Block list:** who you blocked; private to you and visible to
   nobody else.
-- **Notification token:** your device's Firebase Cloud
-  Messaging identifier, stored in a place only you can read, so
-  notifications can reach you.
+- **Notification token and preferences:** your device's Firebase
+  Cloud Messaging identifier and your notification-category
+  on/off choices, stored in a place only you can read, so
+  notifications can reach you and a category you muted is not
+  sent to you.
 - **Reports:** if you report a walking buddy, your account id,
   their account id, the walk-request id, the report reason and
   its time are stored. Only one report per request from the

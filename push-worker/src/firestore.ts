@@ -85,6 +85,15 @@ export function stringArrayField(
   return Array.isArray(value) ? value : [];
 }
 
+/** Boolean field, or null when absent/not a boolean (caller picks the default). */
+export function booleanField(
+  doc: Record<string, FirestoreValue>,
+  name: string,
+): boolean | null {
+  const value = doc[name];
+  return typeof value === "boolean" ? value : null;
+}
+
 export function numberField(
   doc: Record<string, FirestoreValue>,
   name: string,

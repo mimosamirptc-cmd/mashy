@@ -3647,7 +3647,21 @@ private fun ProfileHost(
                 var enabled by remember(category) { mutableStateOf(NotificationPrefs.isEnabled(context, category)) }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text(stringResource(labelRes), Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it; NotificationPrefs.setEnabled(context, category, it) })
+                    Switch(checked = enabled, onCheckedChange = {
+                        enabled = it
+                        NotificationPrefs.setEnabled(context, category, it)
+                        // Sync to the private token doc so the push
+                        // Worker honours the mute server-side (a
+                        // system-displayed payload bypasses the local
+                        // check when the app is killed).
+                        val uid = profile?.firebaseUid.orEmpty()
+                        if (uid.isNotBlank()) {
+                            scope.launch {
+                                AppContainer.firestoreRepository
+                                    .syncNotificationPrefs(uid)
+                            }
+                        }
+                    })
                 }
             }
             // Step-counting notification toggle (default shown):
