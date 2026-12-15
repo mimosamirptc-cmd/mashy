@@ -228,8 +228,9 @@
     <string name="live_share_estimated">(المسافة تقديرية)</string>
     <string name="live_share_body">ملخص مرة واحدة بوقت المشية ومسافتها وخطواتها — مش موقع مباشر ومش تتبع.</string>
     <string name="live_share_error">ما قدرناش نفتح المشاركة. مفيش تطبيق على الموبايل ده يقدر يشارك.</string>
-    <string name="live_start_confirm">تبدأ مشية لوحدك دلوقتي؟</string>
-    <string name="live_start_confirm_body">لسه مفيش مشية شغّالة. ابدأ مشية لوحدك أو ارجع.</string>
+    <string name="live_start_confirm">جاهز تمشي؟</string>
+    <string name="live_start_confirm_body">المشية لسه ما بدأتش. دوس ابدأ المشي لما تبقى جاهز.</string>
+    <string name="live_prestart_gps_ready">الموقع شغال، ومسارك هيتسجل على الخريطة.</string>
     <string name="live_start_error">تعذّر بدء المشي. حاول تاني.</string>
     <string name="live_discard">تجاهل المشية</string>
     <string name="live_discard_title">تتجاهل المشية دي؟</string>

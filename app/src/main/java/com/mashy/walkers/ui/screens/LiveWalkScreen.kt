@@ -163,6 +163,21 @@ internal fun saveMapCenter(context: Context, lat: Double, lng: Double) {
         .apply()
 }
 
+private fun fineLocationGranted(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
+private fun locationServicesEnabled(context: Context): Boolean = try {
+    val manager = context.getSystemService(
+        Context.LOCATION_SERVICE
+    ) as android.location.LocationManager
+    manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
+        manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+} catch (_: Exception) {
+    false
+}
+
 /**
  * B17: the "Still walking?" prompt must never stack over the
  * location explainer, an in-flight location permission prompt,
@@ -298,14 +313,10 @@ fun LiveWalkScreen(
     var finishedMyUid by remember { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf("") }
-    // B14: centre Walk auto-starts a solo walk straight away —
-    // no start-confirm interstitial. autoStartAttempted latches
-    // the one automatic attempt per entry (a failed start shows
-    // error + manual retry + Back instead of looping), and
-    // sawSession distinguishes "no walk yet on entry" from a
-    // walk that ended externally while this screen was open
-    // (which must never be silently resurrected by auto-start).
-    var autoStartAttempted by remember { mutableStateOf(false) }
+    // Centre Walk opens this pre-start screen. Nothing starts
+    // until the user taps Start walk. sawSession distinguishes
+    // "no walk yet on entry" from a walk that ended externally
+    // while this screen was open.
     var sawSession by remember { mutableStateOf(false) }
     var sosOpen by remember { mutableStateOf(false) }
     // R6: one-line location explainer before the system prompt
@@ -396,6 +407,12 @@ fun LiveWalkScreen(
     // M17: null until the check below has run, so no warning flashes first.
     var stepSensorAvailable by remember { mutableStateOf<Boolean?>(null) }
     var activityGranted by remember { mutableStateOf(false) }
+    var locationPermissionGranted by remember {
+        mutableStateOf(fineLocationGranted(context))
+    }
+    var locationServicesOn by remember {
+        mutableStateOf(locationServicesEnabled(context))
+    }
     // M-4: synchronous guards for the permission launchers (see the
     // buttons below) — a double-tap used to launch the same
     // ActivityResultLauncher twice. Each flag is set synchronously in
@@ -423,9 +440,13 @@ fun LiveWalkScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         locationPermissionBusy = false
-        // B0: location is asked here, at the live walk — never at
-        // app launch — and the start may claim the location type.
-        if (granted) TrackingService.start(context, liveWalk = true)
+        locationPermissionGranted = granted
+        locationServicesOn = locationServicesEnabled(context)
+        // Pre-start: granting permission only reveals the map;
+        // it must not start the walk or its tracking service.
+        if (granted && session != null) {
+            TrackingService.start(context, liveWalk = true)
+        }
     }
 
     // B14: opening this screen with no session auto-starts a solo
@@ -451,6 +472,8 @@ fun LiveWalkScreen(
                     context, Manifest.permission.ACTIVITY_RECOGNITION
                 ) == PackageManager.PERMISSION_GRANTED
             )
+            locationPermissionGranted = fineLocationGranted(context)
+            locationServicesOn = locationServicesEnabled(context)
             val existing = repository.getLiveSession()
             if (existing != null) sawSession = true
             session = existing
@@ -555,6 +578,8 @@ fun LiveWalkScreen(
             )
             val wasGranted = activityGranted
             activityGranted = granted
+            locationPermissionGranted = fineLocationGranted(context)
+            locationServicesOn = locationServicesEnabled(context)
             // Newly granted while a walk is live: restart the service so
             // the step listener registers now, instead of on next launch.
             if (granted && !wasGranted && session != null) {
@@ -595,18 +620,14 @@ fun LiveWalkScreen(
         }
     }
 
-    // L-6 / B14: while a no-session recovery state is showing
-    // (auto-start failed, or the walk ended externally), poll for
-    // a session created elsewhere (a Buddy walk accepted on
-    // another screen, or the notification action) and adopt it.
-    // It never runs while a walk is live, while starting, while
-    // the initial load failed, or before the one auto-start
-    // attempt (startSoloWalk itself re-checks and adopts).
+    // While the pre-start screen is showing, poll for a session
+    // created elsewhere (a Buddy walk accepted on another
+    // screen, or the notification action) and adopt it. It
+    // never creates a session itself.
     // A failed poll keeps the last known state and never kills the loop.
     // (Uses session directly — the `s` alias is declared further below.)
     val awaitingSession = sessionLoaded && session == null && !finishDone &&
-        finishedWalk == null && !loadError && !starting &&
-        (autoStartAttempted || sawSession)
+        finishedWalk == null && !loadError && !starting
     LaunchedEffect(awaitingSession) {
         while (awaitingSession) {
             delay(1_000L)
@@ -838,28 +859,6 @@ fun LiveWalkScreen(
             } finally {
                 starting = false
             }
-        }
-    }
-
-    // B14: auto-start the solo walk straight away when this
-    // entry found no session — centre Walk has no extra
-    // interstitial / confirm tap. One attempt per entry only:
-    // a load failure keeps error + retry + Back (retrying the
-    // load re-arms this, as no attempt was made), a start
-    // failure keeps startError + manual retry + Back, and a
-    // walk that ended externally (sawSession) is never
-    // resurrected. startSoloWalk re-checks for a session
-    // created elsewhere and adopts it instead of overwriting.
-    LaunchedEffect(
-        sessionLoaded, loadError, session?.startedAt, finishedWalk,
-        finishDone, sawSession, autoStartAttempted, starting
-    ) {
-        if (sessionLoaded && !loadError && session == null &&
-            finishedWalk == null && !finishDone && !sawSession &&
-            !autoStartAttempted && !starting
-        ) {
-            autoStartAttempted = true
-            startSoloWalk()
         }
     }
 
@@ -1242,8 +1241,13 @@ fun LiveWalkScreen(
     // Keep acquiring a real fix while the route is still empty, so
     // the map centres at street zoom as soon as any provider answers
     // instead of sitting on the country view with "Waiting for GPS".
-    LaunchedEffect(s?.startedAt, routePoints.isEmpty()) {
-        if (s == null || routePoints.isNotEmpty()) return@LaunchedEffect
+    LaunchedEffect(
+        s?.startedAt, routePoints.isEmpty(),
+        locationPermissionGranted, locationServicesOn
+    ) {
+        if (routePoints.isNotEmpty() ||
+            !locationPermissionGranted || !locationServicesOn
+        ) return@LaunchedEffect
         lastKnownMapCenter(context)?.let { mapFallbackCenter = it }
         while (routePoints.isEmpty()) {
             val fix = try {
@@ -1329,17 +1333,6 @@ fun LiveWalkScreen(
         showDiscardConfirm = showDiscardConfirm,
         finishConfirmOpen = finishConfirmOpen
     )
-
-    // R10-3 / B14: a walk ended externally (notification Stop)
-    // while this screen is open leaves sessionLoaded=true,
-    // s=null, sawSession=true, finishDone=false. It is NOT
-    // auto-restarted; the screen falls through to the
-    // no-session recovery UI below, which has Start + Back.
-    // M1: loadError is excluded — a failed load is not an
-    // externally ended walk and keeps its own error + retry +
-    // Back branch below.
-    val walkEndedExternally = sessionLoaded && s == null && sawSession &&
-        !finishDone && finishedWalk == null && !loadError && !starting
 
     // M1: shared load retry — the loading branch and the no-session
     // branch both offer it. D5: synchronous guard — `enabled` only
@@ -1956,20 +1949,100 @@ fun LiveWalkScreen(
                 onClick = onWalkFinished,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.common_back)) }
-        } else if (s == null &&
-            (walkEndedExternally || startError == "failed" ||
-                autoStartAttempted)
-        ) {
-            // B14 recovery only — NOT the centre-Walk entry
-            // path (that auto-starts above with no tap). This
-            // shows when the auto-start failed, when a walk
-            // ended externally, or when a start completed
-            // without a readable session: manual Start retry
-            // + Back, with the errors that brought us here.
-            Spacer(modifier = Modifier.height(24.dp))
+        } else if (s == null && sessionLoaded && !starting) {
+            // Pre-start: centre Walk lands here and creates no
+            // session. The map shows only when permission is
+            // granted AND location services are on; otherwise a
+            // clear GPS-off / permission state replaces it.
+            // Start remains available either way (steps-only
+            // when GPS is unavailable).
+            Spacer(modifier = Modifier.height(16.dp))
+            if (locationPermissionGranted && locationServicesOn) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                ) {
+                    com.mashy.walkers.ui.LiveRouteMap(
+                        points = emptyList(),
+                        fallbackCenter = mapFallbackCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                SuccessText(
+                    stringResource(R.string.live_prestart_gps_ready)
+                )
+            } else {
+                MashyCard {
+                    Icon(
+                        Icons.Outlined.Place,
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (!locationServicesOn) {
+                                R.string.live_gps_off
+                            } else {
+                                R.string.live_gps_no_permission
+                            }
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (!locationServicesOn) {
+                                R.string.live_gps_off_body
+                            } else {
+                                R.string.live_gps_no_permission_body
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (!locationServicesOn) {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                                    )
+                                )
+                            } else if (!locationPermissionBusy) {
+                                sosPrefs.edit()
+                                    .putBoolean(
+                                        "live_location_explainer_shown",
+                                        true
+                                    )
+                                    .apply()
+                                locationExplainer = true
+                            }
+                        },
+                        enabled = locationServicesOn ||
+                            !locationPermissionBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            stringResource(
+                                if (!locationServicesOn) {
+                                    R.string.live_gps_enable
+                                } else {
+                                    R.string.live_gps_allow
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = stringResource(R.string.live_start_confirm),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 1,
@@ -1987,7 +2060,7 @@ fun LiveWalkScreen(
                 onClick = { startSoloWalk() },
                 enabled = !starting,
                 modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) { Text(stringResource(R.string.live_start)) }
+            ) { Text(stringResource(R.string.home_start_walk)) }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onWalkFinished,
@@ -1996,11 +2069,6 @@ fun LiveWalkScreen(
             if (startError == "failed") {
                 ErrorText(stringResource(R.string.live_start_error))
             }
-            // L-1: a finish failure (e.g. "no-session" from the
-            // Still-walking dialog) must stay visible here after the
-            // dialog closes and the screen falls back to this branch —
-            // it used to vanish with no explanation. It clears when the
-            // user starts a new walk or retries Finish (see finishWalk).
             if (finishError == "failed") {
                 ErrorText(stringResource(R.string.live_finish_error))
             } else if (finishError == "no-session") {
@@ -2026,6 +2094,26 @@ fun LiveWalkScreen(
             ) { Text(stringResource(R.string.common_back)) }
         }
     }
+    }
+
+    if (s == null && locationExplainer) {
+        PermissionExplainerSheet(
+            permission = MashyPermission.LOCATION,
+            onAllow = {
+                locationExplainer = false
+                if (!locationPermissionBusy) {
+                    locationPermissionBusy = true
+                    try {
+                        locationPermissionLauncher.launch(
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        )
+                    } catch (_: Exception) {
+                        locationPermissionBusy = false
+                    }
+                }
+            },
+            onLater = { locationExplainer = false }
+        )
     }
 
     // H7: discard confirmation — nothing is discarded without a tap here.

@@ -210,8 +210,9 @@
     <string name="live_share_estimated">(estimated distance)</string>
     <string name="live_share_body">A one-time summary of your walk time, distance and steps — not a live location, not tracking.</string>
     <string name="live_share_error">Could not open sharing. No app on this phone can share this.</string>
-    <string name="live_start_confirm">Start a solo walk now?</string>
-    <string name="live_start_confirm_body">No walk is running yet. Start a new solo walk, or go back.</string>
+    <string name="live_start_confirm">Ready to walk?</string>
+    <string name="live_start_confirm_body">Your walk has not started yet. Tap Start walk when you are ready.</string>
+    <string name="live_prestart_gps_ready">Location is on. Your route will be recorded on the map.</string>
     <string name="live_start_error">Could not start the walk. Please try again.</string>
     <string name="live_discard">Discard walk</string>
     <string name="live_discard_title">Discard this walk?</string>

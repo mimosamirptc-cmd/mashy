@@ -47,7 +47,7 @@
     <string name="nav_walk">Walk</string>
     <string name="nav_me">Me</string>
     <string name="nav_walk_now_action">Open Walk Now</string>
-    <string name="nav_walk_start_action">Start a walk</string>
+    <string name="nav_walk_start_action">Open walk</string>
     <string name="today_step_unit">steps</string>
     <plurals name="today_steps_remaining">
         <item quantity="one">%1$s step to go</item>

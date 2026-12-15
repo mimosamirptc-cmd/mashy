@@ -46,7 +46,7 @@
     <string name="nav_walk">مشي</string>
     <string name="nav_me">أنا</string>
     <string name="nav_walk_now_action">افتح المشي الفوري</string>
-    <string name="nav_walk_start_action">ابدأ المشي</string>
+    <string name="nav_walk_start_action">افتح المشي</string>
     <string name="today_step_unit">خطوة</string>
     <plurals name="today_steps_remaining">
         <item quantity="zero">باقي %1$s خطوة</item>
