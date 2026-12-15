@@ -626,7 +626,6 @@
     <string name="wtr_delete_msg">القياس ده هيتمسح.</string>
     <string name="his_title">سجل المشي</string>
     <string name="his_no_walks">لا توجد مشيات بعد.</string>
-    <string name="his_no_gps">مفيش مسار GPS للمشية دي</string>
     <!-- R15 sweep: صيغ الجمع — عدد الخطوات يحدد الصيغة. -->
     <plurals name="his_steps_fmt">
         <item quantity="zero">%1$s خطوة</item>

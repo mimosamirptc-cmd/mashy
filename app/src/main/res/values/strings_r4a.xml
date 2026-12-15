@@ -29,7 +29,7 @@
     <string name="rep_tiles_walks">Finished walks</string>
     <string name="his_source_live">Live walk</string>
     <string name="his_source_detected">Detected</string>
-    <string name="his_no_route">No route recorded</string>
+    <string name="his_gps_off">GPS was off</string>
     <string name="his_empty_title">No walks yet</string>
     <string name="his_empty_body">Finish a walk and it will show here with its route.</string>
     <string name="his_pending_title">Detected walks waiting</string>

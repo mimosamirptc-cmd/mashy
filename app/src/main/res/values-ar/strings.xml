@@ -4,12 +4,7 @@
     <string name="fx_trust_level_km">المستوى %1$s · إجمالي المشي %2$s كم</string>
     <string name="fx_trust_widget_description">خطوات النهارده وهدفك اليومي. دوس عشان تفتح ماشي.</string>
     <string name="fx_trust_widget_steps_description">%1$s خطوة النهارده، والهدف %2$s خطوة. دوس عشان تفتح ماشي.</string>
-    <!-- fx_share: CSV export, walk sharing, post-walk buddy rating -->
-    <string name="fx_share_export_csv">تصدير CSV</string>
-    <string name="fx_share_export_note">ملفين: المشي بتاعك والخطوات اليومية.</string>
-    <string name="fx_share_export_title">شارك ملفات CSV</string>
-    <string name="fx_share_export_error">ما قدرناش نجهز ملفات CSV. حاول تاني.</string>
-    <string name="fx_share_export_empty">لسه مافيش مشي أو خطوات يومية عشان تتصدر.</string>
+    <!-- fx_share: walk sharing, post-walk buddy rating -->
     <string name="fx_share_rate_title">قيّم مشيك مع %1$s</string>
     <string name="fx_share_rate_title_generic">قيّم صاحبك في المشي</string>
     <string name="fx_share_rate_hint">اختار النجوم وبعدين أكّد. التقييم ما بيتغيرش بعد ما يتسجل.</string>

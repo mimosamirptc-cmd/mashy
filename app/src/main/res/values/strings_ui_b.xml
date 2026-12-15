@@ -509,7 +509,6 @@
     <string name="wtr_delete_msg">This water entry will be removed.</string>
     <string name="his_title">Walk history</string>
     <string name="his_no_walks">No walks yet.</string>
-    <string name="his_no_gps">No GPS track for this walk</string>
     <!-- R15 sweep: plurals — the step count governs. -->
     <plurals name="his_steps_fmt">
         <item quantity="one">%1$s step</item>

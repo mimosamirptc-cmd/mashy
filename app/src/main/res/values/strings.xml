@@ -4,12 +4,7 @@
     <string name="fx_trust_level_km">Level %1$s · %2$s km walked in total</string>
     <string name="fx_trust_widget_description">Today\'s steps and your daily goal. Tap to open Mashy.</string>
     <string name="fx_trust_widget_steps_description">%1$s steps today, goal %2$s steps. Tap to open Mashy.</string>
-    <!-- fx_share: CSV export, walk sharing, post-walk buddy rating -->
-    <string name="fx_share_export_csv">Export CSV</string>
-    <string name="fx_share_export_note">Two files: your walks and your daily steps.</string>
-    <string name="fx_share_export_title">Share CSV files</string>
-    <string name="fx_share_export_error">Could not prepare the CSV files. Try again.</string>
-    <string name="fx_share_export_empty">No walks or daily steps to export yet.</string>
+    <!-- fx_share: walk sharing, post-walk buddy rating -->
     <string name="fx_share_rate_title">Rate your walk with %1$s</string>
     <string name="fx_share_rate_title_generic">Rate your buddy</string>
     <string name="fx_share_rate_hint">Pick the stars, then confirm. A rating cannot be changed once saved.</string>

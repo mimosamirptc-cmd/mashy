@@ -24,11 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.IconButton as MaterialIconButton
-import androidx.core.content.FileProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,7 +57,6 @@ import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.Constants
-import com.mashy.walkers.data.CsvExport
 import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.DetectedWorkoutEntity
@@ -90,10 +90,7 @@ import com.mashy.walkers.ui.toArabicDigits
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.Month
@@ -110,7 +107,7 @@ private const val PAGE_SIZE = 20
  * Full walk history (paginated, Load more). Each walk shows its date, steps,
  * duration and distance (GPS km when present, otherwise the estimate), plus
  * a route mini-map: the GPS polyline drawn on a Canvas, normalised to the
- * canvas. Fewer than 2 points shows "No GPS track for this walk".
+ * canvas. Fewer than 2 points shows a GPS-off note instead.
  *
  * Each row also has Share (H5: Android share sheet with the walk stats)
  * and Delete (L3: repository.deleteWalk, after a confirm sheet).
@@ -440,82 +437,6 @@ fun HistoryScreen(navController: NavController) {
         }
     }
 
-    // fx_share CSV export: same pattern as the JSON backup export
-    // (ProfileScreen.exportBackup) — real files in cacheDir/backup
-    // (the only FileProvider path) shared via the Android share
-    // sheet, here ACTION_SEND_MULTIPLE with both CSVs. All walks are
-    // paged in full (never just the loaded page) and daily steps use
-    // the backup export's full date range.
-    val context = LocalContext.current
-    var exportBusy by remember { mutableStateOf(false) }
-    var exportError by remember { mutableStateOf(false) }
-    var exportEmpty by remember { mutableStateOf(false) }
-    fun exportCsv() {
-        if (exportBusy) return
-        exportBusy = true
-        exportError = false
-        exportEmpty = false
-        val weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
-        scope.launch {
-            try {
-                val uris = withContext(Dispatchers.IO) {
-                    val allWalks = mutableListOf<WalkEntity>()
-                    var at = 0
-                    while (true) {
-                        val page = repository.walksPage(500, at)
-                        allWalks += page
-                        if (page.size < 500) break
-                        at += page.size
-                    }
-                    val days = repository.daysInRange("2000-01-01", "2100-01-01")
-                    if (allWalks.isEmpty() && days.isEmpty()) {
-                        null
-                    } else {
-                        val dir = File(context.cacheDir, "backup")
-                            .apply { mkdirs() }
-                        val walksFile = File(dir, CsvExport.WALKS_FILE_NAME)
-                            .apply {
-                                writeText(CsvExport.walksCsv(allWalks, weightKg))
-                            }
-                        val daysFile = File(
-                            dir, CsvExport.DAILY_STEPS_FILE_NAME
-                        ).apply { writeText(CsvExport.dailyStepsCsv(days)) }
-                        arrayListOf(walksFile, daysFile).map { file ->
-                            FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                file
-                            )
-                        }
-                    }
-                }
-                if (uris == null) {
-                    exportEmpty = true
-                } else {
-                    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                        type = "text/csv"
-                        putParcelableArrayListExtra(
-                            Intent.EXTRA_STREAM, ArrayList(uris)
-                        )
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(
-                        Intent.createChooser(
-                            intent,
-                            context.getString(R.string.fx_share_export_title)
-                        )
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                exportError = true
-            } finally {
-                exportBusy = false
-            }
-        }
-    }
-
     LaunchedEffect(Unit) { load(reset = true); loadPending() }
     HistoryContent(
         state = HistoryState(
@@ -533,10 +454,7 @@ fun HistoryScreen(navController: NavController) {
             savedIds = savedSuggestionIds.value,
             saveErrorIds = saveErrorSuggestionIds.value,
             discardingIds = discardingSuggestionIds.value,
-            discardErrorIds = discardErrorSuggestionIds.value,
-            exportBusy = exportBusy,
-            exportError = exportError,
-            exportEmpty = exportEmpty
+            discardErrorIds = discardErrorSuggestionIds.value
         ),
         callbacks = HistoryCallbacks(
             onBack = { navController.popBackStack() },
@@ -547,8 +465,7 @@ fun HistoryScreen(navController: NavController) {
             onRetryLoad = { load(reset = !loaded) },
             onSaveSuggestion = { saveSuggestionNow(it) },
             onDiscardSuggestion = { discardSuggestion = it },
-            onRetryDiscard = { discardSuggestionNow(it) },
-            onExportCsv = { exportCsv() }
+            onRetryDiscard = { discardSuggestionNow(it) }
         )
     )
 
@@ -584,8 +501,7 @@ fun HistoryScreen(navController: NavController) {
 
 /**
  * R4a History (design 5.9): month-grouped list with sticky
- * headers, mini route thumbnail (or honest "ما اتسجلش
- * مسار"), date, distance, duration, live/detected tag.
+ * headers, mini route thumbnail (or a GPS-off note), date, distance, duration, live/detected tag.
  * Pending detected suggestions in their own card at the top.
  * Pagination / delete / retry behaviour unchanged.
  */
@@ -605,9 +521,6 @@ data class HistoryState(
     val saveErrorIds: Set<Long> = emptySet(),
     val discardingIds: Set<Long> = emptySet(),
     val discardErrorIds: Set<Long> = emptySet(),
-    val exportBusy: Boolean = false,
-    val exportError: Boolean = false,
-    val exportEmpty: Boolean = false,
     val isSample: Boolean = false
 )
 
@@ -621,7 +534,6 @@ data class HistoryCallbacks(
     val onSaveSuggestion: (DetectedWorkoutEntity) -> Unit = {},
     val onDiscardSuggestion: (DetectedWorkoutEntity) -> Unit = {},
     val onRetryDiscard: (DetectedWorkoutEntity) -> Unit = {},
-    val onExportCsv: () -> Unit = {}
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -664,36 +576,6 @@ fun HistoryContent(
                 )
                 if (state.isSample) {
                     LabelChip(stringResource(R.string.design_catalog_example))
-                }
-            }
-        }
-        item {
-            DesignCard {
-                FitText(
-                    text = stringResource(R.string.fx_share_export_note),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(Modifier.height(MashySpacing.s))
-                SecondaryButton(
-                    text = stringResource(R.string.fx_share_export_csv),
-                    onClick = callbacks.onExportCsv,
-                    enabled = !state.exportBusy,
-                    loading = state.exportBusy
-                )
-                if (state.exportError) {
-                    Spacer(Modifier.height(MashySpacing.s))
-                    InlineBanner(
-                        text = stringResource(R.string.fx_share_export_error),
-                        tone = BannerTone.ERROR
-                    )
-                }
-                if (state.exportEmpty) {
-                    Spacer(Modifier.height(MashySpacing.s))
-                    InlineBanner(
-                        text = stringResource(R.string.fx_share_export_empty),
-                        tone = BannerTone.ERROR
-                    )
                 }
             }
         }
@@ -1010,7 +892,7 @@ private fun WalkHistoryCard(
         onClick = onOpen
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            // Mini route thumbnail, or honest no-route box.
+            // Mini route thumbnail, or GPS-off note when there is no route.
             Box(
                 modifier = Modifier
                     .size(width = 84.dp, height = 84.dp)
@@ -1019,15 +901,32 @@ private fun WalkHistoryCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (points.size >= 2 && !coincident) {
+                    // Route thumbnail: the walked path as a mini map.
                     RouteMiniMap(points = points, modifier = Modifier.fillMaxSize())
                 } else {
-                    Text(
-                        text = stringResource(R.string.his_no_route),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    // No route to draw: GPS/location was off for this
+                    // walk (or every point landed in the same place).
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(MashySpacing.s)
-                    )
+                    ) {
+                        Icon(
+                            if (coincident) Icons.Outlined.Place
+                            else Icons.Outlined.LocationOff,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (!coincident) {
+                            Spacer(Modifier.height(MashySpacing.xs))
+                            Text(
+                                text = stringResource(R.string.his_gps_off),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.width(MashySpacing.m))
@@ -1151,7 +1050,20 @@ private fun RouteMiniMap(
     modifier: Modifier = Modifier
 ) {
     val lineColor = LocalMashyColors.current.primary
+    val gridColor = LocalMashyColors.current.onSurfaceVariant.copy(alpha = 0.18f)
     Canvas(modifier = modifier) {
+        // Faint map-like grid behind the route.
+        val step = size.width / 4f
+        var gx = step
+        while (gx < size.width) {
+            drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+            gx += step
+        }
+        var gy = step
+        while (gy < size.height) {
+            drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+            gy += step
+        }
         val lats = points.map { it.first }
         val lngs = points.map { it.second }
         val minLat = lats.minOrNull() ?: return@Canvas
@@ -1185,10 +1097,12 @@ private fun RouteMiniMap(
         for (i in 0 until mapped.size - 1) {
             drawLine(
                 color = lineColor, start = mapped[i], end = mapped[i + 1],
-                strokeWidth = 4f
+                strokeWidth = 5f, cap = StrokeCap.Round
             )
         }
+        drawCircle(color = Color.White, radius = 8f, center = mapped.first())
         drawCircle(color = Color.Green, radius = 6f, center = mapped.first())
+        drawCircle(color = Color.White, radius = 8f, center = mapped.last())
         drawCircle(color = Color.Red, radius = 6f, center = mapped.last())
     }
 }
@@ -1503,7 +1417,7 @@ private fun WalkDetailBody(
     if (points.size < 2) {
         DesignCard {
             Text(
-                stringResource(R.string.his_no_gps),
+                stringResource(R.string.his_gps_off),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant
             )
