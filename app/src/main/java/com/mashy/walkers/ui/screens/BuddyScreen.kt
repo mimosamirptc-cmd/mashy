@@ -3404,37 +3404,6 @@ internal fun CloudAcceptedRequestCard(
             val metaDistrict = BuddyViewModel.acceptedMetaDistrict(
                 request, myUid, matchLine
             )
-            if (otherUid != null && !saved) {
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    for (star in 1..5) {
-                        TextButton(onClick = { stars = star }, enabled = !busy) {
-                            Text(if (star <= stars) "★" else "☆")
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = comment,
-                    onValueChange = { comment = it.take(300) },
-                    label = { Text(stringResource(R.string.buddy_rate_comment_hint)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = {
-                        busy = true; error = false
-                        scope.launch {
-                            saved = firestore.submitWalkerRating(
-                                myUid, otherUid, request.id, myName, stars, comment
-                            )
-                            error = !saved; busy = false
-                        }
-                    },
-                    enabled = stars in 1..5 && !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { FitText(stringResource(R.string.fx_share_rate_confirm)) }
-                if (error) ErrorText(stringResource(R.string.live_summary_rate_error))
-            }
-            if (saved) SuccessText(stringResource(R.string.live_summary_rated))
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
@@ -3570,6 +3539,37 @@ private fun CloudCompletedRequestCard(
             Text(
                 stringResource(R.string.buddy_walk_done_with, name),
             )
+            if (otherUid != null && !saved) {
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    for (star in 1..5) {
+                        TextButton(onClick = { stars = star }, enabled = !busy) {
+                            Text(if (star <= stars) "★" else "☆")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(300) },
+                    label = { Text(stringResource(R.string.buddy_rate_comment_hint)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        busy = true; error = false
+                        scope.launch {
+                            saved = firestore.submitWalkerRating(
+                                myUid, otherUid, request.id, myName, stars, comment
+                            )
+                            error = !saved; busy = false
+                        }
+                    },
+                    enabled = stars in 1..5 && !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { FitText(stringResource(R.string.fx_share_rate_confirm)) }
+                if (error) ErrorText(stringResource(R.string.live_summary_rate_error))
+            }
+            if (saved) SuccessText(stringResource(R.string.live_summary_rated))
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(

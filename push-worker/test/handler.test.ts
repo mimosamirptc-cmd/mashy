@@ -297,7 +297,7 @@ describe("handleNotify", () => {
     expect(h.fcmBodies).toHaveLength(1);
     const message = h.fcmBodies[0].message as Record<string, unknown>;
     expect(message.token).toBe("creator-fcm-token");
-    expect((message.android as Record<string, unknown>).priority).toBe("NORMAL");
+    expect((message.android as Record<string, unknown>).priority).toBe("HIGH");
     expect(message.data).toEqual({
       type: "accepted",
       requestId: "req1",
