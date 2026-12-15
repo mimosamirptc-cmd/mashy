@@ -1598,9 +1598,14 @@ class FirestoreRepository(context: Context) {
             awaitClose { }
             return@callbackFlow
         }
+        // Rules only allow reading unexpired docs on a still-
+        // ACCEPTED request; the expiresAt constraint lets the
+        // list query prove that. Freshness is still re-checked
+        // client-side (LiveLocationPolicy.isFresh) as docs age.
         val registration = db.collection(COLLECTION_REQUESTS)
             .document(requestId)
             .collection(COLLECTION_LIVE_LOCATIONS)
+            .whereGreaterThan("expiresAt", Timestamp.now())
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     trySend(Result.failure(error))

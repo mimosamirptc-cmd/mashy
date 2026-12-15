@@ -440,13 +440,20 @@ service cloud.firestore {
       }
 
       // Consented live location for this accepted walk. Read is
-      // participants-only and block-gated; write is own-doc only.
+      // participants-only and block-gated, and only while the
+      // request is still ACCEPTED and the doc itself is unexpired
+      // — a leftover doc (failed client delete, TTL not yet run)
+      // must not stay readable after the walk ends or the
+      // session expires. Write is own-doc only.
       // Delete stays available to the owner even after the request
       // ends or a block is made, so stop/end/block cleanup works.
       match /liveLocations/{locationUid} {
         allow read: if isSignedIn()
             && isRequestParticipant(requestId)
-            && !eitherBlocked(requestId);
+            && !eitherBlocked(requestId)
+            && get(/databases/$(database)/documents/walkRequests/$(requestId)).data.status == 'ACCEPTED'
+            && resource.data.expiresAt is timestamp
+            && resource.data.expiresAt > request.time;
         allow create, update: if isSignedIn()
             && locationUid == request.auth.uid
             && isRequestParticipant(requestId)

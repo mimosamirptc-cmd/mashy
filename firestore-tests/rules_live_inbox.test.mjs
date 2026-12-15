@@ -8,7 +8,8 @@ import {
   assertFails,
 } from "@firebase/rules-unit-testing";
 import {
-  doc, setDoc, updateDoc, deleteDoc, getDoc,
+  doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
+  collection, query, where,
   writeBatch, serverTimestamp, Timestamp,
 } from "firebase/firestore";
 
@@ -210,6 +211,45 @@ describe("live locations", () => {
       ),
     });
     await assertFails(setDoc(doc(db(AAA), ...path), liveDoc()));
+  });
+
+  it("read denied once doc expired or request no longer ACCEPTED", async () => {
+    await seedAccepted();
+    const path = ["walkRequests", "req1", "liveLocations", AAA];
+    await assertSucceeds(setDoc(doc(db(AAA), ...path), liveDoc()));
+    await assertSucceeds(getDoc(doc(db(BBB), ...path)));
+    // Leftover expired doc (failed delete / TTL pending): unreadable.
+    const past = Timestamp.fromMillis(Date.now() - 60 * 1000);
+    await seed(path, {
+      latitude: 30.04, longitude: 31.2, accuracyM: 12,
+      updatedAt: past, expiresAt: past, deleteAt: past,
+    });
+    await assertFails(getDoc(doc(db(BBB), ...path)));
+    await assertFails(getDoc(doc(db(AAA), ...path)));
+    // Fresh doc but walk ended: unreadable for both participants,
+    // owner delete cleanup still works.
+    await seed(path, {
+      latitude: 30.04, longitude: 31.2, accuracyM: 12,
+      updatedAt: Timestamp.now(),
+      expiresAt: Timestamp.fromMillis(Date.now() + 35 * 60 * 1000),
+      deleteAt: Timestamp.fromMillis(Date.now() + 35 * 60 * 1000),
+    });
+    for (const status of ["COMPLETED", "CANCELLED", "EXPIRED", "OPEN"]) {
+      await seedAccepted({ status });
+      await assertFails(getDoc(doc(db(BBB), ...path)));
+    }
+    await assertSucceeds(deleteDoc(doc(db(AAA), ...path)));
+  });
+
+  it("constrained list query succeeds while ACCEPTED + unexpired", async () => {
+    await seedAccepted();
+    const path = ["walkRequests", "req1", "liveLocations", AAA];
+    await assertSucceeds(setDoc(doc(db(AAA), ...path), liveDoc()));
+    const col = collection(db(BBB), "walkRequests", "req1", "liveLocations");
+    await assertSucceeds(
+      getDocs(query(col, where("expiresAt", ">", Timestamp.now())))
+    );
+    await assertFails(getDocs(col));
   });
 
   it("block denies read/write but owner delete still cleans up", async () => {
