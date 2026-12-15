@@ -259,12 +259,17 @@ describe("live locations", () => {
     await assertSucceeds(deleteDoc(doc(db(AAA), ...path)));
   });
 
-  it("constrained list query succeeds while ACCEPTED + unexpired", async () => {
+  it("listing live locations is denied; single-doc read only", async () => {
     await seedAccepted();
     const path = ["walkRequests", "req1", "liveLocations", AAA];
     await assertSucceeds(setDoc(doc(db(AAA), ...path), liveDoc()));
+    // The app reads only liveLocations/{partnerUid} as a single
+    // document. Collection listing stays denied (the expiresAt >
+    // request.time rule cannot be proven from a query filter), so
+    // exact locations cannot be enumerated.
+    await assertSucceeds(getDoc(doc(db(BBB), ...path)));
     const col = collection(db(BBB), "walkRequests", "req1", "liveLocations");
-    await assertSucceeds(
+    await assertFails(
       getDocs(query(col, where("expiresAt", ">", Timestamp.now())))
     );
     await assertFails(getDocs(col));

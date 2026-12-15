@@ -184,6 +184,22 @@ internal class LiveLocationSessionState(
             )
         }
 
+    /**
+     * Returning to the foreground after the process was frozen:
+     * [nowMs] may be minutes old, so an expired partner document
+     * would briefly pass the freshness check and the partner
+     * marker would reappear. Refresh the clock first and drop an
+     * expired partner location outright.
+     */
+    fun onResume() {
+        nowMs = System.currentTimeMillis()
+        val partner = partnerLocation
+        if (partner != null && partner.expiresAtMs <= nowMs) {
+            partnerLocation = null
+            promptVisible = false
+        }
+    }
+
     fun updateHints(partnerUid: String?, partnerName: String?) {
         if (!partnerUid.isNullOrBlank()) partnerUidHintState = partnerUid
         if (!partnerName.isNullOrBlank()) partnerNameHintState = partnerName
@@ -522,6 +538,7 @@ internal fun rememberLiveLocationSession(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        session.onResume()
         session.permissionGranted =
             LiveLocationSessionState.hasLocationPermission(context)
         val target = session.partnerUid
@@ -643,7 +660,14 @@ internal fun rememberLiveLocationSession(
                 .observePartnerLiveLocation(requestId, partnerUid)
                 .collect { result ->
                     result.onSuccess { location ->
-                        session.partnerLocation = location
+                        // A cached snapshot redelivered on resume can
+                        // carry a document that expired while the app
+                        // was backgrounded; never resurrect it.
+                        val now = System.currentTimeMillis()
+                        session.nowMs = now
+                        session.partnerLocation = location?.takeIf {
+                            it.expiresAtMs > now
+                        }
                     }.onFailure {
                         // End/block/expiry denies the read by design;
                         // that is not a publish failure.
