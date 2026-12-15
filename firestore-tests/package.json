@@ -8,7 +8,7 @@
   "name": "mashy-firestore-tests",
   "private": true,
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project mashy-rules-test \"node --test rules.test.mjs rules_extra_final2.test.mjs rules_live_inbox.test.mjs\"",
+    "test": "firebase emulators:exec --only firestore --project mashy-rules-test \"node --test --test-concurrency=1 rules.test.mjs rules_extra_final2.test.mjs rules_live_inbox.test.mjs\"",
     "pretest": "cp ../firestore.rules ../firestore.indexes.json ."
   },
   "version": "1.0.0"

@@ -177,6 +177,24 @@ async function seedAccepted(overrides = {}) {
 }
 
 describe("live locations", () => {
+  it("non-existent partner doc reads empty for participant only", async () => {
+    await seedAccepted();
+    // Partner has not started sharing yet: the single-doc listener
+    // must get an empty snapshot, not a permission error.
+    const partnerPath = ["walkRequests", "req1", "liveLocations", BBB];
+    const snap = await assertSucceeds(getDoc(doc(db(AAA), ...partnerPath)));
+    if (snap.exists()) throw new Error("expected non-existent snapshot");
+    // Outsider cannot probe existence; non-participant uid denied
+    // even for a participant caller.
+    await assertFails(getDoc(doc(db(CCC), ...partnerPath)));
+    await assertFails(
+      getDoc(doc(db(AAA), "walkRequests", "req1", "liveLocations", CCC))
+    );
+    // Once the partner shares, the same doc reads normally.
+    await assertSucceeds(setDoc(doc(db(BBB), ...partnerPath), liveDoc()));
+    await assertSucceeds(getDoc(doc(db(AAA), ...partnerPath)));
+  });
+
   it("own doc write + partner read; outsider and other-doc denied", async () => {
     await seedAccepted();
     const path = ["walkRequests", "req1", "liveLocations", AAA];

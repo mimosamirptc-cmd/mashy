@@ -17,10 +17,15 @@ object AchievementNotifier {
             val seen = prefs.getStringSet("badges", null)
             val oldLevel = prefs.getInt("level", -1)
             val oldStreak = prefs.getInt("best_streak", -1)
-            prefs.edit().putStringSet("badges", snap.badgeIds)
-                .putInt("level", maxOf(oldLevel, snap.level))
-                .putInt("best_streak", maxOf(oldStreak, snap.bestStreak)).apply()
-            if (seen == null || oldLevel < 0) return@withLock
+            fun saveBaseline() {
+                prefs.edit().putStringSet("badges", snap.badgeIds)
+                    .putInt("level", maxOf(oldLevel, snap.level))
+                    .putInt("best_streak", maxOf(oldStreak, snap.bestStreak)).apply()
+            }
+            if (seen == null || oldLevel < 0) {
+                saveBaseline()
+                return@withLock
+            }
             val language = AppContainer.repository.getProfile().language
             val ctx = Notifications.localizedContext(context, language)
             val parts = mutableListOf<String>()
@@ -31,13 +36,21 @@ object AchievementNotifier {
             }
             val newBadges = (snap.badgeIds - seen).mapNotNull { snap.badgeNames[it] }
             if (newBadges.isNotEmpty()) parts += ctx.getString(
-                R.string.notif_achievement_badges, newBadges.take(3).joinToString("، ")
+                R.string.notif_achievement_badges,
+                newBadges.take(3).joinToString(
+                    if (language == "ar") "، " else ", "
+                )
             )
             if (parts.isNotEmpty()) Notifications.showAndStore(
                 ctx, 1010, "achievement",
                 ctx.getString(R.string.notif_achievement_title),
                 parts.joinToString(" • "), Notifications.DEST_BADGES
             )
+            // Baseline advances only after the alert was attempted:
+            // a failure above must not silently consume the
+            // achievement. (A crash between notify and save may
+            // re-alert once — preferable to losing it entirely.)
+            saveBaseline()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 }

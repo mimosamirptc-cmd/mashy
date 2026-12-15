@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -109,6 +110,21 @@ object Notifications {
      * The full request id is folded into the int (high bits XORed in),
      * not taken modulo 10,000 — the old `% 10_000` collided for every
      * request id 10,000 apart. */
+    /** True when this app's process is in the foreground (user is
+     * looking at the app, so an in-app prompt needs no duplicate
+     * system notification). Fails open to false on any error. */
+    fun isAppForeground(context: Context): Boolean = try {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE)
+            as? ActivityManager
+        manager?.runningAppProcesses?.any {
+            it.processName == context.packageName &&
+                it.importance ==
+                    ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
     fun requestNotifId(requestId: Long): Int {
         val folded = (requestId xor (requestId ushr 32)).toInt()
         return 2000 + (folded and 0x0FFF_FFFF)

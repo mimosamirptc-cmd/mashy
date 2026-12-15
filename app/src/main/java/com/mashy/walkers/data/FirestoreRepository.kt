@@ -1590,22 +1590,29 @@ class FirestoreRepository(context: Context) {
         )
     }
 
-    fun observeLiveLocations(
-        requestId: String
-    ): Flow<Result<List<LiveLocation>>> = callbackFlow {
-        if (requestId.isBlank()) {
-            trySend(Result.success(emptyList()))
+    /**
+     * Partner's live location only: a single-document listener on
+     * liveLocations/{partnerUid}. A collection query was the wrong
+     * shape — it also matched our own doc, and a not-yet-created
+     * partner doc must read as an empty snapshot (rules allow
+     * resource == null for participants), then fire when the
+     * partner starts sharing. Emits null when the partner is not
+     * sharing / has stopped. Freshness is still re-checked
+     * client-side (LiveLocationPolicy.isFresh) as the doc ages.
+     */
+    fun observePartnerLiveLocation(
+        requestId: String,
+        partnerUid: String
+    ): Flow<Result<LiveLocation?>> = callbackFlow {
+        if (requestId.isBlank() || partnerUid.isBlank()) {
+            trySend(Result.success(null))
             awaitClose { }
             return@callbackFlow
         }
-        // Rules only allow reading unexpired docs on a still-
-        // ACCEPTED request; the expiresAt constraint lets the
-        // list query prove that. Freshness is still re-checked
-        // client-side (LiveLocationPolicy.isFresh) as docs age.
         val registration = db.collection(COLLECTION_REQUESTS)
             .document(requestId)
             .collection(COLLECTION_LIVE_LOCATIONS)
-            .whereGreaterThan("expiresAt", Timestamp.now())
+            .document(partnerUid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     trySend(Result.failure(error))
@@ -1613,9 +1620,9 @@ class FirestoreRepository(context: Context) {
                 }
                 trySend(
                     Result.success(
-                        snapshot?.documents
-                            ?.mapNotNull { it.toLiveLocation() }
-                            ?: emptyList()
+                        snapshot
+                            ?.takeIf { it.exists() }
+                            ?.toLiveLocation()
                     )
                 )
             }

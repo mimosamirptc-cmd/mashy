@@ -570,4 +570,31 @@ describe("handleNotify", () => {
     expect((h.fcmBodies[0].message as any).data.type).toBe("friend_added");
     expect((h.fcmBodies[1].message as any).data.type).toBe("partner_ended");
   });
+
+  it("friend_added dedupe is per sender+recipient+day", async () => {
+    const docs: Record<string, Record<string, unknown>> = {
+      "profiles/aaa/friends/bbb": { createdAt: t(NOW_MS) },
+      "profiles/ccc/friends/bbb": { createdAt: t(NOW_MS) },
+      "profiles/aaa": { name: s("Mahmoud Samir") },
+      "profiles/ccc": { name: s("Omar Ali") },
+      "profiles/bbb/private/token": { fcmToken: s("bbb-token") },
+    };
+    const h = await makeHarness(docs);
+    const body = { eventType: "friend_added", requestId: "bbb" };
+    // Same recipient, same createdAt ms, different senders: both notify.
+    for (const sender of ["aaa", "ccc"]) {
+      const r = await handleNotify(
+        request(body, await h.tokenFor(sender)), h.env, h.deps
+      );
+      expect(r.status).toBe(200);
+      expect(await r.json()).toMatchObject({ ok: true, sent: 1 });
+    }
+    // Remove + re-add same day (new createdAt): still deduped.
+    docs["profiles/aaa/friends/bbb"] = { createdAt: t(NOW_MS + 60_000) };
+    const readd = await handleNotify(
+      request(body, await h.tokenFor("aaa")), h.env, h.deps
+    );
+    expect(await readd.json()).toMatchObject({ deduped: true });
+    expect(h.fcmBodies).toHaveLength(2);
+  });
 });

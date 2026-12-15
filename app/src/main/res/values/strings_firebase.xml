@@ -17,6 +17,7 @@
     <string name="notif_partner_ended_body">%1$s ended the walk.</string>
     <string name="notif_proximity_title">You are close</string>
     <string name="notif_proximity_body">Did you find %1$s?</string>
+    <string name="notif_proximity_partner_fallback">your walking partner</string>
     <string name="notif_achievement_title">New achievement</string>
     <string name="notif_achievement_level">Level %1$d reached</string>
     <string name="notif_achievement_streak">%1$d-day streak</string>

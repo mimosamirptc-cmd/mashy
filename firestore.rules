@@ -448,12 +448,23 @@ service cloud.firestore {
       // Delete stays available to the owner even after the request
       // ends or a block is made, so stop/end/block cleanup works.
       match /liveLocations/{locationUid} {
+        // resource == null is the partner-not-sharing-yet case: the
+        // single-doc listener on liveLocations/{partnerUid} must get
+        // an empty snapshot (and fire again when the doc is created),
+        // not a permission error that kills the listener. The expiry
+        // check only applies when a doc actually exists; participant,
+        // block, ACCEPTED and locationUid-is-a-participant checks
+        // apply either way, so existence cannot be probed by outsiders
+        // or for non-participant uids.
         allow read: if isSignedIn()
             && isRequestParticipant(requestId)
             && !eitherBlocked(requestId)
             && get(/databases/$(database)/documents/walkRequests/$(requestId)).data.status == 'ACCEPTED'
-            && resource.data.expiresAt is timestamp
-            && resource.data.expiresAt > request.time;
+            && (locationUid == get(/databases/$(database)/documents/walkRequests/$(requestId)).data.creatorUid
+                || locationUid == get(/databases/$(database)/documents/walkRequests/$(requestId)).data.accepterUid)
+            && (resource == null
+                || (resource.data.expiresAt is timestamp
+                    && resource.data.expiresAt > request.time));
         allow create, update: if isSignedIn()
             && locationUid == request.auth.uid
             && isRequestParticipant(requestId)

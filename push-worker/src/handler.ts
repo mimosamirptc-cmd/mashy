@@ -285,8 +285,14 @@ export async function handleNotify(
       if (!friendDoc) return json(403, { error: "friend_not_found" });
       const createdAt = numberField(friendDoc, "createdAt");
       if (createdAt === null || createdAt > nowMs + 5*60*1000 || nowMs-createdAt > 7*24*60*60*1000) return json(403,{error:"stale_friend"});
-      // Dedupe per actual add, so remove + re-add later can notify again.
-      body.messageId = `${otherUid}-${createdAt}`;
+      // Dedupe per sender+recipient+day: the old key
+      // (recipient+createdAt) omitted the sender, so two people
+      // adding the same person in the same millisecond collided,
+      // while remove + re-add spam re-notified every time. One
+      // friend-added push per pair per day; a genuine re-add on a
+      // later day can notify again.
+      const day = Math.floor(nowMs / (24 * 60 * 60 * 1000));
+      body.messageId = `${uid}-${otherUid}-${day}`;
     } else {
       const creatorUid = stringField(req,"creatorUid"), accepterUid = stringField(req,"accepterUid");
       if (uid !== creatorUid && uid !== accepterUid) return json(403,{error:"not_participant"});

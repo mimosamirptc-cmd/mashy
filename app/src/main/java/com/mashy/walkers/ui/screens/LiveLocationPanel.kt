@@ -358,11 +358,19 @@ internal class LiveLocationSessionState(
         saveProximityState()
         if (result.showPrompt) {
             promptVisible = true
-            val name = partnerName
-            scope.launch { Notifications.showAndStore(context,
-                Notifications.requestNotifId(requestId.hashCode().toLong()), "proximity",
-                context.getString(R.string.notif_proximity_title),
-                context.getString(R.string.notif_proximity_body, name), Notifications.DEST_BUDDY) }
+            // The in-app prompt is already on screen when the app is
+            // foreground; a system notification then is a duplicate
+            // alert for the same event. Notify only when backgrounded
+            // (meetup screen composed but activity paused).
+            if (!Notifications.isAppForeground(context)) {
+                val name = partnerName.ifBlank {
+                    context.getString(R.string.notif_proximity_partner_fallback)
+                }
+                scope.launch { Notifications.showAndStore(context,
+                    Notifications.requestNotifId(requestId.hashCode().toLong()), "proximity",
+                    context.getString(R.string.notif_proximity_title),
+                    context.getString(R.string.notif_proximity_body, name), Notifications.DEST_BUDDY) }
+            }
         }
     }
 
@@ -622,27 +630,39 @@ internal fun rememberLiveLocationSession(
         }
     }
 
-    // Reciprocity: partner location is observed only while sharing.
+    // Reciprocity: partner location is observed only while sharing,
+    // via the single-doc listener on liveLocations/{partnerUid}.
     LaunchedEffect(session.sharing, session.partnerUid) {
-        if (!session.sharing) {
+        val partnerUid = session.partnerUid
+        if (!session.sharing || partnerUid.isNullOrBlank()) {
             session.partnerLocation = null
             return@LaunchedEffect
         }
         try {
             AppContainer.firestoreRepository
-                .observeLiveLocations(requestId)
+                .observePartnerLiveLocation(requestId, partnerUid)
                 .collect { result ->
-                    result.onSuccess { locations ->
-                        session.partnerLocation = locations
-                            .firstOrNull { it.uid == session.partnerUid }
+                    result.onSuccess { location ->
+                        session.partnerLocation = location
                     }.onFailure {
-                        session.publishError = true
+                        // End/block/expiry denies the read by design;
+                        // that is not a publish failure.
+                        session.partnerLocation = null
+                        if (session.sharing && session.windowOpen &&
+                            !session.blocked && !session.terminal
+                        ) {
+                            session.publishError = true
+                        }
                     }
                 }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            session.publishError = true
+            if (session.sharing && session.windowOpen &&
+                !session.blocked && !session.terminal
+            ) {
+                session.publishError = true
+            }
         }
     }
 
