@@ -1,0 +1,40 @@
+import { describe, it, before, after, beforeEach } from "node:test";
+import { readFileSync } from "node:fs";
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
+import { doc, setDoc, getDoc, getDocs, deleteDoc, updateDoc, collection, query, where, writeBatch, Timestamp, serverTimestamp } from "firebase/firestore";
+let env; const A="alice",B="bob",C="carol";
+before(async()=>{ env=await initializeTestEnvironment({projectId:"mashy-l",firestore:{rules:readFileSync(new URL("../firestore.rules",import.meta.url),"utf8"),host:"127.0.0.1",port:8080}}); });
+after(async()=>env.cleanup()); beforeEach(async()=>env.clearFirestore());
+const seed=async(p,d)=>env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),...p),d));
+const db=u=>env.authenticatedContext(u).firestore();
+const DEL=Timestamp.fromMillis(Date.now()+7*86400000);
+const req=(o={})=>({creatorUid:A,creatorName:"A",accepterUid:B,accepterName:"B",status:"ACCEPTED",kind:"NOW",durationMin:45,plannedAt:null,deleteAt:DEL,...o});
+const loc=(o={})=>{const e=Timestamp.fromMillis(Date.now()+35*60000);return {latitude:30.04,longitude:31.21,accuracyM:12,updatedAt:serverTimestamp(),expiresAt:e,deleteAt:e,...o};};
+// exact client direct send: batch(merge parent + message)
+async function send(u,other,text="hi"){const d=db(u);const p=[u,other].sort();const id=p.join("_");const m=doc(collection(d,"directChats",id,"messages"));const del=Timestamp.fromMillis(Date.now()+29*86400000);const b=writeBatch(d);
+ const pf={participantUids:p,lastMessageId:m.id,lastMessageText:text,lastSenderUid:u,lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp(),deleteAt:del};pf[p[0]===u?"readAt0":"readAt1"]=serverTimestamp();
+ b.set(doc(d,"directChats",id),pf,{merge:true});b.set(m,{senderUid:u,senderName:u,text,time:Date.now(),deleteAt:del});return b.commit();}
+describe("direct inbox",()=>{
+  it("A sends, B replies (merge)", async()=>{ await assertSucceeds(send(A,B)); await assertSucceeds(send(B,A,"yo")); });
+  it("B inbox query sees chat; C cannot", async()=>{ await send(A,B); const s=await assertSucceeds(getDocs(query(collection(db(B),"directChats"),where("participantUids","array-contains",B)))); if(s.size!==1) throw new Error(s.size); await assertFails(getDocs(query(collection(db(C),"directChats"),where("participantUids","array-contains",A)))); });
+  it("B marks read (readAt1 only)", async()=>{ await send(A,B); await assertSucceeds(updateDoc(doc(db(B),"directChats","alice_bob"),{readAt1:serverTimestamp()})); });
+  it("B cannot set A's readAt0 or edit preview", async()=>{ await send(A,B); await assertFails(updateDoc(doc(db(B),"directChats","alice_bob"),{readAt0:serverTimestamp()})); await assertFails(updateDoc(doc(db(B),"directChats","alice_bob"),{lastMessageText:"fake",readAt1:serverTimestamp()})); });
+  it("preview must equal message text", async()=>{ const d=db(A);const m=doc(collection(d,"directChats","alice_bob","messages"));const del=Timestamp.fromMillis(Date.now()+29*86400000);const b=writeBatch(d);b.set(doc(d,"directChats","alice_bob"),{participantUids:[A,B],lastMessageId:m.id,lastMessageText:"spoof",lastSenderUid:A,lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp(),deleteAt:del,readAt0:serverTimestamp()},{merge:true});b.set(m,{senderUid:A,senderName:"A",text:"real",time:Date.now(),deleteAt:del});await assertFails(b.commit()); });
+  it("blocked either way denied", async()=>{ await seed(["profiles",B,"blocked",A],{createdAt:1}); await assertFails(send(A,B)); await assertFails(send(B,A)); });
+  it("outsider cannot post into pair", async()=>{ await send(A,B); const d=db(C);const m=doc(collection(d,"directChats","alice_bob","messages"));await assertFails(setDoc(m,{senderUid:C,senderName:"C",text:"x",time:Date.now(),deleteAt:Timestamp.fromMillis(Date.now()+86400000)})); });
+  it("old-shape parent write (faca42b client) now denied", async()=>{ await assertFails(setDoc(doc(db(A),"directChats","alice_bob"),{participantUids:[A,B],updatedAt:Timestamp.now()})); });
+  it("direct report: participant OK, dup id fixed, outsider denied", async()=>{ await send(A,B); await assertSucceeds(setDoc(doc(db(B),"reports","bob_direct_alice_bob"),{reporterUid:B,reportedUid:A,requestId:"alice_bob",contextType:"direct",reason:"harassment",createdAt:serverTimestamp()})); await assertFails(setDoc(doc(db(C),"reports","carol_direct_alice_bob"),{reporterUid:C,reportedUid:A,requestId:"alice_bob",contextType:"direct",reason:"harassment",createdAt:serverTimestamp()})); });
+  it("GAP (unchanged): stranger can still open a DM", async()=>{ await assertSucceeds(send(C,A)); });
+});
+describe("liveLocations",()=>{
+  it("participant shares own; partner reads", async()=>{ await seed(["walkRequests","r1"],req()); await assertSucceeds(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc())); await assertSucceeds(getDoc(doc(db(B),"walkRequests","r1","liveLocations",A))); });
+  it("cannot write for partner", async()=>{ await seed(["walkRequests","r1"],req()); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",B),loc())); });
+  it("outsider cannot read or write", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],loc({updatedAt:Timestamp.now()})); await assertFails(getDoc(doc(db(C),"walkRequests","r1","liveLocations",A))); await assertFails(setDoc(doc(db(C),"walkRequests","r1","liveLocations",C),loc())); });
+  it("OPEN/COMPLETED/CANCELLED: write denied", async()=>{ for(const s of ["OPEN","COMPLETED","CANCELLED"]){ await seed(["walkRequests","r1"],req({status:s})); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc())); } });
+  it("blocked: read+write denied", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],loc({updatedAt:Timestamp.now()})); await seed(["profiles",A,"blocked",B],{createdAt:1}); await assertFails(getDoc(doc(db(B),"walkRequests","r1","liveLocations",A))); await assertFails(setDoc(doc(db(B),"walkRequests","r1","liveLocations",B),loc())); });
+  it("expiry > 40m / acc > 100 / extra field denied", async()=>{ await seed(["walkRequests","r1"],req()); const e=Timestamp.fromMillis(Date.now()+60*60000); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc({expiresAt:e,deleteAt:e}))); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc({accuracyM:500}))); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc({speed:1}))); });
+  it("PLANNED outside window denied, inside OK", async()=>{ await seed(["walkRequests","r1"],req({kind:"PLANNED",plannedAt:Timestamp.fromMillis(Date.now()+3*3600000)})); await assertFails(setDoc(doc(db(A),"walkRequests","r1","liveLocations",A),loc())); await seed(["walkRequests","r2"],req({kind:"PLANNED",plannedAt:Timestamp.fromMillis(Date.now()+10*60000)})); await assertSucceeds(setDoc(doc(db(A),"walkRequests","r2","liveLocations",A),loc())); });
+  it("own delete OK; partner delete denied", async()=>{ await seed(["walkRequests","r1"],req()); await seed(["walkRequests","r1","liveLocations",A],loc({updatedAt:Timestamp.now()})); await assertFails(deleteDoc(doc(db(B),"walkRequests","r1","liveLocations",A))); await assertSucceeds(deleteDoc(doc(db(A),"walkRequests","r1","liveLocations",A))); });
+  it("GAP: after walk COMPLETED partner can still read the last location", async()=>{ await seed(["walkRequests","r1"],req({status:"COMPLETED"})); await seed(["walkRequests","r1","liveLocations",A],loc({updatedAt:Timestamp.now()})); await assertSucceeds(getDoc(doc(db(B),"walkRequests","r1","liveLocations",A))); });
+  it("GAP: expired location still readable", async()=>{ await seed(["walkRequests","r1"],req()); const past=Timestamp.fromMillis(Date.now()-60000); await seed(["walkRequests","r1","liveLocations",A],{latitude:30,longitude:31,accuracyM:10,updatedAt:past,expiresAt:past,deleteAt:past}); await assertSucceeds(getDoc(doc(db(B),"walkRequests","r1","liveLocations",A))); });
+});
