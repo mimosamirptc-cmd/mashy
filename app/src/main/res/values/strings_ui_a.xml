@@ -384,4 +384,6 @@
     <string name="buddy_delete_rating">Delete rating</string>
     <string name="buddy_rating_reported">Thanks — your report was sent.</string>
     <string name="buddy_rating_action_failed">That did not work. Try again.</string>
+    <string name="buddy_remove_friend_title">Remove this friend?</string>
+    <string name="buddy_remove_friend_message">Remove %1$s from your friends? You can add them again later.</string>
 </resources>

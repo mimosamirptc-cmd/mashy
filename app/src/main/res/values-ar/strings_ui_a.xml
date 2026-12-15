@@ -424,4 +424,6 @@
     <string name="buddy_delete_rating">امسح التقييم</string>
     <string name="buddy_rating_reported">شكرًا — البلاغ اتبعت.</string>
     <string name="buddy_rating_action_failed">ما نفعش. حاول تاني.</string>
+    <string name="buddy_remove_friend_title">تشيله من أصحابك؟</string>
+    <string name="buddy_remove_friend_message">تشيل %1$s من أصحابك؟ تقدر تضيفه تاني بعدين.</string>
 </resources>

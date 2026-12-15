@@ -1993,6 +1993,8 @@ private fun QuickTab(
     }
     var friendIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var friendBusyId by remember { mutableStateOf<String?>(null) }
+    var removeFriendTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var removeFriendError by rememberSaveable { mutableStateOf(false) }
     var profileWalker by remember { mutableStateOf<CloudProfile?>(null) }
     var ratingsByUid by remember {
         mutableStateOf<Map<String, List<com.mashy.walkers.data.FirestoreRepository.WalkerRating>>>(emptyMap())
@@ -2500,15 +2502,78 @@ private fun QuickTab(
                     walker.name.ifBlank { walkerFallback })
             },
             onToggleFriend = {
-                val added = walker.uid !in friendIds
-                scope.launch {
-                    if (firestore.setFriend(myUid, walker.uid, added)) {
-                        if (added) PushNotifier.friendAdded(walker.uid, myUid)
-                        friendIds = if (added) friendIds + walker.uid else friendIds - walker.uid
+                if (walker.uid in friendIds) {
+                    removeFriendError = false
+                    removeFriendTargetId = walker.uid
+                } else if (friendBusyId == null) {
+                    friendBusyId = walker.uid
+                    scope.launch {
+                        if (firestore.setFriend(myUid, walker.uid, true)) {
+                            PushNotifier.friendAdded(walker.uid, myUid)
+                            friendIds = friendIds + walker.uid
+                        }
+                        friendBusyId = null
                     }
                 }
             }
         )
+    }
+    removeFriendTargetId?.let { targetId ->
+        val target = walkers.firstOrNull { it.uid == targetId }
+        if (target == null || targetId !in friendIds) {
+            LaunchedEffect(targetId) { removeFriendTargetId = null }
+        } else {
+            AlertDialog(
+                onDismissRequest = { if (friendBusyId == null) removeFriendTargetId = null },
+                title = {
+                    FitText(
+                        text = stringResource(R.string.buddy_remove_friend_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            stringResource(
+                                R.string.buddy_remove_friend_message,
+                                target.name.ifBlank { walkerFallback }
+                            )
+                        )
+                        if (removeFriendError) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ErrorText(stringResource(R.string.buddy_rating_action_failed))
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = friendBusyId == null,
+                        onClick = {
+                            friendBusyId = targetId
+                            scope.launch {
+                                if (firestore.setFriend(myUid, targetId, false)) {
+                                    friendIds = friendIds - targetId
+                                    removeFriendTargetId = null
+                                } else {
+                                    removeFriendError = true
+                                }
+                                friendBusyId = null
+                            }
+                        }
+                    ) {
+                        FitText(text = stringResource(R.string.buddy_remove_friend))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = friendBusyId == null,
+                        onClick = { removeFriendTargetId = null }
+                    ) {
+                        FitText(text = stringResource(R.string.common_cancel))
+                    }
+                }
+            )
+        }
     }
     LazyColumn(
         // M-AJOR-1: weighted by the caller (see the modifier param),
@@ -2904,13 +2969,8 @@ private fun QuickTab(
                     ratings = ratingsByUid[walker.uid].orEmpty(),
                     isFriend = true, friendBusy = friendBusyId == walker.uid,
                     onProfile = { profileWalker = walker },
-                    onToggleFriend = {
-                        scope.launch {
-                            if (firestore.setFriend(myUid, walker.uid, false)) {
-                                friendIds = friendIds - walker.uid
-                            }
-                        }
-                    },
+                    onToggleFriend = { removeFriendError = false
+                    removeFriendTargetId = walker.uid },
                     onChat = { onOpenChat("direct:" + walker.uid, false,
                         walker.name.ifBlank { walkerFallback }) },
                     onBlock = { blockTargetId = walker.uid }
@@ -2970,26 +3030,25 @@ private fun QuickTab(
             }
             BuddyViewModel.Companion.ListState.CONTENT -> Unit
         }
-        items(walkers, key = { it.uid }) { walker ->
+        val otherWalkers = walkers.filterNot { it.uid in friendIds }
+        if (walkersLoaded && !walkersError && walkers.isNotEmpty() && otherWalkers.isEmpty()) {
+            item { Text(stringResource(R.string.buddy_cloud_no_walkers)) }
+        }
+        items(otherWalkers, key = { "other-" + it.uid }) { walker ->
             CloudWalkerCard(
                 walker = walker,
                 arabic = arabic,
                 ratings = ratingsByUid[walker.uid].orEmpty(),
                 onProfile = { profileWalker = walker },
-                isFriend = walker.uid in friendIds,
+                isFriend = false,
                 friendBusy = friendBusyId == walker.uid,
                 onToggleFriend = {
                     if (friendBusyId == null) {
                         friendBusyId = walker.uid
-                        val added = walker.uid !in friendIds
                         scope.launch {
-                            if (firestore.setFriend(myUid, walker.uid, added)) {
-                                if (added) PushNotifier.friendAdded(walker.uid, myUid)
-                                friendIds = if (added) {
-                                    friendIds + walker.uid
-                                } else {
-                                    friendIds - walker.uid
-                                }
+                            if (firestore.setFriend(myUid, walker.uid, true)) {
+                                PushNotifier.friendAdded(walker.uid, myUid)
+                                friendIds = friendIds + walker.uid
                             }
                             friendBusyId = null
                         }
