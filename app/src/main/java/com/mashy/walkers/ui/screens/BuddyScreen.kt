@@ -2489,6 +2489,7 @@ private fun QuickTab(
     profileWalker?.let { walker ->
         WalkerProfileDialog(
             walker = walker,
+            myUid = myUid,
             ratings = ratingsByUid[walker.uid].orEmpty(),
             arabic = arabic,
             isFriend = walker.uid in friendIds,
@@ -3591,6 +3592,7 @@ private fun CloudCompletedRequestCard(
 @Composable
 private fun WalkerProfileDialog(
     walker: CloudProfile,
+    myUid: String,
     ratings: List<com.mashy.walkers.data.FirestoreRepository.WalkerRating>,
     arabic: Boolean,
     isFriend: Boolean,
@@ -3598,6 +3600,15 @@ private fun WalkerProfileDialog(
     onChat: () -> Unit,
     onToggleFriend: () -> Unit
 ) {
+    val firestore = AppContainer.firestoreRepository
+    val scope = rememberCoroutineScope()
+    var shownRatings by remember(walker.uid, ratings) { mutableStateOf(ratings) }
+    var reportTarget by remember {
+        mutableStateOf<com.mashy.walkers.data.FirestoreRepository.WalkerRating?>(null)
+    }
+    var ratingBusy by remember { mutableStateOf(false) }
+    var ratingNotice by remember { mutableStateOf("") }
+    var ratingError by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(walker.name.ifBlank { stringResource(R.string.chat_walker_fallback) }) },
@@ -3617,10 +3628,42 @@ private fun WalkerProfileDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.buddy_comments), fontWeight = FontWeight.Bold)
-                if (ratings.isEmpty()) Text(stringResource(R.string.buddy_no_rating))
-                ratings.take(20).forEach { rating ->
+                if (shownRatings.isEmpty()) Text(stringResource(R.string.buddy_no_rating))
+                shownRatings.take(20).forEach { rating ->
                     Text("★ ${formatNum(rating.stars, arabic)} · ${rating.raterName}")
                     if (rating.comment.isNotBlank()) Text(rating.comment)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (rating.raterUid != myUid && rating.id.isNotBlank()) {
+                            TextButton(
+                                enabled = !ratingBusy,
+                                onClick = { reportTarget = rating }
+                            ) { Text(stringResource(R.string.buddy_report_comment)) }
+                        }
+                        if ((rating.raterUid == myUid || walker.uid == myUid) &&
+                            rating.id.isNotBlank()
+                        ) {
+                            TextButton(
+                                enabled = !ratingBusy,
+                                onClick = {
+                                    ratingBusy = true; ratingError = false
+                                    scope.launch {
+                                        val ok = firestore.deleteWalkerRating(
+                                            walker.uid, rating.id
+                                        )
+                                        if (ok) {
+                                            shownRatings = shownRatings
+                                                .filterNot { it.id == rating.id }
+                                        } else ratingError = true
+                                        ratingBusy = false
+                                    }
+                                }
+                            ) { Text(stringResource(R.string.buddy_delete_rating)) }
+                        }
+                    }
+                }
+                if (ratingNotice.isNotBlank()) SuccessText(stringResource(R.string.buddy_rating_reported))
+                if (ratingError) {
+                    ErrorText(stringResource(R.string.buddy_rating_action_failed))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3637,6 +3680,47 @@ private fun WalkerProfileDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.buddy_close)) }
         }
     )
+    reportTarget?.let { rating ->
+        AlertDialog(
+            onDismissRequest = { if (!ratingBusy) reportTarget = null },
+            title = { Text(stringResource(R.string.fx_report_reason_title)) },
+            text = {
+                Column {
+                    listOf(
+                        "spam" to R.string.fx_report_spam,
+                        "harassment" to R.string.fx_report_harassment,
+                        "unsafe" to R.string.fx_report_unsafe,
+                        "other" to R.string.fx_report_other
+                    ).forEach { (reason, labelRes) ->
+                        TextButton(
+                            enabled = !ratingBusy,
+                            onClick = {
+                                ratingBusy = true; ratingError = false
+                                scope.launch {
+                                    val ok = firestore.submitRatingReport(
+                                        myUid, walker.uid, rating.id,
+                                        rating.raterUid, reason
+                                    )
+                                    if (ok) {
+                                        ratingNotice = "reported"
+                                        reportTarget = null
+                                    } else ratingError = true
+                                    ratingBusy = false
+                                }
+                            }
+                        ) { Text(stringResource(labelRes)) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    enabled = !ratingBusy,
+                    onClick = { reportTarget = null }
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
 }
 
 @Composable

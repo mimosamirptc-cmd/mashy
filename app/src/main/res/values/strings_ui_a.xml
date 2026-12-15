@@ -380,4 +380,8 @@
     <string name="buddy_comments">Ratings and comments</string>
     <string name="buddy_rate_comment_hint">Comment (optional)</string>
     <string name="buddy_close">Close</string>
+    <string name="buddy_report_comment">Report</string>
+    <string name="buddy_delete_rating">Delete rating</string>
+    <string name="buddy_rating_reported">Thanks — your report was sent.</string>
+    <string name="buddy_rating_action_failed">That did not work. Try again.</string>
 </resources>

@@ -420,4 +420,8 @@
     <string name="buddy_comments">التقييمات والتعليقات</string>
     <string name="buddy_rate_comment_hint">تعليق (اختياري)</string>
     <string name="buddy_close">اقفل</string>
+    <string name="buddy_report_comment">بلّغ</string>
+    <string name="buddy_delete_rating">امسح التقييم</string>
+    <string name="buddy_rating_reported">شكرًا — البلاغ اتبعت.</string>
+    <string name="buddy_rating_action_failed">ما نفعش. حاول تاني.</string>
 </resources>

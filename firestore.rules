@@ -138,6 +138,18 @@ service cloud.firestore {
           && d.requestId == p[0] + '_' + p[1];
     }
 
+    // Report a public rating/comment: requestId carries
+    // "<ratedUid>/<ratingId>" so rules can load the exact rating
+    // and prove reportedUid is its author. Deterministic id dedupes
+    // to one report per reporter per rating.
+    function validRatingReport(reportId, d) {
+      let parts = d.requestId.split('/');
+      let rating = get(/databases/$(database)/documents/profiles/$(parts[0])/ratings/$(parts[1])).data;
+      return parts.size() == 2
+          && reportId == d.reporterUid + '_rating_' + parts[0] + '_' + parts[1]
+          && rating.raterUid == d.reportedUid;
+    }
+
     function directPairBlocked(p) {
       return exists(/databases/$(database)/documents/profiles/$(p[0])/blocked/$(p[1]))
           || exists(/databases/$(database)/documents/profiles/$(p[1])/blocked/$(p[0]));
@@ -347,11 +359,29 @@ service cloud.firestore {
       }
       // Public post-walk ratings/comments. One deterministic doc
       // per rater+request; rules prove both walked together and
-      // the request completed/cancelled after acceptance.
+      // the request completed/cancelled after acceptance, neither
+      // side has blocked the other, and raterName is exactly the
+      // rater's public profile name (not free text, so a rating
+      // cannot impersonate someone else). Reads are capped: a
+      // list query must carry limit <= 50. The rater may delete
+      // their own rating and the rated profile owner may delete
+      // ratings on their profile (account deletion deletes both
+      // directions); updates are denied so a rating cannot be
+      // quietly rewritten.
       match /ratings/{ratingId} {
-        allow read: if isSignedIn();
+        allow get: if isSignedIn();
+        allow list: if isSignedIn()
+            && request.query.limit != null
+            && request.query.limit <= 50;
         allow create: if isSignedIn()
             && request.auth.uid != uid
+            && !exists(/databases/$(database)/documents/profiles/$(uid)/blocked/$(request.auth.uid))
+            && !exists(/databases/$(database)/documents/profiles/$(request.auth.uid)/blocked/$(uid))
+            && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name is string
+            && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name.size() > 0
+            && request.resource.data.raterName
+                == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name
             && ratingId == request.auth.uid + '_' + request.resource.data.requestId
             && request.resource.data.keys().hasOnly(
                 ['raterUid','raterName','requestId','stars','comment','createdAt'])
@@ -372,7 +402,10 @@ service cloud.firestore {
                  && get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.accepterUid == uid)
                 || (get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.accepterUid == request.auth.uid
                  && get(/databases/$(database)/documents/walkRequests/$(request.resource.data.requestId)).data.creatorUid == uid));
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isSignedIn()
+            && (request.auth.uid == uid
+                || request.auth.uid == resource.data.raterUid);
       }
       // BZ server block mirror: owner-only. The rules read it (via
       // blockedBy) to refuse accepts from a blocked user; nobody
@@ -386,6 +419,15 @@ service cloud.firestore {
             && request.resource.data.createdAt is timestamp;
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
+    }
+
+    // Collection-group enumeration of ratings (account deletion
+    // finds ratings this account gave on other profiles). Same
+    // public-to-signed-in, limit <= 50 rule as the profile path.
+    match /{path=**}/ratings/{ratingId} {
+      allow list: if isSignedIn()
+          && request.query.limit != null
+          && request.query.limit <= 50;
     }
 
     match /walkRequests/{requestId} {
@@ -575,7 +617,9 @@ service cloud.firestore {
                 && request.resource.data.requestId.size() <= 200
                 && validReport(reportId, request.resource.data))
               || (request.resource.data.contextType == 'direct'
-                && validDirectReport(reportId, request.resource.data)));
+                && validDirectReport(reportId, request.resource.data))
+              || (request.resource.data.contextType == 'rating'
+                && validRatingReport(reportId, request.resource.data)));
       allow read, update, delete: if false;
     }
 

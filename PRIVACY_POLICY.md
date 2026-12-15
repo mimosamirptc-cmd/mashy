@@ -154,6 +154,13 @@ Firebase Firestore:
 - **الأصحاب:** لو ضفت مشّاء كصديق، معرّف حسابه بيتخزن في قائمة
   خاصة بيك إنت بس، وبيوصله إشعار إنك ضفته (اسمك الأول بس) لو
   إشعارات الأصحاب شغالة عنده.
+- **التقييمات والتعليقات:** بعد مشية رفيق خلصت، تقدر تقيّم
+  رفيقك بالنجوم وتكتب تعليق اختياري. التقييم بيتنشر على
+  بروفايله العام وباين لأي مستخدم مسجّل دخوله، ومعاه اسم
+  بروفايلك العام ووقت التقييم. تقييم واحد بس لكل مشية،
+  ومافيش تقييم لو حد فيكم حظر التاني. تقدر تمسح تقييم إنت
+  كتبته، وصاحب البروفايل يقدر يمسح التقييمات اللي على
+  بروفايله، وتقدر تبلّغ عن تعليق من بروفايل صاحبه.
 - **قائمة الحظر:** مين حظرته، ودي خاصة بيك إنت بس ومش باينة
   لحد تاني.
 - **توكن الإشعارات:** معرّف جهازك عند Firebase Cloud Messaging،
@@ -224,7 +231,9 @@ https://mashy1.firebaseapp.com/delete-account — الطلبات
 بتتنفذ يدويًا خلال 7 أيام من استلامها والتحقق منها، ومش
 هنطلب كلمة السر أبدًا. الحذف بيشيل: حساب تسجيل الدخول،
 وبروفايلك العام، وقائمة حظرك، وقائمة أصحابك، وتوكن إشعاراتك،
-ومستندات مكانك المباشر، وكل بيانات ماشي اللي على الموبايل ده،
+ومستندات مكانك المباشر، والتقييمات والتعليقات اللي استلمتها
+على بروفايلك واللي إنت كتبتها على بروفايلات غيرك، وكل بيانات
+ماشي اللي على الموبايل ده،
 وبيقفل أي طلب مشي لسه مفتوح أو مقبول. اللي بيتبقى: طلبات
 المشي ورسايل الشات (بما فيها الشات المباشر) اللي شاركتها
 قبل كده مع حد تاني بتفضل باينة عنده لأنها جزء من تاريخه
@@ -391,6 +400,14 @@ Firestore:
   is stored in a list private to you, and they get a notification
   that you added them (your first name only) if their Friends
   notifications are on.
+- **Ratings and comments:** after a finished buddy walk you can
+  rate your partner with stars and an optional comment. The
+  rating is published on their public profile, visible to any
+  signed-in user, together with your public profile name and the
+  rating time. One rating per walk, and no rating if either of
+  you has blocked the other. You can delete a rating you wrote,
+  the profile owner can delete ratings on their profile, and you
+  can report a comment from the walker's profile.
 - **Block list:** who you blocked; private to you and visible to
   nobody else.
 - **Notification token:** your device's Firebase Cloud
@@ -471,7 +488,9 @@ handled manually within 7 days of receipt and verification, and
 we will never ask for your password. Deletion removes: your
 sign-in account, your public profile, your block list, your
 friends list, your notification token, your live-location
-documents, and all Mashy data on this phone, and it closes any
+documents, ratings and comments you received on your profile
+and ratings and comments you wrote on other profiles, and all
+Mashy data on this phone, and it closes any
 walk request that is still open or accepted. What
 remains: walk requests and chat messages (including direct
 chats) you already shared

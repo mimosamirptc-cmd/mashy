@@ -9,7 +9,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs,
-  collection, query, where,
+  collection, collectionGroup, query, where, limit,
   writeBatch, serverTimestamp, Timestamp,
 } from "firebase/firestore";
 
@@ -142,21 +142,102 @@ describe("direct inbox parent", () => {
 });
 
 describe("walker ratings", () => {
-  it("participant rates completed walk once; outsider denied", async () => {
+  async function seedRatingSetup() {
     await seed(["walkRequests", "req-rate"], {
       creatorUid: AAA, accepterUid: BBB, status: "COMPLETED",
     });
-    const rating = {
-      raterUid: AAA, raterName: "Walker", requestId: "req-rate",
-      stars: 5, comment: "Great", createdAt: serverTimestamp(),
-    };
+    await seed(["profiles", AAA], { name: "Walker" });
+    await seed(["profiles", BBB], { name: "Buddy" });
+    await seed(["profiles", CCC], { name: "Third" });
+  }
+  const rating = () => ({
+    raterUid: AAA, raterName: "Walker", requestId: "req-rate",
+    stars: 5, comment: "Great", createdAt: serverTimestamp(),
+  });
+
+  it("participant rates completed walk once; outsider denied", async () => {
+    await seedRatingSetup();
     await assertSucceeds(setDoc(
-      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating));
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating()));
     await assertFails(setDoc(
       doc(db(CCC), "profiles", BBB, "ratings", `${CCC}_req-rate`),
-      { ...rating, raterUid: CCC }));
+      { ...rating(), raterUid: CCC, raterName: "Third" }));
     await assertSucceeds(getDoc(
       doc(db(CCC), "profiles", BBB, "ratings", `${AAA}_req-rate`)));
+  });
+
+  it("forged rater name denied; profile name required", async () => {
+    await seedRatingSetup();
+    await assertFails(setDoc(
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`),
+      { ...rating(), raterName: "Buddy" }));
+  });
+
+  it("block either direction denies rating", async () => {
+    await seedRatingSetup();
+    await seed(["profiles", BBB, "blocked", AAA], {
+      createdAt: Timestamp.now(),
+    });
+    await assertFails(setDoc(
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating()));
+  });
+
+  it("rater blocked the rated walker also denies rating", async () => {
+    await seedRatingSetup();
+    await seed(["profiles", AAA, "blocked", BBB], {
+      createdAt: Timestamp.now(),
+    });
+    await assertFails(setDoc(
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating()));
+  });
+
+  it("list reads capped at limit 50; collection-group capped too", async () => {
+    await seedRatingSetup();
+    await assertSucceeds(setDoc(
+      doc(db(AAA), "profiles", BBB, "ratings", `${AAA}_req-rate`), rating()));
+    await assertSucceeds(getDocs(query(
+      collection(db(CCC), "profiles", BBB, "ratings"), limit(50))));
+    await assertFails(getDocs(query(
+      collection(db(CCC), "profiles", BBB, "ratings"), limit(51))));
+    await assertFails(getDocs(
+      collection(db(CCC), "profiles", BBB, "ratings")));
+    await assertSucceeds(getDocs(query(
+      collectionGroup(db(AAA), "ratings"),
+      where("raterUid", "==", AAA), limit(50))));
+    await assertFails(getDocs(query(
+      collectionGroup(db(AAA), "ratings"),
+      where("raterUid", "==", AAA), limit(51))));
+  });
+
+  it("rater and profile owner can delete; outsider cannot", async () => {
+    await seedRatingSetup();
+    const path = ["profiles", BBB, "ratings", `${AAA}_req-rate`];
+    await seed(path, { ...rating(), createdAt: Timestamp.now() });
+    await assertFails(deleteDoc(doc(db(CCC), ...path)));
+    await assertSucceeds(deleteDoc(doc(db(AAA), ...path)));
+    await seed(path, { ...rating(), createdAt: Timestamp.now() });
+    await assertSucceeds(deleteDoc(doc(db(BBB), ...path)));
+  });
+
+  it("rating comment report verified once; forgery denied", async () => {
+    await seedRatingSetup();
+    await seed(["profiles", BBB, "ratings", `${AAA}_req-rate`],
+      { ...rating(), createdAt: Timestamp.now() });
+    const report = {
+      reporterUid: CCC, reportedUid: AAA,
+      requestId: `${BBB}/${AAA}_req-rate`, contextType: "rating",
+      reason: "harassment", createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(
+      doc(db(CCC), "reports", `${CCC}_rating_${BBB}_${AAA}_req-rate`),
+      report));
+    await assertFails(setDoc(
+      doc(db(CCC), "reports", `${CCC}_rating_${BBB}_${AAA}_req-rate`),
+      report));
+    // Wrong reported author is denied.
+    await assertFails(setDoc(
+      doc(db(BBB), "reports", `${BBB}_rating_${BBB}_${AAA}_req-rate`),
+      { ...report, reporterUid: BBB, reportedUid: CCC }));
   });
 });
 

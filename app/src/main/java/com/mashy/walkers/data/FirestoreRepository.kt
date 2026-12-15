@@ -1302,6 +1302,7 @@ class FirestoreRepository(context: Context) {
     }
 
     data class WalkerRating(
+        val id: String = "",
         val raterUid: String = "",
         val raterName: String = "",
         val requestId: String = "",
@@ -1314,10 +1315,11 @@ class FirestoreRepository(context: Context) {
         if (uid.isBlank()) return emptyList()
         return try {
             db.collection(COLLECTION_PROFILES).document(uid)
-                .collection("ratings").limit(100).get().awaitTask()
+                .collection("ratings").limit(50).get().awaitTask()
                 .documents.mapNotNull { doc ->
                     val stars = doc.safeLong("stars")?.toInt() ?: return@mapNotNull null
                     if (stars !in 1..5) null else WalkerRating(
+                        id = doc.id,
                         raterUid = doc.safeString("raterUid").orEmpty(),
                         raterName = doc.safeString("raterName").orEmpty(),
                         requestId = doc.safeString("requestId").orEmpty(),
@@ -1337,11 +1339,19 @@ class FirestoreRepository(context: Context) {
         if (raterUid.isBlank() || ratedUid.isBlank() || raterUid == ratedUid ||
             requestId.isBlank() || stars !in 1..5) return false
         return try {
+            // Rules require raterName == the rater's public profile
+            // name (no free-text impersonation), so read it back
+            // instead of trusting the local name, which may differ
+            // after an offline edit. No profile name = no rating.
+            val profileName = db.collection(COLLECTION_PROFILES)
+                .document(raterUid).get().awaitTask()
+                .safeString("name")?.trim().orEmpty()
+            if (profileName.isBlank()) return false
             db.collection(COLLECTION_PROFILES).document(ratedUid)
                 .collection("ratings").document("${raterUid}_$requestId")
                 .set(mapOf(
                     "raterUid" to raterUid,
-                    "raterName" to raterName.take(120),
+                    "raterName" to profileName.take(120),
                     "requestId" to requestId,
                     "stars" to stars,
                     "comment" to comment.trim().take(300),
@@ -1350,6 +1360,60 @@ class FirestoreRepository(context: Context) {
             true
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { Log.w(TAG, "submitWalkerRating failed", e); false }
+    }
+
+    /** Delete one rating. Rules allow only the rater (their own
+     * rating) or the rated profile owner (ratings on their
+     * profile); anyone else gets false. */
+    suspend fun deleteWalkerRating(ratedUid: String, ratingId: String): Boolean {
+        if (ratedUid.isBlank() || ratingId.isBlank() || '/' in ratingId) return false
+        return try {
+            db.collection(COLLECTION_PROFILES).document(ratedUid)
+                .collection("ratings").document(ratingId)
+                .delete().awaitTask()
+            true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w(TAG, "deleteWalkerRating failed", e); false }
+    }
+
+    /** Report a public rating/comment. Rules load the exact
+     * rating ("<ratedUid>/<ratingId>") and prove [reportedUid]
+     * authored it; one report per reporter per rating. */
+    suspend fun submitRatingReport(
+        reporterUid: String,
+        ratedUid: String,
+        ratingId: String,
+        reportedUid: String,
+        reason: String
+    ): Boolean {
+        if (reporterUid.isBlank() || reporterUid.length > 128 ||
+            ratedUid.isBlank() || ratedUid.length > 128 ||
+            ratingId.isBlank() || ratingId.length > 200 ||
+            '/' in ratingId || '/' in ratedUid ||
+            reportedUid.isBlank() || reportedUid.length > 128 ||
+            reporterUid == reportedUid ||
+            reason !in REPORT_REASONS
+        ) return false
+        return try {
+            db.collection(COLLECTION_REPORTS)
+                .document("${reporterUid}_rating_${ratedUid}_$ratingId")
+                .set(
+                    mapOf(
+                        "reporterUid" to reporterUid,
+                        "reportedUid" to reportedUid,
+                        "requestId" to "$ratedUid/$ratingId",
+                        "contextType" to "rating",
+                        "reason" to reason,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "submitRatingReport failed", e)
+            false
+        }
     }
 
     suspend fun setFriend(uid: String, friendUid: String, added: Boolean): Boolean {
@@ -1827,6 +1891,7 @@ class FirestoreRepository(context: Context) {
         val deletedBlockedDocs: Int = 0,
         val deletedPrivateDocs: Int = 0,
         val deletedFriendDocs: Int = 0,
+        val deletedRatingDocs: Int = 0,
         val profileDeleted: Boolean = false
     )
 
@@ -1834,7 +1899,10 @@ class FirestoreRepository(context: Context) {
      * FX account deletion, step 2: delete everything under
      * `profiles/{uid}` that the rules let the owner delete —
      * every `blocked/…` doc, every `private/…` doc (the FCM
-     * token), every `friends/…` doc, then the profile itself. Subcollections first:
+     * token), every `friends/…` doc, every rating received on
+     * this profile AND every rating this account gave on other
+     * profiles (collection-group enumeration, rater delete is
+     * rules-allowed), then the profile itself. Subcollections first:
      * deleting a Firestore document does NOT cascade, so deleting
      * the profile first would orphan the token/block docs under a
      * uid nobody can sign in as again. Enumeration is by listing
@@ -1853,6 +1921,7 @@ class FirestoreRepository(context: Context) {
         var deletedBlocked = 0
         var deletedPrivate = 0
         var deletedFriends = 0
+        var deletedRatings = 0
         try {
             val blocked = profileRef.collection(COLLECTION_BLOCKED)
                 .get().awaitTask().documents
@@ -1866,6 +1935,25 @@ class FirestoreRepository(context: Context) {
                 .get().awaitTask().documents
             deleteInBatches(friendDocs.map { it.reference })
             deletedFriends = friendDocs.size
+            // Ratings received: list is rules-capped at limit 50,
+            // so page until empty. Ratings given: collection-group
+            // query on raterUid (same cap), also paged. Deleting
+            // while paging is safe because each page re-queries.
+            while (true) {
+                val page = profileRef.collection("ratings")
+                    .limit(50).get().awaitTask().documents
+                if (page.isEmpty()) break
+                deleteInBatches(page.map { it.reference })
+                deletedRatings += page.size
+            }
+            while (true) {
+                val page = db.collectionGroup("ratings")
+                    .whereEqualTo("raterUid", uid)
+                    .limit(50).get().awaitTask().documents
+                if (page.isEmpty()) break
+                deleteInBatches(page.map { it.reference })
+                deletedRatings += page.size
+            }
             profileRef.delete().awaitTask()
         } catch (e: CancellationException) {
             throw e
@@ -1876,6 +1964,7 @@ class FirestoreRepository(context: Context) {
                 deletedBlockedDocs = deletedBlocked,
                 deletedPrivateDocs = deletedPrivate,
                 deletedFriendDocs = deletedFriends,
+                deletedRatingDocs = deletedRatings,
                 profileDeleted = false
             )
         }
@@ -1884,6 +1973,7 @@ class FirestoreRepository(context: Context) {
             deletedBlockedDocs = deletedBlocked,
             deletedPrivateDocs = deletedPrivate,
             deletedFriendDocs = deletedFriends,
+            deletedRatingDocs = deletedRatings,
             profileDeleted = true
         )
     }

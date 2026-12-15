@@ -15,6 +15,11 @@ package com.mashy.walkers.data
  *  - profiles/{uid}/private/…             (the FCM token doc)
  *  - profiles/{uid}/blocked/…             (server block mirror)
  *  - profiles/{uid}/friends/…             (friends list)
+ *  - profiles/{uid}/ratings/…             (ratings received;
+ *    profile-owner delete is rules-allowed)
+ *  - profiles/{otherUid}/ratings/{uid}_…  (ratings this account
+ *    gave; rater delete is rules-allowed, enumerated by
+ *    collection-group query on raterUid)
  *  - walkRequests/{id}/liveLocations/{uid} (own live-location doc,
  *    for every enumerated request; deleted before cancelling)
  *  - the Firebase Auth user itself        (after recent-login check)
@@ -263,6 +268,20 @@ object AccountDeletionPolicy {
             "profiles/$uid/friends/*",
             ScopeDisposition.DELETED,
             "Friends list (account ids this account added)."
+        ),
+        ScopeItem(
+            "profiles/$uid/ratings/*",
+            ScopeDisposition.DELETED,
+            "Ratings/comments received on this profile (public " +
+                "stars, comment, rater name); owner delete is " +
+                "rules-allowed, paged at the 50-read cap."
+        ),
+        ScopeItem(
+            "profiles/{otherUid}/ratings/$uid" + "_*",
+            ScopeDisposition.DELETED,
+            "Ratings/comments this account gave on other " +
+                "profiles; rater delete is rules-allowed, found " +
+                "by collection-group query on raterUid."
         ),
         ScopeItem(
             "walkRequests/{id}/liveLocations/$uid",
