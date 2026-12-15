@@ -26,7 +26,14 @@
 import { CONFIG, type EventType } from "./config";
 import { AuthError, verifyIdToken } from "./auth";
 import { getAccessToken } from "./googleAuth";
-import { districtOf, firstNameOf, getDocument, numberField, stringField } from "./firestore";
+import {
+  districtOf,
+  firstNameOf,
+  getDocument,
+  numberField,
+  stringArrayField,
+  stringField,
+} from "./firestore";
 import { sendDataMessage, type FcmResult } from "./fcm";
 import { cellsCoveringRadius, isValidGeohash } from "./geohash";
 import type { RateLimitStore } from "./rateLimit";
@@ -50,7 +57,16 @@ const defaultDeps: HandlerDeps = {
 };
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const EVENT_TYPES: EventType[] = ["request_created", "request_accepted", "message_sent"];
+const EVENT_TYPES: EventType[] = [
+  "request_created",
+  "request_accepted",
+  "message_sent",
+  "direct_message_sent",
+];
+// Direct chat id = two uids joined by "_", sorted. Each uid uses
+// the same charset/length as other ids.
+const DIRECT_CHAT_ID_PATTERN =
+  /^([A-Za-z0-9-]{1,128})_([A-Za-z0-9-]{1,128})$/;
 // The legit body is ~80 bytes of ids; cap before parsing.
 const MAX_BODY_BYTES = 4096;
 // FCM hold time for accept/message pushes to an offline phone.
@@ -73,12 +89,22 @@ function parseBody(raw: unknown): NotifyBody | null {
   if (typeof raw !== "object" || raw === null) return null;
   const body = raw as Record<string, unknown>;
   if (!EVENT_TYPES.includes(body.eventType as EventType)) return null;
-  if (typeof body.requestId !== "string" || !ID_PATTERN.test(body.requestId)) return null;
+  if (typeof body.requestId !== "string") return null;
+  if (body.eventType === "direct_message_sent") {
+    const match = DIRECT_CHAT_ID_PATTERN.exec(body.requestId);
+    // Sorted pair, distinct participants — same shape rules enforce.
+    if (!match || match[1] >= match[2]) return null;
+  } else if (!ID_PATTERN.test(body.requestId)) {
+    return null;
+  }
   const parsed: NotifyBody = {
     eventType: body.eventType as EventType,
     requestId: body.requestId,
   };
-  if (parsed.eventType === "message_sent") {
+  if (
+    parsed.eventType === "message_sent" ||
+    parsed.eventType === "direct_message_sent"
+  ) {
     if (typeof body.messageId !== "string" || !ID_PATTERN.test(body.messageId)) return null;
     parsed.messageId = body.messageId;
   }
@@ -127,12 +153,19 @@ export async function handleNotify(
 
   const accessToken = await getAccessToken(env.GOOGLE_SA_JSON, deps.fetchFn, nowMs);
 
-  const requestDoc = await getDocument(
-    `walkRequests/${body.requestId}`,
-    accessToken,
-    deps.fetchFn,
-  );
-  if (!requestDoc) return json(403, { error: "request_not_found" });
+  const requestDoc =
+    body.eventType === "direct_message_sent"
+      ? null
+      : await getDocument(
+          `walkRequests/${body.requestId}`,
+          accessToken,
+          deps.fetchFn,
+        );
+  if (body.eventType !== "direct_message_sent" && !requestDoc) {
+    return json(403, { error: "request_not_found" });
+  }
+  // Non-direct branches read req; direct branch never touches it.
+  const req = requestDoc ?? {};
 
   // Resolve + authorise the event against Firestore truth, and
   // build the send plan. Nothing is claimed or sent before this
@@ -143,27 +176,27 @@ export async function handleNotify(
   let ttlSeconds = TOKEN_PUSH_TTL_SECONDS;
 
   if (body.eventType === "request_created") {
-    if (stringField(requestDoc, "creatorUid") !== uid) {
+    if (stringField(req, "creatorUid") !== uid) {
       return json(403, { error: "not_creator" });
     }
-    if (stringField(requestDoc, "status") !== "OPEN") {
+    if (stringField(req, "status") !== "OPEN") {
       return json(403, { error: "not_open" });
     }
-    const expiresAt = numberField(requestDoc, "expiresAt");
+    const expiresAt = numberField(req, "expiresAt");
     if (expiresAt === null || expiresAt <= nowMs) {
       return json(403, { error: "expired" });
     }
     // Only Walk Now pushes to nearby topics. A PLANNED request is
     // discovered in-app; claiming dedupe/rate for it would burn
     // the creator's Walk Now budget, so it is a clean no-op.
-    if (stringField(requestDoc, "kind") !== "NOW") {
+    if (stringField(req, "kind") !== "NOW") {
       return json(200, { ok: true, skipped: "not_walk_now" });
     }
-    const geohash6 = stringField(requestDoc, "geohash6").toLowerCase();
+    const geohash6 = stringField(req, "geohash6").toLowerCase();
     if (geohash6.length !== 6 || !isValidGeohash(geohash6)) {
       return json(403, { error: "bad_geohash" });
     }
-    const rawRange = numberField(requestDoc, "rangeKm");
+    const rawRange = numberField(req, "rangeKm");
     const rangeKm = Math.max(
       CONFIG.walkNowRangeKm.min,
       Math.min(
@@ -175,7 +208,7 @@ export async function handleNotify(
     );
     const firstName = await firstNameOf(
       uid,
-      stringField(requestDoc, "creatorName"),
+      stringField(req, "creatorName"),
       accessToken,
       deps.fetchFn,
     );
@@ -186,7 +219,7 @@ export async function handleNotify(
       type: "walk_now",
       requestId: body.requestId,
       kind: "NOW",
-      district: districtOf(requestDoc),
+      district: districtOf(req),
       firstName,
       geohash6,
       rangeKm: String(rangeKm),
@@ -197,19 +230,19 @@ export async function handleNotify(
     // FCM may hold the push only until the request itself expires.
     ttlSeconds = Math.min(1800, Math.max(0, Math.floor((expiresAt - nowMs) / 1000)));
   } else if (body.eventType === "request_accepted") {
-    if (stringField(requestDoc, "accepterUid") !== uid) {
+    if (stringField(req, "accepterUid") !== uid) {
       return json(403, { error: "not_accepter" });
     }
-    if (stringField(requestDoc, "status") !== "ACCEPTED") {
+    if (stringField(req, "status") !== "ACCEPTED") {
       return json(403, { error: "not_accepted" });
     }
     // A delayed notify after the walk window (expiresAt covers
     // NOW +30 min and PLANNED slot+duration+30) is a stale alert.
-    const expiresAt = numberField(requestDoc, "expiresAt");
+    const expiresAt = numberField(req, "expiresAt");
     if (expiresAt !== null && expiresAt <= nowMs) {
       return json(403, { error: "expired" });
     }
-    const creatorUid = stringField(requestDoc, "creatorUid");
+    const creatorUid = stringField(req, "creatorUid");
     if (!ID_PATTERN.test(creatorUid) || creatorUid === uid) {
       return json(200, { ok: true, skipped: "no_recipient" });
     }
@@ -230,7 +263,7 @@ export async function handleNotify(
     if (!recipientToken) return json(200, { ok: true, skipped: "no_recipient_token" });
     const firstName = await firstNameOf(
       uid,
-      stringField(requestDoc, "accepterName"),
+      stringField(req, "accepterName"),
       accessToken,
       deps.fetchFn,
     );
@@ -241,10 +274,69 @@ export async function handleNotify(
       firstName,
       recipientUid: creatorUid,
     };
+  } else if (body.eventType === "direct_message_sent") {
+    // requestId carries the direct chat id (sorted uid pair).
+    const chatDoc = await getDocument(
+      `directChats/${body.requestId}`,
+      accessToken,
+      deps.fetchFn,
+    );
+    if (!chatDoc) return json(403, { error: "chat_not_found" });
+    const participants = stringArrayField(chatDoc, "participantUids");
+    const [firstUid, secondUid] = body.requestId.split("_");
+    if (
+      participants.length !== 2 ||
+      participants[0] !== firstUid ||
+      participants[1] !== secondUid ||
+      (uid !== firstUid && uid !== secondUid)
+    ) {
+      return json(403, { error: "not_participant" });
+    }
+    const messageDoc = await getDocument(
+      `directChats/${body.requestId}/messages/${body.messageId}`,
+      accessToken,
+      deps.fetchFn,
+    );
+    if (!messageDoc) return json(403, { error: "message_not_found" });
+    if (stringField(messageDoc, "senderUid") !== uid) {
+      return json(403, { error: "not_sender" });
+    }
+    const otherUid = uid === firstUid ? secondUid : firstUid;
+    const blockDoc = await getDocument(
+      `profiles/${otherUid}/blocked/${uid}`,
+      accessToken,
+      deps.fetchFn,
+    );
+    if (blockDoc) return json(200, { ok: true, skipped: "blocked" });
+    const tokenDoc = await getDocument(
+      `profiles/${otherUid}/private/token`,
+      accessToken,
+      deps.fetchFn,
+    );
+    const recipientToken = tokenDoc ? stringField(tokenDoc, "fcmToken") : "";
+    if (!recipientToken) {
+      return json(200, { ok: true, skipped: "no_recipient_token" });
+    }
+    const firstName = await firstNameOf(
+      uid,
+      stringField(messageDoc, "senderName"),
+      accessToken,
+      deps.fetchFn,
+    );
+    targets = [{ token: recipientToken }];
+    // First name + sender uid only — never the message text. The
+    // phone opens direct:<senderUid> and loads text from Firestore.
+    data = {
+      type: "direct_message",
+      chatId: body.requestId,
+      senderUid: uid,
+      firstName,
+      recipientUid: otherUid,
+    };
   } else {
     // message_sent
-    const creatorUid = stringField(requestDoc, "creatorUid");
-    const accepterUid = stringField(requestDoc, "accepterUid");
+    const creatorUid = stringField(req, "creatorUid");
+    const accepterUid = stringField(req, "accepterUid");
     if (uid !== creatorUid && uid !== accepterUid) {
       return json(403, { error: "not_participant" });
     }
@@ -293,7 +385,11 @@ export async function handleNotify(
     };
   }
 
-  const docId = body.eventType === "message_sent" ? body.messageId! : body.requestId;
+  const docId =
+    body.eventType === "message_sent" ||
+    body.eventType === "direct_message_sent"
+      ? body.messageId!
+      : body.requestId;
   const claim = await store.claim({
     eventType: body.eventType,
     uid,
@@ -317,7 +413,9 @@ export async function handleNotify(
         accessToken,
         deps.fetchFn,
         ttlSeconds,
-        `mashy_${data.type}_${body.requestId}`,
+        body.eventType === "direct_message_sent"
+          ? `mashy_direct_message_${uid}`
+          : `mashy_${data.type}_${body.requestId}`,
       ),
     ),
   );

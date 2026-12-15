@@ -14,6 +14,9 @@ package com.mashy.walkers.data
  *  - profiles/{uid}                       (name/city/goal/avatar/stats)
  *  - profiles/{uid}/private/…             (the FCM token doc)
  *  - profiles/{uid}/blocked/…             (server block mirror)
+ *  - profiles/{uid}/friends/…             (friends list)
+ *  - walkRequests/{id}/liveLocations/{uid} (own live-location doc,
+ *    for every enumerated request; deleted before cancelling)
  *  - the Firebase Auth user itself        (after recent-login check)
  * CANCELLED, THEN RETAINED (client delete is `allow delete: if
  * false` for walkRequests, so the document cannot be erased by
@@ -32,6 +35,10 @@ package com.mashy.walkers.data
  *  - profiles/{otherUid}/blocked/{uid} — a doc in ANOTHER user's
  *    owner-only subcollection; this account can neither read nor
  *    delete it. It carries only the uid (as doc id) + createdAt.
+ *  - directChats/{pair} + messages (inbox metadata + direct
+ *    messages; no client delete — other participant keeps them
+ *    until the 29-day deleteAt, TTL permitting)
+ *  - profiles/{otherUid}/friends/{uid} — another user's doc
  *  - reports where reporterUid == uid or reportedUid == uid
  *    (FIX-M51 7): the write-only `reports` collection allows
  *    create by the reporter and denies client read/update/delete,
@@ -253,6 +260,18 @@ object AccountDeletionPolicy {
             "Server block mirror (who this account blocked)."
         ),
         ScopeItem(
+            "profiles/$uid/friends/*",
+            ScopeDisposition.DELETED,
+            "Friends list (account ids this account added)."
+        ),
+        ScopeItem(
+            "walkRequests/{id}/liveLocations/$uid",
+            ScopeDisposition.DELETED,
+            "Own consented live-location document for every " +
+                "enumerated request; exact coordinates, deleted " +
+                "before cancelling live requests."
+        ),
+        ScopeItem(
             "Firebase Auth user $uid",
             ScopeDisposition.DELETED,
             "Sign-in identity (Google/email/phone). Needs a recent sign-in."
@@ -285,6 +304,19 @@ object AccountDeletionPolicy {
             ScopeDisposition.RETAINED_RULES_FORBID_DELETE,
             "Accepter district + rounded distance; update/delete " +
                 "are denied by the rules."
+        ),
+        ScopeItem(
+            "directChats/{pair} + directChats/{pair}/messages/*",
+            ScopeDisposition.RETAINED_RULES_FORBID_DELETE,
+            "Direct-chat inbox metadata (last message preview, " +
+                "read state) and messages; no client delete, the " +
+                "other participant keeps them until the 29-day " +
+                "deleteAt (TTL permitting)."
+        ),
+        ScopeItem(
+            "profiles/{otherUid}/friends/$uid",
+            ScopeDisposition.RETAINED_OTHER_USERS_DOC,
+            "Another user's friends list entry; only the uid."
         ),
         ScopeItem(
             "profiles/{otherUid}/blocked/$uid",

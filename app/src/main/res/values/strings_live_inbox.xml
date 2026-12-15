@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="buddy_direct_chat_label">Direct chat</string>
+    <string name="buddy_walk_chat_label">Walk chat</string>
+    <string name="buddy_chat_unread">Unread</string>
+    <string name="buddy_direct_chat_no_preview">Open the chat to see your messages.</string>
+    <string name="buddy_meet_on_map">Meet on map</string>
+    <string name="meetup_title">Meet %1$s</string>
+    <string name="meetup_loading">Loading your walk…</string>
+    <string name="meetup_unavailable">This walk is no longer available.</string>
+    <string name="meetup_ended">This walk has ended, so live location sharing is off.</string>
+    <string name="meetup_planned_wait">Live location opens 30 minutes before your planned walk.</string>
+    <string name="meetup_planned_closed">The live-location window for this planned walk has closed.</string>
+    <string name="live_loc_title">Share live location</string>
+    <string name="live_loc_body">Only %1$s can see your exact location, and only while you keep sharing on this map or during the walk. You will see theirs only if they share too. Stop any time; sharing also stops when the walk ends.</string>
+    <string name="live_loc_start">Share my location</string>
+    <string name="live_loc_stop">Stop sharing</string>
+    <string name="live_loc_on">You are sharing your live location.</string>
+    <string name="live_loc_off">Your exact location is not being shared.</string>
+    <string name="live_loc_permission_needed">Allow location so Mashy can share your position with %1$s.</string>
+    <string name="live_loc_permission_denied">Location permission is off, so your position is not being shared.</string>
+    <string name="live_loc_error">Sharing could not update. Check your connection and try again.</string>
+    <string name="live_loc_waiting_partner">Waiting for %1$s to share their location.</string>
+    <string name="live_loc_partner_stale">%1$s\'s location is not updating right now.</string>
+    <string name="live_loc_distance_fmt">About %1$s m apart</string>
+    <string name="live_loc_distance_km_fmt">About %1$s km apart</string>
+    <string name="live_loc_accuracy_fmt">GPS accuracy about ±%1$s m</string>
+    <string name="live_loc_accuracy_poor">You look close, but GPS accuracy is not good enough yet to ask if you found each other.</string>
+    <string name="live_loc_you">You</string>
+    <string name="live_loc_partner_fmt">%1$s</string>
+    <string name="live_loc_follow">Follow both</string>
+    <string name="live_loc_recenter">Recentre</string>
+    <string name="live_loc_blocked">Live location is off for this walker.</string>
+    <string name="meetup_found_title">Did you find %1$s?</string>
+    <string name="meetup_found_body">You look about %1$s m apart. Start the walk together now?</string>
+    <string name="meetup_found_yes">Yes, start walk</string>
+    <string name="meetup_found_no">No, open chat</string>
+    <string name="meetup_start_error">The walk could not start. Another walk may already be live.</string>
+</resources>

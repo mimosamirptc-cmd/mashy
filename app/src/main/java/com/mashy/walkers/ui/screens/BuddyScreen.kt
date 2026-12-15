@@ -425,6 +425,10 @@ private fun BuddySignedIn(
     // behind another's success.
     var cloudProfiles by remember { mutableStateOf<List<CloudProfile>?>(null) }
     var myCloudRequests by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
+    var directChats by remember {
+        mutableStateOf<List<com.mashy.walkers.data.FirestoreRepository.DirectChatSummary>?>(null)
+    }
+    var directChatsError by remember { mutableStateOf(false) }
     var openCloudRequests by remember { mutableStateOf<List<CloudWalkRequest>?>(null) }
     var profilesError by remember { mutableStateOf(false) }
     var myRequestsError by remember { mutableStateOf(false) }
@@ -508,6 +512,22 @@ private fun BuddySignedIn(
                 throw e
             } catch (_: Exception) {
                 profilesError = true
+            }
+        }
+        launch {
+            try {
+                firestore.observeDirectChats(myUid).collect { result ->
+                    result.onSuccess {
+                        directChats = it
+                        directChatsError = false
+                    }.onFailure {
+                        directChatsError = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                directChatsError = true
             }
         }
         launch {
@@ -1114,6 +1134,12 @@ private fun BuddySignedIn(
                             }
                         }
                         refresh()
+                        // Accept opens the meetup map; exact
+                        // location still needs the explicit Share
+                        // tap there.
+                        navController.navigate(Routes.meetup(req.id)) {
+                            launchSingleTop = true
+                        }
                     }
                     BuddyAcceptOutcome.TAKEN -> {
                         acceptError = "taken"; touchBanners()
@@ -1214,6 +1240,11 @@ private fun BuddySignedIn(
                     navController.navigateToChat(chatId, isGroup, title)
                 },
                 onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) },
+                onOpenMeetup = { requestId ->
+                    navController.navigate(Routes.meetup(requestId)) {
+                        launchSingleTop = true
+                    }
+                },
                 // D7: the searching screen (route registered by the
                 // Navigation agent: Routes.walkNowSearch).
                 onWalkNowSent = { requestId -> navController.navigate(Routes.walkNowSearch(requestId)) },
@@ -1223,7 +1254,10 @@ private fun BuddySignedIn(
             ChatsTab(
                 modifier = Modifier.weight(1f),
                 arabic = arabic,
+                myUid = myUid,
                 trustStatsByUid = trustStatsByUid,
+                namesByUid = (cloudProfiles ?: emptyList())
+                    .associate { it.uid to it.name },
                 chats = if (blockedLoaded) {
                     BuddyViewModel.chatRows(
                         myRequests, myUid, blockedIds,
@@ -1232,8 +1266,15 @@ private fun BuddySignedIn(
                 } else {
                     emptyList()
                 },
-                loaded = blockedLoaded && myCloudRequests != null,
-                error = myRequestsError,
+                directChats = if (blockedLoaded) {
+                    (directChats ?: emptyList())
+                        .filter { it.otherUid !in blockedIds }
+                } else {
+                    emptyList()
+                },
+                loaded = blockedLoaded && myCloudRequests != null &&
+                    directChats != null,
+                error = myRequestsError || directChatsError,
                 onRetry = { retryCloud() },
                 onOpenChat = { chatId, name ->
                     navController.navigateToChat(chatId, false, name)
@@ -1269,7 +1310,12 @@ private fun BuddySignedIn(
                 onOpenChat = { chatId, isGroup, title ->
                     navController.navigateToChat(chatId, isGroup, title)
                 },
-                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) }
+                onStartBuddyWalk = { buddyId, requestId, cloudRequestId -> startBuddyWalk(buddyId, requestId, cloudRequestId) },
+                onOpenMeetup = { requestId ->
+                    navController.navigate(Routes.meetup(requestId)) {
+                        launchSingleTop = true
+                    }
+                }
             )
         }
         // BZ2.1 re-test: the accept banner lives OUTSIDE both
@@ -1637,7 +1683,9 @@ internal fun ChatRowCard(
     onOpenChat: () -> Unit,
     onRetryPreview: () -> Unit = {},
     // Stream errored with a last-good preview on screen.
-    previewStale: Boolean = false
+    previewStale: Boolean = false,
+    kindLabel: String? = null,
+    unread: Boolean = false
 ) {
     MashyCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1664,6 +1712,37 @@ internal fun ChatRowCard(
                 }
             }
             CompanionTrustLine(stats = otherStats, arabic = arabic)
+            if (kindLabel != null || unread) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (kindLabel != null) {
+                        FitText(
+                            text = kindLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (unread) {
+                        Box(
+                            modifier = Modifier.size(10.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.primary,
+                                    CircleShape
+                                )
+                        )
+                        FitText(
+                            text = stringResource(
+                                R.string.buddy_chat_unread
+                            ),
+                            style = MaterialTheme.typography.labelMedium
+                                .copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
             when (previewState) {
                 BuddyViewModel.Companion.PreviewState.READY -> {
                     FitText(
@@ -1834,6 +1913,7 @@ private fun QuickTab(
     onRefresh: () -> Unit,
     onOpenChat: (String, Boolean, String) -> Unit,
     onStartBuddyWalk: (String, Long?, String?) -> Unit,
+    onOpenMeetup: (String) -> Unit = {},
     // D7: after a successful Walk Now send, and from a waiting
     // request's card — both open the searching screen for a request id.
     // The Navigation agent maps the id to the chat destination from
@@ -2711,6 +2791,7 @@ private fun QuickTab(
                 routes = routes,
                 onMessage = { chatId, name -> onOpenChat(chatId, false, name) },
                 onStartWalk = { partnerUid -> onStartBuddyWalk(partnerUid, null, req.id) },
+                onMeetup = { onOpenMeetup(req.id) },
                 onCancel = { cancelTargetId = req.id },
                 partnerStats = req.otherUid(myUid)
                     ?.let { trustStatsByUid[it] }
@@ -3172,6 +3253,7 @@ internal fun CloudAcceptedRequestCard(
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onMessage: (String, String) -> Unit,
     onStartWalk: (String) -> Unit,
+    onMeetup: () -> Unit = {},
     onCancel: () -> Unit,
     // Partner's real cloud ProfileStats when already fetched; null
     // omits the trust line — never invented.
@@ -3331,6 +3413,15 @@ internal fun CloudAcceptedRequestCard(
                         text = stringResource(R.string.buddy_cancel_request)
                     )
                 }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onMeetup,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FitText(
+                    text = stringResource(R.string.buddy_meet_on_map)
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Button(
@@ -3532,7 +3623,8 @@ private fun ScheduledTab(
     routes: List<com.mashy.walkers.data.RouteEntity>,
     onRefresh: () -> Unit,
     onOpenChat: (String, Boolean, String) -> Unit,
-    onStartBuddyWalk: (String, Long?, String?) -> Unit
+    onStartBuddyWalk: (String, Long?, String?) -> Unit,
+    onOpenMeetup: (String) -> Unit = {}
 ) {
     val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
@@ -4013,6 +4105,7 @@ private fun ScheduledTab(
                 routes = routes,
                 onMessage = { chatId, name -> onOpenChat(chatId, false, name) },
                 onStartWalk = { partnerUid -> onStartBuddyWalk(partnerUid, null, req.id) },
+                onMeetup = { onOpenMeetup(req.id) },
                 onCancel = { cancelTargetId = req.id },
                 partnerStats = req.otherUid(myUid)
                     ?.let { trustStatsByUid[it] }
@@ -4500,29 +4593,34 @@ private fun isBuddyOnline(context: Context): Boolean = try {
 }
 
 /**
- * R3b chats tab: one row per active match. Last-message
- * preview and time come from the real message stream (latest
- * message — observeMessages returns the latest 100); unread
- * is not tracked anywhere, so no dot is invented. Loading
- * and error never render as "no chats / no messages" (M4/M5).
+ * Chats inbox: direct 1:1 conversations (with real last-message
+ * preview, time and unread state from the parent metadata) plus
+ * one row per active walk match. Legacy direct chats without
+ * inbox metadata fall back to observing their messages for the
+ * preview; nothing is invented. Loading/error never render as
+ * "no chats".
  */
 @Composable
 private fun ChatsTab(
     modifier: Modifier = Modifier,
     arabic: Boolean,
-    // Companion trust stats by uid (already-fetched profiles only).
+    myUid: String = "",
     trustStatsByUid: Map<String, ProfileStats> = emptyMap(),
+    namesByUid: Map<String, String> = emptyMap(),
     chats: List<BuddyChatRow>,
+    directChats: List<com.mashy.walkers.data.FirestoreRepository.DirectChatSummary> = emptyList(),
     loaded: Boolean,
     error: Boolean,
     onRetry: () -> Unit,
     onOpenChat: (String, String) -> Unit
 ) {
     val firestore = AppContainer.firestoreRepository
+    val fallbackName = stringResource(R.string.chat_walker_fallback)
+    val isEmpty = chats.isEmpty() && directChats.isEmpty()
     val state = BuddyViewModel.listState(
-        loaded = loaded, error = error, isEmpty = chats.isEmpty()
+        loaded = loaded, error = error, isEmpty = isEmpty
     )
-    if (chats.isEmpty()) {
+    if (isEmpty) {
         Box(
             modifier = modifier.fillMaxSize()
                 .padding(horizontal = MashyScreenSidePadding),
@@ -4555,6 +4653,81 @@ private fun ChatsTab(
             ),
         verticalArrangement = Arrangement.spacedBy(MashyCardGap)
     ) {
+        items(directChats, key = { "direct-" + it.chatId }) { direct ->
+            val otherName = namesByUid[direct.otherUid]
+                ?.takeIf { it.isNotBlank() } ?: fallbackName
+            var legacyPreview by remember(direct.chatId) {
+                mutableStateOf<String?>(null)
+            }
+            var legacyTime by remember(direct.chatId) {
+                mutableStateOf(0L)
+            }
+            var legacyLoaded by remember(direct.chatId) {
+                mutableStateOf(false)
+            }
+            var legacyError by remember(direct.chatId) {
+                mutableStateOf(false)
+            }
+            LaunchedEffect(direct.chatId, myUid, direct.lastMessageText) {
+                if (direct.lastMessageText == null) {
+                    try {
+                        firestore.observeDirectMessages(
+                            myUid, direct.otherUid
+                        ).collect { result ->
+                            result.onSuccess { messages ->
+                                val last = messages.lastOrNull()
+                                legacyPreview = last?.text
+                                legacyTime = last?.time ?: 0L
+                                legacyLoaded = true
+                                legacyError = false
+                            }.onFailure {
+                                legacyError = true
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        legacyError = true
+                    }
+                }
+            }
+            val preview = direct.lastMessageText ?: legacyPreview
+            val previewTime = direct.lastMessageAtMs
+                ?: legacyTime.takeIf { it > 0L }
+                ?: direct.updatedAtMs ?: 0L
+            ChatRowCard(
+                chat = BuddyChatRow(
+                    request = CloudWalkRequest(id = direct.chatId),
+                    otherUid = direct.otherUid,
+                    otherName = otherName
+                ),
+                arabic = arabic,
+                otherStats = trustStatsByUid[direct.otherUid],
+                previewState = when {
+                    preview != null ->
+                        BuddyViewModel.Companion.PreviewState.READY
+                    direct.lastMessageText == null && !legacyLoaded &&
+                        !legacyError ->
+                        BuddyViewModel.Companion.PreviewState.LOADING
+                    legacyError ->
+                        BuddyViewModel.Companion.PreviewState.ERROR
+                    else ->
+                        BuddyViewModel.Companion.PreviewState.EMPTY
+                },
+                previewText = preview
+                    ?: stringResource(
+                        R.string.buddy_direct_chat_no_preview
+                    ),
+                previewTimeMs = previewTime,
+                onOpenChat = {
+                    onOpenChat("direct:${direct.otherUid}", otherName)
+                },
+                kindLabel = stringResource(
+                    R.string.buddy_direct_chat_label
+                ),
+                unread = direct.unread
+            )
+        }
         items(chats, key = { it.request.id }) { chat ->
             var preview by remember(chat.request.id) {
                 mutableStateOf<String?>(null)
@@ -4582,10 +4755,6 @@ private fun ChatsTab(
                                 previewLoaded = true
                                 previewError = false
                             }.onFailure {
-                                // Keep last-good preview; the row
-                                // labels it stale (or says error
-                                // when there is none) instead of
-                                // claiming "no messages yet".
                                 previewError = true
                             }
                         }
@@ -4610,7 +4779,10 @@ private fun ChatsTab(
                     onOpenChat(chat.request.id, chat.otherName)
                 },
                 onRetryPreview = { previewRetryNonce++ },
-                previewStale = previewError && preview != null
+                previewStale = previewError && preview != null,
+                kindLabel = stringResource(
+                    R.string.buddy_walk_chat_label
+                )
             )
         }
     }

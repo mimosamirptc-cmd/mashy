@@ -20,7 +20,7 @@
 > (block/report, district and approximate distance only, no
 > exact coordinates, manual SOS sharing).
 >
-> آخر تحديث / Last updated: **2026-12-13**
+> آخر تحديث / Last updated: **2026-12-15**
 > التواصل / Contact: **[TODO-CONTACT-EMAIL: بريد إلكتروني / email — to be added before publishing]**
 
 ---
@@ -44,13 +44,16 @@
 
 ### أمان مقابلة رفقاء مشي ما تعرفهمش
 
-خاصية الرفيق ممكن توصّلك بناس ما تعرفهمش قبل كده. اللي
-بيبان هو اسمك ومدينتك وحيّك وخلية منطقة تقريبية ومسافة
-تقريبية مقرّبة بس — مكانك الدقيق عمره ما بيبان لأي مستخدم
-وعمره ما بيتخزن في Firestore. تقدر تحظر أي مستخدم وتبلّغ
-عنه من جوه التطبيق، وخاصية SOS بتخليك تبعت مكانك الحالي
-لجهات اتصالك الموثوقة بعد ما تدوس إنت إرسال. قابل أي رفيق
-جديد في مكان عام وشارك خطتك مع حد تثق فيه.
+خاصية الرفيق ممكن توصّلك بناس ما تعرفهمش قبل كده. في
+البحث والاكتشاف اللي بيبان هو اسمك ومدينتك وحيّك وخلية منطقة
+تقريبية ومسافة تقريبية مقرّبة بس. الاستثناء الوحيد: بعد قبول
+طلب مشي، لو دوست بنفسك «شارك موقعي» في شاشة المقابلة أو المشي،
+مكانك الدقيق بيتبادل لحظيًا مع رفيق المشي ده بس عشان تقابلوا
+بعض على الخريطة (شرح كامل تحت في «المكان»). تقدر توقف المشاركة
+في أي وقت، والحظر بيوقفها، وتقدر تبلّغ عن أي مستخدم من الشات.
+خاصية SOS بتخليك تبعت مكانك الحالي لجهات اتصالك الموثوقة بعد
+ما تدوس إنت إرسال. قابل أي رفيق جديد في مكان عام وشارك خطتك
+مع حد تثق فيه.
 
 ### اللي بيفضل على موبايلك بس
 
@@ -83,15 +86,14 @@ Connect، وما بيشاركش بيانات صحتك مع أي حد. تقدر �
 
 - **المشي المباشر:** مكانك الدقيق بيتسجل في مسار المشية على
   جهازك بس.
-- **تسجيل مسار المشيات التلقائية (اختياري، مقفول افتراضيًا):**
-  لو شغّلته من الإعدادات ووافقت على الشرح اللي بيظهر قبل
-  التشغيل، ماشي ممكن يستخدم الـGPS في الخلفية عن طريق خدمة
+- **تسجيل مسار المشيات التلقائية (مفعّل افتراضيًا، تقدر تقفله):**
+  ماشي ممكن يستخدم الـGPS في الخلفية عن طريق خدمة
   أمامية بإشعار ظاهر (ومن غير إذن «الموقع في الخلفية» المنفصل
   بتاع أندرويد) أثناء مشية مكتشفة تلقائيًا — بس بعد ما المشية تبان حقيقية
   (300 خطوة على الأقل أو 3 دقائق مشي متواصل) — ويسجل مسارها
   على جهازك بس، زي المشي المباشر. المسار ما بيترفعش على أي
-  سيرفر. لو قفلت الاختيار ده، التسجيل بيقف. من غير ما تشغّله،
-  ماشي ما بيستخدمش GPS في الخلفية لتسجيل مسارات تلقائية.
+  سيرفر. تقدر تقفل الاختيار ده من الإعدادات في أي وقت، والتسجيل
+  بيقف. التسجيل محتاج إذن المكان أصلًا.
 - **الخرائط:** لما خريطة مسار تتعرض، التطبيق بيجيب صور الخريطة
   (tiles) عن طريق الإنترنت من OpenFreeMap
   (بيانات OpenStreetMap). مزوّد الخريطة بيوصله عنوان
@@ -100,9 +102,22 @@ Connect، وما بيشاركش بيانات صحتك مع أي حد. تقدر �
   سياسة الخصوصية بتاعته. ماشي ما بيبعتش للمزوّد اسمك ولا حسابك
   ولا مسارك نفسه؛ المسار بيترسم على جهازك فوق الصور.
 - **طلبات الرفيق:** الطلب بيشارك اسمك ومدينتك وحيّك وخلية منطقة
-  تقريبية (حوالي 1.1 × 0.6 كم). مكانك الدقيق عمره ما بيتخزن في
-  Firestore ولا بيبان لأي مستخدم. لما حد يقبل طلبك، اللي بيتخزن
-  حيّه ومسافة تقريبية مقرّبة، مش مكانه.
+  تقريبية (حوالي 1.1 × 0.6 كم). مكانك الدقيق ما بيبانش في البحث
+  ولا بيتخزن مع الطلب. لما حد يقبل طلبك، اللي بيتخزن حيّه
+  ومسافة تقريبية مقرّبة، مش مكانه.
+- **مشاركة المكان المباشر بعد القبول (بموافقتك بس):** بعد قبول
+  طلب مشي بتفتح خريطة مقابلة، لكن مكانك الدقيق ما بيتبعتش غير
+  لو دوست «شارك موقعي». ساعتها إحداثياتك الحالية ودقة الـGPS
+  ووقت التحديث بيتكتبوا في مستند واحد بيتبدّل باستمرار في
+  Firestore (مش سجل تاريخي)، وباين لرفيق المشي ده بس، وبشرط
+  إنه هو كمان يشارك عشان يشوفك وتشوفه. المشاركة بتقف وبتتمسح
+  لما تدوس إيقاف، أو المشي يخلص/يتلغي، أو يحصل حظر، أو تسيب
+  شاشة المقابلة/المشي. كل تحديث ليه وقت انتهاء بعد 35 دقيقة
+  كحد أقصى؛ لو المسح فشل (انقطاع نت مثلًا) المستند ممكن يفضل
+  لحد ما حذف Firestore التلقائي (TTL) يفعّل ويمسحه، وهو لسه
+  مش مفعّل حاليًا — عشان كده التطبيق بيحاول يمسح بنفسه دايمًا.
+  في المشيات المجدولة المشاركة ما تفتحش غير قبل المعاد بـ30
+  دقيقة وبتقفل بعد مدة المشي وساعتين.
 - **اسم الحي:** عشان نعرف اسم الحي، الجهاز بيبعت المكان لخدمة
   تحديد العناوين بتاعة أندرويد (Geocoder)، واللي بيتحفظ وبيتشارك
   هو اسم الحي بس.
@@ -131,8 +146,13 @@ Firebase Firestore:
 - **طلبات المشي:** زي ما اتشرح فوق (الاسم والمدينة والحي
   والخلية التقريبية والمواعيد والحالة).
 - **رسايل الشات:** بتتخزن في Firestore وباينة بس للاتنين اللي
-  في الشات ده. الشات مش مشفّر من الطرف للطرف، والطرف التاني
-  يقدر يحتفظ بالرسايل أو يصوّرها.
+  في الشات ده، سواء شات طلب مشي أو شات مباشر بين مشّائين.
+  الشات المباشر بيخزّن كمان آخر رسالة (نصها ووقتها ومرسِلها)
+  وحالة القراية عشان صندوق المحادثات والإشعارات يشتغلوا.
+  الشات مش مشفّر من الطرف للطرف، والطرف التاني يقدر يحتفظ
+  بالرسايل أو يصوّرها.
+- **الأصحاب:** لو ضفت مشّاء كصديق، معرّف حسابه بيتخزن في قائمة
+  خاصة بيك إنت بس.
 - **قائمة الحظر:** مين حظرته، ودي خاصة بيك إنت بس ومش باينة
   لحد تاني.
 - **توكن الإشعارات:** معرّف جهازك عند Firebase Cloud Messaging،
@@ -148,7 +168,8 @@ Firebase Firestore:
 
 ### الإشعارات وCloudflare
 
-إشعارات طلبات المشي والقبول والرسايل بتتبعت عن طريق خدمة
+إشعارات طلبات المشي والقبول والرسايل (بما فيها الشات المباشر)
+بتتبعت عن طريق خدمة
 Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخدمة إثبات
 تسجيل دخولك ومعرّفات الطلب أو الرسالة بس (مش اسمك ولا نص
 الرسالة)، والخدمة بتقرأ البيانات اللازمة من Firestore وتبعت
@@ -181,12 +202,16 @@ Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخد�
   التلقائي (TTL) في إعدادات المشروع؛ لحد ما يتفعّل، أو لو
   الحذف اتأخر بعده (ممكن لحد حوالي يوم)، الطلب ممكن يفضل
   موجود أطول من كده.
-- **رسايل الشات:** كل رسالة جديدة بتاخد نفس تاريخ الحذف
-  المجدول بتاع طلب المشي بتاعها (الرسايل اللي اتبعتت قبل
-  التحديث ده ممكن ما يكونش ليها تاريخ حذف وتفضل لحد حذف
-  يدوي). الحذف الفعلي معتمد على تفعيل TTL زي طلبات المشي.
-  حذف حسابك ما بيمسحش رسايلك من عند الطرف التاني قبل
+- **رسايل الشات:** رسالة طلب المشي بتاخد نفس تاريخ الحذف
+  المجدول بتاع طلبها، ورسالة الشات المباشر وبيانات صندوق
+  المحادثات بتاخد تاريخ حذف مجدول بعد 29 يوم (الرسايل اللي
+  اتبعتت قبل التحديث ده ممكن ما يكونش ليها تاريخ حذف وتفضل
+  لحد حذف يدوي). الحذف الفعلي معتمد على تفعيل TTL زي طلبات
+  المشي. حذف حسابك ما بيمسحش رسايلك من عند الطرف التاني قبل
   التاريخ ده.
+- **المكان المباشر:** مستند واحد بيتبدّل، بيتمسح عند الإيقاف/
+  الانتهاء/الحظر، وليه وقت انتهاء بعد 35 دقيقة من آخر تحديث
+  (الحذف التلقائي عند الانتهاء معتمد على TTL زي ما اتشرح).
 - **البلاغات:** بتتبقى من غير مدة حذف تلقائية محددة، وبعد حذف
   الحساب كمان، زي ما اتشرح فوق؛ حذفها يدوي بس.
 
@@ -196,9 +221,10 @@ Cloudflare Worker بتشغّلها ماشي: التطبيق بيبعت للخد�
 https://mashy1.firebaseapp.com/delete-account — الطلبات
 بتتنفذ يدويًا خلال 7 أيام من استلامها والتحقق منها، ومش
 هنطلب كلمة السر أبدًا. الحذف بيشيل: حساب تسجيل الدخول،
-وبروفايلك العام، وقائمة حظرك، وتوكن إشعاراتك، وكل بيانات
-ماشي اللي على الموبايل ده، وبيقفل أي طلب مشي لسه مفتوح أو
-مقبول. اللي بيتبقى: طلبات المشي ورسايل الشات اللي شاركتها
+وبروفايلك العام، وقائمة حظرك، وقائمة أصحابك، وتوكن إشعاراتك،
+ومستندات مكانك المباشر، وكل بيانات ماشي اللي على الموبايل ده،
+وبيقفل أي طلب مشي لسه مفتوح أو مقبول. اللي بيتبقى: طلبات
+المشي ورسايل الشات (بما فيها الشات المباشر) اللي شاركتها
 قبل كده مع حد تاني بتفضل باينة عنده لأنها جزء من تاريخه
 (لحد ما تتمسح حسب مدد الاحتفاظ اللي فوق)، والبلاغات اللي
 بلّغتها أو اتبلّغت عنك،
@@ -237,13 +263,17 @@ at the email above.
 ### Meeting walking buddies you do not know — safety controls
 
 The Buddy feature can connect you with people you have not met
-before. Only your name, city, district, a coarse area cell and
-a rounded approximate distance are shown — your exact location
-is never shown to any user and never stored in Firestore. You
-can block and report any user in the app, and SOS lets you
-send your current location to your trusted contacts after you
-tap Send yourself. Meet any new buddy in a public place and
-share your plan with someone you trust.
+before. In search/discovery only your name, city, district, a
+coarse area cell and a rounded approximate distance are shown.
+The one exception: after a walk request is accepted, if you tap
+"Share my location" yourself on the meetup or live-walk screen,
+your exact location is exchanged live with that walking partner
+only so you can find each other on the map (full detail under
+Location). You can stop sharing at any time, blocking stops it,
+and you can report any user from chat. SOS lets you send your
+current location to your trusted contacts after you tap Send
+yourself. Meet any new buddy in a public place and share your
+plan with someone you trust.
 
 ### What stays on your phone only
 
@@ -279,17 +309,16 @@ Connect settings.
 
 - **Live walk:** your precise location is recorded in the walk
   route on your device only.
-- **Auto-route recording (optional, off by default):** if you
-  turn it on in Settings and agree to the explanation shown
-  before it is enabled, Mashy may use GPS in the background
+- **Auto-route recording (on by default, you can turn it off):**
+  Mashy may use GPS in the background
   through a foreground service with a visible notification
   (and without Android's separate "background location"
   permission) during an automatically detected walk — only once the walk
   looks real (at least 300 steps or 3 minutes of continuous
   stepping) — and records its route on your device only, like a
-  live walk. The route is not uploaded to any server. Turning
-  the setting off stops the recording. Without turning it on,
-  Mashy does not use background GPS to record automatic routes.
+  live walk. The route is not uploaded to any server. You can
+  turn the setting off in Settings at any time and recording
+  stops. Recording still needs location permission.
 - **Maps:** when a route map is shown, the app fetches map
   tiles over the internet from OpenFreeMap
   (OpenStreetMap data). The tile provider receives your
@@ -301,10 +330,26 @@ Connect settings.
   the tiles.
 - **Buddy requests:** a request shares your name, city, district
   and a coarse area cell (about 1.1 × 0.6 km). Your exact
-  location is never stored in Firestore and never shown to any
-  user. When someone accepts your request, only their district
-  and a rounded approximate distance are stored, not their
-  location.
+  location is not shown in search and is not stored with the
+  request. When someone accepts your request, only their
+  district and a rounded approximate distance are stored, not
+  their location.
+- **Live location sharing after accept (only with your consent):**
+  after a walk request is accepted a meetup map opens, but your
+  exact location is sent only if you tap "Share my location".
+  Then your current coordinates, GPS accuracy and update time
+  are written to one continuously overwritten Firestore document
+  (never a history), visible only to that walking partner, and
+  only while they share too. Sharing stops and the document is
+  deleted when you tap Stop, the walk ends or is cancelled, a
+  block happens, or you leave the meetup/live-walk screen. Each
+  update carries an expiry at most 35 minutes later; if deletion
+  fails (for example you go offline) the document may remain
+  until Firestore automatic TTL deletion is enabled and removes
+  it — TTL is not enabled yet, so the app always tries to delete
+  it itself. For planned walks sharing opens only 30 minutes
+  before the slot and closes two hours after the planned
+  duration.
 - **District name:** to resolve the district, the device sends
   the fix to Android's platform geocoding service (Geocoder);
   only the district name is stored and shared.
@@ -335,8 +380,13 @@ Firestore:
 - **Walk requests:** as described above (name, city, district,
   coarse cell, times, status).
 - **Chat messages:** stored in Firestore and visible only to the
-  two walkers in that chat. Chat is not end-to-end encrypted,
-  and the other walker can keep or screenshot messages.
+  two walkers in that chat, whether a walk-request chat or a
+  direct chat between walkers. A direct chat also stores the
+  last message (text, time, sender) and read state so the inbox
+  and notifications work. Chat is not end-to-end encrypted, and
+  the other walker can keep or screenshot messages.
+- **Friends:** if you add a walker as a friend, their account id
+  is stored in a list private to you.
 - **Block list:** who you blocked; private to you and visible to
   nobody else.
 - **Notification token:** your device's Firebase Cloud
@@ -355,7 +405,8 @@ Firestore:
 
 ### Notifications and Cloudflare
 
-Walk-request, acceptance and message notifications are sent
+Walk-request, acceptance and message notifications (including
+direct chat) are sent
 through a Cloudflare Worker operated for Mashy: the app sends
 the Worker only proof of your sign-in and the request/message
 identifiers (not your name or message text), the Worker reads
@@ -393,13 +444,17 @@ delete your account (or remove a block yourself).
   project settings; until it is enabled, or if deletion lags
   after that date (by up to about a day), a request may remain
   longer than that.
-- **Chat messages:** every new message carries the same
-  scheduled deletion date as its walk request (messages sent
-  before this update may have no deletion date and remain until
-  manual deletion). Actual deletion depends on TTL being
-  enabled, as for walk requests. Deleting your account does not
-  delete your messages from the other walker's side before that
-  date.
+- **Chat messages:** a walk-request message carries the same
+  scheduled deletion date as its request; a direct-chat message
+  and its inbox metadata carry a scheduled deletion date 29 days
+  later (messages sent before this update may have no deletion
+  date and remain until manual deletion). Actual deletion
+  depends on TTL being enabled, as for walk requests. Deleting
+  your account does not delete your messages from the other
+  walker's side before that date.
+- **Live location:** one overwritten document, deleted on stop /
+  end / block, with an expiry 35 minutes after the last update
+  (automatic removal at expiry depends on TTL, as explained).
 - **Reports:** retained with no fixed automatic deletion
   period, including after account deletion, as explained
   above; deletion is manual only.
@@ -411,9 +466,11 @@ https://mashy1.firebaseapp.com/delete-account — requests are
 handled manually within 7 days of receipt and verification, and
 we will never ask for your password. Deletion removes: your
 sign-in account, your public profile, your block list, your
-notification token, and all Mashy data on this phone, and it
-closes any walk request that is still open or accepted. What
-remains: walk requests and chat messages you already shared
+friends list, your notification token, your live-location
+documents, and all Mashy data on this phone, and it closes any
+walk request that is still open or accepted. What
+remains: walk requests and chat messages (including direct
+chats) you already shared
 with another walker stay visible to that walker because they
 are part of their history (until deleted under the retention
 periods above); reports you filed or that were filed about

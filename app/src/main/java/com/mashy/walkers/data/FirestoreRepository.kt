@@ -688,6 +688,32 @@ class FirestoreRepository(context: Context) {
         }
     }
 
+    /** One request by id, participant-readable under the rules. */
+    fun observeRequest(
+        requestId: String
+    ): Flow<Result<CloudWalkRequest?>> = callbackFlow {
+        if (requestId.isBlank()) {
+            trySend(Result.success(null))
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection(COLLECTION_REQUESTS)
+            .document(requestId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                trySend(
+                    Result.success(
+                        snapshot?.takeIf { it.exists() }
+                            ?.toCloudWalkRequest()
+                    )
+                )
+            }
+        awaitClose { registration.remove() }
+    }
+
     /**
      * Accept outcome (R3b re-test M2, BZ2.1): a lost race, an
      * unavailable request, an expired request, a missing
@@ -1294,6 +1320,144 @@ class FirestoreRepository(context: Context) {
     fun directChatId(uid: String, otherUid: String): String =
         listOf(uid, otherUid).sorted().joinToString("_")
 
+    /**
+     * Inbox metadata on directChats/{chatId}. The parent is written
+     * in the same batch as the message it previews; rules verify
+     * lastMessageId/text/sender against that message, so a client
+     * cannot forge an inbox preview. Legacy parents without these
+     * fields map with null preview/read state — never invented.
+     */
+    data class DirectChatSummary(
+        val chatId: String = "",
+        val otherUid: String = "",
+        val participantUids: List<String> = emptyList(),
+        val lastMessageId: String? = null,
+        val lastMessageText: String? = null,
+        val lastSenderUid: String? = null,
+        val lastMessageAtMs: Long? = null,
+        val updatedAtMs: Long? = null,
+        val myReadAtMs: Long? = null
+    ) {
+        val unread: Boolean
+            get() = DirectChatPolicy.isUnread(
+                myUid = participantUids.firstOrNull {
+                    it != otherUid
+                }.orEmpty(),
+                lastSenderUid = lastSenderUid,
+                lastMessageAtMs = lastMessageAtMs,
+                myReadAtMs = myReadAtMs
+            )
+    }
+
+    private fun DocumentSnapshot.toDirectChatSummary(
+        myUid: String
+    ): DirectChatSummary? {
+        val participants = (get("participantUids") as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
+            .orEmpty()
+        if (participants.size != 2 || myUid !in participants) {
+            return null
+        }
+        val otherUid = participants.first { it != myUid }
+        val readField = if (participants[0] == myUid) {
+            "readAt0"
+        } else {
+            "readAt1"
+        }
+        return DirectChatSummary(
+            chatId = id,
+            otherUid = otherUid,
+            participantUids = participants,
+            lastMessageId = safeString("lastMessageId")
+                ?.takeIf { it.isNotBlank() },
+            lastMessageText = safeString("lastMessageText")
+                ?.takeIf { it.isNotBlank() },
+            lastSenderUid = safeString("lastSenderUid")
+                ?.takeIf { it.isNotBlank() },
+            lastMessageAtMs = safeTimestamp("lastMessageAt")
+                ?.toDate()?.time,
+            updatedAtMs = safeTimestamp("updatedAt")?.toDate()?.time,
+            myReadAtMs = safeTimestamp(readField)?.toDate()?.time
+        )
+    }
+
+    /**
+     * All direct chats for [uid], newest first. Array-contains only
+     * (no orderBy), sorted on-device, so no new composite index is
+     * needed. Blocked filtering is the caller's job.
+     */
+    fun observeDirectChats(
+        uid: String
+    ): Flow<Result<List<DirectChatSummary>>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(Result.success(emptyList()))
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection(COLLECTION_DIRECT_CHATS)
+            .whereArrayContains("participantUids", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeDirectChats failed", error)
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                val chats = snapshot?.documents
+                    ?.mapNotNull { it.toDirectChatSummary(uid) }
+                    ?.sortedByDescending {
+                        it.lastMessageAtMs ?: it.updatedAtMs ?: 0L
+                    }
+                    ?.take(100)
+                    ?: emptyList()
+                trySend(Result.success(chats))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** Mark a direct chat read for [uid] only. */
+    suspend fun markDirectChatRead(
+        uid: String,
+        otherUid: String
+    ): Boolean {
+        if (uid.isBlank() || otherUid.isBlank() || uid == otherUid) {
+            return false
+        }
+        val participants = listOf(uid, otherUid).sorted()
+        val readField = if (participants[0] == uid) {
+            "readAt0"
+        } else {
+            "readAt1"
+        }
+        val chatRef = db.collection(COLLECTION_DIRECT_CHATS)
+            .document(directChatId(uid, otherUid))
+        return try {
+            db.runTransaction { transaction ->
+                val snapshot = transaction.get(chatRef)
+                if (!snapshot.exists()) return@runTransaction false
+                val lastMessageAt = snapshot
+                    .safeTimestamp("lastMessageAt")?.toDate()?.time
+                    ?: return@runTransaction true
+                val readAt = snapshot.safeTimestamp(readField)
+                    ?.toDate()?.time ?: 0L
+                if (readAt < lastMessageAt) {
+                    transaction.update(
+                        chatRef,
+                        readField,
+                        FieldValue.serverTimestamp()
+                    )
+                }
+                true
+            }.awaitTask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "markDirectChatRead failed", e)
+            false
+        }
+    }
+
     fun observeDirectMessages(
         uid: String,
         otherUid: String
@@ -1332,32 +1496,178 @@ class FirestoreRepository(context: Context) {
             text.codePointCount(0, text.length) > 1000
         ) return ""
         return try {
+            val participants = listOf(senderUid, otherUid).sorted()
             val chatRef = db.collection(COLLECTION_DIRECT_CHATS)
                 .document(directChatId(senderUid, otherUid))
-            // Parent doc carries the participant pair the rules check.
-            chatRef.set(
-                mapOf(
-                    "participantUids" to listOf(senderUid, otherUid).sorted(),
-                    "updatedAt" to Timestamp.now()
-                )
-            ).awaitTask()
+            val messageRef = chatRef.collection(COLLECTION_MESSAGES)
+                .document()
             val nowMs = System.currentTimeMillis()
-            chatRef.collection(COLLECTION_MESSAGES).add(
+            val deleteAt = Timestamp(
+                Date(nowMs + 29L * 24 * 60 * 60 * 1000)
+            )
+            val readField = if (participants[0] == senderUid) {
+                "readAt0"
+            } else {
+                "readAt1"
+            }
+            // Atomic inbox metadata + message. Rules use getAfter()
+            // on both sides, so neither half can be forged alone.
+            val batch = db.batch()
+            batch.set(
+                chatRef,
+                mapOf(
+                    "participantUids" to participants,
+                    "lastMessageId" to messageRef.id,
+                    "lastMessageText" to text,
+                    "lastSenderUid" to senderUid,
+                    "lastMessageAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "deleteAt" to deleteAt,
+                    readField to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+            batch.set(
+                messageRef,
                 mapOf(
                     "senderUid" to senderUid,
                     "senderName" to senderName.take(120),
                     "text" to text,
                     "time" to nowMs,
-                    "deleteAt" to Timestamp(
-                        Date(nowMs + 29L * 24 * 60 * 60 * 1000)
-                    )
+                    "deleteAt" to deleteAt
                 )
-            ).awaitTask().id
+            )
+            batch.commit().awaitTask()
+            messageRef.id
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "sendDirectMessage failed", e)
             ""
+        }
+    }
+
+    // ------------------------------------------------------------------ live location
+
+    /**
+     * One participant's current exact position for one accepted
+     * request. This is a single overwritten document per person,
+     * never a history: walkRequests/{id}/liveLocations/{uid}.
+     * It expires 35 minutes after the last publish (deleteAt is the
+     * TTL field) and the client deletes it on stop/end/block.
+     */
+    data class LiveLocation(
+        val uid: String = "",
+        val latitude: Double = 0.0,
+        val longitude: Double = 0.0,
+        val accuracyM: Double = 0.0,
+        val updatedAtMs: Long = 0L,
+        val expiresAtMs: Long = 0L
+    )
+
+    private fun DocumentSnapshot.toLiveLocation(): LiveLocation? {
+        val lat = safeDouble("latitude") ?: return null
+        val lng = safeDouble("longitude") ?: return null
+        val accuracy = safeDouble("accuracyM") ?: return null
+        val updatedAt = safeTimestamp("updatedAt")?.toDate()?.time
+            ?: return null
+        val expiresAt = safeTimestamp("expiresAt")?.toDate()?.time
+            ?: return null
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
+            accuracy !in 0.0..LiveLocationPolicy.MAX_PUBLISH_ACCURACY_M
+        ) return null
+        return LiveLocation(
+            uid = id,
+            latitude = lat,
+            longitude = lng,
+            accuracyM = accuracy,
+            updatedAtMs = updatedAt,
+            expiresAtMs = expiresAt
+        )
+    }
+
+    fun observeLiveLocations(
+        requestId: String
+    ): Flow<Result<List<LiveLocation>>> = callbackFlow {
+        if (requestId.isBlank()) {
+            trySend(Result.success(emptyList()))
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection(COLLECTION_REQUESTS)
+            .document(requestId)
+            .collection(COLLECTION_LIVE_LOCATIONS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                trySend(
+                    Result.success(
+                        snapshot?.documents
+                            ?.mapNotNull { it.toLiveLocation() }
+                            ?: emptyList()
+                    )
+                )
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun publishLiveLocation(
+        requestId: String,
+        uid: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyM: Double
+    ): Boolean {
+        if (requestId.isBlank() || uid.isBlank() ||
+            latitude !in -90.0..90.0 ||
+            longitude !in -180.0..180.0 ||
+            accuracyM !in 0.0..LiveLocationPolicy.MAX_PUBLISH_ACCURACY_M
+        ) return false
+        return try {
+            val expiresAt = Timestamp(
+                Date(
+                    System.currentTimeMillis() +
+                        LiveLocationPolicy.SESSION_TTL_MS
+                )
+            )
+            db.collection(COLLECTION_REQUESTS).document(requestId)
+                .collection(COLLECTION_LIVE_LOCATIONS).document(uid)
+                .set(
+                    mapOf(
+                        "latitude" to latitude,
+                        "longitude" to longitude,
+                        "accuracyM" to accuracyM,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                        "expiresAt" to expiresAt,
+                        "deleteAt" to expiresAt
+                    )
+                ).awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "publishLiveLocation failed", e)
+            false
+        }
+    }
+
+    suspend fun stopLiveLocation(
+        requestId: String,
+        uid: String
+    ): Boolean {
+        if (requestId.isBlank() || uid.isBlank()) return false
+        return try {
+            db.collection(COLLECTION_REQUESTS).document(requestId)
+                .collection(COLLECTION_LIVE_LOCATIONS).document(uid)
+                .delete().awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "stopLiveLocation failed", e)
+            false
         }
     }
 
@@ -1409,6 +1719,12 @@ class FirestoreRepository(context: Context) {
         var cancelled = 0
         var failed = 0
         for (doc in requests) {
+            // Exact live location must not survive account deletion.
+            // Deleting an absent own doc succeeds under the rules;
+            // a failure aborts deletion rather than orphaning it.
+            if (!stopLiveLocation(doc.id, uid)) failed++
+        }
+        for (doc in requests) {
             val disposition = AccountDeletionPolicy.requestDisposition(
                 status = doc.safeString("status").orEmpty(),
                 isCreator = doc.safeString("creatorUid") == uid,
@@ -1437,6 +1753,7 @@ class FirestoreRepository(context: Context) {
         val success: Boolean,
         val deletedBlockedDocs: Int = 0,
         val deletedPrivateDocs: Int = 0,
+        val deletedFriendDocs: Int = 0,
         val profileDeleted: Boolean = false
     )
 
@@ -1444,7 +1761,7 @@ class FirestoreRepository(context: Context) {
      * FX account deletion, step 2: delete everything under
      * `profiles/{uid}` that the rules let the owner delete —
      * every `blocked/…` doc, every `private/…` doc (the FCM
-     * token), then the profile doc itself. Subcollections first:
+     * token), every `friends/…` doc, then the profile itself. Subcollections first:
      * deleting a Firestore document does NOT cascade, so deleting
      * the profile first would orphan the token/block docs under a
      * uid nobody can sign in as again. Enumeration is by listing
@@ -1454,7 +1771,7 @@ class FirestoreRepository(context: Context) {
      * chunk is atomic. Idempotent: deleting an already-gone doc
      * succeeds, so a retry after a partial failure is safe.
      * What this deliberately does NOT touch (rules forbid it):
-     * walkRequests, their messages and private/match docs, and
+     * walkRequests, their messages/private-match/direct-chat docs, and
      * other users' `blocked/{uid}` docs — see AccountDeletion.kt.
      */
     suspend fun deleteOwnProfileData(uid: String): ProfileDeletionOutcome {
@@ -1462,6 +1779,7 @@ class FirestoreRepository(context: Context) {
         val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
         var deletedBlocked = 0
         var deletedPrivate = 0
+        var deletedFriends = 0
         try {
             val blocked = profileRef.collection(COLLECTION_BLOCKED)
                 .get().awaitTask().documents
@@ -1471,6 +1789,10 @@ class FirestoreRepository(context: Context) {
                 .get().awaitTask().documents
             deleteInBatches(privateDocs.map { it.reference })
             deletedPrivate = privateDocs.size
+            val friendDocs = profileRef.collection(COLLECTION_FRIENDS)
+                .get().awaitTask().documents
+            deleteInBatches(friendDocs.map { it.reference })
+            deletedFriends = friendDocs.size
             profileRef.delete().awaitTask()
         } catch (e: CancellationException) {
             throw e
@@ -1480,6 +1802,7 @@ class FirestoreRepository(context: Context) {
                 success = false,
                 deletedBlockedDocs = deletedBlocked,
                 deletedPrivateDocs = deletedPrivate,
+                deletedFriendDocs = deletedFriends,
                 profileDeleted = false
             )
         }
@@ -1487,6 +1810,7 @@ class FirestoreRepository(context: Context) {
             success = true,
             deletedBlockedDocs = deletedBlocked,
             deletedPrivateDocs = deletedPrivate,
+            deletedFriendDocs = deletedFriends,
             profileDeleted = true
         )
     }
@@ -1580,6 +1904,46 @@ class FirestoreRepository(context: Context) {
         }
     }
 
+    /**
+     * Report the other participant of a direct chat. Same
+     * write-only collection and fixed reasons as request reports;
+     * contextType="direct" and requestId carries the direct chat id.
+     * Rules verify both participants against directChats/{chatId}
+     * and enforce the deterministic reporter_direct_chatId doc id.
+     */
+    suspend fun submitDirectReport(
+        reporterUid: String,
+        reportedUid: String,
+        reason: String
+    ): Boolean {
+        if (reporterUid.isBlank() || reporterUid.length > 128 ||
+            reportedUid.isBlank() || reportedUid.length > 128 ||
+            reporterUid == reportedUid ||
+            reason !in REPORT_REASONS
+        ) return false
+        val chatId = directChatId(reporterUid, reportedUid)
+        return try {
+            db.collection(COLLECTION_REPORTS)
+                .document("${reporterUid}_direct_$chatId")
+                .set(
+                    mapOf(
+                        "reporterUid" to reporterUid,
+                        "reportedUid" to reportedUid,
+                        "requestId" to chatId,
+                        "contextType" to "direct",
+                        "reason" to reason,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).awaitTask()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "submitDirectReport failed", e)
+            false
+        }
+    }
+
     companion object {
         val REPORT_REASONS = setOf(
             "spam", "harassment", "unsafe", "other"
@@ -1595,6 +1959,7 @@ class FirestoreRepository(context: Context) {
         private const val COLLECTION_BLOCKED = "blocked"
         private const val COLLECTION_FRIENDS = "friends"
         private const val COLLECTION_DIRECT_CHATS = "directChats"
+        private const val COLLECTION_LIVE_LOCATIONS = "liveLocations"
         private const val KEY_BLOCK_OUTBOX = "bz_block_outbox"
         /** Doc id holding the FCM token inside [COLLECTION_PRIVATE]. */
         private const val DOC_TOKEN = "token"

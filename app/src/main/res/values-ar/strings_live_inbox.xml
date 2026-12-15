@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="buddy_direct_chat_label">محادثة مباشرة</string>
+    <string name="buddy_walk_chat_label">محادثة المشية</string>
+    <string name="buddy_chat_unread">مش مقروءة</string>
+    <string name="buddy_direct_chat_no_preview">افتح المحادثة عشان تشوف رسايلك.</string>
+    <string name="buddy_meet_on_map">اتقابلوا على الخريطة</string>
+    <string name="meetup_title">اتقابل مع %1$s</string>
+    <string name="meetup_loading">بنحمّل المشية…</string>
+    <string name="meetup_unavailable">المشية دي مبقتش متاحة.</string>
+    <string name="meetup_ended">المشية خلصت، فمشاركة المكان المباشر وقفت.</string>
+    <string name="meetup_planned_wait">مشاركة المكان المباشر هتفتح قبل المشية المجدولة بـ30 دقيقة.</string>
+    <string name="meetup_planned_closed">وقت مشاركة المكان المباشر للمشية المجدولة دي خلص.</string>
+    <string name="live_loc_title">شارك مكانك المباشر</string>
+    <string name="live_loc_body">%1$s بس هو اللي هيشوف مكانك بالظبط، وده طول ما إنت مكمل مشاركة على الخريطة دي أو أثناء المشية. وإنت هتشوف مكانه بس لو هو كمان شارك. وقف في أي وقت؛ والمشاركة هتقف كمان لما المشية تخلص.</string>
+    <string name="live_loc_start">شارك مكاني</string>
+    <string name="live_loc_stop">وقف المشاركة</string>
+    <string name="live_loc_on">إنت بتشارك مكانك المباشر دلوقتي.</string>
+    <string name="live_loc_off">مكانك بالظبط مش بيتشارك دلوقتي.</string>
+    <string name="live_loc_permission_needed">اسمح بالمكان عشان ماشي يقدر يشارك موقعك مع %1$s.</string>
+    <string name="live_loc_permission_denied">إذن المكان مقفول، فموقعك مش بيتشارك.</string>
+    <string name="live_loc_error">المشاركة ما اتحدثتش. راجع الاتصال وحاول تاني.</string>
+    <string name="live_loc_waiting_partner">مستنيين %1$s يشارك مكانه.</string>
+    <string name="live_loc_partner_stale">مكان %1$s مش بيتحدث دلوقتي.</string>
+    <string name="live_loc_distance_fmt">المسافة بينكم حوالي %1$s متر</string>
+    <string name="live_loc_distance_km_fmt">المسافة بينكم حوالي %1$s كم</string>
+    <string name="live_loc_accuracy_fmt">دقة GPS حوالي ±%1$s متر</string>
+    <string name="live_loc_accuracy_poor">شكلكم قريبين، بس دقة GPS لسه مش كفاية عشان نسألك لقيتوا بعض ولا لأ.</string>
+    <string name="live_loc_you">إنت</string>
+    <string name="live_loc_partner_fmt">%1$s</string>
+    <string name="live_loc_follow">تابع الاتنين</string>
+    <string name="live_loc_recenter">رجّع الخريطة</string>
+    <string name="live_loc_blocked">مشاركة المكان المباشر واقفة مع المشّاء ده.</string>
+    <string name="meetup_found_title">لقيت %1$s؟</string>
+    <string name="meetup_found_body">المسافة بينكم حوالي %1$s متر. تبدأوا المشي سوا دلوقتي؟</string>
+    <string name="meetup_found_yes">أيوه، ابدأ المشي</string>
+    <string name="meetup_found_no">لأ، افتح المحادثة</string>
+    <string name="meetup_start_error">المشية ما بدأتش. ممكن يكون فيه مشية تانية شغالة.</string>
+</resources>

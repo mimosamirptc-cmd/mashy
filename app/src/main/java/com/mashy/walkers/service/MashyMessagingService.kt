@@ -208,6 +208,43 @@ class MashyMessagingService : FirebaseMessagingService() {
                     destination
                 )
             }
+            "direct_message" -> {
+                if (!isForCurrentUser(data)) return
+                val senderUid = data["senderUid"]
+                    ?.takeIf { it.isNotBlank() } ?: return
+                // Blocked sender: no notification. Fail closed if
+                // the block list cannot be read.
+                val blocked = try {
+                    AppContainer.features.isBlocked(senderUid)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    true
+                }
+                if (blocked) return
+                val senderName = data["firstName"]
+                    ?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.chat_walker_fallback)
+                val title = ctx.getString(
+                    R.string.notif_fcm_message_title
+                )
+                val body = ctx.getString(
+                    R.string.notif_fcm_message_body, senderName
+                )
+                val destination = Notifications.chatDestination(
+                    "direct:$senderUid", false, senderName
+                )
+                Notifications.showAndStore(
+                    ctx,
+                    Notifications.requestNotifId(
+                        "direct:$senderUid".hashCode().toLong()
+                    ),
+                    "chat",
+                    title,
+                    body,
+                    destination
+                )
+            }
             "chat" -> {
                 // Legacy payload (pre-BP senders): text rode the
                 // push. Kept readable; the BP Worker never sends

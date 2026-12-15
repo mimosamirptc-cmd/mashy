@@ -24,9 +24,17 @@ rejected or withdrawn release. `versionName` is user-visible.
 3. Publish `firestore.rules` **before** shipping the client that
    sends message `deleteAt` — older live rules would reject sends.
 4. Enable Firestore TTL policies: `walkRequests.deleteAt`,
-   collection-group `messages.deleteAt`, and the match doc
-   (`private/match.deleteAt`). Until then deletion dates are
-   scheduled, not executed.
+   collection-group `messages.deleteAt`, the match doc
+   (`private/match.deleteAt`), `directChats.deleteAt`, and
+   collection-group `liveLocations.deleteAt` (consented exact
+   location; client deletes on stop/end/block, TTL is the
+   backstop). Until then deletion dates are scheduled, not
+   executed. TTL may require Blaze/billing — Mahmoud declined
+   Blaze; get a fresh explicit decision before enabling.
+   Publish the inbox/live-location `firestore.rules` and deploy
+   the push Worker (direct_message_sent) together with the new
+   APK on both test phones: under the new rules the old client's
+   direct-send parent shape is rejected.
 5. Confirm map-tile provider entitlement before scaling (below).
 
 ## Age
@@ -36,8 +44,13 @@ Onboarding accepts a birth year making the user 13–120
 (self-declared, stored on device only, never uploaded) and the
 onboarding copy states 13+. Stranger-meetup safety controls are
 documented in the privacy policy: block/report, district +
-rounded approximate distance only, exact coordinates never shown
-or stored in Firestore, manual SOS share to trusted contacts.
+rounded approximate distance in search, exact coordinates only
+as consented live location after accept (participant-only,
+reciprocal, one overwritten doc, 35-min expiry, deleted on
+stop/end/block), manual SOS share to trusted contacts.
+Direct chat is currently open to any walker (not friends-only);
+decide before Play whether to restrict it, and whether
+chat/meetup/live-location should be 18+ despite 13+ overall.
 
 Play target-audience declaration should therefore be 13+ (not
 designed for children under 13), matching the policy and the app.
@@ -84,9 +97,17 @@ for the opt-in auto-route feature:
   device and never uploaded. The user can turn it off at any
   time in Settings. Mashy does not request background-location
   permission."
-- Live walks are user-started in the foreground; Buddy uses a
-  coarse area cell + district only; SOS location is shared only
-  when the user taps Send in SMS/WhatsApp.
+- Live walks are user-started in the foreground; Buddy search
+  uses a coarse area cell + district only; consented live
+  location after accept runs only while the meetup/live-walk
+  screen is composed (foreground) — declare precise location
+  sharing with the partner in Data Safety. SOS location is
+  shared only when the user taps Send in SMS/WhatsApp.
+- CONFLICT to resolve before Play: Mahmoud set auto-route ON by
+  default (2026-12-15, debug/M51 build) while release/Play
+  builds hide and force it off. Privacy policy now describes
+  default-on. Either ship default-on with a background-location
+  declaration, or keep Play forced-off and align policy/copy.
 
 ## Map tiles (provider policy)
 

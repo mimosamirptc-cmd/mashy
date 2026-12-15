@@ -15,7 +15,7 @@
     <string name="buddy_people_requests">طلبات الناس</string>
     <string name="buddy_district_unknown">منطقة مش معروفة</string>
     <string name="buddy_offline_banner">إنت أوفلاين — الطلبات ممكن ما تتحدّثش لحد ما النت يرجع.</string>
-    <string name="buddy_chats_empty">لسه مفيش محادثات — لما تقبل طلب حد أو حد يقبل طلبك هتظهر هنا.</string>
+    <string name="buddy_chats_empty">لسه مفيش محادثات — الشات المباشر وشات المشي هيظهروا هنا.</string>
     <string name="buddy_chat_no_messages">لسه مفيش رسايل</string>
     <string name="buddy_my_requests_empty">لسه مفيش طلبات</string>
     <string name="buddy_chat_preview_stale">المعاينة دي ممكن تكون قديمة.</string>

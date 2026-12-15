@@ -66,6 +66,18 @@ object PushNotifier {
     fun messageSent(requestId: String, messageId: String, senderUid: String) =
         notify("message_sent", requestId, messageId, senderUid)
 
+    /**
+     * After a successful direct (1:1) message write. requestId
+     * field carries the direct chat id (sorted uid pair); the
+     * Worker re-verifies participants/sender/block/token from
+     * Firestore and never sends message text.
+     */
+    fun directMessageSent(
+        directChatId: String,
+        messageId: String,
+        senderUid: String
+    ) = notify("direct_message_sent", directChatId, messageId, senderUid)
+
     private fun notify(
         eventType: String,
         requestId: String,

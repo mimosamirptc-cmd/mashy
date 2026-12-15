@@ -378,6 +378,18 @@ fun LiveWalkScreen(
     // run for a new session. Keyed on the session identity (MAJOR-1,
     // fourth fix) — same first-frame reasoning as buddyName above.
     var isCloudWalk by remember(session?.buddyId, session?.startedAt) { mutableStateOf(false) }
+    // Consented live-location session for cloud Buddy walks. Always
+    // composed (stable hooks); enabled only once the cloud request
+    // link + signed-in uid are known. Consent carried from meetup
+    // auto-resumes; otherwise the Share tap is required. Proximity
+    // prompt is meetup-only (walk already started here).
+    val liveLocationSession = rememberLiveLocationSession(
+        requestId = cloudRequestId ?: "",
+        myUid = myUid ?: "",
+        proximityEnabled = false,
+        autoResumeConsent = true,
+        enabled = isCloudWalk && cloudRequestId != null && myUid != null
+    )
     // M17: null until the check below has run, so no warning flashes first.
     var stepSensorAvailable by remember { mutableStateOf<Boolean?>(null) }
     var activityGranted by remember { mutableStateOf(false) }
@@ -954,6 +966,10 @@ fun LiveWalkScreen(
                         buddyName
                     }
                 }
+                // End walk stops exact-location sharing + deletes
+                // the live document before completing the request.
+                liveLocationSession.stopSharing(clearConsent = true)
+                liveLocationSession.clearSessionPrefs()
                 val saved = repository.finishLiveWalk()
                 // A1-N4 / D3: the walk is finished either way — drop any
                 // stale auto-resume failure here, before the saved check,
@@ -1180,6 +1196,8 @@ fun LiveWalkScreen(
                 // Sync partner: cancelling/discarding ends cloud walk.
                 val cloudId = cloudRequestId
                 val uid = myUid
+                liveLocationSession.stopSharing(clearConsent = true)
+                liveLocationSession.clearSessionPrefs()
                 if (cloudId != null && uid != null) {
                     try { firestore.cancelRequest(cloudId, uid) }
                     catch (e: CancellationException) { throw e }
@@ -1465,11 +1483,34 @@ fun LiveWalkScreen(
                 onStillWalkingNo = { finishWalk() }
             ),
             mapContent = {
-                com.mashy.walkers.ui.LiveRouteMap(
-                    points = routePoints,
-                    fallbackCenter = mapFallbackCenter,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (isCloudWalk && cloudRequestId != null &&
+                    myUid != null
+                ) {
+                    LiveLocationMap(
+                        session = liveLocationSession,
+                        routePoints = routePoints,
+                        fallbackCenter = mapFallbackCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    com.mashy.walkers.ui.LiveRouteMap(
+                        points = routePoints,
+                        fallbackCenter = mapFallbackCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            },
+            liveLocationContent = {
+                if (isCloudWalk && cloudRequestId != null &&
+                    myUid != null
+                ) {
+                    LiveLocationControls(
+                        session = liveLocationSession,
+                        arabic = arabic,
+                        onPromptYes = {},
+                        onPromptNo = {}
+                    )
+                }
             },
             sosContent = {
                 if (sosOpen) {

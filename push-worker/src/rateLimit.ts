@@ -82,6 +82,9 @@ export function counterRulesFor(request: ClaimRequest): CounterRule[] {
         },
       ];
     case "message_sent":
+    case "direct_message_sent":
+      // Same budgets; requestId scopes per conversation (walk
+      // request id or direct chat id).
       return [
         {
           key: `message:m:${request.uid}:${request.requestId}:${minute}`,

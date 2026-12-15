@@ -167,7 +167,9 @@ fun ChatScreen(
     title: String,
     onBack: () -> Unit,
     // R3b pinned card "ابدأ المشي سوا" navigates to Live walk.
-    onStartWalk: () -> Unit = {}
+    onStartWalk: () -> Unit = {},
+    // Pinned accepted card -> consented meetup map.
+    onOpenMeetup: (String) -> Unit = {}
 ) {
     val features = AppContainer.features
     val scope = rememberCoroutineScope()
@@ -458,6 +460,20 @@ fun ChatScreen(
                 result.onSuccess {
                     cloudMessages = it
                     cloudLoadError = false
+                    if (directOtherUid != null && myUid != null) {
+                        scope.launch {
+                            try {
+                                firestore.markDirectChatRead(
+                                    myUid, directOtherUid
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Unread dot may stay; chat itself
+                                // is already loaded honestly.
+                            }
+                        }
+                    }
                 }.onFailure {
                     cloudLoadError = true
                 }
@@ -1012,7 +1028,13 @@ fun ChatScreen(
                     failedText = text
                     sendError = "failed"
                 } else {
-                    if (directOtherUid == null) {
+                    if (directOtherUid != null) {
+                        PushNotifier.directMessageSent(
+                            firestore.directChatId(uid, directOtherUid),
+                            messageId,
+                            uid
+                        )
+                    } else {
                         PushNotifier.messageSent(chatId, messageId, uid)
                     }
                     pendingSendText = null
@@ -1052,7 +1074,7 @@ fun ChatScreen(
             arabic = arabic == true,
             showMembersButton = isGroup,
             showMenu = isCloudChat && !otherUid.isNullOrBlank(),
-            reportEnabled = !cloudReported && directOtherUid == null,
+            reportEnabled = !cloudReported,
             memberNoticeText = if (
                 memberNotice.isNotBlank() && !showMembers
             ) {
@@ -1193,6 +1215,9 @@ fun ChatScreen(
                 }
             },
             onEndCancelRequest = { showEndConfirm = true },
+            onOpenMeetup = {
+                if (directOtherUid == null) onOpenMeetup(chatId)
+            },
             onCloudRetry = { cloudRetryNonce++ },
             onReload = { reload() },
             onLoadEarlier = { loadEarlier() },
@@ -1236,11 +1261,19 @@ fun ChatScreen(
                                     reportBusy = true
                                     scope.launch {
                                         try {
-                                            val ok = firestore
-                                                .submitReport(
+                                            val ok = if (
+                                                directOtherUid != null
+                                            ) {
+                                                firestore
+                                                    .submitDirectReport(
+                                                        uid, target, reason
+                                                    )
+                                            } else {
+                                                firestore.submitReport(
                                                     uid, target,
                                                     chatId, reason
                                                 )
+                                            }
                                             if (ok) {
                                                 cloudReported = true
                                                 memberNotice = "report:" +
@@ -1321,6 +1354,11 @@ fun ChatScreen(
                             // walk they cannot cancel. Rules
                             // already allow a participant
                             // ACCEPTED -> CANCELLED (status only).
+                            if (directOtherUid == null) {
+                                // Blocking ends exact-location
+                                // sharing for this request too.
+                                firestore.stopLiveLocation(chatId, uid)
+                            }
                             if (com.mashy.walkers.data
                                     .BlockCancelPolicy
                                     .cancelOnBlock(cloudRequest?.status)
@@ -1627,6 +1665,7 @@ internal data class ChatContentCallbacks(
     val onPinnedRetry: () -> Unit = {},
     val onStartTogether: () -> Unit = {},
     val onEndCancelRequest: () -> Unit = {},
+    val onOpenMeetup: () -> Unit = {},
     val onCloudRetry: () -> Unit = {},
     val onReload: () -> Unit = {},
     val onLoadEarlier: () -> Unit = {},
@@ -1777,7 +1816,8 @@ internal fun ChatContent(
                 // blocking must never trap an accepted walk.
                 actionsEnabled = true,
                 onStartTogether = callbacks.onStartTogether,
-                onEndCancel = callbacks.onEndCancelRequest
+                onEndCancel = callbacks.onEndCancelRequest,
+                onOpenMeetup = callbacks.onOpenMeetup
             )
         }
         if (state.startError.isNotBlank()) {
@@ -2166,7 +2206,8 @@ internal fun ChatWalkCard(
     viewerIsCreator: Boolean = false,
     actionsEnabled: Boolean = true,
     onStartTogether: () -> Unit = {},
-    onEndCancel: () -> Unit = {}
+    onEndCancel: () -> Unit = {},
+    onOpenMeetup: () -> Unit = {}
 ) {
     val statusLabel = stringResource(
         when (request.status) {
@@ -2231,6 +2272,15 @@ internal fun ChatWalkCard(
         if (request.status == RequestStatus.ACCEPTED.name ||
             request.status == RequestStatus.OPEN.name
         ) {
+        Spacer(modifier = Modifier.height(8.dp))
+        if (request.status == RequestStatus.ACCEPTED.name) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SecondaryButton(
+                text = stringResource(R.string.buddy_meet_on_map),
+                onClick = onOpenMeetup,
+                enabled = actionsEnabled
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {

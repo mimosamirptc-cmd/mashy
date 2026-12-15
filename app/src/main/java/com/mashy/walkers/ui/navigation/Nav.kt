@@ -88,6 +88,7 @@ import com.mashy.walkers.ui.screens.LevelsScreen
 import com.mashy.walkers.ui.screens.WalkDetailScreen
 import com.mashy.walkers.ui.screens.WalkNowSearchScreen
 import com.mashy.walkers.ui.screens.LiveWalkScreen
+import com.mashy.walkers.ui.screens.MeetupScreen
 import com.mashy.walkers.ui.screens.LoginScreen
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.screens.BadgesScreen
@@ -206,6 +207,12 @@ object Routes {
     const val WALK_NOW_SEARCH = "walk_now_search/{requestId}"
 
     fun walkNowSearch(requestId: String): String = "walk_now_search/$requestId"
+
+    /** Consented live-location meetup map for an accepted request. */
+    const val MEETUP = "meetup/{requestId}"
+
+    fun meetup(requestId: String): String =
+        "meetup/${Uri.encode(requestId)}"
     const val REPORT = "report/{period}"
     const val HISTORY = "history"
     const val LEVELS = "levels"
@@ -791,6 +798,11 @@ fun MashyNavHost(
                                 navController.navigate(Routes.LIVE_WALK) {
                                     launchSingleTop = true
                                 }
+                            },
+                            onOpenMeetup = { requestId ->
+                                navController.navigate(
+                                    Routes.meetup(requestId)
+                                ) { launchSingleTop = true }
                             }
                         )
                     }
@@ -942,7 +954,50 @@ fun MashyNavHost(
                     // A-L4 (round 2): wire the search screen's sign-in
                     // action so a signed-out user gets a working
                     // Sign in button instead of a dead Retry.
-                    onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) }
+                    onSignIn = { navController.navigate(Routes.login(Routes.LOGIN_MODE_SIGNIN)) },
+                    // Accept opens the meetup map (consent prompt
+                    // there; no exact location shares automatically).
+                    // Search is popped so Back from meetup returns
+                    // to Buddy, not into an accepted search loop.
+                    onAccepted = { acceptedId ->
+                        navController.navigate(Routes.meetup(acceptedId)) {
+                            popUpTo(Routes.WALK_NOW_SEARCH) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(
+                route = Routes.MEETUP,
+                arguments = listOf(
+                    navArgument("requestId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val requestId = backStackEntry.arguments
+                    ?.getString("requestId").orEmpty()
+                val walkerFallback =
+                    stringResource(R.string.chat_walker_fallback)
+                MeetupScreen(
+                    requestId = requestId,
+                    onBack = { navController.popBackStack() },
+                    onOpenChat = { chatId, name ->
+                        navController.navigateToChat(
+                            chatId, false,
+                            name.ifBlank { walkerFallback }
+                        )
+                    },
+                    onStartWalk = {
+                        navController.navigate(Routes.LIVE_WALK) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onSignIn = {
+                        navController.navigate(
+                            Routes.login(Routes.LOGIN_MODE_SIGNIN)
+                        )
+                    }
                 )
             }
             composable(

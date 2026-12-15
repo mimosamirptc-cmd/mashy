@@ -48,4 +48,8 @@ export const CONFIG = {
   walkNowRangeKm: { min: 1, max: 5 },
 } as const;
 
-export type EventType = "request_created" | "request_accepted" | "message_sent";
+export type EventType =
+  | "request_created"
+  | "request_accepted"
+  | "message_sent"
+  | "direct_message_sent";

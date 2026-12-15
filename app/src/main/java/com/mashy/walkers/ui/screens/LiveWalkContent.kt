@@ -152,7 +152,10 @@ fun LiveWalkContent(
     state: LiveWalkState,
     callbacks: LiveWalkCallbacks = LiveWalkCallbacks(),
     mapContent: @Composable () -> Unit,
-    sosContent: @Composable () -> Unit = {}
+    sosContent: @Composable () -> Unit = {},
+    // Consented Buddy live-location controls (cloud walks only);
+    // top of the scrolling panel so Pause/End and SOS stay visible.
+    liveLocationContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalMashyColors.current
     val arabic = state.arabic
@@ -294,6 +297,7 @@ fun LiveWalkContent(
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                liveLocationContent()
                 // Add-contact hint lives only at the top, under the
                 // SOS button (Mahmoud: not duplicated below the map).
                 // Buddy line + chat (real name only, never an id).

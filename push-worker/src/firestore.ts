@@ -5,7 +5,7 @@
 // this Worker physically cannot write to Firestore).
 import { CONFIG } from "./config";
 
-export type FirestoreValue = string | number | boolean | null;
+export type FirestoreValue = string | number | boolean | string[] | null;
 
 /** One document flattened to plain values; null = does not exist. */
 export type FirestoreDoc = Record<string, FirestoreValue> | null;
@@ -20,7 +20,21 @@ function flattenValue(value: Record<string, unknown>): FirestoreValue {
     return Number.isNaN(ms) ? null : ms;
   }
   if ("nullValue" in value) return null;
-  // Maps/arrays (e.g. profile stats) are never needed here.
+  const array = value.arrayValue as
+    | { values?: Array<Record<string, unknown>> }
+    | undefined;
+  if (array && Array.isArray(array.values)) {
+    // String arrays only (directChats.participantUids). Any
+    // non-string element poisons the whole array to null so a
+    // forged/mixed value can never pass participant checks.
+    const strings: string[] = [];
+    for (const item of array.values) {
+      if (typeof item.stringValue !== "string") return null;
+      strings.push(item.stringValue);
+    }
+    return strings;
+  }
+  // Maps (e.g. profile stats) are never needed here.
   return null;
 }
 
@@ -61,6 +75,14 @@ export async function getDocument(
 export function stringField(doc: Record<string, FirestoreValue>, name: string): string {
   const value = doc[name];
   return typeof value === "string" ? value : "";
+}
+
+export function stringArrayField(
+  doc: Record<string, FirestoreValue>,
+  name: string,
+): string[] {
+  const value = doc[name];
+  return Array.isArray(value) ? value : [];
 }
 
 export function numberField(

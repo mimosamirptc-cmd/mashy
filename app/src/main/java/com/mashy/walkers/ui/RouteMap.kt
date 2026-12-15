@@ -1135,6 +1135,184 @@ fun LiveRouteMap(
     )
 }
 
+/**
+ * Consented Buddy live-location map: own marker (green), partner
+ * marker (orange), a connector between the two real fixes, and the
+ * walk route when one exists. A marker is drawn only for a fix the
+ * caller actually has — this composable never invents a partner.
+ * Camera follows both markers while [follow] is on; otherwise it
+ * only moves on first partner appearance or [recenterNonce] change,
+ * so panning the map is not fought on every location update.
+ */
+@Composable
+fun BuddyLiveMap(
+    own: Pair<Double, Double>?,
+    partner: Pair<Double, Double>?,
+    routePoints: List<Pair<Double, Double>> = emptyList(),
+    fallbackCenter: Pair<Double, Double>? = null,
+    follow: Boolean = true,
+    recenterNonce: Int = 0,
+    modifier: Modifier = Modifier
+) {
+    val center = own ?: partner ?: routePoints.lastOrNull()
+        ?: fallbackCenter
+    var lastCameraKey by remember { mutableStateOf<String?>(null) }
+    Box(modifier) {
+        MapLibreMapView(
+            modifier = Modifier.fillMaxSize(),
+            initialCenter = center ?: (30.0444 to 31.2357),
+            initialZoom = if (center == null) 12.0 else 16.0,
+            updateKey = listOf(
+                own, partner, routePoints.size,
+                routePoints.lastOrNull(), follow, recenterNonce
+            )
+        ) { map, style ->
+            listOf(
+                "buddy-route-line", "buddy-connector-line",
+                "buddy-own-circle", "buddy-partner-circle"
+            ).forEach { runCatching { style.removeLayer(it) } }
+            listOf(
+                "buddy-route", "buddy-connector",
+                "buddy-own", "buddy-partner"
+            ).forEach { runCatching { style.removeSource(it) } }
+
+            if (routePoints.size >= 2) {
+                val line = LineString.fromLngLats(
+                    routePoints.map {
+                        Point.fromLngLat(it.second, it.first)
+                    }
+                )
+                style.addSource(
+                    GeoJsonSource(
+                        "buddy-route", Feature.fromGeometry(line)
+                    )
+                )
+                style.addLayer(
+                    LineLayer("buddy-route-line", "buddy-route")
+                        .withProperties(
+                            PropertyFactory.lineColor("#00B478"),
+                            PropertyFactory.lineWidth(5f)
+                        )
+                )
+            }
+            if (own != null && partner != null) {
+                val connector = LineString.fromLngLats(
+                    listOf(
+                        Point.fromLngLat(own.second, own.first),
+                        Point.fromLngLat(partner.second, partner.first)
+                    )
+                )
+                style.addSource(
+                    GeoJsonSource(
+                        "buddy-connector",
+                        Feature.fromGeometry(connector)
+                    )
+                )
+                style.addLayer(
+                    LineLayer("buddy-connector-line", "buddy-connector")
+                        .withProperties(
+                            PropertyFactory.lineColor("#FF7A00"),
+                            PropertyFactory.lineWidth(3f),
+                            PropertyFactory.lineOpacity(0.85f)
+                        )
+                )
+            }
+            fun addMarker(
+                sourceId: String,
+                layerId: String,
+                point: Pair<Double, Double>,
+                color: String
+            ) {
+                style.addSource(
+                    GeoJsonSource(
+                        sourceId,
+                        Feature.fromGeometry(
+                            Point.fromLngLat(point.second, point.first)
+                        )
+                    )
+                )
+                style.addLayer(
+                    CircleLayer(layerId, sourceId).withProperties(
+                        PropertyFactory.circleColor(color),
+                        PropertyFactory.circleRadius(9f),
+                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeWidth(3f)
+                    )
+                )
+            }
+            partner?.let {
+                addMarker(
+                    "buddy-partner", "buddy-partner-circle",
+                    it, "#FF7A00"
+                )
+            }
+            own?.let {
+                addMarker("buddy-own", "buddy-own-circle", it, "#00B478")
+            }
+
+            val cameraKey = listOf(
+                follow.toString(),
+                recenterNonce.toString(),
+                own?.let {
+                    "%.5f,%.5f".format(
+                        java.util.Locale.US, it.first, it.second
+                    )
+                } ?: "no-own",
+                partner?.let {
+                    "%.5f,%.5f".format(
+                        java.util.Locale.US, it.first, it.second
+                    )
+                } ?: "no-partner"
+            ).joinToString("|")
+            val shouldMove = follow || lastCameraKey == null ||
+                lastCameraKey?.substringBefore("|") !=
+                    follow.toString() ||
+                lastCameraKey?.split("|")?.getOrNull(1) !=
+                    recenterNonce.toString() ||
+                (partner != null &&
+                    lastCameraKey?.endsWith("no-partner") == true)
+            if (shouldMove && center != null) {
+                lastCameraKey = cameraKey
+                if (own != null && partner != null && own != partner) {
+                    val bounds = LatLngBounds.Builder()
+                        .include(LatLng(own.first, own.second))
+                        .include(LatLng(partner.first, partner.second))
+                        .build()
+                    map.easeCamera(
+                        CameraUpdateFactory.newLatLngBounds(bounds, 72),
+                        600
+                    )
+                } else {
+                    map.easeCamera(
+                        CameraUpdateFactory.newLatLngZoom(
+                            LatLng(center.first, center.second),
+                            if (own != null && partner != null) 17.0
+                            else 16.0
+                        ),
+                        600
+                    )
+                }
+            }
+        }
+        if (own == null && partner == null && routePoints.isEmpty() &&
+            fallbackCenter == null
+        ) {
+            Text(
+                text = stringResource(R.string.live_gps_waiting),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun GoogleSearchAreaMap(
     centerLat: Double,

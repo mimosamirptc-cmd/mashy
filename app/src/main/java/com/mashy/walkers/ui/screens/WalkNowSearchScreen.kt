@@ -108,7 +108,11 @@ fun WalkNowSearchScreen(
     // A-L4: sign-in action for the signed-out branch. Nav wires it to
     // Routes.login in sign-in mode; required (non-null) since round 3,
     // L-3 removed the old onSignIn == null fallback branch.
-    onSignIn: () -> Unit
+    onSignIn: () -> Unit,
+    // Accepted (manual, mutual, or creator sees accept) opens the
+    // consented meetup map. Default keeps screenshot/sample callers
+    // compiling; Nav always wires it.
+    onAccepted: (String) -> Unit = {}
 ) {
     val firestore = AppContainer.firestoreRepository
     val context = LocalContext.current
@@ -390,6 +394,21 @@ fun WalkNowSearchScreen(
     val matchLine = req?.let {
         BuddyViewModel.acceptedMatchLine(it, myUid ?: "", matchInfo)
     }
+    // Accept -> meetup map, once per accepted request. The map
+    // itself asks for live-location consent; nothing exact is
+    // shared by this navigation alone.
+    var acceptedOpenedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(req?.id, req?.status) {
+        val accepted = req
+        if (accepted != null &&
+            accepted.status == RequestStatus.ACCEPTED.name &&
+            acceptedOpenedId != accepted.id
+        ) {
+            acceptedOpenedId = accepted.id
+            onAccepted(accepted.id)
+        }
+    }
+
     WalkNowContent(
         state = WalkNowState(
             arabic = arabic,

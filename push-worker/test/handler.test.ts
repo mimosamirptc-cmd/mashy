@@ -442,4 +442,114 @@ describe("handleNotify", () => {
     expect(capped.status).toBe(429);
     expect(h.fcmBodies).toHaveLength(0);
   });
+  it("direct_message: verified sender, first name only, no text", async () => {
+    const arr = (values: string[]) => ({
+      arrayValue: { values: values.map((v) => s(v)) },
+    });
+    const h = await makeHarness({
+      "directChats/aaa_bbb": {
+        participantUids: arr(["aaa", "bbb"]),
+        lastSenderUid: s("aaa"),
+      },
+      "directChats/aaa_bbb/messages/msg1": {
+        senderUid: s("aaa"),
+        senderName: s("Mahmoud Samir"),
+        text: s("secret hello"),
+        time: i(NOW_MS),
+      },
+      "profiles/aaa": { name: s("Mahmoud Samir") },
+      "profiles/bbb/private/token": { fcmToken: s("bbb-token") },
+    });
+    const body = {
+      eventType: "direct_message_sent",
+      requestId: "aaa_bbb",
+      messageId: "msg1",
+    };
+    const response = await handleNotify(
+      request(body, await h.tokenFor("aaa")),
+      h.env,
+      h.deps,
+    );
+    expect(response.status).toBe(200);
+    expect(h.fcmBodies).toHaveLength(1);
+    const message = h.fcmBodies[0].message as Record<string, unknown>;
+    expect(message.token).toBe("bbb-token");
+    expect(message.notification).toBeUndefined();
+    expect(message.data).toEqual({
+      type: "direct_message",
+      chatId: "aaa_bbb",
+      senderUid: "aaa",
+      firstName: "Mahmoud",
+      recipientUid: "bbb",
+    });
+    expect(JSON.stringify(message)).not.toContain("secret hello");
+
+    // Replay dedupes; forged sender (bbb claiming aaa's message)
+    // and outsider are 403 with no extra send.
+    const replay = await handleNotify(
+      request(body, await h.tokenFor("aaa")),
+      h.env,
+      h.deps,
+    );
+    expect(await replay.json()).toMatchObject({ deduped: true });
+    const forged = await handleNotify(
+      request(body, await h.tokenFor("bbb")),
+      h.env,
+      h.deps,
+    );
+    expect(forged.status).toBe(403);
+    const outsider = await handleNotify(
+      request(body, await h.tokenFor("ccc")),
+      h.env,
+      h.deps,
+    );
+    expect(outsider.status).toBe(403);
+    expect(h.fcmBodies).toHaveLength(1);
+  });
+
+  it("direct_message: blocked recipient and unsorted chat id get no push", async () => {
+    const arr = (values: string[]) => ({
+      arrayValue: { values: values.map((v) => s(v)) },
+    });
+    const h = await makeHarness({
+      "directChats/aaa_bbb": { participantUids: arr(["aaa", "bbb"]) },
+      "directChats/aaa_bbb/messages/msg1": {
+        senderUid: s("aaa"),
+        senderName: s("Mahmoud Samir"),
+        text: s("hi"),
+        time: i(NOW_MS),
+      },
+      "profiles/bbb/blocked/aaa": { createdAt: t(NOW_MS) },
+      "profiles/bbb/private/token": { fcmToken: s("bbb-token") },
+    });
+    const blocked = await handleNotify(
+      request(
+        {
+          eventType: "direct_message_sent",
+          requestId: "aaa_bbb",
+          messageId: "msg1",
+        },
+        await h.tokenFor("aaa"),
+      ),
+      h.env,
+      h.deps,
+    );
+    expect(blocked.status).toBe(200);
+    expect(await blocked.json()).toMatchObject({ skipped: "blocked" });
+    const unsorted = await handleNotify(
+      request(
+        {
+          eventType: "direct_message_sent",
+          requestId: "bbb_aaa",
+          messageId: "msg1",
+        },
+        await h.tokenFor("aaa"),
+      ),
+      h.env,
+      h.deps,
+    );
+    expect(unsorted.status).toBe(400);
+    expect(h.fcmBodies).toHaveLength(0);
+  });
+
 });

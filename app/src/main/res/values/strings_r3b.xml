@@ -15,7 +15,7 @@
     <string name="buddy_people_requests">People\'s requests</string>
     <string name="buddy_district_unknown">Unknown area</string>
     <string name="buddy_offline_banner">You are offline — requests may not update until the connection returns.</string>
-    <string name="buddy_chats_empty">No chats yet — when you accept a request, or someone accepts yours, it will show here.</string>
+    <string name="buddy_chats_empty">No chats yet — direct chats and walk chats will show here.</string>
     <string name="buddy_chat_no_messages">No messages yet</string>
     <string name="buddy_my_requests_empty">No requests yet</string>
     <string name="buddy_chat_preview_stale">This preview may be out of date.</string>

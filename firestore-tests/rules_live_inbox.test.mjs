@@ -1,0 +1,226 @@
+// Direct inbox + live location + direct report rules tests.
+// Run via `npm test` in this folder (Firestore emulator).
+import { describe, it, before, after, beforeEach } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} from "@firebase/rules-unit-testing";
+import {
+  doc, setDoc, updateDoc, deleteDoc, getDoc,
+  writeBatch, serverTimestamp, Timestamp,
+} from "firebase/firestore";
+
+const AAA = "aaa";
+const BBB = "bbb";
+const CCC = "ccc";
+const CHAT = "aaa_bbb";
+let testEnv;
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: "mashy-rules-test",
+    firestore: {
+      rules: readFileSync(
+        new URL("../firestore.rules", import.meta.url), "utf8"
+      ),
+      host: "127.0.0.1",
+      port: 8080,
+    },
+  });
+});
+after(async () => { await testEnv.cleanup(); });
+beforeEach(async () => { await testEnv.clearFirestore(); });
+
+const db = (uid) => testEnv.authenticatedContext(uid).firestore();
+
+async function seed(path, data) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), ...path), data);
+  });
+}
+
+function directSendBatch(firestore, sender, text, overrides = {}) {
+  const batch = writeBatch(firestore);
+  const deleteAt = Timestamp.fromMillis(
+    Date.now() + 29 * 24 * 60 * 60 * 1000
+  );
+  const readField = sender === AAA ? "readAt0" : "readAt1";
+  batch.set(
+    doc(firestore, "directChats", CHAT),
+    {
+      participantUids: [AAA, BBB],
+      lastMessageId: "msg1",
+      lastMessageText: text,
+      lastSenderUid: sender,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      deleteAt,
+      [readField]: serverTimestamp(),
+      ...overrides,
+    },
+    { merge: true }
+  );
+  batch.set(doc(firestore, "directChats", CHAT, "messages", "msg1"), {
+    senderUid: sender,
+    senderName: "Walker",
+    text,
+    time: Date.now(),
+    deleteAt,
+  });
+  return batch.commit();
+}
+
+describe("direct inbox parent", () => {
+  it("atomic send succeeds; participants read, outsider cannot", async () => {
+    await assertSucceeds(directSendBatch(db(AAA), AAA, "hello"));
+    await assertSucceeds(getDoc(doc(db(BBB), "directChats", CHAT)));
+    await assertFails(getDoc(doc(db(CCC), "directChats", CHAT)));
+    await assertFails(
+      getDoc(doc(db(CCC), "directChats", CHAT, "messages", "msg1"))
+    );
+  });
+
+  it("forged preview and old parent-only shape are denied", async () => {
+    await assertFails(
+      directSendBatch(db(AAA), AAA, "real", {
+        lastMessageText: "forged preview",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db(AAA), "directChats", CHAT), {
+        participantUids: [AAA, BBB],
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  it("mark-read changes only the caller's own read field", async () => {
+    await assertSucceeds(directSendBatch(db(AAA), AAA, "hello"));
+    await assertSucceeds(
+      updateDoc(doc(db(BBB), "directChats", CHAT), {
+        readAt1: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(doc(db(BBB), "directChats", CHAT), {
+        readAt0: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(doc(db(BBB), "directChats", CHAT), {
+        lastMessageText: "tampered",
+      })
+    );
+  });
+
+  it("blocked pair cannot send", async () => {
+    await seed(["profiles", BBB, "blocked", AAA], {
+      createdAt: Timestamp.now(),
+    });
+    await assertFails(directSendBatch(db(AAA), AAA, "hello"));
+  });
+});
+
+describe("direct report", () => {
+  it("participant reports other once; forgery denied", async () => {
+    await seed(["directChats", CHAT], { participantUids: [AAA, BBB] });
+    const report = {
+      reporterUid: AAA,
+      reportedUid: BBB,
+      requestId: CHAT,
+      contextType: "direct",
+      reason: "spam",
+      createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(
+      setDoc(doc(db(AAA), "reports", `${AAA}_direct_${CHAT}`), report)
+    );
+    // Duplicate is an update: denied.
+    await assertFails(
+      setDoc(doc(db(AAA), "reports", `${AAA}_direct_${CHAT}`), report)
+    );
+    await assertFails(
+      setDoc(doc(db(CCC), "reports", `${CCC}_direct_${CHAT}`), {
+        ...report,
+        reporterUid: CCC,
+      })
+    );
+  });
+});
+
+function liveDoc(overrides = {}) {
+  const expiresAt = Timestamp.fromMillis(Date.now() + 35 * 60 * 1000);
+  return {
+    latitude: 30.04,
+    longitude: 31.2,
+    accuracyM: 12,
+    updatedAt: serverTimestamp(),
+    expiresAt,
+    deleteAt: expiresAt,
+    ...overrides,
+  };
+}
+
+async function seedAccepted(overrides = {}) {
+  await seed(["walkRequests", "req1"], {
+    creatorUid: AAA,
+    accepterUid: BBB,
+    status: "ACCEPTED",
+    kind: "NOW",
+    durationMin: 45,
+    plannedAt: null,
+    ...overrides,
+  });
+}
+
+describe("live locations", () => {
+  it("own doc write + partner read; outsider and other-doc denied", async () => {
+    await seedAccepted();
+    const path = ["walkRequests", "req1", "liveLocations", AAA];
+    await assertSucceeds(setDoc(doc(db(AAA), ...path), liveDoc()));
+    await assertSucceeds(getDoc(doc(db(BBB), ...path)));
+    await assertFails(getDoc(doc(db(CCC), ...path)));
+    await assertFails(setDoc(doc(db(BBB), ...path), liveDoc()));
+  });
+
+  it("accuracy, expiry, extra fields, terminal and planned-early denied", async () => {
+    await seedAccepted();
+    const path = ["walkRequests", "req1", "liveLocations", AAA];
+    await assertFails(
+      setDoc(doc(db(AAA), ...path), liveDoc({ accuracyM: 101 }))
+    );
+    const far = Timestamp.fromMillis(Date.now() + 2 * 60 * 60 * 1000);
+    await assertFails(
+      setDoc(
+        doc(db(AAA), ...path),
+        liveDoc({ expiresAt: far, deleteAt: far })
+      )
+    );
+    await assertFails(
+      setDoc(doc(db(AAA), ...path), liveDoc({ history: [] }))
+    );
+    await seedAccepted({ status: "COMPLETED" });
+    await assertFails(setDoc(doc(db(AAA), ...path), liveDoc()));
+    await seedAccepted({
+      kind: "PLANNED",
+      plannedAt: Timestamp.fromMillis(
+        Date.now() + 24 * 60 * 60 * 1000
+      ),
+    });
+    await assertFails(setDoc(doc(db(AAA), ...path), liveDoc()));
+  });
+
+  it("block denies read/write but owner delete still cleans up", async () => {
+    await seedAccepted();
+    const path = ["walkRequests", "req1", "liveLocations", AAA];
+    await assertSucceeds(setDoc(doc(db(AAA), ...path), liveDoc()));
+    await seed(["profiles", BBB, "blocked", AAA], {
+      createdAt: Timestamp.now(),
+    });
+    await assertFails(getDoc(doc(db(BBB), ...path)));
+    await assertFails(setDoc(doc(db(AAA), ...path), liveDoc()));
+    await assertSucceeds(deleteDoc(doc(db(AAA), ...path)));
+  });
+});
