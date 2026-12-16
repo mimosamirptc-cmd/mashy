@@ -1181,23 +1181,6 @@ private fun BuddySignedIn(
     var pendingAcceptConfirm by remember {
         mutableStateOf<CloudWalkRequest?>(null)
     }
-    fun acceptIncoming(req: CloudWalkRequest) {
-        if (acceptingId != null) return
-        // Double-booking guard, both directions; accepting that
-        // cancels my own open request needs explicit confirmation.
-        when (AcceptGuardPolicy.decide(
-            req, myRequests, myUid, System.currentTimeMillis()
-        )) {
-            AcceptGuardPolicy.Decision.ALREADY_BOOKED -> {
-                acceptError = "booked"; touchBanners(); return
-            }
-            AcceptGuardPolicy.Decision.CONFIRM_CANCEL_OWN -> {
-                pendingAcceptConfirm = req; return
-            }
-            AcceptGuardPolicy.Decision.OK -> Unit
-        }
-        doAcceptIncoming(req)
-    }
     fun doAcceptIncoming(req: CloudWalkRequest) {
         if (acceptingId != null) return
         acceptingId = req.id
@@ -1273,6 +1256,23 @@ private fun BuddySignedIn(
                 acceptAlive = false
             }
         }
+    }
+    fun acceptIncoming(req: CloudWalkRequest) {
+        if (acceptingId != null) return
+        // Double-booking guard, both directions; accepting that
+        // cancels my own open request needs explicit confirmation.
+        when (AcceptGuardPolicy.decide(
+            req, myRequests, myUid, System.currentTimeMillis()
+        )) {
+            AcceptGuardPolicy.Decision.ALREADY_BOOKED -> {
+                acceptError = "booked"; touchBanners(); return
+            }
+            AcceptGuardPolicy.Decision.CONFIRM_CANCEL_OWN -> {
+                pendingAcceptConfirm = req; return
+            }
+            AcceptGuardPolicy.Decision.OK -> Unit
+        }
+        doAcceptIncoming(req)
     }
     fun retryCloud() {
         cloudRetryNonce++
@@ -3926,17 +3926,6 @@ internal fun CloudAcceptedRequestCard(
             val metaDistrict = BuddyViewModel.acceptedMetaDistrict(
                 request, myUid, matchLine
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                FitText(
-                    text = stringResource(
-                        R.string.buddy_completed_dismiss
-                    )
-                )
-            }
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
@@ -4160,6 +4149,17 @@ private fun CloudCompletedRequestCard(
                 if (error) ErrorText(stringResource(R.string.live_summary_rate_error))
             }
             if (saved) SuccessText(stringResource(R.string.live_summary_rated))
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FitText(
+                    text = stringResource(
+                        R.string.buddy_completed_dismiss
+                    )
+                )
+            }
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
