@@ -1,0 +1,50 @@
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorSmokeTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+com.mashy.walkers.EmulatorSmokeTest:
+INSTRUMENTATION_STATUS: test=freshInstallSignUpJourney
+INSTRUMENTATION_STATUS_CODE: 1
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorSmokeTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorSmokeTest.freshInstallSignUpJourney(EmulatorSmokeTest.kt:41)
+
+INSTRUMENTATION_STATUS: stream=
+Error in freshInstallSignUpJourney(com.mashy.walkers.EmulatorSmokeTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorSmokeTest.freshInstallSignUpJourney(EmulatorSmokeTest.kt:41)
+
+INSTRUMENTATION_STATUS: test=freshInstallSignUpJourney
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 74.14
+There was 1 failure:
+1) freshInstallSignUpJourney(com.mashy.walkers.EmulatorSmokeTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorSmokeTest.freshInstallSignUpJourney(EmulatorSmokeTest.kt:41)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1
