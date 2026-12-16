@@ -1,0 +1,417 @@
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+com.mashy.walkers.EmulatorUxTest:
+INSTRUMENTATION_STATUS: test=darkThemeAndLargeFontScale
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.darkThemeAndLargeFontScale(EmulatorUxTest.kt:424)
+
+INSTRUMENTATION_STATUS: stream=
+Error in darkThemeAndLargeFontScale(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.darkThemeAndLargeFontScale(EmulatorUxTest.kt:424)
+
+INSTRUMENTATION_STATUS: test=darkThemeAndLargeFontScale
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=walkPreStartThenStartPauseEndSummary
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.walkPreStartThenStartPauseEndSummary(EmulatorUxTest.kt:360)
+
+INSTRUMENTATION_STATUS: stream=
+Error in walkPreStartThenStartPauseEndSummary(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.walkPreStartThenStartPauseEndSummary(EmulatorUxTest.kt:360)
+
+INSTRUMENTATION_STATUS: test=walkPreStartThenStartPauseEndSummary
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=arabicWholeAppTour
+INSTRUMENTATION_STATUS_CODE: 1
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=arabicWholeAppTour
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=settingsEverySectionOpensAndReturns
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.settingsEverySectionOpensAndReturns(EmulatorUxTest.kt:268)
+
+INSTRUMENTATION_STATUS: stream=
+Error in settingsEverySectionOpensAndReturns(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.settingsEverySectionOpensAndReturns(EmulatorUxTest.kt:268)
+
+INSTRUMENTATION_STATUS: test=settingsEverySectionOpensAndReturns
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=allTabsRenderAndBackFromTabRootGoesToday
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.allTabsRenderAndBackFromTabRootGoesToday(EmulatorUxTest.kt:44)
+
+INSTRUMENTATION_STATUS: stream=
+Error in allTabsRenderAndBackFromTabRootGoesToday(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.allTabsRenderAndBackFromTabRootGoesToday(EmulatorUxTest.kt:44)
+
+INSTRUMENTATION_STATUS: test=allTabsRenderAndBackFromTabRootGoesToday
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=todayEntriesRankingChallengesAndStreakDialog
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.todayEntriesRankingChallengesAndStreakDialog(EmulatorUxTest.kt:87)
+
+INSTRUMENTATION_STATUS: stream=
+Error in todayEntriesRankingChallengesAndStreakDialog(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.todayEntriesRankingChallengesAndStreakDialog(EmulatorUxTest.kt:87)
+
+INSTRUMENTATION_STATUS: test=todayEntriesRankingChallengesAndStreakDialog
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=historySeededWalkDetailAndDeleteDialogCancel
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.historySeededWalkDetailAndDeleteDialogCancel(EmulatorUxTest.kt:247)
+
+INSTRUMENTATION_STATUS: stream=
+Error in historySeededWalkDetailAndDeleteDialogCancel(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.historySeededWalkDetailAndDeleteDialogCancel(EmulatorUxTest.kt:247)
+
+INSTRUMENTATION_STATUS: test=historySeededWalkDetailAndDeleteDialogCancel
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=foodAddFlowManualEntryAndSearch
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.foodAddFlowManualEntryAndSearch(EmulatorUxTest.kt:176)
+
+INSTRUMENTATION_STATUS: stream=
+Error in foodAddFlowManualEntryAndSearch(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.foodAddFlowManualEntryAndSearch(EmulatorUxTest.kt:176)
+
+INSTRUMENTATION_STATUS: test=foodAddFlowManualEntryAndSearch
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=healthDetailScreensOpenAndReturn
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.healthDetailScreensOpenAndReturn(EmulatorUxTest.kt:123)
+
+INSTRUMENTATION_STATUS: stream=
+Error in healthDetailScreensOpenAndReturn(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.healthDetailScreensOpenAndReturn(EmulatorUxTest.kt:123)
+
+INSTRUMENTATION_STATUS: test=healthDetailScreensOpenAndReturn
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=meProgressLevelsBadgesAndAvatarDialog
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorUxTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.meProgressLevelsBadgesAndAvatarDialog(EmulatorUxTest.kt:325)
+
+INSTRUMENTATION_STATUS: stream=
+Error in meProgressLevelsBadgesAndAvatarDialog(com.mashy.walkers.EmulatorUxTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.meProgressLevelsBadgesAndAvatarDialog(EmulatorUxTest.kt:325)
+
+INSTRUMENTATION_STATUS: test=meProgressLevelsBadgesAndAvatarDialog
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorOnboardingTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+com.mashy.walkers.EmulatorOnboardingTest:
+INSTRUMENTATION_STATUS: test=onboardingStepsValidationAndNavigation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.mashy.walkers.EmulatorOnboardingTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=java.lang.NullPointerException: Cannot run onActivity since Activity has been destroyed already
+	at androidx.test.internal.util.Checks.checkNotNull(Checks.java:50)
+	at androidx.test.core.app.ActivityScenario.lambda$onActivity$2$androidx-test-core-app-ActivityScenario(ActivityScenario.java:792)
+	at androidx.test.core.app.ActivityScenario$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at android.app.Instrumentation$SyncRunnable.run(Instrumentation.java:2379)
+	at android.os.Handler.handleCallback(Handler.java:942)
+	at android.os.Handler.dispatchMessage(Handler.java:99)
+	at android.os.Looper.loopOnce(Looper.java:201)
+	at android.os.Looper.loop(Looper.java:288)
+	at android.app.ActivityThread.main(ActivityThread.java:7924)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:936)
+
+INSTRUMENTATION_STATUS: stream=
+Error in onboardingStepsValidationAndNavigation(com.mashy.walkers.EmulatorOnboardingTest):
+java.lang.NullPointerException: Cannot run onActivity since Activity has been destroyed already
+	at androidx.test.internal.util.Checks.checkNotNull(Checks.java:50)
+	at androidx.test.core.app.ActivityScenario.lambda$onActivity$2$androidx-test-core-app-ActivityScenario(ActivityScenario.java:792)
+	at androidx.test.core.app.ActivityScenario$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at android.app.Instrumentation$SyncRunnable.run(Instrumentation.java:2379)
+	at android.os.Handler.handleCallback(Handler.java:942)
+	at android.os.Handler.dispatchMessage(Handler.java:99)
+	at android.os.Looper.loopOnce(Looper.java:201)
+	at android.os.Looper.loop(Looper.java:288)
+	at android.app.ActivityThread.main(ActivityThread.java:7924)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:936)
+
+INSTRUMENTATION_STATUS: test=onboardingStepsValidationAndNavigation
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 527.149
+There were 10 failures:
+1) darkThemeAndLargeFontScale(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.darkThemeAndLargeFontScale(EmulatorUxTest.kt:424)
+2) walkPreStartThenStartPauseEndSummary(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.walkPreStartThenStartPauseEndSummary(EmulatorUxTest.kt:360)
+3) settingsEverySectionOpensAndReturns(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.settingsEverySectionOpensAndReturns(EmulatorUxTest.kt:268)
+4) allTabsRenderAndBackFromTabRootGoesToday(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.allTabsRenderAndBackFromTabRootGoesToday(EmulatorUxTest.kt:44)
+5) todayEntriesRankingChallengesAndStreakDialog(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.todayEntriesRankingChallengesAndStreakDialog(EmulatorUxTest.kt:87)
+6) historySeededWalkDetailAndDeleteDialogCancel(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.historySeededWalkDetailAndDeleteDialogCancel(EmulatorUxTest.kt:247)
+7) foodAddFlowManualEntryAndSearch(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.foodAddFlowManualEntryAndSearch(EmulatorUxTest.kt:176)
+8) healthDetailScreensOpenAndReturn(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.healthDetailScreensOpenAndReturn(EmulatorUxTest.kt:123)
+9) meProgressLevelsBadgesAndAvatarDialog(com.mashy.walkers.EmulatorUxTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 25000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:441)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:306)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText(EmulatorTestSupport.kt:153)
+	at com.mashy.walkers.EmulatorTestSupportKt.waitText$default(EmulatorTestSupport.kt:148)
+	at com.mashy.walkers.EmulatorUxTest.meProgressLevelsBadgesAndAvatarDialog(EmulatorUxTest.kt:325)
+10) onboardingStepsValidationAndNavigation(com.mashy.walkers.EmulatorOnboardingTest)
+java.lang.NullPointerException: Cannot run onActivity since Activity has been destroyed already
+	at androidx.test.internal.util.Checks.checkNotNull(Checks.java:50)
+	at androidx.test.core.app.ActivityScenario.lambda$onActivity$2$androidx-test-core-app-ActivityScenario(ActivityScenario.java:792)
+	at androidx.test.core.app.ActivityScenario$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at android.app.Instrumentation$SyncRunnable.run(Instrumentation.java:2379)
+	at android.os.Handler.handleCallback(Handler.java:942)
+	at android.os.Handler.dispatchMessage(Handler.java:99)
+	at android.os.Looper.loopOnce(Looper.java:201)
+	at android.os.Looper.loop(Looper.java:288)
+	at android.app.ActivityThread.main(ActivityThread.java:7924)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:936)
+
+FAILURES!!!
+Tests run: 11,  Failures: 10
+
+
+INSTRUMENTATION_CODE: -1
+DONE
