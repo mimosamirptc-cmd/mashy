@@ -6,7 +6,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -114,7 +114,7 @@ object EmulatorTestSupport {
         }
     }
 
-    fun screenshot(rule: ComposeContentTestRule, name: String) {
+    fun screenshot(rule: ComposeTestRule, name: String) {
         runCatching {
             rule.waitForIdle()
             Thread.sleep(350)
@@ -130,7 +130,7 @@ object EmulatorTestSupport {
         }
     }
 
-    fun back(rule: ComposeContentTestRule) {
+    fun back(rule: ComposeTestRule) {
         Espresso.pressBack()
         rule.waitForIdle()
         Thread.sleep(300)
@@ -138,14 +138,14 @@ object EmulatorTestSupport {
 }
 
 /** True when at least one node with [text] is composed. */
-fun ComposeContentTestRule.hasText(
+fun ComposeTestRule.hasText(
     text: String,
     substring: Boolean = false
 ): Boolean =
     onAllNodesWithText(text, substring = substring)
         .fetchSemanticsNodes().isNotEmpty()
 
-fun ComposeContentTestRule.waitText(
+fun ComposeTestRule.waitText(
     text: String,
     substring: Boolean = false,
     timeoutMillis: Long = 25_000
@@ -154,7 +154,7 @@ fun ComposeContentTestRule.waitText(
 }
 
 /** Scroll the tallest scrollable until [text] is composed. */
-fun ComposeContentTestRule.scrollUntilText(
+fun ComposeTestRule.scrollUntilText(
     text: String,
     substring: Boolean = false
 ): Boolean {
@@ -172,7 +172,7 @@ fun ComposeContentTestRule.scrollUntilText(
     return hasText(text, substring)
 }
 
-private fun ComposeContentTestRule.swipeMainScrollable(up: Boolean): Boolean {
+private fun ComposeTestRule.swipeMainScrollable(up: Boolean): Boolean {
     val nodes = onAllNodes(hasScrollAction()).fetchSemanticsNodes()
     if (nodes.isEmpty()) return false
     val tallest = nodes.maxByOrNull { it.boundsInRoot.height } ?: return false
@@ -187,7 +187,7 @@ private fun ComposeContentTestRule.swipeMainScrollable(up: Boolean): Boolean {
 }
 
 /** Assert [text] is on screen, scrolling it into view first. */
-fun ComposeContentTestRule.assertText(
+fun ComposeTestRule.assertText(
     text: String,
     substring: Boolean = false
 ) {
@@ -209,7 +209,7 @@ fun ComposeContentTestRule.assertText(
 }
 
 /** Click the first displayed node with [text], scrolling first. */
-fun ComposeContentTestRule.clickText(
+fun ComposeTestRule.clickText(
     text: String,
     substring: Boolean = false
 ) {
@@ -219,7 +219,7 @@ fun ComposeContentTestRule.clickText(
     clickFirstDisplayed(onAllNodesWithText(text, substring = substring), text)
 }
 
-fun ComposeContentTestRule.hasContentDescription(
+fun ComposeTestRule.hasContentDescription(
     description: String
 ): Boolean =
     onAllNodesWithContentDescription(description)
@@ -230,7 +230,7 @@ fun ComposeContentTestRule.hasContentDescription(
  * after the screen behind it, so sheet buttons that share a label
  * with screen buttons (food "Add") are the last match.
  */
-fun ComposeContentTestRule.clickLastText(text: String) {
+fun ComposeTestRule.clickLastText(text: String) {
     check(scrollUntilText(text)) { "Cannot click, text not found: $text" }
     val nodes = onAllNodesWithText(text)
     runCatching { Espresso.closeSoftKeyboard() }
@@ -240,7 +240,7 @@ fun ComposeContentTestRule.clickLastText(text: String) {
     Thread.sleep(300)
 }
 
-fun ComposeContentTestRule.clickContentDescription(description: String) {
+fun ComposeTestRule.clickContentDescription(description: String) {
     waitUntil(25_000) {
         onAllNodesWithContentDescription(description)
             .fetchSemanticsNodes().isNotEmpty()
@@ -250,7 +250,7 @@ fun ComposeContentTestRule.clickContentDescription(description: String) {
     )
 }
 
-private fun ComposeContentTestRule.clickFirstDisplayed(
+private fun ComposeTestRule.clickFirstDisplayed(
     nodes: SemanticsNodeInteractionCollection,
     label: String
 ) {
@@ -278,7 +278,7 @@ private fun ComposeContentTestRule.clickFirstDisplayed(
 }
 
 /** Tap a bottom-bar tab by its stable test tag (see Nav.kt). */
-fun ComposeContentTestRule.clickTab(tag: String) {
+fun ComposeTestRule.clickTab(tag: String) {
     waitUntil(25_000) {
         runCatching { onNodeWithTag(tag).fetchSemanticsNode() }
             .getOrNull() != null

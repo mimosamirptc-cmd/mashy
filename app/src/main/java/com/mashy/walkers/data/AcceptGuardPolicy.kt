@@ -33,11 +33,33 @@ object AcceptGuardPolicy {
         return ia.first < ib.last && ib.first < ia.last
     }
 
-    /** A NOW walk is live until it expires/completes; an ACCEPTED
-     * NOW walk has no meaningful expiry for booking purposes
-     * (the walk may run past discovery expiry), so it counts
-     * until it leaves ACCEPTED. A PLANNED accepted walk counts
-     * only while its window is still ahead/running. */
+    /** How long an ACCEPTED Walk Now keeps blocking new accepts
+     * past its discovery expiry. A walk may legitimately run
+     * past expiry, but a partner who disappears must not block
+     * every future accept forever (Claude review f24a124): the
+     * block ends at expiry + this grace, after which the stale
+     * ACCEPTED row no longer counts as booked. */
+    const val ACCEPTED_NOW_GRACE_MS = 4L * 60 * 60 * 1000
+
+    private fun acceptedNowStillCounts(
+        mine: CloudWalkRequest,
+        nowMs: Long
+    ): Boolean {
+        val anchor = maxOf(
+            mine.expiresAt ?: 0L,
+            if (mine.createdAt > 0L) {
+                mine.createdAt +
+                    mine.durationMin.coerceAtLeast(0) * 60_000L
+            } else 0L
+        )
+        // No usable timestamp (pre-BZ row): never block on it.
+        if (anchor <= 0L) return false
+        return nowMs <= anchor + ACCEPTED_NOW_GRACE_MS
+    }
+
+    /** A NOW walk counts while accepted and inside its capped
+     * window (see [ACCEPTED_NOW_GRACE_MS]). A PLANNED accepted
+     * walk counts only while its window is still ahead/running. */
     private fun acceptedStillCounts(
         mine: CloudWalkRequest,
         incoming: CloudWalkRequest,
@@ -47,7 +69,8 @@ object AcceptGuardPolicy {
         return when {
             incoming.kind == RequestKind.NOW.name ->
                 // Any live accepted walk blocks a second "now".
-                mine.kind == RequestKind.NOW.name ||
+                (mine.kind == RequestKind.NOW.name &&
+                    acceptedNowStillCounts(mine, nowMs)) ||
                     (mine.plannedAt != null &&
                         nowMs >= mine.plannedAt -
                         StartTogetherPolicy.EARLY_WINDOW_MS &&

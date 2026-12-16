@@ -2,7 +2,6 @@ package com.mashy.walkers
 
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -57,7 +56,7 @@ class EmulatorSmokeTest {
 
             // Local validation: invalid email is rejected on-device,
             // nothing is sent anywhere.
-            composeRule.clickText("Create account")
+            composeRule.clickLastText("Create account")
             composeRule.waitText("Enter a valid email address.")
             composeRule.assertText("Enter a valid email address.")
 
@@ -67,7 +66,7 @@ class EmulatorSmokeTest {
             fieldsAfter[0].performClick()
             fieldsAfter[0].performTextClearance()
             fieldsAfter[0].performTextInput("smoke@example.com")
-            composeRule.clickText("Create account")
+            composeRule.clickLastText("Create account")
             composeRule.waitText("Password must be at least 6 characters.")
             EmulatorTestSupport.screenshot(composeRule, "04-email-validation")
 

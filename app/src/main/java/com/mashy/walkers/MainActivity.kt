@@ -775,12 +775,21 @@ class MainActivity : ComponentActivity() {
                         // Today (todayPermissionState above). The
                         // notifications card still waits for the
                         // Health Connect offer (B0.1).
+                        // M4 (Claude ed04673): do NOT gate this card
+                        // on todayPermissionState == NONE. After an
+                        // activity-permission denial Today shows the
+                        // counting-off banner forever, so the card
+                        // never appeared and notifications were
+                        // never asked. The banner is in-flow at the
+                        // top; this card overlays the bottom, so
+                        // they can coexist. Only the activity CARD
+                        // itself must not stack with it.
                         if (onHome && nextPermission ==
                             ForegroundServicePolicy.ContextualPermission
                                 .POST_NOTIFICATIONS &&
                             !hcOfferPending &&
-                            todayPermissionState ==
-                            TodayPermissionState.NONE
+                            todayPermissionState !=
+                            TodayPermissionState.CARD
                         ) {
                             Surface(
                                 modifier = Modifier.align(Alignment.BottomCenter)

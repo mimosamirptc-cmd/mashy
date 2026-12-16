@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.provider.Settings
@@ -1303,8 +1304,21 @@ private fun BuddySignedIn(
             online = buddyOnline,
             // Push is live: the note is no longer gated on the
             // nearby-alerts opt-in (accept/message pushes are not
-            // opt-in; the copy says nearby needs Settings).
-            pushNote = stringResource(R.string.buddy_push_note)
+            // opt-in; the copy says nearby needs Settings). It IS
+            // gated on the notification permission (Claude
+            // f24a124): without it nothing can alert while the
+            // app is closed, so the copy must not claim it can.
+            pushNote = stringResource(
+                if (Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    R.string.buddy_push_note
+                } else {
+                    R.string.buddy_push_note_no_permission
+                }
+            )
         ),
         onTab = { tab = it },
         onRefresh = { refresh() }

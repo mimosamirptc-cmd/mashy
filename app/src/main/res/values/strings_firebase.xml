@@ -32,6 +32,7 @@
     <string name="prof_push_nearby_note">When this is on, Mashy alerts you about Walk Now requests near you, even when the app is closed. To do that, your phone shares only a coarse area of about 5 km with the notification service — never your exact location, and it is not stored on your profile. Alerts cannot arrive if the app is force-stopped.</string>
     <string name="prof_push_nearby_note_unavailable">Nearby alerts are not available yet — requests and messages appear while the app is open. This switch turns on once alerts are ready.</string>
     <string name="buddy_push_note">Acceptances and messages alert you even when Mashy is closed. Nearby Walk Now alerts also work if you turned them on in Settings. Alerts cannot arrive if the app is force-stopped.</string>
+    <string name="buddy_push_note_no_permission">Notifications are off for Mashy, so acceptances and messages only appear while the app is open. Turn notifications on in your phone settings to get alerted when Mashy is closed.</string>
     <string name="buddy_clock_skew_error">Could not send the request — your phone clock looks wrong. Make sure the phone time is set automatically, then try again.</string>
     <string name="buddy_name_first_error">Write your name first — add it in your profile, then send the request.</string>
 

@@ -2,7 +2,6 @@ package com.mashy.walkers
 
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
@@ -438,6 +437,22 @@ class EmulatorUxTest {
             )
         }
     }
+}
+
+/**
+ * Onboarding composed directly: it needs setContent, which the
+ * empty rule used for the activity-launching tours cannot do, so
+ * it lives in its own class with an Android compose rule.
+ */
+class EmulatorOnboardingTest {
+
+    @get:Rule
+    val composeRule =
+        androidx.compose.ui.test.junit4
+            .createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun shot(name: String) =
+        EmulatorTestSupport.screenshot(composeRule, name)
 
     @Test
     fun onboardingStepsValidationAndNavigation() {

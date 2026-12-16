@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -37,7 +38,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashyRadius
@@ -111,11 +114,26 @@ data class WeeklyDay(
  * full primary + small check dot, not-met primary at 35% alpha,
  * missing day outline only, today partial with dashed outline,
  * dotted average line ending in an average pill. Today is
- * bold only — no red weekday (red means error/SOS, R4b.1). Pass days oldest-first; Row mirrors in RTL so today
- * sits on the left in Arabic.
+ * bold only — no red weekday (red means error/SOS, R4b.1). Pass days oldest-first; the chart is always LTR
+ * so today sits on the right in both languages.
  */
 @Composable
 fun WeeklyGoalChart(
+    days: List<WeeklyDay>,
+    goal: Int,
+    modifier: Modifier = Modifier,
+    averageText: String? = null
+) {
+    // Time axis never mirrors (same rule as LineChart): oldest
+    // left, newest right in Arabic and English alike, so a trend
+    // cannot read backwards in RTL.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        WeeklyGoalChartLtr(days, goal, modifier, averageText)
+    }
+}
+
+@Composable
+private fun WeeklyGoalChartLtr(
     days: List<WeeklyDay>,
     goal: Int,
     modifier: Modifier = Modifier,
@@ -132,7 +150,7 @@ fun WeeklyGoalChart(
     // gutter OUTSIDE the bar area, so it can never cover a bar
     // head at either end (in RTL the gutter mirrors to the left).
     // The dotted line spans the plot area only and ends at the
-    // gutter edge, level with the pill.
+    // gutter edge, level with the pill. (Always LTR now.)
     Row(modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(chartHeight)) {
@@ -429,10 +447,26 @@ data class PeriodBar(
  * goal-met full primary, not-met primary 35%, missing data
  * outline only (never a zero bar), dashed goal line with its
  * label in a reserved end gutter, sparse FitText labels.
- * Bars oldest-first; Row mirrors in RTL.
+ * Bars oldest-first; always LTR (time never mirrors).
  */
 @Composable
 fun PeriodBarChart(
+    bars: List<PeriodBar>,
+    goal: Int?,
+    modifier: Modifier = Modifier,
+    goalLabel: String? = null,
+    labelStep: Int = 1,
+    color: Color = Color.Unspecified
+) {
+    // Time axis never mirrors: oldest left, newest right in
+    // both languages (same rule as LineChart/WeeklyGoalChart).
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        PeriodBarChartLtr(bars, goal, modifier, goalLabel, labelStep, color)
+    }
+}
+
+@Composable
+private fun PeriodBarChartLtr(
     bars: List<PeriodBar>,
     goal: Int?,
     modifier: Modifier = Modifier,

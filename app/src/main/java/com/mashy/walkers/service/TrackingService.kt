@@ -140,6 +140,13 @@ class TrackingService : Service(), SensorEventListener {
      * prompt — only a genuinely new walk (different startedAt) does. */
     @Volatile private var lastSeenSessionStartedAt: Long = 0L
     @Volatile private var lastSensorValue: Long = 0L
+    /** M3: last time the live walk's GPS distance grew, and the
+     * distance/session it belongs to. A GPS-only walk (no step
+     * source) auto-pauses on GPS stillness, never on missing
+     * steps. 0 = GPS has not moved yet in this session. */
+    @Volatile private var lastGpsMovementAt: Long = 0L
+    @Volatile private var lastSeenGpsKm: Double = 0.0
+    @Volatile private var gpsMovementSessionStartedAt: Long = 0L
 
     /**
      * Phase 2, automatic workout detection: the stateful bout tracker.
@@ -1248,6 +1255,30 @@ class TrackingService : Service(), SensorEventListener {
                             .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
                         return@withLock
                     }
+                    // M1 (Claude ed04673): read the session before
+                    // computing any delta. When permanent counting
+                    // is not opted in, a baseline stamped before
+                    // this walk started (or no walk at all) means
+                    // the delta includes steps walked outside the
+                    // app — re-baseline and credit nothing, instead
+                    // of dumping them into the walk/day. A baseline
+                    // stamped during the walk (restart mid-walk)
+                    // still counts. See StepBaselinePolicy.
+                    val session = AppContainer.repository.getLiveSession()
+                    val baselineAtMs = prefs.getLong(KEY_LAST_VALUE_AT, 0L)
+                    if (StepBaselinePolicy.shouldRebaseline(
+                            baselineAtMs = baselineAtMs,
+                            sessionStartedAtMs = session?.startedAt,
+                            optedIn = StepCountingOptIn.isOptedIn(
+                                this@TrackingService
+                            )
+                        )
+                    ) {
+                        lastSensorValue = value
+                        prefs.edit().putLong(KEY_LAST_VALUE, value)
+                            .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
+                        return@withLock
+                    }
                     // Final audit: a baseline older than 12h cannot be
                     // attributed to today or to a just-started walk
                     // (counting was off / service dead / permission
@@ -1280,7 +1311,7 @@ class TrackingService : Service(), SensorEventListener {
                     // coroutine reads session.paused from the DB once and
                     // bases the accept/drop decision — and the
                     // auto-resume — on that single read.
-                    val session = AppContainer.repository.getLiveSession()
+                    // (session was read above, before the delta.)
                     // R8-1: steps auto-resume ONLY an AUTO pause. A
                     // MANUAL pause stays paused no matter how many steps
                     // arrive — the persisted pausedByAuto flag (not any
@@ -1900,9 +1931,31 @@ class TrackingService : Service(), SensorEventListener {
                                 ?: System.currentTimeMillis()
                         postStillWalkingAlert()
                     }
-                    val idleFor = System.currentTimeMillis() - lastStepAt
+                    // M3: track GPS movement for this session so a
+                    // GPS-only walk (activity permission denied /
+                    // no step sensor) is judged on movement, not
+                    // on steps that can never arrive.
+                    val nowMs = System.currentTimeMillis()
+                    if (gpsMovementSessionStartedAt != session.startedAt) {
+                        gpsMovementSessionStartedAt = session.startedAt
+                        lastSeenGpsKm = session.gpsKm
+                        lastGpsMovementAt = 0L
+                    } else if (session.gpsKm > lastSeenGpsKm + 0.003) {
+                        lastSeenGpsKm = session.gpsKm
+                        lastGpsMovementAt = nowMs
+                    }
+                    val idleFor = nowMs - lastStepAt
                     if (!paused && !session.paused &&
-                        idleFor > Constants.AUTO_PAUSE_NO_STEP_MS
+                        AutoPausePolicy.shouldAutoPause(
+                            hasStepSource = listenerRegistered &&
+                                stepSensor != null,
+                            stepIdleMs = idleFor,
+                            gpsMovementIdleMs =
+                                if (lastGpsMovementAt > 0L) {
+                                    nowMs - lastGpsMovementAt
+                                } else null,
+                            thresholdMs = Constants.AUTO_PAUSE_NO_STEP_MS
+                        )
                     ) {
                         paused = true
                         // R6-2: the DB write is guarded like the other

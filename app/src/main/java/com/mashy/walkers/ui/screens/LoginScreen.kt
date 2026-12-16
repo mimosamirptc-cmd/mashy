@@ -9,7 +9,9 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,11 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -80,6 +86,8 @@ import com.mashy.walkers.ui.navigation.Routes
 import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashySpacing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -448,13 +456,23 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     val language = profile?.language
         ?.let { if (it == "en" || it == "ar") it else "en" } ?: "en"
     fun pickLanguage(picked: String) {
-        if (languageSaving || picked == language) return
+        // M2 (Claude ed04673): on the first-run screen the
+        // English chip was dead after switching to Arabic. The
+        // old equality guard could swallow the tap whenever the
+        // collected profile lagged the applied locale, and the
+        // write ran on the composition scope that the locale
+        // recreate cancels. Always write the pick (idempotent),
+        // and write it NonCancellable so the recreate that the
+        // switch itself triggers cannot cancel it half-way.
+        if (languageSaving) return
         languageSaving = true
         languageErrorRes = null
         scope.launch {
             try {
-                AppContainer.repository.updateProfileAtomically {
-                    it.copy(language = picked)
+                withContext(NonCancellable) {
+                    AppContainer.repository.updateProfileAtomically {
+                        it.copy(language = picked)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -544,6 +562,44 @@ data class LoginCallbacks(
 )
 
 /**
+ * Language toggle chip (M2): a plain clickable Surface instead
+ * of Material FilterChip, whose selected/unselected click was
+ * dead for English on the first-run Arabic screen. Not
+ * focusable, so a hardware/IME Enter meant for the form can
+ * never activate a chip and flip the language mid-sign-up.
+ */
+@Composable
+private fun LanguageChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalMashyColors.current
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) colors.primaryContainer
+        else colors.surface,
+        border = BorderStroke(
+            1.dp,
+            if (selected) colors.primary else colors.outlineVariant
+        ),
+        modifier = Modifier
+            .focusProperties { canFocus = false }
+            .semantics { this.selected = selected }
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        FitText(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.onPrimaryContainer
+            else colors.onSurface,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
+}
+
+/**
  * Stateless login rendering (R6): create-account chooser with
  * "Already have an account? Sign in" underneath, the email form
  * (always LTR), the offline banner with Try again, and honest
@@ -572,28 +628,18 @@ fun LoginContent(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
+            LanguageChip(
+                label = stringResource(R.string.ob_lang_ar),
                 selected = state.language == "ar",
                 enabled = !state.languageSaving,
-                onClick = { callbacks.onLanguage("ar") },
-                label = {
-                    FitText(
-                        text = stringResource(R.string.ob_lang_ar),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                onClick = { callbacks.onLanguage("ar") }
             )
             Spacer(Modifier.size(8.dp))
-            FilterChip(
+            LanguageChip(
+                label = stringResource(R.string.ob_lang_en),
                 selected = state.language == "en",
                 enabled = !state.languageSaving,
-                onClick = { callbacks.onLanguage("en") },
-                label = {
-                    FitText(
-                        text = stringResource(R.string.ob_lang_en),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                onClick = { callbacks.onLanguage("en") }
             )
         }
         state.languageErrorRes?.let {

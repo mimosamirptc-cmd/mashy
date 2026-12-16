@@ -255,3 +255,14 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// Claude review a501965: CI never compiled androidTest, so 192
+// compile errors in the emulator tests passed green. The debug
+// APK build (which CI always runs) now compiles the instrumented
+// tests too — a broken androidTest fails CI immediately, without
+// needing a workflow-file change.
+tasks.configureEach {
+    if (name == "assembleDebug") {
+        dependsOn("compileDebugAndroidTestKotlin")
+    }
+}

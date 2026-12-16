@@ -106,6 +106,31 @@ class AcceptGuardPolicyTest {
     }
 
     @Test
+    fun staleAcceptedNowStopsBlockingAfterGrace() {
+        val incoming = req("in", RequestKind.NOW, RequestStatus.OPEN)
+        // Accepted Walk Now whose expiry passed long ago and whose
+        // partner never finished/cancelled: must not block forever.
+        val stale = req(
+            "stale", RequestKind.NOW, RequestStatus.ACCEPTED,
+            creator = "other", accepter = me,
+            expiresAt = now - 24 * 60 * min
+        ).copy(createdAt = now - 25 * 60 * min)
+        assertEquals(
+            AcceptGuardPolicy.Decision.OK,
+            AcceptGuardPolicy.decide(incoming, listOf(stale), me, now)
+        )
+        // Inside expiry + grace it still blocks.
+        val recent = stale.copy(
+            expiresAt = now - 60 * min,
+            createdAt = now - 90 * min
+        )
+        assertEquals(
+            AcceptGuardPolicy.Decision.ALREADY_BOOKED,
+            AcceptGuardPolicy.decide(incoming, listOf(recent), me, now)
+        )
+    }
+
+    @Test
     fun expiredOwnOpenDoesNotBlock() {
         val incoming = req("in", RequestKind.NOW, RequestStatus.OPEN)
         val mine = req(
