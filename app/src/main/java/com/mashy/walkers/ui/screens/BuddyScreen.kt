@@ -3052,7 +3052,10 @@ private fun QuickTab(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FitText(
+                        // Long explanatory label: wrap instead of
+                        // shrinking/truncating to one line (D12 is
+                        // for short labels).
+                        Text(
                             text = stringResource(R.string.buddy_fallback),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium

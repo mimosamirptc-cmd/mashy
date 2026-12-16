@@ -147,6 +147,15 @@ class TrackingService : Service(), SensorEventListener {
     @Volatile private var lastGpsMovementAt: Long = 0L
     @Volatile private var lastSeenGpsKm: Double = 0.0
     @Volatile private var gpsMovementSessionStartedAt: Long = 0L
+    /** M3 (Claude 0345fe5): raw GPS movement while auto-paused.
+     * Paused points are not recorded, so session.gpsKm cannot prove
+     * the walker moved again; accumulate accepted point-to-point
+     * distance here instead. Guarded by [gpsMovementLock]. */
+    private val gpsMovementLock = Any()
+    private var rawGpsSessionStartedAt: Long = 0L
+    private var lastRawGpsLat: Double? = null
+    private var lastRawGpsLng: Double? = null
+    private var gpsMovementSincePauseM: Double = 0.0
 
     /**
      * Phase 2, automatic workout detection: the stateful bout tracker.
@@ -1778,8 +1787,86 @@ class TrackingService : Service(), SensorEventListener {
                             // pause/resume write failed, so trusting it
                             // here could record a point during a pause
                             // or drop one during a walk.
-                            if (session != null && !session.paused) {
+                            if (session == null) {
+                                synchronized(gpsMovementLock) {
+                                    rawGpsSessionStartedAt = 0L
+                                    lastRawGpsLat = null
+                                    lastRawGpsLng = null
+                                    gpsMovementSincePauseM = 0.0
+                                }
+                            } else if (!session.paused) {
+                                synchronized(gpsMovementLock) {
+                                    rawGpsSessionStartedAt = session.startedAt
+                                    lastRawGpsLat = lat
+                                    lastRawGpsLng = lng
+                                    gpsMovementSincePauseM = 0.0
+                                }
                                 AppContainer.repository.addGpsPoint(lat, lng, alt)
+                            } else {
+                                // M3: GPS-only auto-resume. The point is
+                                // still not recorded while paused, but
+                                // sustained accepted movement proves the
+                                // walker resumed. Manual pauses never
+                                // auto-resume.
+                                val movementM = synchronized(gpsMovementLock) {
+                                    if (rawGpsSessionStartedAt != session.startedAt) {
+                                        rawGpsSessionStartedAt = session.startedAt
+                                        lastRawGpsLat = null
+                                        lastRawGpsLng = null
+                                        gpsMovementSincePauseM = 0.0
+                                    }
+                                    val prevLat = lastRawGpsLat
+                                    val prevLng = lastRawGpsLng
+                                    if (prevLat != null && prevLng != null &&
+                                        session.pausedByAuto
+                                    ) {
+                                        val result = FloatArray(1)
+                                        android.location.Location.distanceBetween(
+                                            prevLat, prevLng, lat, lng, result
+                                        )
+                                        gpsMovementSincePauseM +=
+                                            result[0].toDouble()
+                                    } else if (!session.pausedByAuto) {
+                                        gpsMovementSincePauseM = 0.0
+                                    }
+                                    lastRawGpsLat = lat
+                                    lastRawGpsLng = lng
+                                    gpsMovementSincePauseM
+                                }
+                                if (AutoResumePolicy.shouldAutoResume(
+                                        paused = session.paused,
+                                        pausedByAuto = session.pausedByAuto,
+                                        gpsMovementSincePauseM = movementM
+                                    )
+                                ) {
+                                    var resumed = false
+                                    pauseMutex.withLock {
+                                        val fresh =
+                                            AppContainer.repository.getLiveSession()
+                                        if (fresh != null &&
+                                            fresh.startedAt == session.startedAt &&
+                                            fresh.paused && fresh.pausedByAuto
+                                        ) {
+                                            AppContainer.repository
+                                                .setLivePaused(false)
+                                            resumed = true
+                                        }
+                                    }
+                                    if (resumed) {
+                                        paused = false
+                                        _lastAutoPauseAt.value = 0L
+                                        lastStepAt = System.currentTimeMillis()
+                                        lastGpsMovementAt = lastStepAt
+                                        lastSeenGpsKm = session.gpsKm
+                                        synchronized(gpsMovementLock) {
+                                            gpsMovementSincePauseM = 0.0
+                                        }
+                                        synchronized(gpsLock) {
+                                            gpsTracker?.resetLastLocation()
+                                        }
+                                        refreshNotification()
+                                    }
+                                }
                             }
                         } catch (e: CancellationException) {
                             // R8-4: never swallow cancellation.

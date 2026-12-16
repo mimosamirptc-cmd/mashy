@@ -501,7 +501,7 @@ private fun ProfileHost(
     fun launchDeletePhoneCode() {
         if (deleteBusy) return
         val phone = deleteReauthPhone
-        val activity = context as? Activity
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
         if (phone.isNullOrBlank() || activity == null) {
             deleteStatusRes = R.string.fx_acct_delete_reauth_unavailable
             return

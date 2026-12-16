@@ -70,9 +70,9 @@
     <string name="r6_import_corrupt">الملف ده مش نسخة ماشي سليمة، فما اتغيرش حاجة.</string>
     <string name="qa_hc_merged_note">Samsung Health بيبعت خطواته لماشي عن طريق Health Connect.</string>
     <string name="qa_hc_samsung_hint">لو Samsung Health لسه مش بيشارك الخطوات، افتحه وروح للإعدادات ثم Health Connect وفعّل مشاركة الخطوات، وبعدين ارجع اربط من هنا.</string>
-    <string name="qa_hc_not_installed_explain">Health Connect مش موجود على موبايلك لسه. ده تطبيق منفصل من Google (مش Samsung Health) وبيخلي ماشي يقرا خطواتك من Samsung Health أو ساعتك. ثبّته وارجع هنا — وماشي هيكمّل عدّ خطواتك في الحالتين.</string>
-    <string name="qa_hc_update_explain">Health Connect موجود على موبايلك بس محتاج تحديث قبل ما ماشي يقدر يستخدمه. حدّثه وارجع هنا — وماشي هيكمّل عدّ خطواتك في الحالتين.</string>
-    <string name="qa_hc_unsupported_explain">Health Connect مش هيشتغل على الموبايل ده، فمفيش حاجة تثبّتها. ماشي هيكمّل عدّ خطواتك بالعدّاد اللي جواه.</string>
+    <string name="qa_hc_not_installed_explain">Health Connect مش موجود على موبايلك لسه. ده تطبيق منفصل من Google (مش Samsung Health) وبيخلي ماشي يقرا خطواتك من Samsung Health أو ساعتك. ثبّته وارجع هنا عشان تربطه.</string>
+    <string name="qa_hc_update_explain">Health Connect موجود على موبايلك بس محتاج تحديث قبل ما ماشي يقدر يستخدمه. حدّثه وارجع هنا عشان تربطه.</string>
+    <string name="qa_hc_unsupported_explain">Health Connect مش هيشتغل على الموبايل ده، فمفيش حاجة تثبّتها.</string>
     <string name="qa_slp_no_sleep_hint_manual">سجّل نومك من تحت — محتاجين بس وقت نومك ووقت صحيانك.</string>
     <string name="qa_slp_wake_future">وقت الصحيان ده لسه مجاش — اختار وقت عدّى خلاص عشان تقدر تحفظ.</string>
 </resources>

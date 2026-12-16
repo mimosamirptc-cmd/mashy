@@ -89,7 +89,7 @@
          onboarding / sign-in. Title, sub-line, Connect button and all
          sync statuses reuse the Profile strings (prof_hc_*); only this
          body line is new. -->
-    <string name="hc_offer_body">Mashy already counts your steps. Connect Samsung Health through Health Connect to also bring in steps from your watch or other health apps.</string>
+    <string name="hc_offer_body">Connect Samsung Health through Health Connect to bring in steps from your watch or other health apps.</string>
 
     <!-- Live walk -->
     <string name="live_title">Live walk</string>
@@ -106,7 +106,7 @@
     <string name="live_finish_done">Walk saved.</string>
     <string name="live_paused">Paused</string>
     <string name="live_still_walking_title">Still walking?</string>
-    <string name="live_still_walking_body">Your walk paused because no steps were counted for a while. Are you still walking?</string>
+    <string name="live_still_walking_body">Your walk paused because no movement was counted for a while. Are you still walking?</string>
     <string name="live_still_walking_yes">Yes, keep walking</string>
     <string name="live_still_walking_no">No, finish the walk</string>
     <string name="live_sos">SOS</string>
@@ -212,6 +212,7 @@
     <string name="live_start_confirm">Ready to walk?</string>
     <string name="live_start_confirm_body">Your walk has not started yet. Tap Start walk when you are ready.</string>
     <string name="live_prestart_gps_ready">Location is on. Your route will be recorded on the map.</string>
+    <string name="live_prestart_timer_only">Step counting and GPS are both unavailable, so this walk will only record time — no steps, distance or route. Allow activity or location above to track it properly.</string>
     <string name="live_start_error">Could not start the walk. Please try again.</string>
     <string name="live_discard">Discard walk</string>
     <string name="live_discard_title">Discard this walk?</string>
@@ -307,7 +308,7 @@
     <string name="home_walk_solo">Solo walk</string>
     <string name="setup_health_last_sync_fmt">Last synced: %1$s</string>
     <string name="notif_still_walking_title">Still walking?</string>
-    <string name="notif_still_walking_body">No steps for a minute — your walk is paused. Tap Resume if you are still walking.</string>
+    <string name="notif_still_walking_body">No movement for a minute — your walk is paused. Tap Resume if you are still walking.</string>
     <!-- Buddy / chat fixes: walk-request states, ratings, chat states -->
     <string name="buddy_already_accepted">You already have an accepted Walk Now request with %1$s. Start it or cancel it before sending another.</string>
     <string name="buddy_now_already_open">You already have a Walk Now request waiting. Cancel it before sending another.</string>

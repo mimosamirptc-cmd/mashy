@@ -109,6 +109,14 @@ class StepPoliciesTest {
     }
 
     @Test
+    fun gpsMovementAutoResumesOnlyAutoPause() {
+        assertFalse(AutoResumePolicy.shouldAutoResume(true, true, 14.9))
+        assertTrue(AutoResumePolicy.shouldAutoResume(true, true, 15.0))
+        assertFalse(AutoResumePolicy.shouldAutoResume(true, false, 100.0))
+        assertFalse(AutoResumePolicy.shouldAutoResume(false, true, 100.0))
+    }
+
+    @Test
     fun stepSourceIdlePausesUnlessGpsStillMoving() {
         assertTrue(
             AutoPausePolicy.shouldAutoPause(

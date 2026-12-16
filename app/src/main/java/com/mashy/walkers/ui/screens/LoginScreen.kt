@@ -440,7 +440,7 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
             emailIsSignUp = false
             emailErrorRes = null
         } else if (!navController.popBackStack()) {
-            (context as? Activity)?.finish()
+            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.finish()
         }
     }
     BackHandler(onBack = ::onBack)

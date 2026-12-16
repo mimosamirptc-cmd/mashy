@@ -70,9 +70,9 @@
     <string name="r6_import_corrupt">This file is not a sound Mashy backup, so nothing was changed.</string>
     <string name="qa_hc_merged_note">Samsung Health sends its steps to Mashy through Health Connect.</string>
     <string name="qa_hc_samsung_hint">If Samsung Health is not sharing steps yet, open it, go to Settings then Health Connect, turn on step sharing, then come back and connect here.</string>
-    <string name="qa_hc_not_installed_explain">Health Connect is not on this phone yet. It is a separate Google app (not Samsung Health) that lets Mashy read steps from Samsung Health or your watch. Install it, then come back here — Mashy keeps counting your steps either way.</string>
-    <string name="qa_hc_update_explain">Health Connect is on this phone but needs an update before Mashy can use it. Update it, then come back here — Mashy keeps counting your steps either way.</string>
-    <string name="qa_hc_unsupported_explain">Health Connect cannot run on this phone, so there is nothing to install. Mashy keeps counting your steps with its built-in counter.</string>
+    <string name="qa_hc_not_installed_explain">Health Connect is not on this phone yet. It is a separate Google app (not Samsung Health) that lets Mashy read steps from Samsung Health or your watch. Install it, then come back here to connect it.</string>
+    <string name="qa_hc_update_explain">Health Connect is on this phone but needs an update before Mashy can use it. Update it, then come back here to connect it.</string>
+    <string name="qa_hc_unsupported_explain">Health Connect cannot run on this phone, so there is nothing to install.</string>
     <string name="qa_slp_no_sleep_hint_manual">Log your sleep below — it only takes your bedtime and wake time.</string>
     <string name="qa_slp_wake_future">That wake time is still in the future — pick a time that has already passed to save.</string>
 </resources>

@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
@@ -49,6 +50,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -192,9 +197,6 @@ class MainActivity : ComponentActivity() {
         config.setLocale(Locale(language))
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
-
-    /** Current locale language applied to this activity, to detect changes. */
-    private var appliedLanguage: String? = null
 
     /** Notification-tap destinations ("buddy", "livewalk", or
      * "chat/<id>/<isGroup>/<title>") from launch / tap intents, consumed
@@ -404,39 +406,46 @@ class MainActivity : ComponentActivity() {
             // (which may differ from the system theme), and updates
             // live when Settings flips it.
             LaunchedEffect(darkTheme) { applyEdgeToEdge(darkTheme) }
-            MashyTheme(darkTheme = darkTheme) {
-                val profile by AppContainer.repository.profileFlow()
-                    .collectAsState(initial = null)
-
-                // Apply the profile language (en/ar) to the activity locale,
-                // recreating only when it actually changes. This runs as a
-                // side-effect, never during composition: recreate() inside
-                // composition restarts the activity mid-compose.
-                val language = profile?.language
-                LaunchedEffect(language) {
-                    if (language == null) return@LaunchedEffect
-                    // C-2: normalise before caching — only "en"/"ar" may
-                    // ever reach the profile_language preference, so a
-                    // stale invalid value (e.g. "xx" from a pre-round-24
-                    // hand-edited backup) is not re-applied by
-                    // attachBaseContext on the next launch. Mirrors the
-                    // Onboarding/Profile save clamp exactly.
-                    val safeLanguage = if (language == "en" || language == "ar") language else "en"
-                    // Cache for attachBaseContext on the next launch /
-                    // recreation (see above).
-                    try {
-                        this@MainActivity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            .edit().putString(KEY_PROFILE_LANGUAGE, safeLanguage).apply()
-                    } catch (_: Exception) {
-                    }
-                    if (appliedLanguage == null) {
-                        appliedLanguage = language
-                        applyLocale(language, recreateIfChanged = false)
-                    } else if (appliedLanguage != language) {
-                        appliedLanguage = language
-                        applyLocale(language, recreateIfChanged = true)
-                    }
+            val profile by AppContainer.repository.profileFlow()
+                .collectAsState(initial = null)
+            // M2 (Claude 0345fe5): provide the profile locale to the
+            // composition itself. The old updateConfiguration()+recreate()
+            // path could leave Arabic strings under an LTR layout after
+            // ar -> en until restart. A localized context/configuration
+            // recomposes stringResource and layout direction immediately,
+            // in both directions, without losing navigation/form state.
+            val language = profile?.language
+            val safeLanguage =
+                if (language == "en" || language == "ar") language
+                else resources.configuration.locales.get(0)?.language
+                    ?.takeIf { it == "en" || it == "ar" } ?: "en"
+            val localizedConfiguration = remember(safeLanguage) {
+                Configuration(resources.configuration).apply {
+                    setLocale(Locale(safeLanguage))
+                    setLayoutDirection(Locale(safeLanguage))
                 }
+            }
+            val localizedContext = remember(safeLanguage) {
+                createConfigurationContext(localizedConfiguration)
+            }
+            LaunchedEffect(language) {
+                if (language == null) return@LaunchedEffect
+                // Cache only the normalised value for attachBaseContext
+                // on the next launch.
+                try {
+                    this@MainActivity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_PROFILE_LANGUAGE, safeLanguage).apply()
+                } catch (_: Exception) {
+                }
+            }
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfiguration,
+                LocalLayoutDirection provides
+                    if (safeLanguage == "ar") LayoutDirection.Rtl
+                    else LayoutDirection.Ltr
+            ) {
+            MashyTheme(darkTheme = darkTheme) {
 
                 if (profile == null) {
                     if (seedFailed) {
@@ -874,6 +883,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
     }
 
@@ -1177,18 +1187,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Apply [language] ("en" or "ar") as this activity's locale.
-     * Arabic is RTL; the manifest already declares supportsRtl.
-     */
-    private fun applyLocale(language: String, recreateIfChanged: Boolean) {
-        val locale = Locale(language)
-        val current = resources.configuration.locales.get(0)
-        if (current?.language == locale.language) return
-        val config = Configuration(resources.configuration)
-        config.setLocale(locale)
-        @Suppress("DEPRECATION")
-        resources.updateConfiguration(config, resources.displayMetrics)
-        if (recreateIfChanged) recreate()
-    }
 }

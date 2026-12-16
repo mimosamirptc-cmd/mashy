@@ -322,6 +322,9 @@ fun LiveWalkScreen(
     // R6: one-line location explainer before the system prompt
     // at the first live walk.
     var locationExplainer by remember { mutableStateOf(false) }
+    var notificationExplainer by remember { mutableStateOf(false) }
+    var notificationPermissionBusy by remember { mutableStateOf(false) }
+    var notificationStartTick by remember { mutableStateOf(0) }
     // SOS queues (SMS + WhatsApp hand-offs) live in SosCard and
     // persist in this prefs file; the location explainer flag below
     // shares it.
@@ -447,6 +450,15 @@ fun LiveWalkScreen(
         if (granted && session != null) {
             TrackingService.start(context, liveWalk = true)
         }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationPermissionBusy = false
+        ContextualPromptPrefs.recordNotificationsResult(context, granted)
+        // The walk the user already asked to start proceeds either way.
+        notificationStartTick++
     }
 
     // B14: opening this screen with no session auto-starts a solo
@@ -860,6 +872,28 @@ fun LiveWalkScreen(
                 starting = false
             }
         }
+    }
+
+    // M4/walk-start: ask for notifications in context at the first
+    // walk start if the Home card has not resolved it yet (the
+    // same-session onboarding gap), then start regardless of answer.
+    fun requestStartSoloWalk() {
+        if (starting || notificationPermissionBusy) return
+        val needsNotificationPrompt =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED &&
+                !ContextualPromptPrefs.read(context)
+                    .notificationsPromptResolved
+        if (needsNotificationPrompt) {
+            notificationExplainer = true
+        } else {
+            startSoloWalk()
+        }
+    }
+    LaunchedEffect(notificationStartTick) {
+        if (notificationStartTick > 0) startSoloWalk()
     }
 
     // B15: first-walk location explainer, once ever, after the
@@ -1295,7 +1329,14 @@ fun LiveWalkScreen(
     // finishedKm / finishedIsGps snapshot taken in finishWalk().
     val distanceKm = if (gpsReliable) s?.gpsKm ?: Constants.kmForSteps(steps)
     else Constants.kmForSteps(steps)
-    val kcal = Constants.kcalForSteps(steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG)
+    // Live kcal uses the same walk formula as the summary:
+    // step kcal plus GPS-excess kcal, so a GPS-only walk does
+    // not show 0 live and a positive number at finish.
+    val kcal = Constants.kcalForWalk(
+        steps,
+        if (gpsReliable) s?.gpsKm else null,
+        profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
+    )
     // R8-8: gpsState / lastAutoPauseAt are StateFlows in the service —
     // collected as state, so the GPS card and the "Still walking?"
     // dialog appear the moment they change instead of on the next tick.
@@ -2056,10 +2097,18 @@ fun LiveWalkScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (!(activityGranted && stepSensorAvailable == true) &&
+                !(locationPermissionGranted && locationServicesOn)
+            ) {
+                Spacer(modifier = Modifier.height(12.dp))
+                ErrorText(
+                    stringResource(R.string.live_prestart_timer_only)
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             Button(
-                onClick = { startSoloWalk() },
-                enabled = !starting,
+                onClick = { requestStartSoloWalk() },
+                enabled = !starting && !notificationPermissionBusy,
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) { Text(stringResource(R.string.home_start_walk)) }
             Spacer(modifier = Modifier.height(8.dp))
@@ -2114,6 +2163,31 @@ fun LiveWalkScreen(
                 }
             },
             onLater = { locationExplainer = false }
+        )
+    }
+
+    if (s == null && notificationExplainer) {
+        PermissionExplainerSheet(
+            permission = MashyPermission.NOTIFICATIONS,
+            onAllow = {
+                notificationExplainer = false
+                if (!notificationPermissionBusy) {
+                    notificationPermissionBusy = true
+                    try {
+                        notificationPermissionLauncher.launch(
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                    } catch (_: Exception) {
+                        notificationPermissionBusy = false
+                        notificationStartTick++
+                    }
+                }
+            },
+            onLater = {
+                notificationExplainer = false
+                ContextualPromptPrefs.recordNotificationsLater(context)
+                notificationStartTick++
+            }
         )
     }
 

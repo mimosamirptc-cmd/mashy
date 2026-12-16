@@ -66,3 +66,15 @@ object AutoPausePolicy {
         }
     }
 }
+
+object AutoResumePolicy {
+    /** Sustained GPS movement needed to undo an auto-pause. */
+    const val GPS_RESUME_DISTANCE_M = 15.0
+
+    fun shouldAutoResume(
+        paused: Boolean,
+        pausedByAuto: Boolean,
+        gpsMovementSincePauseM: Double
+    ): Boolean = paused && pausedByAuto &&
+        gpsMovementSincePauseM >= GPS_RESUME_DISTANCE_M
+}

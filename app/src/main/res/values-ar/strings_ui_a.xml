@@ -103,7 +103,7 @@
          onboarding / sign-in. Title, sub-line, Connect button and all
          sync statuses reuse the Profile strings (prof_hc_*); only this
          body line is new. -->
-    <string name="hc_offer_body">ماشي بيعدّ خطواتك أصلًا. اربط Samsung Health عن طريق Health Connect عشان خطوات ساعتك أو تطبيقات الصحة التانية تدخل كمان.</string>
+    <string name="hc_offer_body">اربط Samsung Health عن طريق Health Connect عشان خطوات ساعتك أو تطبيقات الصحة التانية تدخل.</string>
 
     <!-- المشي المباشر -->
     <string name="live_title">مشي مباشر</string>
@@ -120,7 +120,7 @@
     <string name="live_finish_done">المشية اتحفظت.</string>
     <string name="live_paused">متوقف مؤقتاً</string>
     <string name="live_still_walking_title">لسه بتمشي؟</string>
-    <string name="live_still_walking_body">المشية وقفت مؤقتًا عشان مفيش خطوات اتعدّت من شوية. لسه بتمشي؟</string>
+    <string name="live_still_walking_body">المشية وقفت مؤقتًا عشان مفيش حركة اتسجلت من شوية. لسه بتمشي؟</string>
     <string name="live_still_walking_yes">أيوه، كمّل المشي</string>
     <string name="live_still_walking_no">لأ، خلّص المشية</string>
     <string name="live_sos">SOS</string>
@@ -230,6 +230,7 @@
     <string name="live_start_confirm">جاهز تمشي؟</string>
     <string name="live_start_confirm_body">المشية لسه ما بدأتش. دوس ابدأ المشي لما تبقى جاهز.</string>
     <string name="live_prestart_gps_ready">الموقع شغال، ومسارك هيتسجل على الخريطة.</string>
+    <string name="live_prestart_timer_only">عدّ الخطوات والـGPS مش متاحين، فالمشية دي هتسجل الوقت بس — من غير خطوات ولا مسافة ولا مسار. اسمح بالنشاط أو الموقع فوق عشان تتسجل صح.</string>
     <string name="live_start_error">تعذّر بدء المشي. حاول تاني.</string>
     <string name="live_discard">تجاهل المشية</string>
     <string name="live_discard_title">تتجاهل المشية دي؟</string>
@@ -340,7 +341,7 @@
     <string name="home_walk_solo">مشي فردي</string>
     <string name="setup_health_last_sync_fmt">آخر مزامنة: %1$s</string>
     <string name="notif_still_walking_title">لسه بتمشي؟</string>
-    <string name="notif_still_walking_body">مفيش خطوات من دقيقة — مشيتك وقفت مؤقتًا. دوس «كمّل» لو لسه بتمشي.</string>
+    <string name="notif_still_walking_body">مفيش حركة من دقيقة — مشيتك وقفت مؤقتًا. دوس «كمّل» لو لسه بتمشي.</string>
     <!-- Buddy / chat fixes: walk-request states, ratings, chat states -->
     <string name="buddy_already_accepted">عندك طلب «امشِ الآن» مقبول مع %1$s. ابدأ المشي أو ألغِ الطلب قبل ما تبعت طلب جديد.</string>
     <string name="buddy_now_already_open">عندك طلب «امشِ الآن» بانتظار القبول. ألغِ الطلب قبل ما تبعت طلب جديد.</string>
