@@ -426,7 +426,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val localizedContext = remember(safeLanguage) {
-                createConfigurationContext(localizedConfiguration)
+                LocalizedActivityContext(this@MainActivity, localizedConfiguration)
             }
             LaunchedEffect(language) {
                 if (language == null) return@LaunchedEffect

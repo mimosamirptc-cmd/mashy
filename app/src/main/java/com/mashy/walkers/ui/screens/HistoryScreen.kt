@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1006,7 +1008,7 @@ private fun WalkHistoryCard(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, shareText)
                             }
-                            context.startActivity(
+                            context.startActivityFromUi(
                                 Intent.createChooser(
                                     intent,
                                     context.getString(R.string.his_share_title)
@@ -1195,7 +1197,7 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, text)
                     }
-                    context.startActivity(
+                    context.startActivityFromUi(
                         Intent.createChooser(
                             intent,
                             context.getString(R.string.his_share_title)

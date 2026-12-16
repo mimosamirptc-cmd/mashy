@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.findActivity
+
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
@@ -440,7 +442,7 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
             emailIsSignUp = false
             emailErrorRes = null
         } else if (!navController.popBackStack()) {
-            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.finish()
+            context.findActivity()?.finish()
         }
     }
     BackHandler(onBack = ::onBack)

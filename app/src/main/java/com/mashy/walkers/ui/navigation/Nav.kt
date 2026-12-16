@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.navigation
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -1402,7 +1404,7 @@ private fun AccountSwitchDialog(navController: NavHostController) {
                                         putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(
+                                    context.startActivityFromUi(
                                         Intent.createChooser(
                                             intent,
                                             context.getString(R.string.prof_export_share_title)

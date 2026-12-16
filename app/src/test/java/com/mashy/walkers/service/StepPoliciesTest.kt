@@ -1,6 +1,7 @@
 package com.mashy.walkers.service
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,6 +115,34 @@ class StepPoliciesTest {
         assertTrue(AutoResumePolicy.shouldAutoResume(true, true, 15.0))
         assertFalse(AutoResumePolicy.shouldAutoResume(true, false, 100.0))
         assertFalse(AutoResumePolicy.shouldAutoResume(false, true, 100.0))
+    }
+
+
+    @Test
+    fun gpsDriftCannotAccumulateAcrossTime() {
+        // M3: two 10 m drift segments hours apart must not sum
+        // past the 15 m resume threshold.
+        var acc = AutoResumePolicy.Accumulation(0.0, 0L)
+        acc = AutoResumePolicy.accumulate(acc, 10.0, gapMs = 5_000, nowMs = 1_000_000)
+        assertEquals(10.0, acc.metres, 0.001)
+        // Long silence: segment dropped, window restarts at zero.
+        acc = AutoResumePolicy.accumulate(
+            acc, 10.0, gapMs = 3_600_000, nowMs = 1_000_000 + 3_600_000
+        )
+        assertEquals(0.0, acc.metres, 0.001)
+        assertFalse(AutoResumePolicy.shouldAutoResume(true, true, acc.metres))
+        // Sustained movement inside the window still resumes.
+        var fast = AutoResumePolicy.Accumulation(0.0, 0L)
+        fast = AutoResumePolicy.accumulate(fast, 10.0, gapMs = 5_000, nowMs = 2_000_000)
+        fast = AutoResumePolicy.accumulate(fast, 10.0, gapMs = 5_000, nowMs = 2_005_000)
+        assertEquals(20.0, fast.metres, 0.001)
+        assertTrue(AutoResumePolicy.shouldAutoResume(true, true, fast.metres))
+        // Window expiry restarts instead of summing old movement.
+        val stale = AutoResumePolicy.accumulate(
+            fast, 10.0, gapMs = 5_000,
+            nowMs = 2_000_000 + AutoResumePolicy.WINDOW_MS + 1
+        )
+        assertEquals(10.0, stale.metres, 0.001)
     }
 
     @Test

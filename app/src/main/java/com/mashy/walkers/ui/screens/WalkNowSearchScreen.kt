@@ -1,5 +1,9 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.findActivity
+
+import com.mashy.walkers.startActivityFromUi
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import android.app.Activity
-import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -287,9 +289,7 @@ fun WalkNowSearchScreen(
     }
     DisposableEffect(requestId) {
         onDispose {
-            val activity = generateSequence(context) {
-                (it as? ContextWrapper)?.baseContext
-            }.filterIsInstance<Activity>().firstOrNull()
+            val activity = context.findActivity()
             if (activity?.isChangingConfigurations == true) return@onDispose
             val uid = latestUid ?: entryUid ?: return@onDispose
             val req = latestRequest
@@ -475,7 +475,7 @@ fun WalkNowSearchScreen(
             },
             onRetryLocation = { locationRetryNonce++ },
             onOpenLocationSettings = {
-                context.startActivity(
+                context.startActivityFromUi(
                     Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                 )
             },

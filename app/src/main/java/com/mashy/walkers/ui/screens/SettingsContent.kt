@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -82,7 +84,7 @@ internal const val DELETE_ACCOUNT_URL =
 /** Open [url] in the browser; no browser = honest no-op, never a crash. */
 internal fun openExternalUrl(context: Context, url: String) {
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        context.startActivityFromUi(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }
 

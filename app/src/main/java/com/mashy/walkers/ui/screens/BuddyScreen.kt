@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -1796,7 +1798,7 @@ internal fun AcceptErrorBanner(acceptError: String) {
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    context.startActivity(
+                    context.startActivityFromUi(
                         Intent(
                             Settings.ACTION_LOCATION_SOURCE_SETTINGS
                         )
@@ -3199,7 +3201,7 @@ private fun QuickTab(
                     // location settings too, not Retry alone
                     // (Retry cannot turn device location on).
                     OutlinedButton(onClick = {
-                        context.startActivity(
+                        context.startActivityFromUi(
                             Intent(
                                 Settings
                                     .ACTION_LOCATION_SOURCE_SETTINGS
@@ -3668,7 +3670,7 @@ private fun QuickTab(
                                 // and nothing sent — the user taps Send again.
                             }
                         }
-                        "gps_off" -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        "gps_off" -> context.startActivityFromUi(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                         // A-L5: no fix yet, but permission + provider are
                         // fine — Settings cannot produce a fix, so
                         // re-run the gate (startSend) instead. If the
@@ -5097,7 +5099,7 @@ private fun ScheduledTab(
                         // as Quick (see there) — Retry alone
                         // cannot turn device location on.
                         OutlinedButton(onClick = {
-                            context.startActivity(
+                            context.startActivityFromUi(
                                 Intent(
                                     Settings
                                         .ACTION_LOCATION_SOURCE_SETTINGS

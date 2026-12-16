@@ -1,5 +1,7 @@
 package com.mashy.walkers.service
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -349,7 +351,7 @@ object HealthConnectManager {
                 Intent.ACTION_VIEW,
                 Uri.parse("market://details?id=$PROVIDER_PACKAGE")
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            context.startActivity(market)
+            context.startActivityFromUi(market)
             return true
         } catch (_: Exception) {
             try {
@@ -357,7 +359,7 @@ object HealthConnectManager {
                     Intent.ACTION_VIEW,
                     Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                context.startActivity(web)
+                context.startActivityFromUi(web)
                 return true
             } catch (_: Exception) {
                 // No Play Store or browser to open: the UI already explains it.

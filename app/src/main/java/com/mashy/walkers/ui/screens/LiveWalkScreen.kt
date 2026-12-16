@@ -1,5 +1,7 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.startActivityFromUi
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -947,7 +949,7 @@ fun LiveWalkScreen(
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
             }
-            context.startActivity(
+            context.startActivityFromUi(
                 Intent.createChooser(intent, context.getString(R.string.live_summary_share))
             )
         } catch (_: Exception) {
@@ -1469,7 +1471,7 @@ fun LiveWalkScreen(
                     }
                 },
                 onOpenAppSettings = {
-                    context.startActivity(
+                    context.startActivityFromUi(
                         Intent(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.fromParts(
@@ -1497,7 +1499,7 @@ fun LiveWalkScreen(
                     }
                 },
                 onOpenLocationSettings = {
-                    context.startActivity(
+                    context.startActivityFromUi(
                         Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                     )
                 },
@@ -2050,7 +2052,7 @@ fun LiveWalkScreen(
                     OutlinedButton(
                         onClick = {
                             if (!locationServicesOn) {
-                                context.startActivity(
+                                context.startActivityFromUi(
                                     Intent(
                                         Settings.ACTION_LOCATION_SOURCE_SETTINGS
                                     )
@@ -2445,7 +2447,7 @@ private fun SosCard(
                         SosHelper.whatsAppPackage(context)?.let { view.setPackage(it) }
                     }
             }
-            context.startActivity(intent)
+            context.startActivityFromUi(intent)
             queue.index = targetIndex
             queue.openedNames = queue.openedNames + target.name
             queue.awaitingReturn = true

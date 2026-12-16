@@ -156,6 +156,11 @@ class TrackingService : Service(), SensorEventListener {
     private var lastRawGpsLat: Double? = null
     private var lastRawGpsLng: Double? = null
     private var gpsMovementSincePauseM: Double = 0.0
+    /** M3 drift time limit: window/gap stamps for the accumulation
+     * above (AutoResumePolicy.WINDOW_MS / MAX_SEGMENT_GAP_MS), so
+     * stationary drift hours apart can never sum into a resume. */
+    private var gpsMovementWindowStartedAtMs: Long = 0L
+    private var lastRawGpsAtMs: Long = 0L
 
     /**
      * Phase 2, automatic workout detection: the stateful bout tracker.
@@ -1793,13 +1798,16 @@ class TrackingService : Service(), SensorEventListener {
                                     lastRawGpsLat = null
                                     lastRawGpsLng = null
                                     gpsMovementSincePauseM = 0.0
+                                    gpsMovementWindowStartedAtMs = 0L
                                 }
                             } else if (!session.paused) {
                                 synchronized(gpsMovementLock) {
                                     rawGpsSessionStartedAt = session.startedAt
                                     lastRawGpsLat = lat
                                     lastRawGpsLng = lng
+                                    lastRawGpsAtMs = System.currentTimeMillis()
                                     gpsMovementSincePauseM = 0.0
+                                    gpsMovementWindowStartedAtMs = 0L
                                 }
                                 AppContainer.repository.addGpsPoint(lat, lng, alt)
                             } else {
@@ -1814,6 +1822,7 @@ class TrackingService : Service(), SensorEventListener {
                                         lastRawGpsLat = null
                                         lastRawGpsLng = null
                                         gpsMovementSincePauseM = 0.0
+                                    gpsMovementWindowStartedAtMs = 0L
                                     }
                                     val prevLat = lastRawGpsLat
                                     val prevLng = lastRawGpsLng
@@ -1824,13 +1833,30 @@ class TrackingService : Service(), SensorEventListener {
                                         android.location.Location.distanceBetween(
                                             prevLat, prevLng, lat, lng, result
                                         )
-                                        gpsMovementSincePauseM +=
-                                            result[0].toDouble()
+                                        val nowMs = System.currentTimeMillis()
+                                        val acc = AutoResumePolicy.accumulate(
+                                            AutoResumePolicy.Accumulation(
+                                                gpsMovementSincePauseM,
+                                                gpsMovementWindowStartedAtMs
+                                            ),
+                                            segmentM = result[0].toDouble(),
+                                            gapMs = if (lastRawGpsAtMs > 0L) {
+                                                nowMs - lastRawGpsAtMs
+                                            } else {
+                                                Long.MAX_VALUE
+                                            },
+                                            nowMs = nowMs
+                                        )
+                                        gpsMovementSincePauseM = acc.metres
+                                        gpsMovementWindowStartedAtMs =
+                                            acc.windowStartedAtMs
                                     } else if (!session.pausedByAuto) {
                                         gpsMovementSincePauseM = 0.0
+                                        gpsMovementWindowStartedAtMs = 0L
                                     }
                                     lastRawGpsLat = lat
                                     lastRawGpsLng = lng
+                                    lastRawGpsAtMs = System.currentTimeMillis()
                                     gpsMovementSincePauseM
                                 }
                                 if (AutoResumePolicy.shouldAutoResume(
@@ -1860,6 +1886,7 @@ class TrackingService : Service(), SensorEventListener {
                                         lastSeenGpsKm = session.gpsKm
                                         synchronized(gpsMovementLock) {
                                             gpsMovementSincePauseM = 0.0
+                                    gpsMovementWindowStartedAtMs = 0L
                                         }
                                         synchronized(gpsLock) {
                                             gpsTracker?.resetLastLocation()

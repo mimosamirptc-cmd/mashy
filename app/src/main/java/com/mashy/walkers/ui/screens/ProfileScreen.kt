@@ -1,5 +1,9 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.findActivity
+
+import com.mashy.walkers.startActivityFromUi
+
 import android.Manifest
 import android.app.Activity
 import android.net.ConnectivityManager
@@ -501,7 +505,7 @@ private fun ProfileHost(
     fun launchDeletePhoneCode() {
         if (deleteBusy) return
         val phone = deleteReauthPhone
-        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+        val activity = context.findActivity()
         if (phone.isNullOrBlank() || activity == null) {
             deleteStatusRes = R.string.fx_acct_delete_reauth_unavailable
             return
@@ -1343,16 +1347,16 @@ private fun ProfileHost(
             val launch = context.packageManager
                 .getLaunchIntentForPackage("com.sec.android.app.shealth")
             if (launch != null) {
-                context.startActivity(launch)
+                context.startActivityFromUi(launch)
             } else {
                 val market = Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("market://details?id=com.sec.android.app.shealth")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 try {
-                    context.startActivity(market)
+                    context.startActivityFromUi(market)
                 } catch (_: Exception) {
-                    context.startActivity(
+                    context.startActivityFromUi(
                         Intent(
                             Intent.ACTION_VIEW,
                             Uri.parse("https://play.google.com/store/apps/details?id=com.sec.android.app.shealth")
@@ -1405,7 +1409,7 @@ private fun ProfileHost(
     }
     fun openAppSettingsR6() {
         try {
-            context.startActivity(
+            context.startActivityFromUi(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", context.packageName, null)
@@ -1718,7 +1722,7 @@ private fun ProfileHost(
                     putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(
+                context.startActivityFromUi(
                     Intent.createChooser(
                         intent,
                         context.getString(R.string.prof_export_share_title)
@@ -3803,7 +3807,7 @@ private fun ProfileHost(
                 OutlinedButton(
                     onClick = {
                         try {
-                            context.startActivity(
+                            context.startActivityFromUi(
                                 Intent(
                                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                     Uri.fromParts("package", context.packageName, null)

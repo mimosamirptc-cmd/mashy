@@ -71,6 +71,46 @@ object AutoResumePolicy {
     /** Sustained GPS movement needed to undo an auto-pause. */
     const val GPS_RESUME_DISTANCE_M = 15.0
 
+    /**
+     * M3 (Claude 3b7c6f9): the movement must be SUSTAINED, not
+     * accumulated forever. Stationary GPS drift emits an accepted
+     * point every so often; with no time limit two drift points
+     * hours apart summed past [GPS_RESUME_DISTANCE_M] and undid
+     * the auto-pause while the walker never moved. Movement only
+     * counts inside one [WINDOW_MS] window, and a segment spanning
+     * a silence longer than [MAX_SEGMENT_GAP_MS] is a re-baseline
+     * (drift/teleport), never counted distance.
+     */
+    const val WINDOW_MS = 120_000L
+    const val MAX_SEGMENT_GAP_MS = 60_000L
+
+    data class Accumulation(val metres: Double, val windowStartedAtMs: Long)
+
+    /**
+     * Fold one accepted point-to-point [segmentM] (arriving at
+     * [nowMs], [gapMs] after the previous raw point) into the
+     * running accumulation. Expired window or over-long gap
+     * restarts the window; an over-long-gap segment itself is
+     * dropped, so drift after silence starts from zero.
+     */
+    fun accumulate(
+        current: Accumulation,
+        segmentM: Double,
+        gapMs: Long,
+        nowMs: Long
+    ): Accumulation {
+        if (segmentM <= 0.0 || !segmentM.isFinite()) return current
+        if (gapMs < 0L || gapMs > MAX_SEGMENT_GAP_MS) {
+            return Accumulation(0.0, nowMs)
+        }
+        if (current.windowStartedAtMs <= 0L ||
+            nowMs - current.windowStartedAtMs > WINDOW_MS
+        ) {
+            return Accumulation(segmentM, nowMs)
+        }
+        return Accumulation(current.metres + segmentM, current.windowStartedAtMs)
+    }
+
     fun shouldAutoResume(
         paused: Boolean,
         pausedByAuto: Boolean,

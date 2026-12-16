@@ -1,9 +1,9 @@
 package com.mashy.walkers.ui.screens
 
+import com.mashy.walkers.findActivity
+
 import android.Manifest
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -300,9 +300,7 @@ internal class LiveLocationSessionState(
     }
 
     fun onDispose() {
-        val activity = generateSequence(context) {
-            (it as? ContextWrapper)?.baseContext
-        }.filterIsInstance<Activity>().firstOrNull()
+        val activity = context.findActivity()
         if (activity?.isChangingConfigurations == true) return
         if (keepSharingOnDispose) return
         val wasSharing = sharing
