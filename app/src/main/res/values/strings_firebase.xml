@@ -65,7 +65,7 @@
     <string name="login_error_wrong_code">Wrong code. Check the code and try again.</string>
     <string name="login_error_quota">Too many attempts. Please try again later.</string>
     <string name="login_error_no_network">No connection. Check your internet and try again.</string>
-    <string name="login_error_account_disabled">This account has been disabled. Contact support if you think this is a mistake.</string>
+    <string name="login_error_account_disabled">This account has been disabled and cannot sign in.</string>
     <string name="login_error_method_disabled">This sign-in method isn\'t enabled. Try another method.</string>
     <string name="login_error_account_exists_other">An account with this email already exists using a different sign-in method. Try that method instead.</string>
     <string name="login_error_invalid_credential">The sign-in details are no longer valid. Please try again.</string>
@@ -106,4 +106,7 @@
         <item quantity="one">Daily goal: %1$s step</item>
         <item quantity="other">Daily goal: %1$s steps</item>
     </plurals>
+    <string name="login_forgot_password">Forgot password?</string>
+    <string name="login_reset_sent">If an account exists for this email, a password reset link was sent. Check your inbox and spam folder.</string>
+    <string name="login_reset_sending">Sending reset link…</string>
 </resources>

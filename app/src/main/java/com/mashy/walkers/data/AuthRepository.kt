@@ -289,6 +289,23 @@ class AuthRepository(
     }
 
     /**
+     * Send a Firebase password-reset email. The UI shows the
+     * same generic "if an account exists" message either way,
+     * so this never reveals whether an email is registered.
+     */
+    suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
+        return try {
+            auth.sendPasswordResetEmail(email.trim()).awaitTask()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Password reset email failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Start phone-number verification. The SMS code (or auto-retrieval)
      * arrives through [callbacks], which the UI layer supplies — this
      * function only starts the flow. The caller keeps the verification

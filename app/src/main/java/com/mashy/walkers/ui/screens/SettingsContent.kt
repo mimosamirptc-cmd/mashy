@@ -367,6 +367,11 @@ fun SettingsContent(
                             )
                         }
                     )
+                }
+
+                SettingsGroup(
+                    stringResource(R.string.prof_notifications)
+                ) {
                     SettingsRow(
                         icon = Icons.Outlined.Notifications,
                         title = stringResource(R.string.prof_notifications),
@@ -468,44 +473,6 @@ fun SettingsContent(
                             callbacks.onOpenSection(Routes.SECTION_ABOUT)
                         }
                     )
-                    // Appearance: system / light / dark chips.
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = MashySpacing.l,
-                            vertical = MashySpacing.m
-                        )
-                    ) {
-                        FitText(
-                            text = stringResource(R.string.fx_theme_title),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurface
-                        )
-                        Spacer(Modifier.height(MashySpacing.s))
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(MashySpacing.s)
-                        ) {
-                            listOf(
-                                "SYSTEM" to R.string.fx_theme_system,
-                                "LIGHT" to R.string.fx_theme_light,
-                                "DARK" to R.string.fx_theme_dark
-                            ).forEach { (mode, labelRes) ->
-                                FilterChip(
-                                    selected = state.themeMode == mode,
-                                    onClick = {
-                                        callbacks.onThemeModeChange(mode)
-                                    },
-                                    label = {
-                                        FitText(
-                                            text = stringResource(labelRes),
-                                            style = MaterialTheme
-                                                .typography.labelMedium
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
                     SettingsRow(
                         icon = Icons.Outlined.Lock,
                         title = stringResource(R.string.fx_privacy_title),

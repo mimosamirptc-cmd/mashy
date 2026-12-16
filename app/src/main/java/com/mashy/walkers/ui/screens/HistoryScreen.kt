@@ -876,7 +876,7 @@ private fun WalkHistoryCard(
     }
     val dateText = formatDisplayDate(walk.date, arabic) +
         (if (arabic) "، " else ", ") + timePart
-    val isGps = walk.gpsKm != null
+    val isGps = Constants.distanceIsGps(walk.steps, walk.gpsKm)
     val km = Constants.effectiveWalkKm(walk.steps, walk.gpsKm)
     val kcal = Constants.kcalForWalk(walk.steps, walk.gpsKm, weightKg)
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
@@ -920,7 +920,13 @@ private fun WalkHistoryCard(
                         if (!coincident) {
                             Spacer(Modifier.height(MashySpacing.xs))
                             Text(
-                                text = stringResource(R.string.his_gps_off),
+                                text = stringResource(
+                                    if (isGps) {
+                                        R.string.his_no_route_map
+                                    } else {
+                                        R.string.his_gps_off
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1371,7 +1377,7 @@ private fun WalkDetailBody(
     }
     val dateText = formatDisplayDate(walk.date, arabic) +
         (if (arabic) "، " else ", ") + timePart
-    val isGps = walk.gpsKm != null
+    val isGps = Constants.distanceIsGps(walk.steps, walk.gpsKm)
     val km = Constants.effectiveWalkKm(walk.steps, walk.gpsKm)
     val kcal = Constants.kcalForWalk(walk.steps, walk.gpsKm, state.weightKg)
     val mins = if (walk.durationSec > 0) ((walk.durationSec + 30) / 60).coerceAtLeast(1) else 0
@@ -1417,7 +1423,10 @@ private fun WalkDetailBody(
     if (points.size < 2) {
         DesignCard {
             Text(
-                stringResource(R.string.his_gps_off),
+                stringResource(
+                    if (isGps) R.string.his_no_route_map
+                    else R.string.his_gps_off
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant
             )

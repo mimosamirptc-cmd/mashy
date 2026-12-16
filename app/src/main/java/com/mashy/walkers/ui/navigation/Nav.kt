@@ -635,6 +635,12 @@ fun MashyNavHost(
     val navUser by AppContainer.authRepository.currentUser
         .collectAsState()
     var partnerEndHandledFor by remember { mutableStateOf<String?>(null) }
+    // Partner ended the walk: explain with a dialog and let the
+    // user choose when to go — never yank them mid-typing from
+    // another tab.
+    var partnerEndPromptFor by remember {
+        mutableStateOf<String?>(null)
+    }
     LaunchedEffect(currentRoute, navUser?.uid) {
         val uid = navUser?.uid ?: return@LaunchedEffect
         if (currentRoute == Routes.LIVE_WALK ||
@@ -667,9 +673,7 @@ fun MashyNavHost(
                         )
                     ) {
                         partnerEndHandledFor = requestId
-                        navController.navigate(Routes.LIVE_WALK) {
-                            launchSingleTop = true
-                        }
+                        partnerEndPromptFor = requestId
                     }
                 }
         } catch (e: CancellationException) {
@@ -679,13 +683,48 @@ fun MashyNavHost(
         }
     }
 
-    // Realtime unread direct-chat count for the Buddies badge.
-    // Blocked senders never badge (same filter as the inbox).
-    var buddyUnreadCount by remember { mutableStateOf(0) }
+    // Realtime unread count for the Buddies badge: direct chats
+    // plus walk chats. Blocked senders never badge.
+    var directUnreadCount by remember { mutableStateOf(0) }
+    var navMyRequests by remember {
+        mutableStateOf<List<com.mashy.walkers.data.FirestoreRepository
+            .CloudWalkRequest>>(emptyList())
+    }
+    var navBlockedIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     LaunchedEffect(navUser?.uid) {
         val uid = navUser?.uid
         if (uid == null) {
-            buddyUnreadCount = 0
+            navMyRequests = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            navBlockedIds =
+                AppContainer.features.allBlockedIds().toSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            AppContainer.firestoreRepository.observeMyRequests(uid)
+                .collect { result ->
+                    result.getOrNull()?.let { navMyRequests = it }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+    val walkUnreadCount =
+        com.mashy.walkers.ui.rememberWalkChatUnreadCount(
+            navUser?.uid, navMyRequests, navBlockedIds
+        )
+    val buddyUnreadCount = directUnreadCount + walkUnreadCount
+    LaunchedEffect(navUser?.uid) {
+        val uid = navUser?.uid
+        if (uid == null) {
+            directUnreadCount = 0
             return@LaunchedEffect
         }
         try {
@@ -699,7 +738,7 @@ fun MashyNavHost(
                     } catch (_: Exception) {
                         emptySet()
                     }
-                    buddyUnreadCount = chats.count {
+                    directUnreadCount = chats.count {
                         it.unread && it.otherUid !in blocked
                     }
                 }
@@ -708,6 +747,57 @@ fun MashyNavHost(
         } catch (_: Exception) {
             // Offline: badge keeps its last honest value.
         }
+    }
+
+    if (partnerEndPromptFor != null) {
+        AlertDialog(
+            onDismissRequest = { partnerEndPromptFor = null },
+            title = {
+                androidx.compose.material3.Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.mashy.walkers.R.string.partner_ended_title
+                    )
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    androidx.compose.ui.res.stringResource(
+                        com.mashy.walkers.R.string.partner_ended_body
+                    )
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        partnerEndPromptFor = null
+                        navController.navigate(Routes.LIVE_WALK) {
+                            launchSingleTop = true
+                        }
+                    }
+                ) {
+                    androidx.compose.material3.Text(
+                        androidx.compose.ui.res
+                            .stringResource(
+                                com.mashy.walkers.R.string
+                                    .partner_ended_open
+                            )
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { partnerEndPromptFor = null }
+                ) {
+                    androidx.compose.material3.Text(
+                        androidx.compose.ui.res
+                            .stringResource(
+                                com.mashy.walkers.R.string
+                                    .partner_ended_later
+                            )
+                    )
+                }
+            }
+        )
     }
 
     MashyRootScaffold(

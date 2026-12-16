@@ -3623,12 +3623,14 @@ private fun ProfileHost(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Polarity matches every other notification
+                // switch: ON = notifications enabled.
                 Switch(
-                    checked = profile?.muteRequestNotifications == true,
+                    checked = profile?.muteRequestNotifications != true,
                     onCheckedChange = { checked ->
                         scope.launch {
                             try {
-                                repository.updateProfileAtomically { it.copy(muteRequestNotifications = checked) }
+                                repository.updateProfileAtomically { it.copy(muteRequestNotifications = !checked) }
                                 notifError = false
                             } catch (e: CancellationException) {
                                 throw e
@@ -4155,6 +4157,40 @@ private fun ProfileHost(
             }
 
             Spacer(Modifier.height(16.dp))
+            // Appearance lives here, matching the
+            // "Language & appearance" label.
+            Text(
+                stringResource(R.string.fx_theme_title),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val themeMode = com.mashy.walkers.data.AppPrefs
+                    .themeModeState.value
+                listOf(
+                    com.mashy.walkers.data.AppPrefs.ThemeMode.SYSTEM to
+                        R.string.fx_theme_system,
+                    com.mashy.walkers.data.AppPrefs.ThemeMode.LIGHT to
+                        R.string.fx_theme_light,
+                    com.mashy.walkers.data.AppPrefs.ThemeMode.DARK to
+                        R.string.fx_theme_dark
+                ).forEach { (mode, labelRes) ->
+                    FilterChip(
+                        selected = themeMode == mode,
+                        onClick = {
+                            com.mashy.walkers.data.AppPrefs
+                                .setThemeMode(context, mode)
+                        },
+                        label = {
+                            Text(stringResource(labelRes))
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(R.string.r5_theme_system_note),
                 style = MaterialTheme.typography.bodySmall,

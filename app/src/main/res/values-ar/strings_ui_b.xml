@@ -363,7 +363,7 @@
     <string name="prof_contact_delete_title">إزالة جهة الاتصال؟</string>
     <string name="prof_contact_delete_msg">جهة الاتصال الموثوقة دي هتتمسح.</string>
     <string name="prof_notifications">الإشعارات</string>
-    <string name="prof_mute_requests">كتم إشعارات طلبات المشي والتذكيرات</string>
+    <string name="prof_mute_requests">إشعارات طلبات المشي والتذكيرات</string>
     <string name="prof_show_step_notification">إظهار إشعار عدّ الخطوات</string>
     <string name="prof_show_step_notification_note">بيخفي إشعار عدّ الخطوات طول اليوم بس. المشية اللي تبدأها بنفسك إشعارها بيظهر دايماً، والعدّ بيكمل في الحالتين.</string>
     <string name="prof_block_list">المحظورون</string>

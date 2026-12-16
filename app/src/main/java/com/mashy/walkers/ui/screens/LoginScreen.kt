@@ -319,6 +319,48 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
     var password by rememberSaveable { mutableStateOf("") }
     var emailErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var emailBusy by remember { mutableStateOf(false) }
+    var resetSent by rememberSaveable { mutableStateOf(false) }
+    var resetBusy by remember { mutableStateOf(false) }
+
+    fun sendPasswordReset() {
+        if (resetBusy || emailBusy) return
+        val trimmedEmail = email.trim()
+        if (!isValidEmail(trimmedEmail)) {
+            emailErrorRes = R.string.login_error_invalid_email
+            return
+        }
+        emailErrorRes = null
+        resetSent = false
+        resetBusy = true
+        scope.launch {
+            try {
+                val result = withTimeoutOrNull(LOGIN_TIMEOUT_MS) {
+                    authRepository.sendPasswordResetEmail(trimmedEmail)
+                }
+                val code = (result?.exceptionOrNull() as?
+                    FirebaseAuthException)?.errorCode
+                if (result == null) {
+                    emailErrorRes = R.string.login_error_timeout
+                } else if (result.isSuccess ||
+                    code == "ERROR_USER_NOT_FOUND"
+                ) {
+                    // Generic either way: never reveal whether
+                    // the email is registered.
+                    resetSent = true
+                } else {
+                    emailErrorRes = mapAuthError(
+                        result.exceptionOrNull()
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emailErrorRes = R.string.login_error_generic
+            } finally {
+                resetBusy = false
+            }
+        }
+    }
 
     fun submitEmail(createAccount: Boolean) {
         if (emailBusy) return
@@ -437,6 +479,8 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
             password = password,
             emailErrorRes = emailErrorRes,
             emailBusy = emailBusy,
+            resetSent = resetSent,
+            resetBusy = resetBusy,
             language = language,
             languageSaving = languageSaving,
             languageErrorRes = languageErrorRes
@@ -449,6 +493,7 @@ fun LoginScreen(navController: NavController, mode: String = Routes.LOGIN_MODE_S
             onEmailChange = { email = it; emailErrorRes = null },
             onPasswordChange = { password = it; emailErrorRes = null },
             onSubmit = { submitEmail(createAccount = emailIsSignUp) },
+            onForgotPassword = ::sendPasswordReset,
             onSwitchMode = {
                 emailIsSignUp = !emailIsSignUp
                 emailErrorRes = null
@@ -471,6 +516,8 @@ data class LoginState(
     val password: String = "",
     val emailErrorRes: Int? = null,
     val emailBusy: Boolean = false,
+    val resetSent: Boolean = false,
+    val resetBusy: Boolean = false,
     /** Stored profile language ("en" / "ar") for the toggle. */
     val language: String = "en",
     val languageSaving: Boolean = false,
@@ -490,6 +537,7 @@ data class LoginCallbacks(
     val onEmailChange: (String) -> Unit = {},
     val onPasswordChange: (String) -> Unit = {},
     val onSubmit: () -> Unit = {},
+    val onForgotPassword: () -> Unit = {},
     val onSwitchMode: () -> Unit = {},
     val onRetryOffline: () -> Unit = {},
     val onLanguage: (String) -> Unit = {}
@@ -829,6 +877,35 @@ fun LoginContent(
                             ),
                             style = MaterialTheme.typography.labelLarge
                         )
+                    }
+                    if (!state.emailIsSignUp) {
+                        TextButton(
+                            onClick = callbacks.onForgotPassword,
+                            enabled = !state.emailBusy &&
+                                !state.resetBusy
+                        ) {
+                            FitText(
+                                text = stringResource(
+                                    if (state.resetBusy) {
+                                        R.string.login_reset_sending
+                                    } else {
+                                        R.string.login_forgot_password
+                                    }
+                                ),
+                                style = MaterialTheme.typography
+                                    .labelLarge
+                            )
+                        }
+                        if (state.resetSent) {
+                            Text(
+                                text = stringResource(
+                                    R.string.login_reset_sent
+                                ),
+                                style = MaterialTheme.typography
+                                    .bodyMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                     }
                     // Switch modes without leaving the form; the typed
                     // email/password stay, the error clears.

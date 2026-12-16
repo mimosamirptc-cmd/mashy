@@ -93,6 +93,8 @@ import com.mashy.walkers.data.GeoHash
 import com.mashy.walkers.data.BlockCancelPolicy
 import com.mashy.walkers.data.PushPolicy
 import com.mashy.walkers.data.StartTogetherPolicy
+import com.mashy.walkers.data.WalkChatReadStore
+import com.mashy.walkers.ui.rememberWalkChatUnreadCount
 import com.mashy.walkers.data.WalkRequestTiming
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
@@ -1285,6 +1287,9 @@ private fun BuddySignedIn(
         }
     }
 
+    val walkChatUnreadCount = rememberWalkChatUnreadCount(
+        myUid, myRequests, blockedIds
+    )
     // R3b: stateless BuddyContent shell; this wrapper owns the
     // streams, guards and banners below.
     BuddyContent(
@@ -1293,7 +1298,7 @@ private fun BuddySignedIn(
             chatsUnreadCount = if (blockedLoaded) {
                 (directChats ?: emptyList()).count {
                     it.unread && it.otherUid !in blockedIds
-                }
+                } + walkChatUnreadCount
             } else 0,
             online = buddyOnline,
             // Push is live: the note is no longer gated on the
@@ -3693,14 +3698,29 @@ private fun QuickTab(
                 blockTargetId = null
                 scope.launch {
                     try {
-                        // BlockDao stores plain id strings, so a cloud
-                        // uid blocks exactly like a local walker id: the
-                        // walker vanishes from discovery. It does NOT
-                        // cancel shared cloud requests in phase 1 —
-                        // blockWalker only cancels LOCAL accepted rows,
-                        // and the confirm message above promises exactly
-                        // that, nothing more.
+                        // Same behaviour as blocking from chat or
+                        // an incoming card (copy matches): local
+                        // block + server mirror + any accepted
+                        // shared cloud walk is cancelled and live
+                        // sharing stopped. If a cancel fails, the
+                        // accepted card stays reachable/cancellable.
                         features.blockWalker(walker.uid, context)
+                        myRequests.filter { req ->
+                            req.otherUid(myUid) == walker.uid &&
+                                BlockCancelPolicy.cancelOnBlock(
+                                    req.status
+                                )
+                        }.forEach { req ->
+                            try {
+                                firestore.stopLiveLocation(
+                                    req.id, myUid
+                                )
+                                firestore.cancelRequest(req.id, myUid)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
                         // BZ: mirror to the server so the rules refuse
                         // this user's accepts of my requests. A failed
                         // mirror (rules not yet published / offline)
@@ -5604,6 +5624,12 @@ private fun ChatsTab(
             var preview by remember(chat.request.id) {
                 mutableStateOf<String?>(null)
             }
+            var lastSenderUid by remember(chat.request.id) {
+                mutableStateOf<String?>(null)
+            }
+            val chatContext = LocalContext.current
+            val lastReadMap by WalkChatReadStore.lastRead
+                .collectAsState()
             var previewTime by remember(chat.request.id) {
                 mutableStateOf(0L)
             }
@@ -5624,6 +5650,7 @@ private fun ChatsTab(
                                 val last = messages.lastOrNull()
                                 preview = last?.text
                                 previewTime = last?.time ?: 0L
+                                lastSenderUid = last?.senderUid
                                 previewLoaded = true
                                 previewError = false
                             }.onFailure {
@@ -5654,6 +5681,17 @@ private fun ChatsTab(
                 previewStale = previewError && preview != null,
                 kindLabel = stringResource(
                     R.string.buddy_walk_chat_label
+                ),
+                unread = WalkChatReadStore.isUnread(
+                    myUid = myUid,
+                    lastSenderUid = lastSenderUid,
+                    lastMessageAtMs = previewTime
+                        .takeIf { it > 0L },
+                    lastReadMs = lastReadMap[
+                        "walk_chat_read_${myUid}_${chat.request.id}"
+                    ] ?: WalkChatReadStore.lastReadMs(
+                        chatContext, myUid, chat.request.id
+                    )
                 )
             )
         }

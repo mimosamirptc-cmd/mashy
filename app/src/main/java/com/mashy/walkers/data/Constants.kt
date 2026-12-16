@@ -59,6 +59,17 @@ object Constants {
         maxOf(kmForSteps(steps.coerceAtLeast(0)), (gpsKm ?: 0.0).coerceAtLeast(0.0))
 
     /**
+     * True only when the displayed distance actually came from
+     * GPS: gpsKm present AND at least the step estimate (the
+     * effective km is the max of the two, so a smaller gpsKm
+     * means the number shown is the step estimate and must be
+     * labelled estimated, not GPS).
+     */
+    fun distanceIsGps(steps: Int, gpsKm: Double?): Boolean =
+        gpsKm != null && gpsKm > 0.0 &&
+            gpsKm >= kmForSteps(steps.coerceAtLeast(0))
+
+    /**
      * F5: the part of a walk's GPS distance the daily step total
      * does not already cover. Lifetime km = daily-steps km + the
      * sum of this excess over finished walks, so a 0.12 km GPS

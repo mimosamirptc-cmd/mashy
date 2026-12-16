@@ -68,6 +68,7 @@ import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
 import com.mashy.walkers.data.StartTogetherPolicy
+import com.mashy.walkers.data.WalkChatReadStore
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.design.ConfirmSheet
@@ -977,6 +978,19 @@ fun ChatScreen(
             RequestStatus.CANCELLED.name,
             RequestStatus.EXPIRED.name
         )
+    // Walk chat before accept: messaging opens only once the
+    // walk is accepted (an OPEN request has no partner yet, or
+    // the other side has not agreed to talk).
+    val notAcceptedYet = isCloudChat && directOtherUid == null &&
+        cloudRequest?.status == RequestStatus.OPEN.name
+    // Opening a walk chat marks it read (unread dot/badge).
+    LaunchedEffect(cloudMessages, myUid, directOtherUid) {
+        val uid = myUid ?: return@LaunchedEffect
+        if (directOtherUid != null) return@LaunchedEffect
+        val lastTime = cloudMessages?.maxOfOrNull { it.time }
+            ?: return@LaunchedEffect
+        WalkChatReadStore.markRead(context, uid, chatId, lastTime)
+    }
     // BZ2 private match info for the pinned card.
     val matchInfo = rememberMatchInfo(
         chatId,
@@ -992,7 +1006,8 @@ fun ChatScreen(
     // in a failed bubble with retry, never faked as sent.
     fun sendChatText(rawText: String) {
         if (sending || !isCloudChat || blockedChat ||
-            finishedChat || otherBlocked != false
+            finishedChat || notAcceptedYet ||
+            otherBlocked != false
         ) return
         val uid = myUid
         if (uid == null || !AccountSwitchPolicy.canUseCloud(profileFirebaseUid, uid)) {
@@ -1114,6 +1129,7 @@ fun ChatScreen(
                 cloudRequest?.creatorUid == myUid,
             blockedChat = blockedChat,
             finishedChat = finishedChat,
+            notAcceptedYet = notAcceptedYet,
             startEnabled = !startingTogether,
             startError = startError,
             endError = endError,
@@ -1161,10 +1177,12 @@ fun ChatScreen(
             input = input,
             composerEnabled = chatKindLoaded && isCloudChat &&
                 !blockedChat && !finishedChat &&
+                !notAcceptedYet &&
                 otherBlocked == false,
             showKindSpinner = !isGroup && !chatKindLoaded,
             sendEnabled = !sending && chatKindLoaded &&
                 isCloudChat && !blockedChat && !finishedChat &&
+                !notAcceptedYet &&
                 otherBlocked == false
         ),
         callbacks = ChatContentCallbacks(
@@ -1661,6 +1679,8 @@ internal data class ChatContentState(
     val blockedChat: Boolean = false,
     // Walk finished/cancelled/expired: read-only note, no composer.
     val finishedChat: Boolean = false,
+    /** OPEN walk request: messaging opens after accept. */
+    val notAcceptedYet: Boolean = false,
     val startEnabled: Boolean = true,
     val startError: String = "",
     val endError: Boolean = false,
@@ -2077,24 +2097,36 @@ internal fun ChatContent(
             "blank" -> ErrorText(stringResource(R.string.chat_blank), modifier = Modifier.padding(horizontal = MashyScreenSidePadding))
         }
 
-        // BZ2 blocked / finished walk chat: note, NO composer.
-        if (state.blockedChat || state.finishedChat) {
+        // BZ2 blocked / finished / not-yet-accepted walk chat:
+        // note, NO composer.
+        if (state.blockedChat || state.finishedChat ||
+            state.notAcceptedYet
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 FitText(
                     text = stringResource(
-                        if (state.blockedChat) R.string.chat_locked
-                        else R.string.chat_finished_title
+                        when {
+                            state.blockedChat -> R.string.chat_locked
+                            state.notAcceptedYet ->
+                                R.string.chat_not_accepted_yet
+                            else -> R.string.chat_finished_title
+                        }
                     ),
                     style = MaterialTheme.typography.titleMedium
                         .copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
                     text = stringResource(
-                        if (state.blockedChat) R.string.chat_locked_body
-                        else R.string.chat_finished_body
+                        when {
+                            state.blockedChat ->
+                                R.string.chat_locked_body
+                            state.notAcceptedYet ->
+                                R.string.chat_not_accepted_yet
+                            else -> R.string.chat_finished_body
+                        }
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

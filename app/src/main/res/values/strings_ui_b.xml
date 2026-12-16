@@ -288,7 +288,7 @@
     <string name="prof_sync_no_new">Sync finished — no new steps to add.</string>
     <string name="prof_sync_failed">Sync failed. Please try again.</string>
     <string name="prof_disconnect">Disconnect</string>
-    <string name="prof_sync_note">In this build, sync is a manual day-total import: only the steps above what is already counted are added, so nothing is counted twice.</string>
+    <string name="prof_sync_note">Once connected, Mashy syncs automatically in the background about every 6 hours, and Sync now imports right away. Only steps above what is already counted are added, so nothing is counted twice.</string>
     <string name="prof_hc_denied">Health Connect by Android permission was not granted, so Mashy cannot read your steps. Tap the Connect button for your health app again to allow it.</string>
     <string name="prof_hc_unavailable">The separate "Health Connect by Android" app is not installed on this phone — this is not Samsung Health. Install it from the Play Store, then tap Connect again.</string>
     <string name="prof_hc_install">Install Health Connect</string>
@@ -306,7 +306,7 @@
     <string name="prof_contact_delete_title">Remove contact?</string>
     <string name="prof_contact_delete_msg">This trusted contact will be removed.</string>
     <string name="prof_notifications">Notifications</string>
-    <string name="prof_mute_requests">Mute walk-request and reminder notifications</string>
+    <string name="prof_mute_requests">Walk-request and reminder notifications</string>
     <string name="prof_show_step_notification">Show step-counting notification</string>
     <string name="prof_show_step_notification_note">Hides only the all-day counting notification. A walk you start always shows its notification, and counting keeps running either way.</string>
     <string name="prof_block_list">Blocked walkers</string>
