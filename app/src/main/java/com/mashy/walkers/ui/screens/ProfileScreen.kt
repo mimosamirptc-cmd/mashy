@@ -9,6 +9,9 @@ import android.app.Activity
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.app.DatePickerDialog
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.MutableFloatState
@@ -145,6 +149,10 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private const val HISTORY_PAGE = 20
+
+/** m6: chooser chosen-component broadcast for backup export. */
+private const val BACKUP_CHOSEN_ACTION =
+    "com.mashy.walkers.BACKUP_SHARE_CHOSEN"
 
 /** m4: sign-out timeout, matching LoginScreen's 30 s network timeout. */
 private const val SIGN_OUT_TIMEOUT_MS = 30_000L
@@ -1668,7 +1676,7 @@ private fun ProfileHost(
     // read from the parsed backup file, the corrupt-file flag
     // and the typed import confirm word. Backup/import data
     // logic itself is untouched.
-    var lastBackupMs by remember {
+    val lastBackupState = remember {
         mutableStateOf(
             try {
                 context.getSharedPreferences(
@@ -1678,6 +1686,38 @@ private fun ProfileHost(
                 0L
             }
         )
+    }
+    var lastBackupMs by lastBackupState
+    // m6 (Claude ed04673): "Last backup" must only move when
+    // the user actually picks a share target. Opening the
+    // chooser proved nothing (no apps / backed out), so the
+    // timestamp is written from the chooser's chosen-component
+    // callback, never at launch.
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val now = System.currentTimeMillis()
+                lastBackupState.value = now
+                try {
+                    ctx.getSharedPreferences(
+                        "mashy_backup_ui", Context.MODE_PRIVATE
+                    ).edit().putLong("last_export_ms", now).apply()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(BACKUP_CHOSEN_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
     }
     var importSummary by remember {
         mutableStateOf<ImportSummaryCounts?>(null)
@@ -1722,22 +1762,25 @@ private fun ProfileHost(
                     putExtra(Intent.EXTRA_SUBJECT, "mashy-backup.json")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                val chosenSender = PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    Intent(BACKUP_CHOSEN_ACTION)
+                        .setPackage(context.packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE
+                )
                 context.startActivityFromUi(
                     Intent.createChooser(
                         intent,
-                        context.getString(R.string.prof_export_share_title)
+                        context.getString(R.string.prof_export_share_title),
+                        chosenSender.intentSender
                     )
                 )
                 backupStatus = "export_ready"
                 importCorrupt = false
-                // R6: remember when the last backup was made.
-                lastBackupMs = System.currentTimeMillis()
-                try {
-                    context.getSharedPreferences(
-                        "mashy_backup_ui", Context.MODE_PRIVATE
-                    ).edit().putLong("last_export_ms", lastBackupMs).apply()
-                } catch (_: Exception) {
-                }
+                // m6: lastBackupMs is stamped by the chooser
+                // callback above when a target is chosen.
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

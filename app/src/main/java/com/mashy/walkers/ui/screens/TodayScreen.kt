@@ -1723,7 +1723,14 @@ fun TodayScreen(
         city = profile?.city ?: "",
         permissionState = permissionState,
         sensorAvailable = sensorAvailable,
-        ladderBannerVisible = !ladderBannerDismissed,
+        // Claude 1182502: the ladder notice is for upgraders
+        // who had the old ladder. A brand-new user (first day:
+        // no steps, no prior day, no walk) never sees it, even
+        // if onboarding was bypassed/restored without the
+        // pre-dismiss flag onboarding normally writes.
+        ladderBannerVisible = !ladderBannerDismissed &&
+            historyLoaded &&
+            !TodayMapping.isFirstDay(steps, hasPriorDayRow, hasAnyWalk),
         liveWalk = liveSession?.let { session ->
             TodayLiveWalk(
                 paused = session.paused,

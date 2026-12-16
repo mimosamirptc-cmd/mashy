@@ -146,6 +146,20 @@ class TrackingService : Service(), SensorEventListener {
      * steps. 0 = GPS has not moved yet in this session. */
     @Volatile private var lastGpsMovementAt: Long = 0L
     @Volatile private var lastSeenGpsKm: Double = 0.0
+    /** Claude 1182502 Major: set on every resume so the checker
+     * re-baselines [lastSeenGpsKm] to the session's current
+     * distance instead of judging stillness from before the
+     * pause (which re-auto-paused a GPS-only walk seconds after
+     * a manual Resume / "Yes, keep walking"). */
+    @Volatile private var gpsBaselineResetPending: Boolean = false
+
+    /** Restart both idle clocks at a resume: steps and GPS. */
+    private fun resetIdleClocksOnResume() {
+        val now = System.currentTimeMillis()
+        lastStepAt = now
+        lastGpsMovementAt = now
+        gpsBaselineResetPending = true
+    }
     @Volatile private var gpsMovementSessionStartedAt: Long = 0L
     /** M3 (Claude 0345fe5): raw GPS movement while auto-paused.
      * Paused points are not recorded, so session.gpsKm cannot prove
@@ -1212,7 +1226,11 @@ class TrackingService : Service(), SensorEventListener {
         // MIN_DISTANCE_M from a mid-pause fix or be dropped. Forget
         // it, so the first post-resume fix is always kept.
         synchronized(gpsLock) { gpsTracker?.resetLastLocation() }
-        lastStepAt = System.currentTimeMillis()
+        // Claude 1182502: also reset the GPS idle clock, or a
+        // GPS-only walk auto-pauses again within seconds of a
+        // manual Resume / "Yes, keep walking" after a pause
+        // longer than the auto-pause window.
+        resetIdleClocksOnResume()
         _lastAutoPauseAt.value = 0L
         scope.launch {
             try {
@@ -1365,6 +1383,7 @@ class TrackingService : Service(), SensorEventListener {
                         } else {
                             paused = false
                             _lastAutoPauseAt.value = 0L
+                            resetIdleClocksOnResume()
                             // L-12: same gap as resumeSession — the
                             // tracker kept updating lastLocation during
                             // the auto-pause.
@@ -2054,6 +2073,15 @@ class TrackingService : Service(), SensorEventListener {
                         gpsMovementSessionStartedAt = session.startedAt
                         lastSeenGpsKm = session.gpsKm
                         lastGpsMovementAt = 0L
+                        gpsBaselineResetPending = false
+                    } else if (gpsBaselineResetPending) {
+                        // Resume re-baseline: distance recorded
+                        // before/during the pause is the new
+                        // floor; stillness counts from the resume
+                        // stamp in lastGpsMovementAt, not from
+                        // before the pause.
+                        gpsBaselineResetPending = false
+                        lastSeenGpsKm = session.gpsKm
                     } else if (session.gpsKm > lastSeenGpsKm + 0.003) {
                         lastSeenGpsKm = session.gpsKm
                         lastGpsMovementAt = nowMs

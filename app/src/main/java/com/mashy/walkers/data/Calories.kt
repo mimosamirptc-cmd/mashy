@@ -51,6 +51,13 @@ object Calories {
         return age in MIN_AGE..MAX_AGE
     }
 
+    /** m5: a plausible year that is simply under the 13+ rule,
+     * so the UI can say that instead of "invalid birth year". */
+    fun isUnderMinAge(birthYear: Int?, currentYear: Int): Boolean {
+        val age = age(birthYear, currentYear) ?: return false
+        return age in 0 until MIN_AGE
+    }
+
     /** Age in whole years from the birth year, null when unset. */
     fun age(birthYear: Int?, currentYear: Int): Int? =
         birthYear?.let { currentYear - it }

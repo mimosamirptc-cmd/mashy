@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -194,7 +195,15 @@ fun LiveWalkContent(
         // and no-GPS warnings showing. SOS stays pinned on
         // the map; the SOS card and share card stay reachable
         // by scrolling the panel.
-        val mapHeight = minOf(maxHeight * 0.27f, 248.dp)
+        // m9: landscape gets a shorter map and a compact SOS
+        // button so the add-contact chip is never clipped and
+        // the timer panel keeps the room.
+        val landscape = maxWidth > maxHeight
+        val mapHeight = if (landscape) {
+            minOf(maxHeight * 0.30f, 140.dp)
+        } else {
+            minOf(maxHeight * 0.27f, 248.dp)
+        }
         Column(Modifier.fillMaxSize()) {
             // Map on top (~45%) with the SOS button pinned in
             // its corner. The map slot carries its own
@@ -207,6 +216,7 @@ fun LiveWalkContent(
                 mapContent()
                 SosLongPressButton(
                     contactsCount = state.contactsCount,
+                    compact = landscape,
                     onTrigger = callbacks.onSosTrigger,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -302,6 +312,109 @@ fun LiveWalkContent(
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // m9/m10 (Claude ed04673): timer + stats first,
+                // so landscape and the buddy live-location card
+                // can never push the hero timer below the fold.
+                val stepsCountable =
+                    state.stepSensorAvailable == true &&
+                        state.activityGranted
+                if (state.autoPaused) {
+                    LabelChip(stringResource(R.string.live_auto_paused))
+                } else if (state.paused) {
+                    LabelChip(stringResource(R.string.live_paused))
+                }
+                if (state.paused && state.autoResumeFailed) {
+                    ErrorText(
+                        stringResource(R.string.live_autoresume_failed)
+                    )
+                }
+
+                // Time is the hero number.
+                FitText(
+                    text = formatDuration(state.elapsedSec, arabic),
+                    style = displayNumberStyle(arabic),
+                    color = colors.onSurface,
+                    minScale = 0.6f
+                )
+                FitText(
+                    text = stringResource(R.string.live_time),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.s
+                    )
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.Outlined.Place,
+                            value = formatKm(state.distanceKm, arabic) +
+                                " " + stringResource(R.string.common_km),
+                            label = stringResource(
+                                when {
+                                    state.distanceIsGps ->
+                                        R.string.live_gps_distance
+                                    // Not estimated from steps
+                                    // when steps cannot be
+                                    // counted: plain label.
+                                    !stepsCountable ->
+                                        R.string.home_distance
+                                    else ->
+                                        R.string
+                                            .live_estimated_distance
+                                }
+                            ),
+                            color = colors.metricDistance,
+                        compact = true
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                            value = formatNum(state.steps, arabic),
+                            label = stringResource(R.string.live_steps),
+                            color = colors.metricSteps,
+                        compact = true
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        MashySpacing.s
+                    )
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        val pace = formatPaceLabel(
+                            state.elapsedSec, state.distanceKm, arabic
+                        )
+                        MetricTile(
+                            icon = Icons.Outlined.Timer,
+                            value = if (pace == null) {
+                                "—"
+                            } else {
+                                pace + " " + stringResource(
+                                    R.string.live_pace_unit
+                                )
+                            },
+                            label = stringResource(R.string.live_pace),
+                            color = colors.metricActive,
+                        compact = true
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        MetricTile(
+                            icon = Icons.Outlined.LocalFireDepartment,
+                            value = formatKcal(state.kcal, arabic) +
+                                " " + stringResource(R.string.common_kcal),
+                            label = stringResource(R.string.live_calories),
+                            color = colors.metricCalories,
+                        compact = true
+                        )
+                    }
+                }
+
                 liveLocationContent()
                 // Add-contact hint lives only at the top, under the
                 // SOS button (Mahmoud: not duplicated below the map).
@@ -416,9 +529,6 @@ fun LiveWalkContent(
                 // otherwise the banners say distance is not
                 // being recorded — never a step-estimate claim
                 // next to the no-sensor card (Claude d89ea53).
-                val stepsCountable =
-                    state.stepSensorAvailable == true &&
-                        state.activityGranted
                 when (state.gpsState) {
                     LiveGpsState.OK -> Unit
                     LiveGpsState.OFF -> {
@@ -530,103 +640,6 @@ fun LiveWalkContent(
                             text = stringResource(R.string.live_gps_retry),
                             onClick = callbacks.onGpsRetry,
                             enabled = !state.gpsRetryBusy
-                        )
-                    }
-                }
-
-                if (state.autoPaused) {
-                    LabelChip(stringResource(R.string.live_auto_paused))
-                } else if (state.paused) {
-                    LabelChip(stringResource(R.string.live_paused))
-                }
-                if (state.paused && state.autoResumeFailed) {
-                    ErrorText(
-                        stringResource(R.string.live_autoresume_failed)
-                    )
-                }
-
-                // Time is the hero number.
-                FitText(
-                    text = formatDuration(state.elapsedSec, arabic),
-                    style = displayNumberStyle(arabic),
-                    color = colors.onSurface,
-                    minScale = 0.6f
-                )
-                FitText(
-                    text = stringResource(R.string.live_time),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(
-                        MashySpacing.s
-                    )
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        MetricTile(
-                            icon = Icons.Outlined.Place,
-                            value = formatKm(state.distanceKm, arabic) +
-                                " " + stringResource(R.string.common_km),
-                            label = stringResource(
-                                when {
-                                    state.distanceIsGps ->
-                                        R.string.live_gps_distance
-                                    // Not estimated from steps
-                                    // when steps cannot be
-                                    // counted: plain label.
-                                    !stepsCountable ->
-                                        R.string.home_distance
-                                    else ->
-                                        R.string
-                                            .live_estimated_distance
-                                }
-                            ),
-                            color = colors.metricDistance,
-                        compact = true
-                        )
-                    }
-                    Box(Modifier.weight(1f)) {
-                        MetricTile(
-                            icon = Icons.AutoMirrored.Filled.DirectionsWalk,
-                            value = formatNum(state.steps, arabic),
-                            label = stringResource(R.string.live_steps),
-                            color = colors.metricSteps,
-                        compact = true
-                        )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(
-                        MashySpacing.s
-                    )
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        val pace = formatPaceLabel(
-                            state.elapsedSec, state.distanceKm, arabic
-                        )
-                        MetricTile(
-                            icon = Icons.Outlined.Timer,
-                            value = if (pace == null) {
-                                "—"
-                            } else {
-                                pace + " " + stringResource(
-                                    R.string.live_pace_unit
-                                )
-                            },
-                            label = stringResource(R.string.live_pace),
-                            color = colors.metricActive,
-                        compact = true
-                        )
-                    }
-                    Box(Modifier.weight(1f)) {
-                        MetricTile(
-                            icon = Icons.Outlined.LocalFireDepartment,
-                            value = formatKcal(state.kcal, arabic) +
-                                " " + stringResource(R.string.common_kcal),
-                            label = stringResource(R.string.live_calories),
-                            color = colors.metricCalories,
-                        compact = true
                         )
                     }
                 }
@@ -835,8 +848,10 @@ fun LiveWalkContent(
 private fun SosLongPressButton(
     contactsCount: Int,
     onTrigger: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
+    val buttonSize = if (compact) 52.dp else 64.dp
     val colors = LocalMashyColors.current
     var pressing by remember { mutableStateOf(false) }
     var heldMs by remember { mutableLongStateOf(0L) }
@@ -874,7 +889,7 @@ private fun SosLongPressButton(
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(buttonSize)
                 .clip(CircleShape)
                 .background(colors.error)
                 .pointerInput(enabled) {
@@ -915,7 +930,7 @@ private fun SosLongPressButton(
         ) {
             CircularProgressIndicator(
                 progress = { SosLongPress.progress(heldMs) },
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(buttonSize),
                 color = colors.onError,
                 trackColor = colors.onError.copy(alpha = 0.35f),
                 strokeWidth = 5.dp
@@ -943,6 +958,7 @@ private fun SosLongPressButton(
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurface,
                 modifier = Modifier
+                    .widthIn(max = 190.dp)
                     .background(colors.surface.copy(alpha = 0.9f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )

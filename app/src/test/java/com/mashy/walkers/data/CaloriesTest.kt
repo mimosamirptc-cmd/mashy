@@ -144,6 +144,12 @@ class CaloriesTest {
         assertFalse(Calories.isValidBirthYear(1826, 2026))
         assertTrue(Calories.isValidBirthYear(2013, 2026))
         assertTrue(Calories.isValidBirthYear(1906, 2026))
+        // m5: under-13 is its own message, not "invalid".
+        assertTrue(Calories.isUnderMinAge(2015, 2026))
+        assertTrue(Calories.isUnderMinAge(2026, 2026))
+        assertFalse(Calories.isUnderMinAge(2013, 2026))
+        assertFalse(Calories.isUnderMinAge(1826, 2026))
+        assertFalse(Calories.isUnderMinAge(null, 2026))
         val s = Calories.summary(
             kcalIn = 0, steps = 0, weightKg = 80,
             heightCm = 180, birthYear = 2023, sex = "MALE",

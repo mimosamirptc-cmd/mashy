@@ -65,6 +65,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1763,6 +1764,23 @@ private fun BuddySignedIn(
  * BuddyViewModel.relativeAgo (unit-tested at 59/60/119/120/
  * 180); this only picks the plurals resource.
  */
+/** m11: a clock that ticks every 30 s so relative-time
+ * labels ("2 minutes ago") refresh while the screen stays
+ * open instead of going stale until it is reopened. */
+@Composable
+internal fun rememberMinuteTickMs(): Long {
+    var nowMs by remember {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    return nowMs
+}
+
 @Composable
 internal fun relativeAgoLabel(
     minutesAgo: Long,
@@ -1854,7 +1872,7 @@ internal fun nowMetaLine(
     arabic: Boolean
 ): String {
     val minutes = BuddyViewModel.minutesAgo(
-        createdAtMs, System.currentTimeMillis()
+        createdAtMs, rememberMinuteTickMs()
     )
     val parts = listOf(
         stringResource(R.string.buddy_walk_now),
@@ -2060,6 +2078,7 @@ internal fun OpenPlannedRequestCard(
     arabic: Boolean,
     onCancel: () -> Unit
 ) {
+    val tickMs = rememberMinuteTickMs()
     MashyCard(modifier = Modifier.fillMaxWidth()) {
         FitText(
             text = requestDateLine(
@@ -2083,7 +2102,7 @@ internal fun OpenPlannedRequestCard(
                     relativeAgoLabel(
                         BuddyViewModel.minutesAgo(
                             request.createdAt,
-                            System.currentTimeMillis()
+                            tickMs
                         ),
                         arabic
                     )
@@ -3370,6 +3389,7 @@ private fun QuickTab(
 
         // Open (waiting) requests
         items(openNow, key = { "open-now-" + it.id }) { req ->
+            val tickMs = rememberMinuteTickMs()
             // Defect 8: 24dp soft card; "Waiting" is the bold line
             // (titleMedium), one line (D12).
             MashyCard(modifier = Modifier.fillMaxWidth()) {
@@ -3385,7 +3405,7 @@ private fun QuickTab(
                             " · " + relativeAgoLabel(
                                 BuddyViewModel.minutesAgo(
                                     req.createdAt,
-                                    System.currentTimeMillis()
+                                    tickMs
                                 ),
                                 arabic
                             )

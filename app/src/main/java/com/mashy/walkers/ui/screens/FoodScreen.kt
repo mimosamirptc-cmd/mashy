@@ -552,7 +552,15 @@ fun FoodScreen(navController: NavController) {
                         ageSexErrorRes = R.string.p3_age_sex_required
                     !Calories.isValidBirthYear(
                         year, Dates.todayLocalDate().year
-                    ) -> ageSexErrorRes = R.string.p3_birth_year_invalid
+                    ) -> ageSexErrorRes = if (
+                        Calories.isUnderMinAge(
+                            year, Dates.todayLocalDate().year
+                        )
+                    ) {
+                        R.string.p3_birth_year_under_13
+                    } else {
+                        R.string.p3_birth_year_invalid
+                    }
                     !ageSexSaving -> {
                         ageSexErrorRes = null
                         ageSexSaved = false

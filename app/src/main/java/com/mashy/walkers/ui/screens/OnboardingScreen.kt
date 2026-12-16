@@ -466,7 +466,15 @@ fun OnboardingScreen(navController: NavController) {
                         errorRes = R.string.p3_age_sex_required
                     !Calories.isValidBirthYear(
                         birthYear, Dates.todayLocalDate().year
-                    ) -> errorRes = R.string.p3_birth_year_invalid
+                    ) -> errorRes = if (
+                        Calories.isUnderMinAge(
+                            birthYear, Dates.todayLocalDate().year
+                        )
+                    ) {
+                        R.string.p3_birth_year_under_13
+                    } else {
+                        R.string.p3_birth_year_invalid
+                    }
                     heightText.isNotBlank() &&
                         (height == null || height !in 100..250) ->
                         errorRes = R.string.r6_ob_height_invalid
@@ -633,10 +641,12 @@ fun OnboardingContent(
         state.errorRes == R.string.ob_city_required
     val ageSexErrorRes = state.errorRes?.takeIf {
         step == 1 && (it == R.string.p3_age_sex_required ||
-            it == R.string.p3_birth_year_invalid)
+            it == R.string.p3_birth_year_invalid ||
+            it == R.string.p3_birth_year_under_13)
     }
     val birthYearError = step == 1 && (
         state.errorRes == R.string.p3_birth_year_invalid ||
+            state.errorRes == R.string.p3_birth_year_under_13 ||
             (state.errorRes == R.string.p3_age_sex_required &&
                 state.birthYearText.isBlank())
         )

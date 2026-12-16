@@ -54,6 +54,7 @@
     <string name="p3_age_sex_note">ماشي لسن 13 سنة أو أكتر. محتاجينهم عشان نحسب السعرات بس</string>
     <string name="p3_age_sex_required">اكتب سنة ميلادك واختار النوع عشان نكمّل.</string>
     <string name="p3_birth_year_invalid">اكتب سنة ميلاد صحيحة.</string>
+    <string name="p3_birth_year_under_13">ماشي لسن 13 سنة أو أكتر، فمش هينفع نستخدم سنة الميلاد دي.</string>
     <string name="p3_age_sex_saved">اتحفظ سنك ونوعك</string>
     <string name="p3_age_sex_title">سنة الميلاد والنوع</string>
     <string name="p3_age_sex_value_fmt">%1$s · %2$s</string>

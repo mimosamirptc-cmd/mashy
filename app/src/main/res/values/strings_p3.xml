@@ -54,6 +54,7 @@
     <string name="p3_age_sex_note">Mashy is for ages 13+. We only need these to calculate calories</string>
     <string name="p3_age_sex_required">Enter your birth year and choose your sex to continue.</string>
     <string name="p3_birth_year_invalid">Enter a valid birth year.</string>
+    <string name="p3_birth_year_under_13">Mashy is for ages 13 and over, so this birth year cannot be used.</string>
     <string name="p3_age_sex_saved">Your age and sex are saved</string>
     <string name="p3_age_sex_title">Birth year and sex</string>
     <string name="p3_age_sex_value_fmt">%1$s · %2$s</string>
