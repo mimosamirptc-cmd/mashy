@@ -134,3 +134,7 @@ object Backup {
 class InvalidBackupException : IllegalArgumentException("INVALID_BACKUP")
 
 class NoAutoBackupException : IllegalStateException("NO_AUTO_BACKUP")
+
+/** Final audit: import/undo must never replace the DB under a live
+ * walk (the session would vanish while service/GPS/sharing run). */
+class LiveWalkActiveException : IllegalStateException("LIVE_WALK_ACTIVE")

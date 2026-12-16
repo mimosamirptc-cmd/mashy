@@ -6,4 +6,12 @@
      the file is excluded; language re-derives from the profile. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="mashy_prefs.xml" />
+    <!-- Consent / device-local state (final audit): auto-route
+         background-GPS consent, leaderboard opt-in, step-sensor
+         baseline (restored baseline vs a new phone's counter
+         would invent phantom steps), exact cached coordinates. -->
+    <exclude domain="sharedpref" path="mashy_auto_route.xml" />
+    <exclude domain="sharedpref" path="mashy_app_prefs.xml" />
+    <exclude domain="sharedpref" path="mashy_tracking.xml" />
+    <exclude domain="sharedpref" path="mashy_map_center.xml" />
 </full-backup-content>

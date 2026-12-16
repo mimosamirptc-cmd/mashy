@@ -382,6 +382,7 @@
     <string name="prof_import_done">النسخة الاحتياطية اتستوردت.</string>
     <string name="prof_import_error">الملف ده مش نسخة ماشي احتياطية سليمة.</string>
     <string name="prof_restore_failed">تعذّر استعادة النسخة الاحتياطية. حاول تاني.</string>
+    <string name="prof_restore_live_walk">خلّص مشيتك الحالية الأول، وبعدين استعيد النسخة الاحتياطية.</string>
     <string name="prof_import_confirm_title">استيراد النسخة الاحتياطية؟</string>
     <string name="prof_import_confirm_msg">بياناتك الحالية هتتستبدل بالنسخة دي، وهنحتفظ بنسخة منها الأول عشان تقدر ترجع.</string>
     <string name="prof_undo_import">التراجع عن آخر استيراد</string>

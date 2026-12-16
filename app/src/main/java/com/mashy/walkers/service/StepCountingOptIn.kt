@@ -50,6 +50,7 @@ object StepCountingOptIn {
         "show_step_notification"
     private const val TRACKING_PREFS_NAME = "mashy_tracking"
     private const val KEY_STEP_LAST_VALUE = "step_last_value"
+    private const val KEY_STEP_LAST_VALUE_AT = "step_last_value_at"
 
     /**
      * Pure resolution, unit-tested: a stored decision always wins;
@@ -94,12 +95,14 @@ object StepCountingOptIn {
             val resolved = resolve(
                 stored = stored,
                 activityGranted = activityGranted(context),
+                // Final audit: a step-sensor baseline is NOT consent
+                // evidence — a live walk creates one too, and a
+                // restored baseline must never switch permanent
+                // counting on. Only pre-opt-in prompt/notification
+                // evidence in mashy_prefs (backup-excluded) counts.
                 existingCountingEvidence =
                     prefs.getBoolean(KEY_ACTIVITY_PROMPT_RESOLVED, false) ||
-                        prefs.contains(KEY_SHOW_STEP_NOTIFICATION) ||
-                        context.getSharedPreferences(
-                            TRACKING_PREFS_NAME, Context.MODE_PRIVATE
-                        ).contains(KEY_STEP_LAST_VALUE)
+                        prefs.contains(KEY_SHOW_STEP_NOTIFICATION)
             )
             if (stored == null && resolved == true) {
                 // Preserve-migration: persist it, so a later
@@ -124,6 +127,13 @@ object StepCountingOptIn {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_OPT_IN, optedIn).apply()
+            // Final audit: any explicit on/off transition re-baselines
+            // the step sensor. Otherwise steps walked while counting
+            // was off would be credited wholesale to the next live
+            // walk / restart day on the first sensor event.
+            context.getSharedPreferences(TRACKING_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().remove(KEY_STEP_LAST_VALUE)
+                .remove(KEY_STEP_LAST_VALUE_AT).apply()
         } catch (_: Exception) {
         }
     }

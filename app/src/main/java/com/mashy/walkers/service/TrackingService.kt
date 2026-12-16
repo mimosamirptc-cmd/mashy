@@ -1244,13 +1244,31 @@ class TrackingService : Service(), SensorEventListener {
                     if (!prefs.contains(KEY_LAST_VALUE)) {
                         // First reading ever: this is the counter's origin, not steps.
                         lastSensorValue = value
-                        prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                        prefs.edit().putLong(KEY_LAST_VALUE, value)
+                            .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
+                        return@withLock
+                    }
+                    // Final audit: a baseline older than 12h cannot be
+                    // attributed to today or to a just-started walk
+                    // (counting was off / service dead / permission
+                    // revoked meanwhile). Re-baseline, credit nothing;
+                    // Health Connect reconciliation can still recover
+                    // real totals. A missing timestamp (pre-audit
+                    // install) is stamped now and trusted once.
+                    val baselineAt = prefs.getLong(KEY_LAST_VALUE_AT, 0L)
+                    if (baselineAt > 0L &&
+                        eventAtMs - baselineAt > STALE_BASELINE_MS
+                    ) {
+                        lastSensorValue = value
+                        prefs.edit().putLong(KEY_LAST_VALUE, value)
+                            .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
                         return@withLock
                     }
                     if (value < lastSensorValue) {
                         // Sensor rebooted (counter reset) — re-sync, count nothing.
                         lastSensorValue = value
-                        prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                        prefs.edit().putLong(KEY_LAST_VALUE, value)
+                            .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
                         return@withLock
                     }
                     val delta = (value - lastSensorValue).toInt()
@@ -1381,7 +1399,8 @@ class TrackingService : Service(), SensorEventListener {
                     // the next event recomputes the delta including this
                     // one — the failed delta is never lost.
                     lastSensorValue = value
-                    prefs.edit().putLong(KEY_LAST_VALUE, value).apply()
+                    prefs.edit().putLong(KEY_LAST_VALUE, value)
+                        .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
                     // Phase 2, workout detection: feed ONLY a delta
                     // banked to the background bucket. Every delta that
                     // reaches here was committed to exactly one bucket
@@ -2155,6 +2174,8 @@ class TrackingService : Service(), SensorEventListener {
 
         private const val PREFS_NAME = "mashy_tracking"
         private const val KEY_LAST_VALUE = "step_last_value"
+        private const val KEY_LAST_VALUE_AT = "step_last_value_at"
+        private const val STALE_BASELINE_MS = 12L * 60L * 60L * 1000L
         private const val KEY_CACHED_STEPS = "cached_steps"
         private const val KEY_CACHED_STEPS_DATE = "cached_steps_date"
         private const val KEY_CACHED_KM = "cached_km"

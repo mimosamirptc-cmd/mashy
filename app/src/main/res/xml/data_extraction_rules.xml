@@ -5,8 +5,16 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="mashy_prefs.xml" />
+        <exclude domain="sharedpref" path="mashy_auto_route.xml" />
+        <exclude domain="sharedpref" path="mashy_app_prefs.xml" />
+        <exclude domain="sharedpref" path="mashy_tracking.xml" />
+        <exclude domain="sharedpref" path="mashy_map_center.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="mashy_prefs.xml" />
+        <exclude domain="sharedpref" path="mashy_auto_route.xml" />
+        <exclude domain="sharedpref" path="mashy_app_prefs.xml" />
+        <exclude domain="sharedpref" path="mashy_tracking.xml" />
+        <exclude domain="sharedpref" path="mashy_map_center.xml" />
     </device-transfer>
 </data-extraction-rules>

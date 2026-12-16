@@ -1745,6 +1745,12 @@ class MashyRepository(
             // it (steps without their walk or vice versa), which would
             // make undo restore inconsistent data.
             pauseMutex.withLock {
+                // Final audit: never replace the DB under a live walk.
+                if (sessionDao.get() != null) {
+                    return@withLock Result.failure<ProfileEntity>(
+                        LiveWalkActiveException()
+                    )
+                }
                 // Round 29 LOW-3: an undo must NOT snapshot first — the
                 // auto-backup file IS the pre-import state being restored.
                 if (!isUndo) {
@@ -1790,8 +1796,10 @@ class MashyRepository(
             // Round 26: ISO_LOCAL_DATE is already STRICT, so this is a
             // clarity-only no-op — it pins the resolver style explicitly
             // so a future reader cannot mistake it for SMART parsing.
-            LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT))
-            true
+            val parsed = LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT))
+            // Final audit: reject ancient/far-future years — streak
+            // simulation walks day-by-day from the earliest row.
+            parsed.year in 2000..2100
         } catch (_: Exception) {
             false
         }

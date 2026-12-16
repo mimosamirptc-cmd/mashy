@@ -325,6 +325,7 @@
     <string name="prof_import_done">Backup imported.</string>
     <string name="prof_import_error">This file is not a valid Mashy backup.</string>
     <string name="prof_restore_failed">Could not restore the backup. Please try again.</string>
+    <string name="prof_restore_live_walk">Finish your current walk first, then restore the backup.</string>
     <string name="prof_import_confirm_title">Import backup?</string>
     <string name="prof_import_confirm_msg">Your current data will be replaced by the backup. A copy of your current data is kept first so you can undo.</string>
     <string name="prof_undo_import">Undo last import</string>

@@ -93,6 +93,7 @@ import com.mashy.walkers.data.Backup
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.InvalidBackupException
+import com.mashy.walkers.data.LiveWalkActiveException
 import com.mashy.walkers.data.Levels
 import com.mashy.walkers.data.MonthlyGoal
 import com.mashy.walkers.data.NoAutoBackupException
@@ -1764,6 +1765,7 @@ private fun ProfileHost(
                     // auto-backup or a DB error mid-undo is a
                     // failed restore, not an absent backup.
                     result.exceptionOrNull() is NoAutoBackupException -> "undo_error"
+                    result.exceptionOrNull() is LiveWalkActiveException -> "restore_live_walk"
                     else -> "undo_failed"
                 }
                 if (result.isSuccess) {
@@ -4012,6 +4014,8 @@ private fun ProfileHost(
                             stringResource(R.string.prof_undo_error)
                         "undo_failed" ->
                             stringResource(R.string.prof_restore_failed)
+                        "restore_live_walk" ->
+                            stringResource(R.string.prof_restore_live_walk)
                         "export_error" ->
                             stringResource(R.string.dt2_prof_export_error)
                         "export_ready" ->
@@ -4037,7 +4041,7 @@ private fun ProfileHost(
                             statusIsError = backupStatus in setOf(
                                 "import_error", "import_failed",
                                 "undo_error", "undo_failed",
-                                "export_error"
+                                "restore_live_walk", "export_error"
                             ),
                             summary = importSummary,
                             corrupt = importCorrupt
@@ -4694,6 +4698,7 @@ private fun ProfileHost(
                             // "not a valid backup" text: a DB/IO failure
                             // mid-import is a failed restore instead.
                             result.exceptionOrNull() is InvalidBackupException -> "import_error"
+                            result.exceptionOrNull() is LiveWalkActiveException -> "restore_live_walk"
                             else -> "import_failed"
                         }
                         if (result.isSuccess) {
