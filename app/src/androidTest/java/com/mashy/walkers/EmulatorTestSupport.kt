@@ -19,6 +19,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mashy.walkers.data.AppPrefs
+import com.mashy.walkers.service.TrackingService
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.runBlocking
@@ -39,15 +40,56 @@ object EmulatorTestSupport {
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     /**
+     * Discard any live walk and clear the rows the emulator tests
+     * themselves create (finished walks, daily steps, food, water,
+     * detected workouts), so no test can poison the next one: a
+     * walk left running turns Today into "Walk in progress" with
+     * no "Start walk" button, and a walk finished today also
+     * removes that button (it only shows on a first day with no
+     * walk yet). Runs before every launch (see [seedAndLaunch])
+     * and from each test class's @After, so order, a previous
+     * failure, and a dirty emulator left by an earlier run all
+     * stop mattering. [preserveWalks] keeps walk + daily-step
+     * rows for a test that seeded its own finished walk before
+     * relaunching; the live session is discarded either way.
+     */
+    fun clearTestState(preserveWalks: Boolean = false) {
+        val ctx = context
+        AppContainer.init(ctx)
+        runBlocking {
+            // Mirror the UI discard path (LiveWalkScreen): clear
+            // the session row FIRST, then STOP — the service then
+            // finishes nothing (no session to save), it only stops
+            // GPS / the still-walking prompt and keeps counting
+            // background steps. STOP first would save the walk.
+            AppContainer.repository.discardLiveWalk()
+            TrackingService.sendAction(ctx, TrackingService.ACTION_STOP)
+            TrackingService.clearAutoPause()
+            TrackingService.clearAutoResumeFailed()
+            val db = AppContainer.db
+            if (!preserveWalks) {
+                db.walkDao().clearAll()
+                db.dailyStepDao().clearAll()
+            }
+            db.foodEntryDao().clearAll()
+            db.waterEntryDao().clearAll()
+            db.detectedWorkoutDao().clearAll()
+        }
+    }
+
+    /**
      * Seed the local profile + prefs, then launch the real activity.
      * [onboardingDone] false reproduces a fresh install (sign-up
      * chooser first); true lands on Today, signed out.
+     * [preserveWalks] is only for a test that seeded a finished
+     * walk itself between launches (history detail).
      */
     fun seedAndLaunch(
         onboardingDone: Boolean = true,
         language: String = "en",
         theme: AppPrefs.ThemeMode = AppPrefs.ThemeMode.LIGHT,
-        fontScale: Float = 1.0f
+        fontScale: Float = 1.0f,
+        preserveWalks: Boolean = false
     ): ActivityScenario<MainActivity> {
         val ctx = context
         AppContainer.init(ctx)
@@ -56,8 +98,13 @@ object EmulatorTestSupport {
             val current = repo.getProfile()
             repo.updateProfile(
                 current.copy(
-                    name = "Emulator Tester",
-                    city = "Giza",
+                    // A fresh install has no name/city yet.
+                    // Seeding them with onboarding incomplete
+                    // pre-fills the onboarding form from the
+                    // profile, so its blank-field validation can
+                    // never fire.
+                    name = if (onboardingDone) "Emulator Tester" else "",
+                    city = if (onboardingDone) "Giza" else "",
                     language = language,
                     onboardingDone = onboardingDone,
                     birthYear = 1995,
@@ -79,6 +126,10 @@ object EmulatorTestSupport {
             .edit().putBoolean("hc_offer_shown", true).apply()
         AppPrefs.setThemeMode(ctx, theme)
         grantPermissions()
+        // Isolate BEFORE launch, after the opt-in pref + grants
+        // above so the discard STOP keeps background counting
+        // instead of stopping the service outright.
+        clearTestState(preserveWalks)
         setFontScale(fontScale)
         return ActivityScenario.launch(MainActivity::class.java)
     }
@@ -153,6 +204,20 @@ fun ComposeTestRule.waitText(
     waitUntil(timeoutMillis) { hasText(text, substring) }
 }
 
+/**
+ * Wait until Today is loaded. Deliberately NOT "Start walk":
+ * that button only renders on a first day with no walk yet and
+ * no live walk, so any earlier test that finished (or left
+ * running) a walk removes it and every later wait times out.
+ * The steps hero label is on Today in every state (first day,
+ * walk in progress, walk already done today) and only once the
+ * screen has loaded. Entry to a walk is the centre Walk tab
+ * (tab_walk), never this button.
+ */
+fun ComposeTestRule.waitToday() {
+    waitText("Steps today")
+}
+
 /** Scroll the tallest scrollable until [text] is composed. */
 fun ComposeTestRule.scrollUntilText(
     text: String,
@@ -225,6 +290,13 @@ fun ComposeTestRule.hasContentDescription(
     onAllNodesWithContentDescription(description)
         .fetchSemanticsNodes().isNotEmpty()
 
+fun ComposeTestRule.waitContentDescription(
+    description: String,
+    timeoutMillis: Long = 25_000
+) {
+    waitUntil(timeoutMillis) { hasContentDescription(description) }
+}
+
 /**
  * Click the LAST node with [text]. Bottom-sheet content composes
  * after the screen behind it, so sheet buttons that share a label
@@ -240,6 +312,12 @@ fun ComposeTestRule.clickLastText(text: String) {
     Thread.sleep(300)
 }
 
+/**
+ * Click by content description. Required for icon buttons whose
+ * visible label is a separate, non-clickable text under the
+ * button (live-walk Pause/Resume): clickText("Pause") taps that
+ * label and nothing happens, so the walk never pauses.
+ */
 fun ComposeTestRule.clickContentDescription(description: String) {
     waitUntil(25_000) {
         onAllNodesWithContentDescription(description)

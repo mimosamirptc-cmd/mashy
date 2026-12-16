@@ -132,7 +132,14 @@ enum class BuddySampleKind {
  * Never shipped as real people — debug screenshot use only.
  */
 @Composable
-fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
+fun BuddySampleContent(
+    kind: BuddySampleKind,
+    arabic: Boolean,
+    // Labelled example defaults to the granted-permission
+    // note; production BuddyContent receives its pushNote
+    // already gated by BuddyScreen.
+    notificationsGranted: Boolean = true
+) {
     val colors = LocalMashyColors.current
     if (kind == BuddySampleKind.SIGNED_OUT) {
         Column(Modifier.fillMaxSize()) {
@@ -165,7 +172,13 @@ fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
         state = BuddyContentState(
             tab = tab,
             online = true,
-            pushNote = stringResource(R.string.buddy_push_note),
+            pushNote = stringResource(
+                if (notificationsGranted) {
+                    R.string.buddy_push_note
+                } else {
+                    R.string.buddy_push_note_no_permission
+                }
+            ),
             isSample = true
         )
     ) {

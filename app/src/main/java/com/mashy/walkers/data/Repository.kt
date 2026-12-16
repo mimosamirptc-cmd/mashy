@@ -13,16 +13,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 /**
@@ -894,22 +889,32 @@ class MashyRepository(
         // point / lost distance): serialise under pauseMutex.
         pauseMutex.withLock {
             val s = sessionDao.get() ?: return@withLock
-            // decodePoints drops altitude — decode with it preserved
-            // here, so a point stored with altitude keeps it when the
-            // route is re-encoded below.
-            val points = decodePointsWithAlt(s.routeJson).toMutableList()
-            val prev = points.lastOrNull()
-            var km = s.gpsKm
-            if (prev != null) km += haversineKm(prev.first, prev.second, lat, lng)
-            points += Triple(lat, lng, alt)
-            sessionDao.upsert(s.copy(routeJson = Json.encodeToString(points.map { if (it.third != null) listOf(it.first, it.second, it.third) else listOf(it.first, it.second) }), gpsKm = km))
+            // Never record while paused, enforced here as well as in
+            // TrackingService's GPS callback: a fix whose callback
+            // read the session just before a manual pause must not
+            // land after it and credit paused movement.
+            if (s.paused) return@withLock
+            // Segment-aware append: after a manual-pause break the
+            // point opens a new segment and adds no distance, so
+            // movement during the pause is never credited (see
+            // RouteSegments). Altitudes and breaks already stored
+            // are preserved verbatim.
+            val appended = RouteSegments.appendPoint(s.routeJson, lat, lng, alt)
+            sessionDao.upsert(
+                s.copy(
+                    routeJson = appended.routeJson,
+                    gpsKm = s.gpsKm + appended.addedKm
+                )
+            )
         }
     }
 
     /** Pause or resume the live walk. [auto] marks a pause started by
      * the automatic no-steps pause (TrackingService auto-pause checker);
      * manual paths use the default false. A pause stores pausedByAuto =
-     * [auto]; a resume always clears it. */
+     * [auto]; a resume always clears it. Resuming from a MANUAL pause
+     * also appends a route segment break (see [RouteSegments]);
+     * resuming from an auto pause deliberately does not. */
     suspend fun setLivePaused(paused: Boolean, auto: Boolean = false) {
         // The whole read-modify-write runs under pauseMutex: this is the
         // single serialisation point for ALL pause writers (UI togglePause
@@ -921,15 +926,20 @@ class MashyRepository(
                 // across the v3→v4 upgrade): backfill it so finishLiveWalk
                 // banks the open interval instead of 0. The banked total
                 // is untouched — only the missing start is repaired.
-                // Also repair the auto flag when it disagrees (e.g. the
-                // auto-pause checker firing while a manual pause is
-                // already in effect): the flag describes who started
-                // the current pause, not who called most recently.
-                if (paused && (s.pausedSinceMs == 0L || s.pausedByAuto != auto)) {
+                // Also repair the auto flag when it disagrees — but
+                // never flip a MANUAL pause to auto: the auto-pause
+                // checker firing on a stale read while a manual pause
+                // is already in effect must not turn the user's pause
+                // into one that steps can auto-resume, or whose resume
+                // credits paused movement (no route break, below).
+                // The reverse (user pressing pause during an auto
+                // pause) still takes ownership as a manual pause.
+                val flagRepair = s.pausedByAuto && !auto
+                if (paused && (s.pausedSinceMs == 0L || flagRepair)) {
                     sessionDao.upsert(
                         s.copy(
                             pausedSinceMs = if (s.pausedSinceMs == 0L) System.currentTimeMillis() else s.pausedSinceMs,
-                            pausedByAuto = auto
+                            pausedByAuto = if (flagRepair) auto else s.pausedByAuto
                         )
                     )
                 }
@@ -946,7 +956,23 @@ class MashyRepository(
                 // Resuming: bank the interval that just ended, clear it,
                 // and clear the auto-pause flag — the walk is live again.
                 val extra = if (s.pausedSinceMs > 0) (now - s.pausedSinceMs).coerceAtLeast(0L) else 0L
-                sessionDao.upsert(s.copy(paused = false, totalPausedMs = s.totalPausedMs + extra, pausedSinceMs = 0, pausedByAuto = false))
+                // A MANUAL pause cuts the route: append a segment
+                // break in this same write, so the first GPS point
+                // after resume opens a new segment instead of
+                // crediting all movement made while paused (GPS is
+                // not recorded during the pause) and the drawn line
+                // does not join across the gap. Explicit decision:
+                // an AUTO pause gets no break — it only spans an
+                // idle stretch and auto-resumes on movement, so its
+                // movement stays credited as part of the walk. Who
+                // started the pause (pausedByAuto) decides, not who
+                // taps resume. See RouteSegments.
+                val routeJson = if (s.pausedByAuto) {
+                    s.routeJson
+                } else {
+                    RouteSegments.appendBreak(s.routeJson)
+                }
+                sessionDao.upsert(s.copy(paused = false, totalPausedMs = s.totalPausedMs + extra, pausedSinceMs = 0, pausedByAuto = false, routeJson = routeJson))
             }
         }
     }
@@ -2297,21 +2323,25 @@ class MashyRepository(
     }
 
     // ------------------------------------------------------------------ helpers
-    fun decodePoints(json: String?): List<Pair<Double, Double>> {
-        if (json.isNullOrBlank() || json == "[]") return emptyList()
-        return try {
-            Json.decodeFromString<List<List<Double>>>(json).mapNotNull {
-                if (it.size >= 2) it[0] to it[1] else null
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    /** All route points flattened across segments. Breaks are
+     * dropped — use [decodeSegments] wherever the route line is
+     * drawn, so it never joins across a manual pause. */
+    fun decodePoints(json: String?): List<Pair<Double, Double>> =
+        RouteSegments.decodePoints(json)
+
+    /**
+     * The route as segments separated by manual-pause breaks
+     * (`[]` markers in routeJson; see [RouteSegments]). Old routes
+     * without breaks decode as a single segment.
+     */
+    fun decodeSegments(json: String?): List<List<Pair<Double, Double>>> =
+        RouteSegments.decodeSegments(json)
 
     /**
      * Like [decodePoints] but keeps the altitude: each point is
      * (lat, lng, alt), with alt null when the stored point has only
-     * [lat, lng]. Never throws — bad JSON yields an empty list.
+     * [lat, lng]. Segment breaks are dropped. Never throws — bad
+     * JSON yields an empty list.
      */
     fun decodePointsWithAlt(json: String?): List<Triple<Double, Double, Double?>> {
         if (json.isNullOrBlank() || json == "[]") return emptyList()
@@ -2322,15 +2352,6 @@ class MashyRepository(
         } catch (_: Exception) {
             emptyList()
         }
-    }
-
-    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6371.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a = sin(dLat / 2) * sin(dLat / 2) +
-            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2) * sin(dLon / 2)
-        return 2 * r * atan2(sqrt(a), sqrt(1 - a))
     }
 
     /**

@@ -45,6 +45,7 @@
     </plurals>
     <string name="home_start_walk">Start walk</string>
     <string name="home_resume_walk">Resume walk</string>
+    <string name="home_open_walk">Open walk</string>
     <string name="home_quick_setup">Quick setup</string>
     <string name="home_weekly_challenge">Weekly challenge</string>
     <string name="home_walks_this_week">Walks this week</string>
@@ -212,7 +213,8 @@
     <string name="live_start_confirm">Ready to walk?</string>
     <string name="live_start_confirm_body">Your walk has not started yet. Tap Start walk when you are ready.</string>
     <string name="live_prestart_gps_ready">Location is on. Your route will be recorded on the map.</string>
-    <string name="live_prestart_timer_only">Step counting and GPS are both unavailable, so this walk will only record time — no steps, distance or route. Allow activity or location above to track it properly.</string>
+    <string name="live_prestart_timer_only">Step counting and GPS are both unavailable, so this walk will only record time — no steps, distance or route. Allow the activity permission or turn on location above to track it properly.</string>
+    <string name="live_prestart_timer_only_no_sensor">This phone has no step sensor and GPS is unavailable, so this walk will only record time — no steps, distance or route. Turn on location above to record distance and a route.</string>
     <string name="live_start_error">Could not start the walk. Please try again.</string>
     <string name="live_discard">Discard walk</string>
     <string name="live_discard_title">Discard this walk?</string>
@@ -220,12 +222,17 @@
     <string name="live_discard_error">Could not discard the walk. Please try again.</string>
     <string name="live_gps_off">Location is off</string>
     <string name="live_gps_off_body">GPS is off, so distance is estimated from your steps. Turn on location for a GPS route.</string>
+    <string name="live_gps_off_body_no_steps">GPS is off, and steps cannot be counted right now, so distance will not be recorded. Turn on location for a GPS route.</string>
+    <string name="live_gps_off_no_steps">GPS is off and steps cannot be counted, so distance is not being recorded.</string>
     <string name="live_gps_no_permission">Location permission missing</string>
     <string name="live_gps_no_permission_body">Mashy cannot use GPS without the location permission, so distance is estimated from your steps.</string>
+    <string name="live_gps_no_permission_body_no_steps">Mashy cannot use GPS without the location permission, and steps cannot be counted right now, so distance will not be recorded.</string>
     <string name="live_gps_error">GPS error</string>
     <string name="live_gps_error_body">GPS ran into an error, so distance is estimated from your steps. Try again.</string>
+    <string name="live_gps_error_body_no_steps">GPS ran into an error, and steps cannot be counted right now, so distance is not being recorded. Try again.</string>
     <string name="live_gps_paused_background">GPS paused in background</string>
     <string name="live_gps_paused_background_body">Mashy restarted in the background, so Android paused GPS while step counting continued. GPS resumes now that the app is open.</string>
+    <string name="live_gps_paused_background_body_no_steps">Mashy restarted in the background, so Android paused GPS. GPS resumes now that the app is open.</string>
     <string name="live_gps_retry">Retry GPS</string>
     <string name="live_gps_enable">Turn on location</string>
     <string name="live_gps_allow">Allow location</string>
@@ -301,8 +308,8 @@
     <string name="home_walk_active">Walk in progress</string>
     <!-- A1-5: plurals — the steps count (%3$s) selects the form. -->
     <plurals name="home_walk_detail_fmt">
-        <item quantity="one">%1$s · %2$s · %3$s step</item>
-        <item quantity="other">%1$s · %2$s · %3$s steps</item>
+        <item quantity="one">%1$s · %2$s km · %3$s step</item>
+        <item quantity="other">%1$s · %2$s km · %3$s steps</item>
     </plurals>
     <string name="home_walk_buddy_fmt">With %1$s</string>
     <string name="home_walk_solo">Solo walk</string>

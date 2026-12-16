@@ -61,22 +61,40 @@ object HealthMath {
      * of a metre or two must not invent climbs. Returns 0.0 when
      * altitude exists but there was no gain (a flat walk). Never
      * throws: malformed JSON yields null.
+     *
+     * An empty entry (`[]`) is a manual-pause segment break (see
+     * RouteSegments): the altitude baseline resets there, so a
+     * climb made while paused is never credited — the first
+     * altitude after a break starts a new baseline.
      */
     fun elevationGainM(routeJson: String?): Double? {
         if (routeJson.isNullOrBlank() || routeJson == "[]") return null
-        val altitudes = try {
-            Json.decodeFromString<List<List<Double>>>(routeJson).mapNotNull {
-                if (it.size >= 3) it[2] else null
-            }
+        val entries = try {
+            Json.decodeFromString<List<List<Double>>>(routeJson)
         } catch (_: Exception) {
             return null
         }
-        if (altitudes.size < 2) return null
+        var altitudePoints = 0
+        var prevAltitude: Double? = null
         var gain = 0.0
-        for (i in 1 until altitudes.size) {
-            val delta = altitudes[i] - altitudes[i - 1]
-            if (delta >= 2.0) gain += delta
+        for (entry in entries) {
+            when {
+                entry.isEmpty() -> prevAltitude = null
+                entry.size >= 3 -> {
+                    altitudePoints++
+                    val prev = prevAltitude
+                    if (prev != null) {
+                        val delta = entry[2] - prev
+                        if (delta >= 2.0) gain += delta
+                    }
+                    prevAltitude = entry[2]
+                }
+                // Points without altitude are skipped and do not
+                // reset the baseline (mixed arrays keep measuring
+                // between the altitude points around them).
+            }
         }
+        if (altitudePoints < 2) return null
         return gain
     }
 }

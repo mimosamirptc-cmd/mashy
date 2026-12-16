@@ -131,4 +131,21 @@ class HealthMathTest {
         val json = "[[0.0,0.0,100.0],[0.0,0.0,100.0],[0.0,0.0,100.0]]"
         assertEquals(0.0, HealthMath.elevationGainM(json)!!, 0.001)
     }
+
+    @Test
+    fun `elevationGainM does not count a climb across a manual-pause break`() {
+        // 100 -> 110 (+10) before the break; the jump to 160 was
+        // made while manually paused and must not count; 160 -> 165
+        // (+5) after resume counts. Total 15, not 65.
+        val json = "[[0.0,0.0,100.0],[0.0,0.0,110.0],[],[0.0,0.0,160.0],[0.0,0.0,165.0]]"
+        assertEquals(15.0, HealthMath.elevationGainM(json)!!, 0.001)
+    }
+
+    @Test
+    fun `elevationGainM is zero when altitude points sit across a break`() {
+        // One altitude point each side: measurable, but no
+        // within-segment climb exists to credit.
+        val json = "[[0.0,0.0,100.0],[],[0.0,0.0,160.0]]"
+        assertEquals(0.0, HealthMath.elevationGainM(json)!!, 0.001)
+    }
 }

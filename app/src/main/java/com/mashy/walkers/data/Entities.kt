@@ -116,7 +116,9 @@ data class WalkEntity(
     val steps: Int = 0,
     /** GPS distance in km, null when no GPS */
     val gpsKm: Double? = null,
-    /** JSON array of [lat, lng] or [lat, lng, alt] points */
+    /** JSON array of [lat, lng] or [lat, lng, alt] points; an
+     * empty element `[]` is a manual-pause segment break
+     * (see RouteSegments) */
     val routeJson: String? = null,
     val kind: String = WalkKind.SOLO.name,
     val buddyId: String? = null,
@@ -325,7 +327,9 @@ data class LiveWalkSessionEntity(
     val kind: String = WalkKind.SOLO.name,
     val buddyId: String? = null,
     val requestId: Long? = null,
-    /** JSON array of [lat, lng] or [lat, lng, alt] points */
+    /** JSON array of [lat, lng] or [lat, lng, alt] points; an
+     * empty element `[]` is a manual-pause segment break
+     * (see RouteSegments) */
     val routeJson: String = "[]",
     val gpsKm: Double = 0.0,
     val paused: Boolean = false,

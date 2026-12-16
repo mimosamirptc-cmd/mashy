@@ -410,14 +410,26 @@ fun LiveWalkContent(
                     }
                 }
 
-                // GPS banners/chips. Counting always continues;
-                // distance is labelled estimated until GPS is
-                // reliable (wrapper latch).
+                // GPS banners/chips. Distance is estimated
+                // from steps only when steps can actually be
+                // counted (sensor + activity permission);
+                // otherwise the banners say distance is not
+                // being recorded — never a step-estimate claim
+                // next to the no-sensor card (Claude d89ea53).
+                val stepsCountable =
+                    state.stepSensorAvailable == true &&
+                        state.activityGranted
                 when (state.gpsState) {
                     LiveGpsState.OK -> Unit
                     LiveGpsState.OFF -> {
                         InlineBanner(
-                            stringResource(R.string.live_gps_steps_only),
+                            stringResource(
+                                if (stepsCountable) {
+                                    R.string.live_gps_steps_only
+                                } else {
+                                    R.string.live_gps_off_no_steps
+                                }
+                            ),
                             tone = BannerTone.WARNING
                         )
                         Row(
@@ -448,7 +460,13 @@ fun LiveWalkContent(
                     LiveGpsState.NO_PERMISSION -> {
                         InlineBanner(
                             stringResource(
-                                R.string.live_gps_no_permission_body
+                                if (stepsCountable) {
+                                    R.string
+                                        .live_gps_no_permission_body
+                                } else {
+                                    R.string
+                                        .live_gps_no_permission_body_no_steps
+                                }
                             ),
                             tone = BannerTone.WARNING
                         )
@@ -479,7 +497,14 @@ fun LiveWalkContent(
                     }
                     LiveGpsState.ERROR -> {
                         InlineBanner(
-                            stringResource(R.string.live_gps_error_body),
+                            stringResource(
+                                if (stepsCountable) {
+                                    R.string.live_gps_error_body
+                                } else {
+                                    R.string
+                                        .live_gps_error_body_no_steps
+                                }
+                            ),
                             tone = BannerTone.WARNING
                         )
                         SecondaryButton(
@@ -491,7 +516,13 @@ fun LiveWalkContent(
                     LiveGpsState.PAUSED_BACKGROUND -> {
                         InlineBanner(
                             stringResource(
-                                R.string.live_gps_paused_background_body
+                                if (stepsCountable) {
+                                    R.string
+                                        .live_gps_paused_background_body
+                                } else {
+                                    R.string
+                                        .live_gps_paused_background_body_no_steps
+                                }
                             ),
                             tone = BannerTone.INFO
                         )
@@ -538,10 +569,17 @@ fun LiveWalkContent(
                             value = formatKm(state.distanceKm, arabic) +
                                 " " + stringResource(R.string.common_km),
                             label = stringResource(
-                                if (state.distanceIsGps) {
-                                    R.string.live_gps_distance
-                                } else {
-                                    R.string.live_estimated_distance
+                                when {
+                                    state.distanceIsGps ->
+                                        R.string.live_gps_distance
+                                    // Not estimated from steps
+                                    // when steps cannot be
+                                    // counted: plain label.
+                                    !stepsCountable ->
+                                        R.string.home_distance
+                                    else ->
+                                        R.string
+                                            .live_estimated_distance
                                 }
                             ),
                             color = colors.metricDistance,

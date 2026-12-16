@@ -13,6 +13,7 @@ import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
@@ -31,6 +32,19 @@ class EmulatorUxTest {
     @get:Rule
     val composeRule = createEmptyComposeRule()
 
+    /**
+     * Isolation: a test that fails mid-walk must not leave the
+     * walk running for the next test (Today then shows "Walk in
+     * progress" instead of the usual entries and every wait
+     * cascades). seedAndLaunch also clears before launching, so
+     * this is the prompt stop, not the only line of defence.
+     * Wrapped so a cleanup failure never masks the real failure.
+     */
+    @After
+    fun discardLiveWalkAndClearState() {
+        runCatching { EmulatorTestSupport.clearTestState() }
+    }
+
     private fun shot(name: String) =
         EmulatorTestSupport.screenshot(composeRule, name)
 
@@ -41,7 +55,7 @@ class EmulatorUxTest {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
             // Today
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.assertText("steps", substring = true)
             composeRule.assertText("Ranking")
             shot("10-today-en")
@@ -65,7 +79,7 @@ class EmulatorUxTest {
 
             // Back from a tab root goes to Today, not out of the app.
             back()
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
 
             // Me tab
             composeRule.clickTab("tab_profile")
@@ -74,7 +88,7 @@ class EmulatorUxTest {
             composeRule.assertText("You are not signed in")
             shot("14-me-en")
             back()
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
         } finally {
             scenario.close()
         }
@@ -84,7 +98,7 @@ class EmulatorUxTest {
     fun todayEntriesRankingChallengesAndStreakDialog() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
 
             // Streak explanation dialog opens and dismisses.
             if (composeRule.hasContentDescription("About the streak")) {
@@ -103,14 +117,14 @@ class EmulatorUxTest {
             composeRule.clickText("This month")
             shot("16-ranking-signed-out")
             back()
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
 
             // Challenges entry.
             composeRule.clickText("Challenges")
             composeRule.waitText("Create challenge")
             shot("17-challenges")
             back()
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
         } finally {
             scenario.close()
         }
@@ -120,7 +134,7 @@ class EmulatorUxTest {
     fun healthDetailScreensOpenAndReturn() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.clickTab("tab_health")
             composeRule.assertText("My food")
 
@@ -173,7 +187,7 @@ class EmulatorUxTest {
     fun foodAddFlowManualEntryAndSearch() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.clickTab("tab_health")
             composeRule.clickText("My food")
             composeRule.waitText("Add food")
@@ -242,9 +256,12 @@ class EmulatorUxTest {
                 )
             )
         }
-        val scenario = EmulatorTestSupport.seedAndLaunch()
+        // preserveWalks: the relaunch must not clear the walk
+        // seeded just above (seedAndLaunch isolates by default).
+        val scenario =
+            EmulatorTestSupport.seedAndLaunch(preserveWalks = true)
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.clickTab("tab_health")
             composeRule.clickText("Walk history")
             composeRule.waitText("3,200", substring = true)
@@ -265,7 +282,7 @@ class EmulatorUxTest {
     fun settingsEverySectionOpensAndReturns() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.clickTab("tab_profile")
             composeRule.clickContentDescription("Settings")
             composeRule.waitText("Language & appearance")
@@ -322,7 +339,7 @@ class EmulatorUxTest {
     fun meProgressLevelsBadgesAndAvatarDialog() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             composeRule.clickTab("tab_profile")
             composeRule.assertText("My progress")
 
@@ -357,28 +374,33 @@ class EmulatorUxTest {
     fun walkPreStartThenStartPauseEndSummary() {
         val scenario = EmulatorTestSupport.seedAndLaunch()
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             // Centre Walk opens the pre-start screen; the walk must
             // NOT auto-start (Mahmoud's rule).
             composeRule.clickTab("tab_walk")
             composeRule.waitText("Ready to walk?")
             composeRule.assertText("Start walk")
             shot("70-walk-prestart")
-            // Back without starting returns cleanly.
+            // Back without starting returns cleanly to Today.
             back()
-            composeRule.waitText("Ranking")
+            composeRule.waitToday()
 
             composeRule.clickTab("tab_walk")
             composeRule.waitText("Ready to walk?")
             composeRule.clickText("Start walk")
             // Live walk: pause/end controls prove the session runs.
-            composeRule.waitText("Pause")
+            // Pause/Resume is an icon button whose only semantics
+            // are its content description; the "Pause" text under
+            // it is a non-clickable label, so clickText("Pause")
+            // taps the label, the walk never pauses, and the wait
+            // for Resume times out with the walk still running.
+            composeRule.waitContentDescription("Pause")
             composeRule.assertText("End")
             shot("71-walk-live")
-            composeRule.clickText("Pause")
-            composeRule.waitText("Resume")
-            composeRule.clickText("Resume")
-            composeRule.waitText("Pause")
+            composeRule.clickContentDescription("Pause")
+            composeRule.waitContentDescription("Resume")
+            composeRule.clickContentDescription("Resume")
+            composeRule.waitContentDescription("Pause")
             composeRule.clickText("End")
             composeRule.waitText("Finish this walk?")
             shot("72-walk-finish-dialog")
@@ -386,7 +408,9 @@ class EmulatorUxTest {
             composeRule.waitText("Walk summary")
             shot("73-walk-summary")
             composeRule.clickText("Done")
-            composeRule.waitText("Start walk")
+            // Back on Today. Not "Start walk": a walk was just
+            // finished today, so that first-day button is gone.
+            composeRule.waitToday()
         } finally {
             scenario.close()
         }
@@ -396,7 +420,10 @@ class EmulatorUxTest {
     fun arabicWholeAppTour() {
         val scenario = EmulatorTestSupport.seedAndLaunch(language = "ar")
         try {
-            composeRule.waitText("النهاردة")
+            // Arabic "Steps today" hero: proves Today itself
+            // loaded, unlike the النهاردة tab label, which the
+            // bottom bar shows on every tab root.
+            composeRule.waitText("خطوات النهاردة")
             composeRule.assertText("صحتي")
             composeRule.assertText("رفقاء")
             composeRule.assertText("أنا")
@@ -409,7 +436,7 @@ class EmulatorUxTest {
             composeRule.clickTab("tab_buddy")
             shot("83-buddies-ar")
             back()
-            composeRule.waitText("النهاردة")
+            composeRule.waitText("خطوات النهاردة")
         } finally {
             scenario.close()
         }
@@ -421,7 +448,7 @@ class EmulatorUxTest {
             theme = AppPrefs.ThemeMode.DARK, fontScale = 1.3f
         )
         try {
-            composeRule.waitText("Start walk")
+            composeRule.waitToday()
             shot("90-today-dark-large-font")
             composeRule.clickTab("tab_health")
             composeRule.assertText("My food")
@@ -454,11 +481,19 @@ class EmulatorOnboardingTest {
     private fun shot(name: String) =
         EmulatorTestSupport.screenshot(composeRule, name)
 
+    @After
+    fun discardLiveWalkAndClearState() {
+        runCatching { EmulatorTestSupport.clearTestState() }
+    }
+
     @Test
     fun onboardingStepsValidationAndNavigation() {
         // Onboarding is only reachable after a real sign-up in the
         // app, so compose the real screen directly (same Room
         // profile, no account) and walk its steps without finishing.
+        // onboardingDone = false also seeds a blank name/city, so
+        // the form is not pre-filled from the profile and the
+        // blank-field validation below can actually fire.
         EmulatorTestSupport.seedAndLaunch(onboardingDone = false).close()
         composeRule.setContent {
             MashyTheme(darkTheme = false) {

@@ -828,7 +828,7 @@ internal fun rememberLiveLocationSession(
 @Composable
 internal fun LiveLocationMap(
     session: LiveLocationSessionState,
-    routePoints: List<Pair<Double, Double>> = emptyList(),
+    routeSegments: List<List<Pair<Double, Double>>> = emptyList(),
     fallbackCenter: Pair<Double, Double>? = null,
     modifier: Modifier = Modifier
 ) {
@@ -842,7 +842,7 @@ internal fun LiveLocationMap(
     BuddyLiveMap(
         own = own,
         partner = partner,
-        routePoints = routePoints,
+        routeSegments = routeSegments,
         fallbackCenter = fallbackCenter,
         follow = session.follow,
         recenterNonce = session.recenterNonce,

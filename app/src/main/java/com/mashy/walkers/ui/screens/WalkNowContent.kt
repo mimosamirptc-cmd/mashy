@@ -66,6 +66,11 @@ data class WalkNowState(
     val approxDistanceKm: Double? = null,
     val pushOptedIn: Boolean = false,
     val pushConfigured: Boolean = false,
+    // False by default (fail-safe): without the notification
+    // permission nothing can alert while Mashy is closed, so
+    // the push note must not claim it can (same gate as
+    // BuddyScreen). The wrapper passes the real permission.
+    val notificationsGranted: Boolean = false,
     val cancelling: Boolean = false,
     val offline: Boolean = false,
     val cancelError: Boolean = false,
@@ -300,9 +305,18 @@ private fun WalkNowCardBody(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
-                // Push is live and ungated (see BuddyScreen).
+                // Push note gated on the notification
+                // permission, exactly like BuddyScreen: the
+                // closed-app claim is only made when alerts
+                // can actually arrive.
                 Text(
-                    text = stringResource(R.string.buddy_push_note),
+                    text = stringResource(
+                        if (state.notificationsGranted) {
+                            R.string.buddy_push_note
+                        } else {
+                            R.string.buddy_push_note_no_permission
+                        }
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
@@ -470,5 +484,7 @@ internal fun walkNowSampleState(
     approxDistanceKm = 1.5,
     pushOptedIn = false,
     pushConfigured = false,
+    // Labelled example: shows the granted-permission note.
+    notificationsGranted = true,
     isSample = true
 )

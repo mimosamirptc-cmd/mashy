@@ -71,6 +71,9 @@ object Backup {
         val birthYear: Int? = null, val sex: String? = null
     )
     @Serializable data class DailyStepJson(val date: String, val steps: Int, val goal: Int, val liveWalkSteps: Int, val healthSteps: Int, val manualSteps: Int, val backgroundSteps: Int = 0)
+    // routeJson is carried as an opaque string in both directions
+    // (export and import copy it verbatim), so manual-pause segment
+    // breaks (`[]` markers, see RouteSegments) survive a round-trip.
     @Serializable data class WalkJson(val startedAt: Long, val endedAt: Long?, val durationSec: Int, val steps: Int, val gpsKm: Double?, val routeJson: String?, val kind: String, val buddyId: String?, val date: String, val status: String, val requestId: Long? = null, val id: Long = 0,
         /** B1: detected-walk marker, so a restored detected walk keeps
          * earning no +50 walk XP. Default keeps old backups readable. */

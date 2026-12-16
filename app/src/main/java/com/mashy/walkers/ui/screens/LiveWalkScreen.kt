@@ -290,7 +290,9 @@ fun LiveWalkScreen(
     var shareBusy by remember { mutableStateOf(false) }
     var finishDone by remember { mutableStateOf(false) }
     var finishedWalk by remember { mutableStateOf<WalkEntity?>(null) }
-    var finishedPoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    var finishedSegments by remember {
+        mutableStateOf<List<List<Pair<Double, Double>>>>(emptyList())
+    }
     var finishedDurationSec by remember { mutableStateOf(0L) }
     // Buddy name captured at finish time: the session (and its buddyId)
     // is gone by the time the summary renders, and the rating title must
@@ -1046,7 +1048,7 @@ fun LiveWalkScreen(
                     else Constants.kmForSteps(saved.steps)
                     // Mini-map from the SAVED walk's route, not the
                     // in-memory session state (which is already cleared).
-                    finishedPoints = repository.decodePoints(saved.routeJson)
+                    finishedSegments = repository.decodeSegments(saved.routeJson)
                     finishDone = true
                     // H13: exactly one STOP, and the service finishes
                     // nothing when no session exists — so the walk can
@@ -1270,7 +1272,11 @@ fun LiveWalkScreen(
     }
 
     val s = session
-    val routePoints = remember(s?.routeJson) { repository.decodePoints(s?.routeJson) }
+    val routeSegments = remember(s?.routeJson) {
+        repository.decodeSegments(s?.routeJson)
+    }
+    // Flattened for counts/last-point logic; the maps draw segments.
+    val routePoints = remember(routeSegments) { routeSegments.flatten() }
     var mapFallbackCenter by remember {
         mutableStateOf(lastKnownMapCenter(context))
     }
@@ -1529,13 +1535,13 @@ fun LiveWalkScreen(
                 ) {
                     LiveLocationMap(
                         session = liveLocationSession,
-                        routePoints = routePoints,
+                        routeSegments = routeSegments,
                         fallbackCenter = mapFallbackCenter,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     com.mashy.walkers.ui.LiveRouteMap(
-                        points = routePoints,
+                        segments = routeSegments,
                         fallbackCenter = mapFallbackCenter,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1774,7 +1780,7 @@ fun LiveWalkScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (finishedPoints.size >= 2) {
+            if (finishedSegments.sumOf { it.size } >= 2) {
                 Spacer(modifier = Modifier.height(MashyCardGap))
                 SectionTitle(
                     text = stringResource(R.string.live_map_title),
@@ -1788,7 +1794,7 @@ fun LiveWalkScreen(
                         .clip(RoundedCornerShape(16.dp))
                 ) {
                     com.mashy.walkers.ui.RouteMap(
-                        points = finishedPoints,
+                        segments = finishedSegments,
                         modifier = Modifier.fillMaxWidth().height(220.dp)
                     )
                 }
@@ -2009,7 +2015,7 @@ fun LiveWalkScreen(
                         .clip(RoundedCornerShape(20.dp))
                 ) {
                     com.mashy.walkers.ui.LiveRouteMap(
-                        points = emptyList(),
+                        segments = emptyList(),
                         fallbackCenter = mapFallbackCenter,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -2040,10 +2046,26 @@ fun LiveWalkScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(
-                            if (!locationServicesOn) {
-                                R.string.live_gps_off_body
+                            // Distance is only estimated from
+                            // steps when steps can actually be
+                            // counted (sensor + activity
+                            // permission); otherwise say plainly
+                            // that distance will not be recorded
+                            // (Claude d89ea53).
+                            if (activityGranted &&
+                                stepSensorAvailable == true
+                            ) {
+                                if (!locationServicesOn) {
+                                    R.string.live_gps_off_body
+                                } else {
+                                    R.string
+                                        .live_gps_no_permission_body
+                                }
+                            } else if (!locationServicesOn) {
+                                R.string.live_gps_off_body_no_steps
                             } else {
-                                R.string.live_gps_no_permission_body
+                                R.string
+                                    .live_gps_no_permission_body_no_steps
                             }
                         ),
                         style = MaterialTheme.typography.bodyMedium
@@ -2104,7 +2126,16 @@ fun LiveWalkScreen(
             ) {
                 Spacer(modifier = Modifier.height(12.dp))
                 ErrorText(
-                    stringResource(R.string.live_prestart_timer_only)
+                    stringResource(
+                        // No sensor: allowing activity cannot
+                        // help, so the remedy is location only.
+                        if (stepSensorAvailable == false) {
+                            R.string
+                                .live_prestart_timer_only_no_sensor
+                        } else {
+                            R.string.live_prestart_timer_only
+                        }
+                    )
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))

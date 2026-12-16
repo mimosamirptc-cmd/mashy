@@ -401,7 +401,18 @@ fun TodayContent(
         // B0: the activity permission card comes FIRST, before
         // everything else on the screen (and before the Health
         // Connect offer, which the wrapper gates separately).
-        when (state.permissionState) {
+        // No step sensor: no count-steps CTA at all — allowing
+        // the permission cannot count steps on this phone, so
+        // the card/banner would contradict the no-sensor card
+        // below (Claude d89ea53). MainActivity also resolves
+        // the prompt so notifications/HC are not blocked.
+        when (
+            if (state.sensorAvailable == false) {
+                TodayPermissionState.NONE
+            } else {
+                state.permissionState
+            }
+        ) {
             TodayPermissionState.CARD -> DesignCard {
                 FitText(
                     text = stringResource(R.string.perm_activity_explain_title),
@@ -517,8 +528,16 @@ fun TodayContent(
                 )
                 FitText(
                     text = stringResource(
-                        if (live.gpsDistance) R.string.live_gps_distance
-                        else R.string.live_estimated_distance
+                        when {
+                            live.gpsDistance ->
+                                R.string.live_gps_distance
+                            // No sensor: the km is not estimated
+                            // from steps (there are none), so
+                            // label it plainly.
+                            state.sensorAvailable == false ->
+                                R.string.home_distance
+                            else -> R.string.live_estimated_distance
+                        }
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onPrimaryContainer
@@ -538,7 +557,15 @@ fun TodayContent(
                 )
                 Spacer(Modifier.height(MashySpacing.m))
                 PrimaryButton(
-                    text = stringResource(R.string.home_resume_walk),
+                    // Only a paused walk is resumed; a running
+                    // walk is opened (Claude d89ea53).
+                    text = stringResource(
+                        if (live.paused) {
+                            R.string.home_resume_walk
+                        } else {
+                            R.string.home_open_walk
+                        }
+                    ),
                     onClick = callbacks.onStartWalk
                 )
             }

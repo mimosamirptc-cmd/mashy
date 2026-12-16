@@ -78,14 +78,21 @@ private fun ensureLayer(
     if (style.getLayer(layer.id) == null) style.addLayer(layer)
 }
 
-/** Walked route on the map. Empty points render an empty box. */
+/**
+ * Walked route on the map, as segments separated by manual-pause
+ * breaks (see RouteSegments): each segment is drawn as its own
+ * line, never joined across a break. No points render an empty box.
+ */
 @Composable
-fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
-    if (points.isEmpty()) {
+fun RouteMap(
+    segments: List<List<Pair<Double, Double>>>,
+    modifier: Modifier = Modifier
+) {
+    if (segments.all { it.isEmpty() }) {
         Box(modifier)
         return
     }
-    MapLibreRouteMap(points, modifier)
+    MapLibreRouteMap(segments, modifier)
 }
 
 /** Walk Now search area: user position + chosen radius circle. */
@@ -217,11 +224,14 @@ private fun MapLibreMapView(
 
 @Composable
 private fun MapLibreRouteMap(
-    points: List<Pair<Double, Double>>,
+    segments: List<List<Pair<Double, Double>>>,
     modifier: Modifier,
     fallbackCenter: Pair<Double, Double>? = null,
     waitingForGps: Boolean = false
 ) {
+    // Flattened only for centre/ends/bounds; the line itself is
+    // drawn per segment so it never joins across a manual pause.
+    val points = remember(segments) { segments.flatten() }
     val route = remember(points) { points.map { LatLng(it.first, it.second) } }
     var cameraFramed by remember { mutableStateOf(false) }
     val center = route.lastOrNull()?.let { it.latitude to it.longitude }
@@ -231,16 +241,26 @@ private fun MapLibreRouteMap(
             modifier = Modifier.fillMaxSize(),
             initialCenter = center ?: (30.0444 to 31.2357),
             initialZoom = if (center == null) 12.0 else 16.0,
-            updateKey = points to center
+            updateKey = segments to center
         ) { map, style ->
             // Stable sources/layers: update GeoJSON in place.
             // Removing/re-adding on every GPS fix made tiles and
-            // markers flicker/reload.
-            if (route.size >= 2) {
-                val line = LineString.fromLngLats(
-                    route.map { Point.fromLngLat(it.longitude, it.latitude) }
+            // markers flicker/reload. One LineString feature per
+            // segment with 2+ points; a lone point in a segment
+            // draws no line (the end markers still show it when it
+            // is the route's first/last point).
+            val lines = segments.filter { it.size >= 2 }.map { segment ->
+                Feature.fromGeometry(
+                    LineString.fromLngLats(
+                        segment.map { Point.fromLngLat(it.second, it.first) }
+                    )
                 )
-                upsertSource(style, "route", Feature.fromGeometry(line))
+            }
+            if (lines.isNotEmpty() || style.getSource("route") != null) {
+                upsertCollection(
+                    style, "route",
+                    FeatureCollection.fromFeatures(lines)
+                )
                 ensureLayer(style,
                     LineLayer("route-line", "route").withProperties(
                         PropertyFactory.lineColor("#00B478"),
@@ -321,18 +341,20 @@ private fun MapLibreRouteMap(
     }
 }
 
-/** Live map: renders immediately, centred on route/last-known/coarse. */
+/** Live map: renders immediately, centred on route/last-known/coarse.
+ * [segments] are the route's manual-pause-separated segments. */
 @Composable
 fun LiveRouteMap(
-    points: List<Pair<Double, Double>>,
+    segments: List<List<Pair<Double, Double>>>,
     fallbackCenter: Pair<Double, Double>?,
     modifier: Modifier = Modifier
 ) {
     MapLibreRouteMap(
-        points = points,
+        segments = segments,
         modifier = modifier,
         fallbackCenter = fallbackCenter,
-        waitingForGps = points.isEmpty() && fallbackCenter == null
+        waitingForGps = segments.all { it.isEmpty() } &&
+            fallbackCenter == null
     )
 }
 
@@ -349,12 +371,15 @@ fun LiveRouteMap(
 fun BuddyLiveMap(
     own: Pair<Double, Double>?,
     partner: Pair<Double, Double>?,
-    routePoints: List<Pair<Double, Double>> = emptyList(),
+    // Manual-pause-separated route segments; each draws its own
+    // line, never joined across a break.
+    routeSegments: List<List<Pair<Double, Double>>> = emptyList(),
     fallbackCenter: Pair<Double, Double>? = null,
     follow: Boolean = true,
     recenterNonce: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val routePoints = remember(routeSegments) { routeSegments.flatten() }
     val center = own ?: partner ?: routePoints.lastOrNull()
         ?: fallbackCenter
     var lastCameraKey by remember { mutableStateOf<String?>(null) }
@@ -382,19 +407,30 @@ fun BuddyLiveMap(
             initialCenter = center ?: (30.0444 to 31.2357),
             initialZoom = if (center == null) 12.0 else 16.0,
             updateKey = listOf(
-                own, partner, routePoints.size,
-                routePoints.lastOrNull(), follow, recenterNonce
+                own, partner, routeSegments.size,
+                routePoints.size, routePoints.lastOrNull(),
+                follow, recenterNonce
             )
         ) { map, style ->
             // Stable sources/layers updated in place (no reload).
-
-            if (routePoints.size >= 2) {
-                val line = LineString.fromLngLats(
-                    routePoints.map {
-                        Point.fromLngLat(it.second, it.first)
-                    }
+            // One LineString feature per segment with 2+ points.
+            val lines = routeSegments.filter { it.size >= 2 }
+                .map { segment ->
+                    Feature.fromGeometry(
+                        LineString.fromLngLats(
+                            segment.map {
+                                Point.fromLngLat(it.second, it.first)
+                            }
+                        )
+                    )
+                }
+            if (lines.isNotEmpty() ||
+                style.getSource("buddy-route") != null
+            ) {
+                upsertCollection(
+                    style, "buddy-route",
+                    FeatureCollection.fromFeatures(lines)
                 )
-                upsertSource(style, "buddy-route", Feature.fromGeometry(line))
                 ensureLayer(style,
                     LineLayer("buddy-route-line", "buddy-route")
                         .withProperties(

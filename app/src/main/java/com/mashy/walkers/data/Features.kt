@@ -1029,18 +1029,21 @@ class MashyFeatures(
     suspend fun getWalk(id: Long): WalkEntity? = walkDao.get(id)
 
     /**
-     * Area C: the GPS route points of a walk, for the route map.
-     * Loads the walk by id and decodes its stored routeJson
-     * ([MashyRepository.decodePoints]). Returns an empty list when
-     * the walk is missing or has no route — never throws, so the
-     * detail screen can show "no route recorded" instead of
+     * Area C: the GPS route of a walk as manual-pause-separated
+     * segments, for the route map (the line must not join across a
+     * break). Loads the walk by id and decodes its stored routeJson
+     * ([MashyRepository.decodeSegments]). Returns an empty list
+     * when the walk is missing or has no route — never throws, so
+     * the detail screen can show "no route recorded" instead of
      * crashing. No new route-points table: the points already live
      * in [WalkEntity.routeJson].
      */
-    suspend fun walkRoutePoints(walkId: Long): List<Pair<Double, Double>> {
+    suspend fun walkRouteSegments(
+        walkId: Long
+    ): List<List<Pair<Double, Double>>> {
         return try {
             val walk = walkDao.get(walkId) ?: return emptyList()
-            repo.decodePoints(walk.routeJson)
+            repo.decodeSegments(walk.routeJson)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

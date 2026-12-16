@@ -414,7 +414,9 @@ fun CommunityScreen(navController: NavController) {
     // on recomposition. Text-only posts (walkId == null) never trigger
     // a load. A failed load is recorded in routeFailedIds and shows no
     // map — the same as a walk with no points — never a fake map.
-    val routePointsByPost = remember { mutableStateMapOf<Long, List<Pair<Double, Double>>>() }
+    val routeSegmentsByPost = remember {
+        mutableStateMapOf<Long, List<List<Pair<Double, Double>>>>()
+    }
     val routeLoadingIds = remember { mutableStateOf(setOf<Long>()) }
     val routeFailedIds = remember { mutableStateOf(setOf<Long>()) }
     // Walk duration + distance per walk post, loaded by the same
@@ -423,7 +425,7 @@ fun CommunityScreen(navController: NavController) {
     // recomposition. They feed PostCard's Time + Pace columns; a
     // missing entry means the walk has not loaded (or is gone), and
     // the columns are omitted, never faked. Pruned with the post on
-    // a reset refresh / delete, like routePointsByPost.
+    // a reset refresh / delete, like routeSegmentsByPost.
     val walkDurationByPost = remember { mutableStateMapOf<Long, Int>() }
     val walkDistanceByPost = remember { mutableStateMapOf<Long, Double>() }
     // Kudos overrides: the `posts` list holds PostEntity snapshots, so
@@ -441,7 +443,7 @@ fun CommunityScreen(navController: NavController) {
 
     // Walk extras (Time + Pace): the stats row's Time + Pace columns
     // need the walk itself (durationSec + gpsKm), loaded here with
-    // Features.getWalk(walkId) alongside walkRoutePoints — the
+    // Features.getWalk(walkId) alongside walkRouteSegments — the
     // getter exists (Area C) and this loader uses it. Both loads
     // are lazy (only when post.walkId != null), cached per post,
     // and guarded the same way: a cached entry is never refetched,
@@ -452,7 +454,7 @@ fun CommunityScreen(navController: NavController) {
     // — and a walk failure must not poison the route load, so the
     // getWalk call has its own guard and never marks the route failed.
     suspend fun loadWalkExtras(postId: Long, walkId: Long) {
-        if (postId in routePointsByPost || postId in routeLoadingIds.value ||
+        if (postId in routeSegmentsByPost || postId in routeLoadingIds.value ||
             postId in routeFailedIds.value
         ) return
         routeLoadingIds.value += postId
@@ -464,13 +466,13 @@ fun CommunityScreen(navController: NavController) {
             } catch (_: Exception) {
                 null
             }
-            val points = features.walkRoutePoints(walkId)
+            val segments = features.walkRouteSegments(walkId)
             // Drop a stale result: the post left the loaded list
             // (deleted, or pushed off the page by a reset refresh)
             // while loading — writing it would recreate pruned state
             // (same guard as loadComments).
             if (posts.none { it.id == postId }) return
-            routePointsByPost[postId] = points
+            routeSegmentsByPost[postId] = segments
             if (walk != null) {
                 walkDurationByPost[postId] = walk.durationSec
                 walk.gpsKm?.let { walkDistanceByPost[postId] = it }
@@ -580,7 +582,7 @@ fun CommunityScreen(navController: NavController) {
                         postingComment.keys + commentLoadSeq.keys + countsFailed.value +
                         commentsFullyLoaded.value +
                         loadingComments.keys + postDeleteErrorIds.value +
-                        routePointsByPost.keys + walkDurationByPost.keys +
+                        routeSegmentsByPost.keys + walkDurationByPost.keys +
                         walkDistanceByPost.keys + kudosOverrides.keys)
                         .filter { it !in pageIds }
                     for (id in staleIds) {
@@ -596,7 +598,7 @@ fun CommunityScreen(navController: NavController) {
                         commentLoadSeq.remove(id)
                         loadingComments.remove(id)
                         postDeleteErrorIds.value -= id
-                        routePointsByPost.remove(id)
+                        routeSegmentsByPost.remove(id)
                         routeLoadingIds.value -= id
                         routeFailedIds.value -= id
                         walkDurationByPost.remove(id)
@@ -739,7 +741,7 @@ fun CommunityScreen(navController: NavController) {
                         postingComment.remove(post.id)
                         commentLoadSeq.remove(post.id)
                         loadingComments.remove(post.id)
-                        routePointsByPost.remove(post.id)
+                        routeSegmentsByPost.remove(post.id)
                         routeLoadingIds.value -= post.id
                         routeFailedIds.value -= post.id
                         walkDurationByPost.remove(post.id)
@@ -1107,7 +1109,7 @@ fun CommunityScreen(navController: NavController) {
                 // the walk has no route — PostCard shows no map then).
                 kudosCount = kudosOverrides[post.id]?.second ?: post.kudosCount,
                 likedByMe = kudosOverrides[post.id]?.first ?: post.likedByMe,
-                routePoints = routePointsByPost[post.id] ?: emptyList(),
+                routeSegments = routeSegmentsByPost[post.id] ?: emptyList(),
                 // Time + Pace from the lazily loaded walk (see
                 // loadWalkExtras): null until the load lands, and
                 // PostCard omits those columns rather than faking them.
@@ -1646,7 +1648,7 @@ private fun PostCard(
     // the columns are omitted, never faked.
     kudosCount: Int = 0,
     likedByMe: Boolean = false,
-    routePoints: List<Pair<Double, Double>> = emptyList(),
+    routeSegments: List<List<Pair<Double, Double>>> = emptyList(),
     walkDurationSec: Int? = null,
     walkDistanceKm: Double? = null,
     kudosBusy: Boolean = false,
@@ -1864,10 +1866,10 @@ private fun PostCard(
             // Route map — only when the walk actually has a route (2+
             // points). No points, no map area at all, never a placeholder
             // map. RouteMap renders the route on MapLibre/OpenFreeMap.
-            if (routePoints.size >= 2) {
+            if (routeSegments.sumOf { it.size } >= 2) {
                 Spacer(Modifier.height(12.dp))
                 RouteMap(
-                    points = routePoints,
+                    segments = routeSegments,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)

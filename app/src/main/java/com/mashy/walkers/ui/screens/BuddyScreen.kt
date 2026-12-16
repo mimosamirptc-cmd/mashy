@@ -1102,6 +1102,25 @@ private fun BuddySignedIn(
     var acceptingId by rememberSaveable { mutableStateOf<String?>(null) }
     var acceptAlive by remember { mutableStateOf(false) }
     var acceptError by rememberSaveable { mutableStateOf("") }
+    // The incoming request a "booked" error belongs to, so the
+    // error can be rechecked against fresh myRequests instead
+    // of sitting out its 8 s timer after the blocking walk
+    // ends/cancels (or was only a stale stream snapshot).
+    var bookedIncoming by remember {
+        mutableStateOf<CloudWalkRequest?>(null)
+    }
+    LaunchedEffect(acceptError, myRequests) {
+        val incoming = bookedIncoming
+        if (acceptError == "booked" && incoming != null &&
+            AcceptGuardPolicy.decide(
+                incoming, myRequests, myUid,
+                System.currentTimeMillis()
+            ) != AcceptGuardPolicy.Decision.ALREADY_BOOKED
+        ) {
+            acceptError = ""
+        }
+        if (acceptError != "booked") bookedIncoming = null
+    }
     LaunchedEffect(acceptError, bannerNonce) {
         // BZ2.1 re-test: needs_location carries the location
         // settings action — it stays until the next accept
@@ -1268,7 +1287,16 @@ private fun BuddySignedIn(
             req, myRequests, myUid, System.currentTimeMillis()
         )) {
             AcceptGuardPolicy.Decision.ALREADY_BOOKED -> {
-                acceptError = "booked"; touchBanners(); return
+                acceptError = "booked"
+                bookedIncoming = req
+                touchBanners()
+                // Recheck against fresh state: refresh()
+                // reconciles a finished accepted walk to
+                // COMPLETED, and the myRequests stream update
+                // then clears this error via the effect above
+                // if the block was stale/transient.
+                refresh()
+                return
             }
             AcceptGuardPolicy.Decision.CONFIRM_CANCEL_OWN -> {
                 pendingAcceptConfirm = req; return

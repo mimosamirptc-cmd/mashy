@@ -53,6 +53,7 @@
     </plurals>
     <string name="home_start_walk">ابدأ المشي</string>
     <string name="home_resume_walk">استئناف المشي</string>
+    <string name="home_open_walk">افتح المشية</string>
     <string name="home_quick_setup">إعداد سريع</string>
     <string name="home_weekly_challenge">تحدي الأسبوع</string>
     <string name="home_walks_this_week">مشيات الأسبوع ده</string>
@@ -230,7 +231,8 @@
     <string name="live_start_confirm">جاهز تمشي؟</string>
     <string name="live_start_confirm_body">المشية لسه ما بدأتش. دوس ابدأ المشي لما تبقى جاهز.</string>
     <string name="live_prestart_gps_ready">الموقع شغال، ومسارك هيتسجل على الخريطة.</string>
-    <string name="live_prestart_timer_only">عدّ الخطوات والـGPS مش متاحين، فالمشية دي هتسجل الوقت بس — من غير خطوات ولا مسافة ولا مسار. اسمح بالنشاط أو الموقع فوق عشان تتسجل صح.</string>
+    <string name="live_prestart_timer_only">عدّ الخطوات والـGPS مش متاحين، فالمشية دي هتسجل الوقت بس — من غير خطوات ولا مسافة ولا مسار. اسمح بإذن النشاط أو شغّل الموقع فوق عشان تتسجل صح.</string>
+    <string name="live_prestart_timer_only_no_sensor">الموبايل ده مفيهوش حساس خطوات والـGPS مش متاح، فالمشية دي هتسجل الوقت بس — من غير خطوات ولا مسافة ولا مسار. شغّل الموقع فوق عشان المسافة والمسار يتسجلوا.</string>
     <string name="live_start_error">تعذّر بدء المشي. حاول تاني.</string>
     <string name="live_discard">تجاهل المشية</string>
     <string name="live_discard_title">تتجاهل المشية دي؟</string>
@@ -238,12 +240,17 @@
     <string name="live_discard_error">ما قدرناش نتجاهل المشية. حاول تاني.</string>
     <string name="live_gps_off">الموقع مقفول</string>
     <string name="live_gps_off_body">الموقع مقفول، فالمسافة هتبقى تقديرية من خطواتك. شغّل الموقع عشان يبقى فيه مسار GPS.</string>
+    <string name="live_gps_off_body_no_steps">الموقع مقفول، والخطوات مش بتتعدّ دلوقتي، فالمسافة مش هتتسجل. شغّل الموقع عشان يبقى فيه مسار GPS.</string>
+    <string name="live_gps_off_no_steps">الموقع مقفول والخطوات مش بتتعدّ، فالمسافة مش بتتسجل.</string>
     <string name="live_gps_no_permission">إذن الموقع مش ممنوح</string>
     <string name="live_gps_no_permission_body">ماشي مش هيقدر يستخدم GPS من غير إذن الموقع، فالمسافة هتبقى تقديرية من خطواتك.</string>
+    <string name="live_gps_no_permission_body_no_steps">ماشي مش هيقدر يستخدم GPS من غير إذن الموقع، والخطوات مش بتتعدّ دلوقتي، فالمسافة مش هتتسجل.</string>
     <string name="live_gps_error">خطأ في GPS</string>
     <string name="live_gps_error_body">حصل خطأ في GPS، فالمسافة هتبقى تقديرية من خطواتك. حاول تاني.</string>
+    <string name="live_gps_error_body_no_steps">حصل خطأ في GPS، والخطوات مش بتتعدّ دلوقتي، فالمسافة مش بتتسجل. حاول تاني.</string>
     <string name="live_gps_paused_background">GPS وقف في الخلفية</string>
     <string name="live_gps_paused_background_body">«ماشي» اتشغّل من جديد في الخلفية، فأندرويد وقّف GPS مؤقتًا وعدّ الخطوات كمّل عادي. GPS هيكمّل دلوقتي بعد ما فتحت التطبيق.</string>
+    <string name="live_gps_paused_background_body_no_steps">«ماشي» اتشغّل من جديد في الخلفية، فأندرويد وقّف GPS مؤقتًا. GPS هيكمّل دلوقتي بعد ما فتحت التطبيق.</string>
     <string name="live_gps_retry">حاول تاني (GPS)</string>
     <string name="live_gps_enable">تشغيل الموقع</string>
     <string name="live_gps_allow">السماح بالموقع</string>
@@ -330,12 +337,12 @@
     <string name="home_walk_active">المشية شغّالة</string>
     <!-- A1-5: صيغ الجمع العربية — عدد الخطوات (%3$s) يحدد الصيغة. -->
     <plurals name="home_walk_detail_fmt">
-        <item quantity="zero">%1$s · %2$s · %3$s خطوة</item>
-        <item quantity="one">%1$s · %2$s · %3$s خطوة</item>
-        <item quantity="two">%1$s · %2$s · خطوتان</item>
-        <item quantity="few">%1$s · %2$s · %3$s خطوات</item>
-        <item quantity="many">%1$s · %2$s · %3$s خطوة</item>
-        <item quantity="other">%1$s · %2$s · %3$s خطوة</item>
+        <item quantity="zero">%1$s · %2$s كم · %3$s خطوة</item>
+        <item quantity="one">%1$s · %2$s كم · %3$s خطوة</item>
+        <item quantity="two">%1$s · %2$s كم · خطوتان</item>
+        <item quantity="few">%1$s · %2$s كم · %3$s خطوات</item>
+        <item quantity="many">%1$s · %2$s كم · %3$s خطوة</item>
+        <item quantity="other">%1$s · %2$s كم · %3$s خطوة</item>
     </plurals>
     <string name="home_walk_buddy_fmt">مع %1$s</string>
     <string name="home_walk_solo">مشي فردي</string>

@@ -28,8 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
@@ -445,6 +449,16 @@ fun WalkNowSearchScreen(
             pushConfigured = PushPolicy.isPushConfigured(
                 BuildConfig.PUSH_WORKER_URL
             ),
+            // Same gate as BuddyScreen (Claude d89ea53): below
+            // API 33 notifications need no runtime permission.
+            // Read during composition; the per-second tick
+            // recomposes, so granting in Settings is picked up.
+            notificationsGranted =
+                Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED,
             cancelling = cancelling,
             offline = !online,
             cancelError = cancelError,

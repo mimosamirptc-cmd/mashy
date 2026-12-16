@@ -63,6 +63,7 @@ import com.mashy.walkers.data.WalkStatus
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.DetectedWorkoutEntity
 import com.mashy.walkers.data.HealthMath
+import com.mashy.walkers.data.RouteSegments
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.ui.RouteMap
@@ -89,7 +90,6 @@ import com.mashy.walkers.ui.theme.LocalMashyColors
 import com.mashy.walkers.ui.theme.MashyRadius
 import com.mashy.walkers.ui.theme.MashySpacing
 import com.mashy.walkers.ui.toArabicDigits
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -838,22 +838,15 @@ private fun DetectedWorkoutCard(
 }
 
 /**
- * Pure route decode for the history card thumbnail, identical
- * semantics to MashyRepository.decodePoints. Kept local so the
- * card (and its R4a screenshot sample state) never touches
- * AppContainer.repository, a lateinit that is uninitialised
- * outside the real app process.
+ * Pure route decode for the history card thumbnail: the route's
+ * manual-pause-separated segments (RouteSegments, no Android or
+ * DB dependency), so the card (and its R4a screenshot sample
+ * state) never touches AppContainer.repository, a lateinit that
+ * is uninitialised outside the real app process.
  */
-private fun decodeRoutePoints(json: String?): List<Pair<Double, Double>> {
-    if (json.isNullOrBlank() || json == "[]") return emptyList()
-    return try {
-        Json.decodeFromString<List<List<Double>>>(json).mapNotNull {
-            if (it.size >= 2) it[0] to it[1] else null
-        }
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
+private fun decodeRouteSegments(
+    json: String?
+): List<List<Pair<Double, Double>>> = RouteSegments.decodeSegments(json)
 
 @Composable
 private fun WalkHistoryCard(
@@ -869,7 +862,10 @@ private fun WalkHistoryCard(
     val colors = LocalMashyColors.current
     val context = LocalContext.current
     var shareError by remember { mutableStateOf(false) }
-    val points = remember(walk.routeJson) { decodeRoutePoints(walk.routeJson) }
+    val segments = remember(walk.routeJson) {
+        decodeRouteSegments(walk.routeJson)
+    }
+    val points = remember(segments) { segments.flatten() }
     val timePart = remember(walk.startedAt, arabic) {
         val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
             timeZone = TimeZone.getTimeZone(Dates.CAIRO)
@@ -904,7 +900,7 @@ private fun WalkHistoryCard(
             ) {
                 if (points.size >= 2 && !coincident) {
                     // Route thumbnail: the walked path as a mini map.
-                    RouteMiniMap(points = points, modifier = Modifier.fillMaxSize())
+                    RouteMiniMap(segments = segments, modifier = Modifier.fillMaxSize())
                 } else {
                     // No route to draw: GPS/location was off for this
                     // walk (or every point landed in the same place).
@@ -1051,12 +1047,17 @@ private fun WalkHistoryCard(
     }
 }
 
-/** GPS polyline normalised to the canvas, aspect-corrected. */
+/**
+ * GPS polyline normalised to the canvas, aspect-corrected.
+ * Segment-aware: each manual-pause-separated segment is its own
+ * polyline, never joined across a break.
+ */
 @Composable
 private fun RouteMiniMap(
-    points: List<Pair<Double, Double>>,
+    segments: List<List<Pair<Double, Double>>>,
     modifier: Modifier = Modifier
 ) {
+    val points = segments.flatten()
     val lineColor = LocalMashyColors.current.primary
     val gridColor = LocalMashyColors.current.onSurfaceVariant.copy(alpha = 0.18f)
     Canvas(modifier = modifier) {
@@ -1102,11 +1103,23 @@ private fun RouteMiniMap(
             return Offset(x, y)
         }
         val mapped = points.map(::toOffset)
-        for (i in 0 until mapped.size - 1) {
-            drawLine(
-                color = lineColor, start = mapped[i], end = mapped[i + 1],
-                strokeWidth = 5f, cap = StrokeCap.Round
-            )
+        // One polyline per segment — no line across a break. A
+        // single-point segment still gets a dot so it is not lost.
+        for (segment in segments) {
+            val mappedSegment = segment.map(::toOffset)
+            if (mappedSegment.size == 1) {
+                drawCircle(
+                    color = lineColor, radius = 4f,
+                    center = mappedSegment.first()
+                )
+            }
+            for (i in 0 until mappedSegment.size - 1) {
+                drawLine(
+                    color = lineColor,
+                    start = mappedSegment[i], end = mappedSegment[i + 1],
+                    strokeWidth = 5f, cap = StrokeCap.Round
+                )
+            }
         }
         drawCircle(color = Color.White, radius = 8f, center = mapped.first())
         drawCircle(color = Color.Green, radius = 6f, center = mapped.first())
@@ -1129,7 +1142,9 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
     val profile by repository.profileFlow().collectAsState(initial = null)
     val arabic = profile?.language == "ar"
     var walk by remember { mutableStateOf<WalkEntity?>(null) }
-    var points by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    var segments by remember {
+        mutableStateOf<List<List<Pair<Double, Double>>>>(emptyList())
+    }
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf(false) }
     var reloadToken by remember { mutableIntStateOf(0) }
@@ -1154,7 +1169,7 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             val w = features.getWalk(walkId)
             walk = w
             if (w != null) {
-                points = features.walkRoutePoints(walkId)
+                segments = features.walkRouteSegments(walkId)
                 if (w.kind == WalkKind.BUDDY.name && w.buddyId != null) {
                     buddyName = features.getWalker(w.buddyId)?.name
                     ratingAlready = features.hasRatedWalk(w.id, w.buddyId)
@@ -1175,7 +1190,7 @@ fun WalkDetailScreen(navController: NavController, walkId: Long) {
             loaded = loaded,
             loadError = loadError,
             walk = walk,
-            points = points,
+            segments = segments,
             weightKg = profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG,
             buddyName = buddyName,
             deleting = deleting,
@@ -1275,7 +1290,7 @@ data class WalkDetailState(
     val loaded: Boolean = false,
     val loadError: Boolean = false,
     val walk: WalkEntity? = null,
-    val points: List<Pair<Double, Double>> = emptyList(),
+    val segments: List<List<Pair<Double, Double>>> = emptyList(),
     val weightKg: Int = Constants.DEFAULT_WEIGHT_KG,
     val buddyName: String? = null,
     val deleting: Boolean = false,
@@ -1301,9 +1316,11 @@ data class WalkDetailCallbacks(
 fun WalkDetailContent(
     state: WalkDetailState,
     callbacks: WalkDetailCallbacks = WalkDetailCallbacks(),
-    mapContent: @Composable (List<Pair<Double, Double>>) -> Unit = { points ->
+    mapContent: @Composable (
+        List<List<Pair<Double, Double>>>
+    ) -> Unit = { segments ->
         RouteMap(
-            points = points,
+            segments = segments,
             modifier = Modifier.fillMaxWidth().height(320.dp)
                 .clip(RoundedCornerShape(MashyRadius.card))
         )
@@ -1365,12 +1382,12 @@ fun WalkDetailContent(
 private fun WalkDetailBody(
     state: WalkDetailState,
     callbacks: WalkDetailCallbacks,
-    mapContent: @Composable (List<Pair<Double, Double>>) -> Unit
+    mapContent: @Composable (List<List<Pair<Double, Double>>>) -> Unit
 ) {
     val colors = LocalMashyColors.current
     val arabic = state.arabic
     val walk = state.walk ?: return
-    val points = state.points
+    val points = state.segments.flatten()
     val timePart = remember(walk.startedAt, arabic) {
         val raw = SimpleDateFormat("HH:mm", Locale(if (arabic) "ar" else "en")).apply {
             timeZone = TimeZone.getTimeZone(Dates.CAIRO)
@@ -1442,7 +1459,7 @@ private fun WalkDetailBody(
             )
         }
     } else {
-        mapContent(points)
+        mapContent(state.segments)
         Row(horizontalArrangement = Arrangement.spacedBy(MashySpacing.m)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("● ", color = Color.Green, style = MaterialTheme.typography.bodySmall)
@@ -1724,9 +1741,11 @@ internal fun walkDetailSampleState(arabic: Boolean): WalkDetailState {
             date = "2026-12-11",
             status = "FINISHED"
         ),
-        points = listOf(
-            30.0131 to 31.2089, 30.0150 to 31.2120,
-            30.0175 to 31.2145, 30.0200 to 31.2130
+        segments = listOf(
+            listOf(
+                30.0131 to 31.2089, 30.0150 to 31.2120,
+                30.0175 to 31.2145, 30.0200 to 31.2130
+            )
         ),
         isSample = true
     )

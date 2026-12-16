@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,6 +23,18 @@ class EmulatorSmokeTest {
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
+
+    /**
+     * Isolation, same as the UX tours: never leave a live walk
+     * or test rows behind for the next class. seedAndLaunch
+     * also clears before launching (and seeds this fresh-install
+     * profile with a blank name/city), so a walk left running
+     * by an earlier failure cannot hijack this launch either.
+     */
+    @After
+    fun discardLiveWalkAndClearState() {
+        runCatching { EmulatorTestSupport.clearTestState() }
+    }
 
     @Test
     fun freshInstallSignUpJourney() {

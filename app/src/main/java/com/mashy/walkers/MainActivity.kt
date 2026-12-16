@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -511,6 +513,22 @@ class MainActivity : ComponentActivity() {
                     val activityGranted = remember(
                         permissionTick, activityPromptResolved, activityDenied
                     ) { isActivityGranted() }
+                    // No step-counter sensor: step counting can
+                    // never run, so the activity prompt counts
+                    // as resolved for sequencing (Today shows
+                    // no count-steps CTA, and the notifications
+                    // prompt / Health Connect offer — the real
+                    // alternative step source — are not blocked
+                    // behind a prompt that cannot help).
+                    val stepSensorAvailable = remember {
+                        (getSystemService(Context.SENSOR_SERVICE)
+                            as? SensorManager)
+                            ?.getDefaultSensor(
+                                Sensor.TYPE_STEP_COUNTER
+                            ) != null
+                    }
+                    val effectiveActivityPromptResolved =
+                        activityPromptResolved || !stepSensorAvailable
                     // Permanent-counting opt-in decision (null =
                     // never decided). Re-read on resume / prompt
                     // resolution so Settings flips and card answers
@@ -525,9 +543,10 @@ class MainActivity : ComponentActivity() {
                             sdkInt = Build.VERSION.SDK_INT,
                             onboardingDone = onboardingDone,
                             activityRecognitionGranted = activityGranted,
-                            activityPromptResolved = activityPromptResolved
+                            activityPromptResolved =
+                                effectiveActivityPromptResolved
                         ) && (countingDecision != null ||
-                            activityPromptResolved)
+                            effectiveActivityPromptResolved)
                     // R2: hoisted above the NavHost (pure reads, same
                     // values as the old overlay computation) so the
                     // B0 activity state can be handed to Today,
@@ -561,12 +580,17 @@ class MainActivity : ComponentActivity() {
                             sdkInt = Build.VERSION.SDK_INT,
                             onboardingDone = onboardingDone,
                             activityRecognitionGranted = activityGranted,
-                            activityPromptResolved = activityPromptResolved,
+                            activityPromptResolved =
+                                effectiveActivityPromptResolved,
                             postNotificationsGranted = notificationsGranted,
                             notificationsPromptResolved = notificationsPromptResolved,
                             resolvedPromptThisSession = contextualResolvedThisSession
                         )
                     val todayPermissionState = when {
+                        // No step sensor: never a count-steps
+                        // card/banner (Today also gates this).
+                        !stepSensorAvailable ->
+                            TodayPermissionState.NONE
                         // Explicitly off (Settings / notification
                         // Turn off): never nag on Today — Settings
                         // is the way back on.
