@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.data.AutoRoutePolicy
 import com.mashy.walkers.data.Constants
+import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.WorkoutDetector
 import com.mashy.walkers.ui.widget.MashyWidgetProvider
 import kotlinx.coroutines.CancellationException
@@ -95,6 +96,7 @@ class TrackingService : Service(), SensorEventListener {
     private var gpsTracker: GpsTracker? = null
     private var autoPauseJob: Job? = null
     private var sensorRetryJob: Job? = null
+    private var dayRolloverJob: Job? = null
 
     /** True once the step listener is actually registered and delivering. */
     @Volatile private var listenerRegistered: Boolean = false
@@ -219,6 +221,19 @@ class TrackingService : Service(), SensorEventListener {
         lastStepAt = System.currentTimeMillis()
         lastDetectorResetAt = prefs.getLong(KEY_WDT_RESET_AT, 0L)
         restoreWorkoutDetectorState()
+        startDayRolloverRefresh()
+    }
+
+    /** Re-post idle notification at Cairo midnight so yesterday steps/time never linger. */
+    private fun startDayRolloverRefresh() {
+        dayRolloverJob?.cancel()
+        dayRolloverJob = scope.launch {
+            while (isActive) {
+                delay(Dates.millisUntilNextMidnight(System.currentTimeMillis()) + 1_000L)
+                refreshNotification(force = true)
+                MashyWidgetProvider.requestUpdate(this@TrackingService)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -679,6 +694,7 @@ class TrackingService : Service(), SensorEventListener {
         _gpsState.value = GPS_UNKNOWN
         autoPauseJob?.cancel()
         sensorRetryJob?.cancel()
+        dayRolloverJob?.cancel()
         try { sensorManager?.unregisterListener(this) } catch (_: Exception) {}
         listenerRegistered = false
         stopGpsTracker()
@@ -714,6 +730,7 @@ class TrackingService : Service(), SensorEventListener {
         }
         autoPauseJob?.cancel()
         sensorRetryJob?.cancel()
+        dayRolloverJob?.cancel()
         try {
             sensorManager?.unregisterListener(this)
         } catch (_: Exception) {
@@ -1933,7 +1950,8 @@ class TrackingService : Service(), SensorEventListener {
      * L4: the last known count from SharedPreferences, not 0 — the old 0
      * made the notification claim "0 steps" mid-walk on every restart. */
     private fun currentStepsHint(): Int = try {
-        prefs.getInt(KEY_CACHED_STEPS, 0)
+        if (!cachedWalkingHint() && prefs.getString(KEY_CACHED_STEPS_DATE, null) != Dates.today()) 0
+        else prefs.getInt(KEY_CACHED_STEPS, 0)
     } catch (_: Exception) {
         0
     }
@@ -2010,6 +2028,7 @@ class TrackingService : Service(), SensorEventListener {
             paused = isPaused
             try {
                 prefs.edit().putInt(KEY_CACHED_STEPS, steps)
+                    .putString(KEY_CACHED_STEPS_DATE, Dates.today())
                     .putFloat(KEY_CACHED_KM, km.toFloat())
                     .putBoolean(KEY_CACHED_PAUSED, isPaused)
                     .putBoolean(KEY_CACHED_WALKING, isWalking)
@@ -2137,6 +2156,7 @@ class TrackingService : Service(), SensorEventListener {
         private const val PREFS_NAME = "mashy_tracking"
         private const val KEY_LAST_VALUE = "step_last_value"
         private const val KEY_CACHED_STEPS = "cached_steps"
+        private const val KEY_CACHED_STEPS_DATE = "cached_steps_date"
         private const val KEY_CACHED_KM = "cached_km"
         private const val KEY_CACHED_PAUSED = "cached_paused"
         private const val KEY_CACHED_WALKING = "cached_walking"

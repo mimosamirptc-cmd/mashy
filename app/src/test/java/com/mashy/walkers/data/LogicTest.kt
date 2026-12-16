@@ -98,6 +98,16 @@ class ConstantsTest {
     }
 
     @Test
+    fun `millis until next Cairo midnight`() {
+        val before = java.time.ZonedDateTime.of(2026, 12, 15, 23, 57, 0, 0, Dates.CAIRO)
+            .toInstant().toEpochMilli()
+        assertEquals(3 * 60 * 1000L, Dates.millisUntilNextMidnight(before))
+        val after = java.time.ZonedDateTime.of(2026, 12, 16, 1, 55, 0, 0, Dates.CAIRO)
+            .toInstant().toEpochMilli()
+        assertEquals((22 * 60 + 5) * 60 * 1000L, Dates.millisUntilNextMidnight(after))
+    }
+
+    @Test
     fun `week starts on Saturday`() {
         // 2026-11-28 is a Saturday
         val sat = LocalDate.of(2026, 11, 28)

@@ -368,6 +368,8 @@ object Notifications {
             .setContentIntent(openAppIntent(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
         if (walking) {
             if (paused) {
                 builder.addAction(

@@ -17,6 +17,14 @@ object Dates {
     fun today(): String = LocalDate.now(CAIRO).format(DATE_FMT)
     fun todayLocalDate(): LocalDate = LocalDate.now(CAIRO)
 
+    /** Milliseconds from [epochMs] until the next Cairo midnight. */
+    fun millisUntilNextMidnight(epochMs: Long): Long {
+        val next = Instant.ofEpochMilli(epochMs).atZone(CAIRO)
+            .toLocalDate().plusDays(1).atStartOfDay(CAIRO)
+            .toInstant().toEpochMilli()
+        return (next - epochMs).coerceAtLeast(1L)
+    }
+
     fun format(date: LocalDate): String = date.format(DATE_FMT)
     fun parse(date: String): LocalDate = LocalDate.parse(date, DATE_FMT)
 
