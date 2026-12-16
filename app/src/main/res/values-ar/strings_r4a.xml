@@ -29,7 +29,7 @@
     <string name="rep_tiles_walks">مشيات خلصت</string>
     <string name="his_source_live">مشي مباشر</string>
     <string name="his_source_detected">مكتشفة</string>
-    <string name="his_gps_off">الـGPS كان مقفول</string>
+    <string name="his_gps_off">الموقع كان مقفول أو مش متاح</string>
     <string name="his_empty_title">لسه مفيش مشيات</string>
     <string name="his_empty_body">خلّص مشية وهتظهر هنا بالمسار بتاعها.</string>
     <string name="his_pending_title">مشيات مكتشفة مستنية</string>
@@ -49,4 +49,5 @@
         <item quantity="many">%1$s مشية الشهر ده</item>
         <item quantity="other">%1$s مشية الشهر ده</item>
     </plurals>
+    <string name="his_no_route_map">مفيش خريطة مسار</string>
 </resources>

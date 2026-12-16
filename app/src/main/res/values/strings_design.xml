@@ -32,7 +32,6 @@
     <string name="design_catalog_permission_title">Permission needed</string>
     <string name="design_catalog_permission_body">Allow activity recognition so Mashy can count your steps.</string>
     <string name="design_catalog_retry">Retry</string>
-    <string name="design_catalog_banner">Requests and messages appear while the app is open — keep Mashy open to see them as they arrive.</string>
     <string name="design_catalog_confirm_title">Delete this walk?</string>
     <string name="design_catalog_confirm_body">This cannot be undone.</string>
     <string name="design_catalog_delete">Delete</string>

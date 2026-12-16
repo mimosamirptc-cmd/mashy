@@ -300,16 +300,9 @@ private fun WalkNowCardBody(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
-                // BP push state, honest: push wording only
-                // when configured AND opted in (default off).
+                // Push is live and ungated (see BuddyScreen).
                 Text(
-                    text = stringResource(
-                        if (state.pushConfigured && state.pushOptedIn) {
-                            R.string.buddy_push_note
-                        } else {
-                            R.string.buddy_open_app_note
-                        }
-                    ),
+                    text = stringResource(R.string.buddy_push_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )

@@ -80,14 +80,6 @@ object PushPolicy {
     fun isForCurrentUser(recipientUid: String?, myUid: String?): Boolean =
         !recipientUid.isNullOrBlank() && recipientUid == myUid
 
-    /**
-     * Which Buddy note to show: the push wording only when the
-     * Worker is configured AND the user opted in; otherwise the
-     * honest open-app wording (B2 copy) stays.
-     */
-    fun usePushBuddyCopy(workerUrl: String, optedIn: Boolean): Boolean =
-        isPushConfigured(workerUrl) && optedIn
-
     /** Clock-skew threshold for the create-denied message (BZ review). */
     const val CLOCK_SKEW_THRESHOLD_MS = 5 * 60 * 1000L
 

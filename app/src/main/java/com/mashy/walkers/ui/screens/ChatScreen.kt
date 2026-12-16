@@ -67,6 +67,7 @@ import com.mashy.walkers.data.FirestoreRepository.CloudWalkRequest
 import com.mashy.walkers.data.MessageEntity
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.data.StartTogetherPolicy
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.design.ConfirmSheet
@@ -1180,7 +1181,17 @@ fun ChatScreen(
             onPinnedRetry = { cloudRequestRetryNonce++ },
             onStartTogether = {
                 val partner = otherUid
-                if (partner == null) {
+                val req = cloudRequest
+                if (req != null && StartTogetherPolicy.gate(
+                        kind = req.kind,
+                        plannedAtMs = req.plannedAt,
+                        durationMin = req.durationMin,
+                        nowMs = System.currentTimeMillis()
+                    ) != StartTogetherPolicy.Gate.OK
+                ) {
+                    // Too early/late for a planned walk: the card
+                    // explains why; never start it anyway.
+                } else if (partner == null) {
                     startError = "failed"
                 } else if (!startingTogether) {
                     startingTogether = true
@@ -2300,13 +2311,43 @@ internal fun ChatWalkCard(
                 enabled = actionsEnabled
             )
         }
+        // Planned walks cannot start before their window (a walk
+        // planned for tomorrow must not start today from chat).
+        val startGate = StartTogetherPolicy.gate(
+            kind = request.kind,
+            plannedAtMs = request.plannedAt,
+            durationMin = request.durationMin,
+            nowMs = System.currentTimeMillis()
+        )
+        if (startGate != StartTogetherPolicy.Gate.OK &&
+            request.status == RequestStatus.ACCEPTED.name
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (startGate ==
+                    StartTogetherPolicy.Gate.TOO_LATE
+                ) {
+                    stringResource(R.string.start_together_too_late)
+                } else {
+                    stringResource(
+                        R.string.start_together_too_early_fmt,
+                        formatDisplayDate(request.date, arabic) + " " +
+                            formatDisplayTime(request.time, arabic)
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
                 PrimaryButton(
                     text = stringResource(R.string.chat_start_together),
                     onClick = onStartTogether,
-                    enabled = startEnabled && request.status ==
+                    enabled = startEnabled &&
+                        startGate == StartTogetherPolicy.Gate.OK &&
+                        request.status ==
                         RequestStatus.ACCEPTED.name
                 )
             }

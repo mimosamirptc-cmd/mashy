@@ -36,4 +36,16 @@
     <string name="meetup_found_yes">أيوه، ابدأ المشي</string>
     <string name="meetup_found_no">لأ، افتح المحادثة</string>
     <string name="meetup_start_error">المشية ما بدأتش. ممكن يكون فيه مشية تانية شغالة.</string>
+    <string name="start_together_too_early_fmt">المشية دي متخططة لـ %1$s. تقدروا تبدأوا سوا من قبل المعاد بـ ٣٠ دقيقة.</string>
+    <string name="start_together_too_late">معاد المشية المتخططة دي عدى، فمش هينفع تبدأ دلوقتي.</string>
+    <string name="start_together_too_far_fmt">إنتوا لسه بعيد عن بعض حوالي %1$s. ابدأوا سوا لما تتقابلوا.</string>
+    <string name="live_loc_trying">بنحاول نشارك مكانك…</string>
+    <string name="live_loc_waiting_gps">مستنيين إشارة GPS — مكانك لسه مش بيتشارك. اطلع مكان مفتوح أو اتأكد إن الموقع شغال.</string>
+    <string name="live_loc_gps_weak">إشارة GPS ضعيفة أو قديمة ومش هينفع نشارك بيها — مكانك مش بيتشارك دلوقتي. روح مكان مفتوح.</string>
+    <string name="live_loc_notif_title">بتشارك مكانك المباشر</string>
+    <string name="live_loc_notif_body_fmt">%1$s بس اللي يقدر يشوفه. دوس «وقف المشاركة» عشان تنهيها دلوقتي.</string>
+    <string name="live_loc_notif_body">شريك المشي يقدر يشوفه. دوس «وقف المشاركة» عشان تنهيها دلوقتي.</string>
+    <string name="live_loc_notif_channel">مشاركة المكان المباشر</string>
+    <string name="unit_m">م</string>
+    <string name="unit_km">كم</string>
 </resources>

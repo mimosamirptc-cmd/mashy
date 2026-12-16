@@ -53,8 +53,10 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.FirestoreRepository
 import com.mashy.walkers.data.LiveLocationPolicy
+import com.mashy.walkers.data.LiveSharingStopBus
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.service.LiveSharingNotifier
 import com.mashy.walkers.service.Notifications
 import com.mashy.walkers.ui.BuddyLiveMap
 import com.mashy.walkers.ui.ErrorText
@@ -101,6 +103,12 @@ internal class LiveLocationSessionState(
     var permissionGranted by mutableStateOf(hasLocationPermission(context))
     var permissionDenied by mutableStateOf(false)
     var publishError by mutableStateOf(false)
+    /** Why publishing is failing, so the panel names the real
+     * reason instead of a generic connection error. */
+    var publishErrorKind by mutableStateOf<PublishErrorKind?>(null)
+    /** True only after a fix actually reached Firestore: the
+     * panel must not claim "sharing" before that. */
+    var publishedOnce by mutableStateOf(false)
     var blocked by mutableStateOf(false)
     var follow by mutableStateOf(true)
     var recenterNonce by mutableIntStateOf(0)
@@ -116,6 +124,8 @@ internal class LiveLocationSessionState(
     private var lastPublishAtMs = 0L
     private var lastPublishedPoint: Pair<Double, Double>? = null
     private var publishInFlight = false
+
+    enum class PublishErrorKind { NO_FIX, GPS_WEAK, NETWORK }
 
     val partnerUid: String?
         get() = request?.let { req ->
@@ -177,7 +187,8 @@ internal class LiveLocationSessionState(
         get() {
             val own = ownFix ?: return null
             val partner = partnerLocation ?: return null
-            if (!sharing || !ownFresh || !partnerFresh) return null
+            if (!sharing || !publishedOnce || !ownFresh ||
+                !partnerFresh) return null
             return LiveLocationPolicy.distanceMeters(
                 own.latitude, own.longitude,
                 partner.latitude, partner.longitude
@@ -205,7 +216,13 @@ internal class LiveLocationSessionState(
         if (!partnerName.isNullOrBlank()) partnerNameHintState = partnerName
     }
 
-    fun hasConsent(): Boolean = prefs.getBoolean(consentKey(), false)
+    /**
+     * Consent lives in memory only (companion set), never in
+     * prefs: rotation and the meetup -> live-walk handoff keep it
+     * within this process, but after process death sharing never
+     * auto-resumes — a fresh Share tap is required.
+     */
+    fun hasConsent(): Boolean = consentKey() in processConsents
 
     fun startSharing() {
         permissionGranted = hasLocationPermission(context)
@@ -215,7 +232,10 @@ internal class LiveLocationSessionState(
         }
         if (!windowOpen || blocked || terminal) return
         permissionDenied = false
-        prefs.edit().putBoolean(consentKey(), true).apply()
+        processConsents += consentKey()
+        // Drop any legacy persisted consent from older builds.
+        prefs.edit().remove(consentKey()).apply()
+        LiveSharingStopBus.consume(requestId, myUid)
         sharing = true
         publishLatest(force = true)
     }
@@ -233,9 +253,14 @@ internal class LiveLocationSessionState(
     fun stopSharing(clearConsent: Boolean = true) {
         val wasSharing = sharing
         sharing = false
+        publishedOnce = false
+        publishError = false
+        publishErrorKind = null
         partnerLocation = null
         promptVisible = false
+        LiveSharingNotifier.cancel(context)
         if (clearConsent) {
+            processConsents -= consentKey()
             prefs.edit().remove(consentKey()).apply()
         }
         if (wasSharing || hasConsent()) {
@@ -263,6 +288,8 @@ internal class LiveLocationSessionState(
     }
 
     fun clearSessionPrefs() {
+        processConsents -= consentKey()
+        LiveSharingNotifier.cancel(context)
         prefs.edit()
             .remove(consentKey())
             .remove(proximitySuppressedKey())
@@ -284,7 +311,9 @@ internal class LiveLocationSessionState(
         // Leaving the meetup/walk surface ends this sharing session.
         // Consent is cleared too, so reopening later asks again
         // instead of silently resuming exact-location sharing.
+        processConsents -= consentKey()
         prefs.edit().remove(consentKey()).apply()
+        LiveSharingNotifier.cancel(context)
         if (wasSharing) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -325,7 +354,11 @@ internal class LiveLocationSessionState(
 
     fun publishLatest(force: Boolean) {
         if (!sharing || publishInFlight) return
-        val fix = ownFix ?: return
+        val fix = ownFix ?: run {
+            publishError = true
+            publishErrorKind = PublishErrorKind.NO_FIX
+            return
+        }
         val now = System.currentTimeMillis()
         val accuracy = if (fix.hasAccuracy()) {
             fix.accuracy.toDouble()
@@ -334,6 +367,7 @@ internal class LiveLocationSessionState(
         }
         if (!LiveLocationPolicy.canPublish(accuracy, now - fix.time)) {
             publishError = true
+            publishErrorKind = PublishErrorKind.GPS_WEAK
             return
         }
         val point = fix.latitude to fix.longitude
@@ -356,14 +390,25 @@ internal class LiveLocationSessionState(
                     accuracyM = accuracy
                 )
                 publishError = !ok
+                publishErrorKind = if (ok) null
+                else PublishErrorKind.NETWORK
                 if (ok) {
                     lastPublishAtMs = System.currentTimeMillis()
                     lastPublishedPoint = point
+                    if (!publishedOnce) {
+                        publishedOnce = true
+                        // Background indicator + Stop, only once
+                        // sharing is actually live.
+                        LiveSharingNotifier.show(
+                            context, requestId, myUid, partnerName
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 publishError = true
+                publishErrorKind = PublishErrorKind.NETWORK
             } finally {
                 publishInFlight = false
             }
@@ -468,6 +513,9 @@ internal class LiveLocationSessionState(
     }
 
     companion object {
+        /** Consents given in THIS process (see hasConsent). */
+        private val processConsents = mutableSetOf<String>()
+
         fun hasLocationPermission(context: Context): Boolean =
             ContextCompat.checkSelfPermission(
                 context, Manifest.permission.ACCESS_FINE_LOCATION
@@ -666,9 +714,14 @@ internal fun rememberLiveLocationSession(
 
     // Reciprocity: partner location is observed only while sharing,
     // via the single-doc listener on liveLocations/{partnerUid}.
-    LaunchedEffect(session.sharing, session.partnerUid) {
+    LaunchedEffect(
+        session.sharing, session.publishedOnce, session.partnerUid
+    ) {
         val partnerUid = session.partnerUid
-        if (!session.sharing || partnerUid.isNullOrBlank()) {
+        // Reciprocity honestly: observe the partner only once our
+        // own fix has actually published, not merely been tapped.
+        if (!session.sharing || !session.publishedOnce ||
+            partnerUid.isNullOrBlank()) {
             session.partnerLocation = null
             return@LaunchedEffect
         }
@@ -695,7 +748,6 @@ internal fun rememberLiveLocationSession(
                         session.partnerLocation = location?.takeIf {
                             it.expiresAtMs > now
                         }
-                        session.publishError = false
                         retryDelayMs = 2_000L
                     }.onFailure {
                         // End/block/expiry denies the read by design;
@@ -705,6 +757,9 @@ internal fun rememberLiveLocationSession(
                             !session.blocked && !session.terminal
                         ) {
                             session.publishError = true
+                            session.publishErrorKind =
+                                LiveLocationSessionState
+                                    .PublishErrorKind.NETWORK
                         }
                     }
                 }
@@ -715,6 +770,8 @@ internal fun rememberLiveLocationSession(
                 !session.blocked && !session.terminal
             ) {
                 session.publishError = true
+                session.publishErrorKind =
+                    LiveLocationSessionState.PublishErrorKind.NETWORK
             }
           }
           if (!session.sharing || !session.windowOpen ||
@@ -722,6 +779,20 @@ internal fun rememberLiveLocationSession(
           ) break
           delay(retryDelayMs)
           retryDelayMs = (retryDelayMs * 2).coerceAtMost(30_000L)
+        }
+    }
+
+    // Stop tapped on the background sharing notification: stop
+    // this session too, so the panel never keeps claiming to
+    // share after the user stopped it from outside the app.
+    LaunchedEffect(session) {
+        LiveSharingStopBus.stops.collect { stops ->
+            if (LiveSharingStopBus.key(requestId, myUid) in stops &&
+                session.sharing
+            ) {
+                session.stopSharing(clearConsent = true)
+                LiveSharingStopBus.consume(requestId, myUid)
+            }
         }
     }
 
@@ -786,6 +857,9 @@ internal fun LiveLocationControls(
     session: LiveLocationSessionState,
     arabic: Boolean,
     modifier: Modifier = Modifier,
+    /** True during the walk itself: "I found [name]" and the
+     * found prompt are meetup-only and must not appear mid-walk. */
+    walking: Boolean = false,
     onPromptYes: () -> Unit = {},
     onPromptNo: () -> Unit = {}
 ) {
@@ -858,7 +932,13 @@ internal fun LiveLocationControls(
             )
             session.sharing -> {
                 FitText(
-                    text = stringResource(R.string.live_loc_on),
+                    text = stringResource(
+                        if (session.publishedOnce) {
+                            R.string.live_loc_on
+                        } else {
+                            R.string.live_loc_trying
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold
                     )
@@ -914,7 +994,7 @@ internal fun LiveLocationControls(
                                     .onSurfaceVariant
                             )
                         }
-                        if (distance <= 200.0) {
+                        if (!walking && distance <= 200.0) {
                             Spacer(Modifier.height(8.dp))
                             PrimaryButton(
                                 text = stringResource(
@@ -957,7 +1037,17 @@ internal fun LiveLocationControls(
         }
         if (session.publishError && session.sharing) {
             Spacer(Modifier.height(4.dp))
-            ErrorText(stringResource(R.string.live_loc_error))
+            ErrorText(
+                stringResource(
+                    when (session.publishErrorKind) {
+                        LiveLocationSessionState.PublishErrorKind
+                            .NO_FIX -> R.string.live_loc_waiting_gps
+                        LiveLocationSessionState.PublishErrorKind
+                            .GPS_WEAK -> R.string.live_loc_gps_weak
+                        else -> R.string.live_loc_error
+                    }
+                )
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -1018,7 +1108,7 @@ internal fun LiveLocationControls(
         }
     }
 
-    if (session.promptVisible) {
+    if (!walking && session.promptVisible) {
         val distance = session.distanceM?.roundToInt() ?: 0
         AlertDialog(
             onDismissRequest = { session.onPromptDismissed() },

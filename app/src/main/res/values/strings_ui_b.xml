@@ -570,14 +570,14 @@
     <string name="perm_location_title">GPS route is off</string>
     <string name="perm_location_body">Mashy needs the Location permission to record your walk route and GPS distance. Walks still count steps, but without GPS there is no route map. Turn it on in Settings → Apps → Mashy → Permissions.</string>
     <string name="perm_notifications_title">Notifications are off</string>
-    <string name="perm_notifications_body">Mashy needs the Notifications permission for reminders, SOS and step counting. Walk requests and messages appear while the app is open. Turn it on in Settings → Apps → Mashy → Permissions.</string>
+    <string name="perm_notifications_body">Mashy needs the Notifications permission for walk requests, messages, reminders, SOS and step counting. Turn it on in Settings → Apps → Mashy → Permissions.</string>
 
     <!-- B0 contextual permission explanations: shown one at a time,
          after onboarding, before the single system dialog. -->
     <string name="perm_activity_explain_title">Count your steps automatically</string>
     <string name="perm_activity_explain_body">Allow Mashy to count your steps in the background all day? It shows a persistent notification, restarts after a reboot, and you can turn it off any time in Settings → Step source. Mashy needs the Physical activity permission for this; without it, all-day counting stays off.</string>
     <string name="perm_notifications_explain_title">Get reminders and alerts</string>
-    <string name="perm_notifications_explain_body">Allow notifications for reminders, SOS and step counting. Walk requests and messages appear while the app is open.</string>
+    <string name="perm_notifications_explain_body">Allow notifications so walk requests, messages, reminders, SOS and step counting can alert you — even when Mashy is closed.</string>
     <string name="perm_allow_notifications">Allow notifications</string>
 
     <!-- Dead-tap fixes (Defect 2) -->

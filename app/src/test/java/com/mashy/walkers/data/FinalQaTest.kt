@@ -94,6 +94,18 @@ class FinalQaTest {
         assertEquals(
             44.0, Constants.kcalForWalk(1000, 0.5), 1e-9
         )
+        // Distance-source label matches the number shown.
+        org.junit.Assert.assertTrue(Constants.distanceIsGps(0, 0.12))
+        org.junit.Assert.assertTrue(
+            Constants.distanceIsGps(1000, 0.80)
+        )
+        org.junit.Assert.assertFalse(
+            Constants.distanceIsGps(1000, 0.5)
+        )
+        org.junit.Assert.assertFalse(
+            Constants.distanceIsGps(1000, null)
+        )
+        org.junit.Assert.assertFalse(Constants.distanceIsGps(0, 0.0))
     }
 
     @Test

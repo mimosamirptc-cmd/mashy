@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -78,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
+import com.mashy.walkers.data.AcceptGuardPolicy
 import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.FirestoreRepository.CloudProfile
 import com.mashy.walkers.data.FirestoreRepository.ProfileStats
@@ -87,7 +90,9 @@ import com.mashy.walkers.data.Dates
 import com.mashy.walkers.BuildConfig
 import com.mashy.walkers.data.FirestoreRepository.CreateRequestResult
 import com.mashy.walkers.data.GeoHash
+import com.mashy.walkers.data.BlockCancelPolicy
 import com.mashy.walkers.data.PushPolicy
+import com.mashy.walkers.data.StartTogetherPolicy
 import com.mashy.walkers.data.WalkRequestTiming
 import com.mashy.walkers.data.RequestKind
 import com.mashy.walkers.data.RequestStatus
@@ -138,6 +143,23 @@ private const val ARCHIVE_PAGE_SIZE = 50
 // reconcilePendingCloudRequest() when the walk ends. Same
 // SharedPreferences file FirestoreRepository reads the FCM token from.
 internal const val BUDDY_PREFS_NAME = "mashy_prefs"
+
+/** Locally dismissed completed-walk cards / declined incoming
+ * requests, per account. Dismissing hides the card here; the
+ * walk itself stays in history/archive on the server. */
+internal fun loadDismissedIds(
+    context: android.content.Context, key: String
+): Set<String> = context.getSharedPreferences(
+    BUDDY_PREFS_NAME, android.content.Context.MODE_PRIVATE
+).getStringSet(key, emptySet())?.toSet() ?: emptySet()
+
+internal fun saveDismissedIds(
+    context: android.content.Context, key: String, ids: Set<String>
+) {
+    context.getSharedPreferences(
+        BUDDY_PREFS_NAME, android.content.Context.MODE_PRIVATE
+    ).edit().putStringSet(key, ids).apply()
+}
 internal const val KEY_LIVE_CLOUD_REQUEST_ID = "live_cloud_request_id"
 internal const val KEY_LIVE_CLOUD_REQUEST_STARTED_AT = "live_cloud_request_started_at"
 
@@ -409,13 +431,6 @@ private fun BuddySignedIn(
     // the fallback label above reach Firestore. Profile still
     // loading (null) is unknown, not blank.
     val profileNameBlank = profile.let { p -> p != null && !PushPolicy.canCreateWithName(p.name) }
-    // BP: nearby-push opt-in, re-read on resume (the switch lives
-    // in Profile; returning here must flip the Buddy note copy).
-    var pushOptedIn by remember { mutableStateOf(PushTopics.isOptedIn(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        pushOptedIn = PushTopics.isOptedIn(context)
-    }
-
     val routes by features.routesFlow().collectAsState(initial = emptyList())
     // Legacy local requests: archive/history ONLY. They are never a source
     // for the open / accepted / completed lists below — those observe
@@ -941,6 +956,15 @@ private fun BuddySignedIn(
     // BZ decision (1-C.5): "other walkers" are same-city only — no
     // location is stored in the profile, so city text (normalised
     // through cityForDistrict) is the only honest filter.
+    // Friends are not same-city only: a friend in another city
+    // must still appear under My friends.
+    val allWalkers = if (blockedLoaded && profilesLoaded) {
+        (cloudProfiles ?: emptyList()).filter {
+            it.uid != myUid && it.uid !in blockedIds
+        }
+    } else {
+        emptyList()
+    }
     val visibleWalkers = if (blockedLoaded && profilesLoaded) {
         (cloudProfiles ?: emptyList())
             .filter {
@@ -982,9 +1006,16 @@ private fun BuddySignedIn(
     // split by kind: Quick (الآن) shows NOW requests only,
     // Scheduled shows planned people's requests — a planned
     // request no longer appears (and cannot be accepted) in both.
-    val incomingRows = incomingWithDistance.map { (req, distanceKm) ->
-        BuddyViewModel.requestRow(req, nowTickMs, distanceKm)
+    var declinedIncoming by remember(myUid) {
+        mutableStateOf(
+            loadDismissedIds(context, "declined_incoming_$myUid")
+        )
     }
+    val incomingRows = incomingWithDistance
+        .filter { (req, _) -> req.id !in declinedIncoming }
+        .map { (req, distanceKm) ->
+            BuddyViewModel.requestRow(req, nowTickMs, distanceKm)
+        }
     val incomingNowRows = incomingRows.filter {
         it.request.kind == RequestKind.NOW.name
     }
@@ -1095,7 +1126,77 @@ private fun BuddySignedIn(
         }
         acceptingId = null
     }
+    // Incoming-card actions host (profile / decline / block /
+    // report), shared by Quick + Scheduled.
+    var incomingProfile by remember {
+        mutableStateOf<CloudProfile?>(null)
+    }
+    var incomingBlockTarget by remember {
+        mutableStateOf<CloudWalkRequest?>(null)
+    }
+    var incomingReportTarget by remember {
+        mutableStateOf<CloudWalkRequest?>(null)
+    }
+    var incomingNotice by remember { mutableStateOf("") }
+    var incomingBlockName by remember { mutableStateOf("") }
+    val walkerFallbackName =
+        stringResource(R.string.chat_walker_fallback)
+    var parentFriendIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    LaunchedEffect(myUid) {
+        firestore.observeFriendIds(myUid).collect { result ->
+            result.onSuccess { parentFriendIds = it }
+        }
+    }
+    LaunchedEffect(incomingNotice, bannerNonce) {
+        if (incomingNotice.isNotBlank()) {
+            delay(8000); incomingNotice = ""
+        }
+    }
+    fun profileForIncoming(req: CloudWalkRequest): CloudProfile =
+        allWalkers.firstOrNull { it.uid == req.creatorUid }
+            ?: CloudProfile(
+                uid = req.creatorUid,
+                name = req.creatorName,
+                city = req.creatorCity
+            )
+    suspend fun cancelSharedWalksWith(otherUid: String) {
+        myRequests.filter { req ->
+            req.otherUid(myUid) == otherUid &&
+                BlockCancelPolicy.cancelOnBlock(req.status)
+        }.forEach { req ->
+            try {
+                firestore.stopLiveLocation(req.id, myUid)
+                firestore.cancelRequest(req.id, myUid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Card stays reachable/cancellable if this fails.
+            }
+        }
+    }
+    var pendingAcceptConfirm by remember {
+        mutableStateOf<CloudWalkRequest?>(null)
+    }
     fun acceptIncoming(req: CloudWalkRequest) {
+        if (acceptingId != null) return
+        // Double-booking guard, both directions; accepting that
+        // cancels my own open request needs explicit confirmation.
+        when (AcceptGuardPolicy.decide(
+            req, myRequests, myUid, System.currentTimeMillis()
+        )) {
+            AcceptGuardPolicy.Decision.ALREADY_BOOKED -> {
+                acceptError = "booked"; touchBanners(); return
+            }
+            AcceptGuardPolicy.Decision.CONFIRM_CANCEL_OWN -> {
+                pendingAcceptConfirm = req; return
+            }
+            AcceptGuardPolicy.Decision.OK -> Unit
+        }
+        doAcceptIncoming(req)
+    }
+    fun doAcceptIncoming(req: CloudWalkRequest) {
         if (acceptingId != null) return
         acceptingId = req.id
         acceptAlive = true
@@ -1120,12 +1221,10 @@ private fun BuddySignedIn(
                         // else's Walk Now cancels my own still-
                         // OPEN Walk Now request, so I cannot be
                         // booked into two walks at once.
-                        myRequests.filter {
-                            it.creatorUid == myUid &&
-                                it.kind == RequestKind.NOW.name &&
-                                it.status == RequestStatus.OPEN.name &&
-                                it.id != req.id
-                        }.forEach { own ->
+                        AcceptGuardPolicy.ownOpenConflicts(
+                            req, myRequests, myUid,
+                            System.currentTimeMillis()
+                        ).forEach { own ->
                             try {
                                 firestore.autoCancelOwnNowRequest(
                                     own.id, myUid
@@ -1197,16 +1296,10 @@ private fun BuddySignedIn(
                 }
             } else 0,
             online = buddyOnline,
-            pushNote = stringResource(
-                if (PushPolicy.usePushBuddyCopy(
-                        BuildConfig.PUSH_WORKER_URL, pushOptedIn
-                    )
-                ) {
-                    R.string.buddy_push_note
-                } else {
-                    R.string.buddy_open_app_note
-                }
-            )
+            // Push is live: the note is no longer gated on the
+            // nearby-alerts opt-in (accept/message pushes are not
+            // opt-in; the copy says nearby needs Settings).
+            pushNote = stringResource(R.string.buddy_push_note)
         ),
         onTab = { tab = it },
         onRefresh = { refresh() }
@@ -1224,6 +1317,7 @@ private fun BuddySignedIn(
                 profileNameBlank = profileNameBlank,
                 myCity = myCity,
                 walkers = visibleWalkers,
+                allWalkers = allWalkers,
                 trustStatsByUid = trustStatsByUid,
                 walkersLoaded = blockedLoaded && profilesLoaded,
                 walkersError = profilesError,
@@ -1237,6 +1331,19 @@ private fun BuddySignedIn(
                 incomingError = incomingNowError,
                 acceptingId = acceptingId,
                 onAcceptIncoming = { acceptIncoming(it) },
+                onIncomingProfile = {
+                    incomingProfile = profileForIncoming(it)
+                },
+                onIncomingDecline = { req ->
+                    declinedIncoming = declinedIncoming + req.id
+                    saveDismissedIds(
+                        context, "declined_incoming_$myUid",
+                        declinedIncoming
+                    )
+                    incomingNotice = "declined"; touchBanners()
+                },
+                onIncomingBlock = { incomingBlockTarget = it },
+                onIncomingReport = { incomingReportTarget = it },
                 onRetryCloud = { retryCloud() },
                 viewerLocationUnavailable = viewerLocationUnavailable,
                 viewerLocationLoading = viewerGeohash6 == null && !viewerLocationUnavailable,
@@ -1309,6 +1416,19 @@ private fun BuddySignedIn(
                 incomingError = incomingPlannedError,
                 acceptingId = acceptingId,
                 onAcceptIncoming = { acceptIncoming(it) },
+                onIncomingProfile = {
+                    incomingProfile = profileForIncoming(it)
+                },
+                onIncomingDecline = { req ->
+                    declinedIncoming = declinedIncoming + req.id
+                    saveDismissedIds(
+                        context, "declined_incoming_$myUid",
+                        declinedIncoming
+                    )
+                    incomingNotice = "declined"; touchBanners()
+                },
+                onIncomingBlock = { incomingBlockTarget = it },
+                onIncomingReport = { incomingReportTarget = it },
                 onRetryCloud = { retryCloud() },
                 viewerLocationUnavailable = viewerLocationUnavailable,
                 onRetryViewerLocation = { viewerLocationNonce++ },
@@ -1392,6 +1512,197 @@ private fun BuddySignedIn(
                 modifier = Modifier.padding(horizontal = MashyScreenSidePadding)
             )
         }
+        // Accepting cancels my own open request: confirm first,
+        // never silently.
+        pendingAcceptConfirm?.let { req ->
+            ConfirmSheet(
+                title = stringResource(
+                    R.string.buddy_accept_cancel_own_title
+                ),
+                message = stringResource(
+                    R.string.buddy_accept_cancel_own_body
+                ),
+                confirmLabel = stringResource(
+                    R.string.buddy_accept_cancel_own_confirm
+                ),
+                onConfirm = {
+                    pendingAcceptConfirm = null
+                    doAcceptIncoming(req)
+                },
+                onDismiss = { pendingAcceptConfirm = null }
+            )
+        }
+        if (incomingNotice.isNotBlank()) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = MashyScreenSidePadding,
+                    vertical = 4.dp
+                )
+            ) {
+                when (incomingNotice) {
+                    "declined" -> SuccessText(
+                        stringResource(R.string.buddy_declined_note)
+                    )
+                    "reported" -> SuccessText(
+                        stringResource(R.string.buddy_reported_note)
+                    )
+                    "report_failed" -> ErrorText(
+                        stringResource(R.string.buddy_report_failed)
+                    )
+                    "blocked" -> SuccessText(
+                        stringResource(
+                            R.string.buddy_blocked,
+                            incomingBlockName
+                        )
+                    )
+                }
+            }
+        }
+        incomingProfile?.let { walker ->
+            WalkerProfileDialog(
+                walker = walker,
+                myUid = myUid,
+                ratings = emptyList(),
+                arabic = arabic,
+                isFriend = walker.uid in parentFriendIds,
+                onDismiss = { incomingProfile = null },
+                onChat = {
+                    incomingProfile = null
+                    navController.navigateToChat(
+                        "direct:" + walker.uid, false,
+                        walker.name.ifBlank {
+                            walkerFallbackName
+                        }
+                    )
+                },
+                onBlock = {
+                    incomingProfile = null
+                    incomingBlockTarget = myRequests.firstOrNull {
+                        it.creatorUid == walker.uid
+                    } ?: CloudWalkRequest(
+                        creatorUid = walker.uid,
+                        creatorName = walker.name,
+                        creatorCity = walker.city
+                    )
+                },
+                onToggleFriend = {
+                    val nowFriend = walker.uid in parentFriendIds
+                    scope.launch {
+                        if (firestore.setFriend(
+                                myUid, walker.uid, !nowFriend
+                            )
+                        ) {
+                            parentFriendIds = if (nowFriend) {
+                                parentFriendIds - walker.uid
+                            } else {
+                                parentFriendIds + walker.uid
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        incomingBlockTarget?.let { req ->
+            val blockName = req.creatorName.takeIf {
+                it.isNotBlank()
+            } ?: walkerFallbackName
+            ConfirmSheet(
+                title = stringResource(
+                    R.string.buddy_block_title, blockName
+                ),
+                message = stringResource(
+                    R.string.buddy_cloud_block_message, blockName
+                ),
+                confirmLabel = stringResource(R.string.buddy_block),
+                onConfirm = {
+                    incomingBlockTarget = null
+                    incomingBlockName = blockName
+                    scope.launch {
+                        try {
+                            features.blockWalker(
+                                req.creatorUid, context
+                            )
+                            firestore.queueServerBlock(
+                                myUid, req.creatorUid, block = true
+                            )
+                            firestore.drainBlockOutbox(myUid)
+                            // Same as blocking from chat: any
+                            // accepted shared walk is cancelled.
+                            cancelSharedWalksWith(req.creatorUid)
+                            incomingNotice = "blocked"
+                            touchBanners()
+                            refresh()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            incomingNotice = "report_failed"
+                            touchBanners()
+                        }
+                    }
+                },
+                onDismiss = { incomingBlockTarget = null }
+            )
+        }
+        incomingReportTarget?.let { req ->
+            AlertDialog(
+                onDismissRequest = { incomingReportTarget = null },
+                title = {
+                    Text(
+                        stringResource(
+                            R.string.fx_report_reason_title
+                        )
+                    )
+                },
+                text = {
+                    Column {
+                        listOf(
+                            "spam" to R.string.fx_report_spam,
+                            "harassment" to
+                                R.string.fx_report_harassment,
+                            "unsafe" to R.string.fx_report_unsafe,
+                            "other" to R.string.fx_report_other
+                        ).forEach { (reason, labelRes) ->
+                            TextButton(
+                                onClick = {
+                                    incomingReportTarget = null
+                                    scope.launch {
+                                        val ok = try {
+                                            firestore.submitReport(
+                                                myUid,
+                                                req.creatorUid,
+                                                req.id, reason
+                                            )
+                                        } catch (
+                                            e: CancellationException
+                                        ) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            false
+                                        }
+                                        incomingNotice = if (ok) {
+                                            "reported"
+                                        } else {
+                                            "report_failed"
+                                        }
+                                        touchBanners()
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(labelRes))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(
+                        onClick = { incomingReportTarget = null }
+                    ) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -1453,6 +1764,9 @@ internal fun AcceptErrorBanner(acceptError: String) {
                 )
                 "needs_location" -> stringResource(
                     R.string.buddy_accept_needs_location
+                )
+                "booked" -> stringResource(
+                    R.string.buddy_accept_booked
                 )
                 else -> stringResource(
                     R.string.buddy_accept_error
@@ -1520,6 +1834,11 @@ internal fun IncomingRequestCard(
     accepting: Boolean,
     acceptEnabled: Boolean,
     onAccept: () -> Unit,
+    /** Incoming-card actions; null hides (screenshot sample). */
+    onProfile: (() -> Unit)? = null,
+    onDecline: (() -> Unit)? = null,
+    onBlock: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
     // Creator's real cloud ProfileStats when already fetched; null
     // (pre-BZ profile / not in the profile stream / screenshot
     // sample) omits the trust line — never invented.
@@ -1616,6 +1935,71 @@ internal fun IncomingRequestCard(
                     stringResource(R.string.buddy_accept)
                 }
             )
+        }
+        if (onProfile != null || onDecline != null ||
+            onBlock != null || onReport != null
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onProfile != null) {
+                    OutlinedButton(
+                        onClick = onProfile,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FitText(
+                            text = stringResource(
+                                R.string.buddy_profile
+                            ),
+                            minScale = 0.55f
+                        )
+                    }
+                }
+                if (onDecline != null) {
+                    OutlinedButton(
+                        onClick = onDecline,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FitText(
+                            text = stringResource(
+                                R.string.buddy_decline
+                            ),
+                            minScale = 0.55f
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onBlock != null) {
+                    TextButton(
+                        onClick = onBlock,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FitText(
+                            text = stringResource(R.string.buddy_block),
+                            minScale = 0.55f
+                        )
+                    }
+                }
+                if (onReport != null) {
+                    TextButton(
+                        onClick = onReport,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FitText(
+                            text = stringResource(
+                                R.string.buddy_report
+                            ),
+                            minScale = 0.55f
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1899,6 +2283,9 @@ private fun QuickTab(
     profileNameBlank: Boolean,
     myCity: String,
     walkers: List<CloudProfile>,
+    /** All-city profiles for My friends (friends are not
+     * limited to the same-city discovery stream). */
+    allWalkers: List<CloudProfile> = walkers,
     // Companion trust stats by uid (already-fetched profiles only).
     trustStatsByUid: Map<String, ProfileStats> = emptyMap(),
     walkersLoaded: Boolean,
@@ -1912,6 +2299,10 @@ private fun QuickTab(
     incomingError: Boolean,
     acceptingId: String?,
     onAcceptIncoming: (CloudWalkRequest) -> Unit,
+    onIncomingProfile: (CloudWalkRequest) -> Unit = {},
+    onIncomingDecline: (CloudWalkRequest) -> Unit = {},
+    onIncomingBlock: (CloudWalkRequest) -> Unit = {},
+    onIncomingReport: (CloudWalkRequest) -> Unit = {},
     onRetryCloud: () -> Unit,
     viewerLocationUnavailable: Boolean,
     viewerLocationLoading: Boolean,
@@ -1991,12 +2382,10 @@ private fun QuickTab(
     // an open confirm sheet. Resolved against the live lists below.
     var blockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    val blockTarget = walkers.firstOrNull { it.uid == blockTargetId }
-    val cancelTarget = myRequests.firstOrNull {
-        it.id == cancelTargetId &&
-            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
-    }
+    val blockTarget = allWalkers.firstOrNull { it.uid == blockTargetId }
+    val cancelTarget = myRequests.firstOrNull { it.id == cancelTargetId }
     var friendIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var friendsLoaded by remember { mutableStateOf(false) }
     var friendBusyId by remember { mutableStateOf<String?>(null) }
     var removeFriendTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var removeFriendError by rememberSaveable { mutableStateOf(false) }
@@ -2004,12 +2393,16 @@ private fun QuickTab(
     var ratingsByUid by remember {
         mutableStateOf<Map<String, List<com.mashy.walkers.data.FirestoreRepository.WalkerRating>>>(emptyMap())
     }
-    LaunchedEffect(walkers.map { it.uid }) {
-        ratingsByUid = walkers.associate { it.uid to firestore.getWalkerRatings(it.uid) }
+    LaunchedEffect((walkers + allWalkers).map { it.uid }.distinct()) {
+        ratingsByUid = (walkers + allWalkers).distinctBy { it.uid }
+            .associate { it.uid to firestore.getWalkerRatings(it.uid) }
     }
     LaunchedEffect(myUid) {
         firestore.observeFriendIds(myUid).collect { result ->
-            result.onSuccess { friendIds = it }
+            result.onSuccess {
+                friendIds = it
+                friendsLoaded = true
+            }
         }
     }
     var archiveExpanded by rememberSaveable { mutableStateOf(false) }
@@ -2177,9 +2570,14 @@ private fun QuickTab(
         it.status == RequestStatus.OPEN.name &&
             !WalkRequestTiming.isExpired(it.expiresAt, System.currentTimeMillis())
     }
+    var dismissedCompleted by remember(myUid) {
+        mutableStateOf(
+            loadDismissedIds(context, "dismissed_completed_$myUid")
+        )
+    }
     val completedNow = BuddyViewModel.visibleRequests(
         myNowRequests, myUid, blockedIds, RequestStatus.COMPLETED
-    )
+    ).filter { it.id !in dismissedCompleted }
     // Past-requests archive: user cancellations plus auto-expired
     // requests — expired rows must not vanish from every list, so they
     // live here with an "Expired" label. NOW-kind rows only: the
@@ -2506,6 +2904,10 @@ private fun QuickTab(
                 onOpenChat("direct:" + walker.uid, false,
                     walker.name.ifBlank { walkerFallback })
             },
+            onBlock = {
+                profileWalker = null
+                blockTargetId = walker.uid
+            },
             onToggleFriend = {
                 if (walker.uid in friendIds) {
                     removeFriendError = false
@@ -2524,7 +2926,7 @@ private fun QuickTab(
         )
     }
     removeFriendTargetId?.let { targetId ->
-        val target = walkers.firstOrNull { it.uid == targetId }
+        val target = allWalkers.firstOrNull { it.uid == targetId }
         if (target == null || targetId !in friendIds) {
             LaunchedEffect(targetId) { removeFriendTargetId = null }
         } else {
@@ -2818,6 +3220,16 @@ private fun QuickTab(
                         accepting = acceptingId == row.request.id,
                         acceptEnabled = acceptingId == null,
                         onAccept = { onAcceptIncoming(row.request) },
+                        onProfile = {
+                            onIncomingProfile(row.request)
+                        },
+                        onDecline = {
+                            onIncomingDecline(row.request)
+                        },
+                        onBlock = { onIncomingBlock(row.request) },
+                        onReport = {
+                            onIncomingReport(row.request)
+                        },
                         creatorStats =
                             trustStatsByUid[row.request.creatorUid]
                     )
@@ -2898,21 +3310,10 @@ private fun QuickTab(
                 onMeetup = { onOpenMeetup(req.id) },
                 onCancel = { cancelTargetId = req.id },
                 partnerStats = req.otherUid(myUid)
-                    ?.let { trustStatsByUid[it] }
+                    ?.let { trustStatsByUid[it] },
+                blockedPartner = req.otherUid(myUid)
+                    ?.let { it in blockedIds } == true
             )
-        }
-
-        // Completed (done / rateable) Walk Now requests — never a live
-        // Start button after the walk finished. Cloud cards carry no
-        // rating UI in phase 1 (see CloudCompletedRequestCard).
-        if (completedNow.isNotEmpty()) {
-            item {
-                // Defect 8: the shared section header.
-                SectionTitle(text = stringResource(R.string.buddy_done_list))
-            }
-            items(completedNow, key = { "completed-now-" + it.id }) { req ->
-                CloudCompletedRequestCard(request = req, myUid = myUid, myName = myName, arabic = arabic)
-            }
         }
 
         // Open (waiting) requests
@@ -2964,8 +3365,20 @@ private fun QuickTab(
         }
 
         item { SectionTitle(text = stringResource(R.string.buddy_my_friends)) }
-        val friendWalkers = walkers.filter { it.uid in friendIds }
-        if (friendWalkers.isEmpty()) {
+        val friendWalkers = allWalkers.filter { it.uid in friendIds }
+        if (!friendsLoaded || !walkersLoaded) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp)
+                    )
+                    FitText(text = stringResource(R.string.loading))
+                }
+            }
+        } else if (friendWalkers.isEmpty()) {
             item { Text(stringResource(R.string.buddy_no_friends)) }
         } else {
             items(friendWalkers, key = { "friend-" + it.uid }) { walker ->
@@ -2979,6 +3392,27 @@ private fun QuickTab(
                     onChat = { onOpenChat("direct:" + walker.uid, false,
                         walker.name.ifBlank { walkerFallback }) },
                     onBlock = { blockTargetId = walker.uid }
+                )
+            }
+        }
+        // Completed walks sit below My friends (dismissible, so
+        // they never bury friends) — never a live Start button.
+        if (completedNow.isNotEmpty()) {
+            item {
+                SectionTitle(text = stringResource(R.string.buddy_done_list))
+            }
+            items(completedNow, key = { "completed-now-" + it.id }) { req ->
+                CloudCompletedRequestCard(
+                    request = req, myUid = myUid, myName = myName,
+                    arabic = arabic,
+                    onDismiss = {
+                        dismissedCompleted = dismissedCompleted + req.id
+                        saveDismissedIds(
+                            context,
+                            "dismissed_completed_$myUid",
+                            dismissedCompleted
+                        )
+                    }
                 )
             }
         }
@@ -3383,6 +3817,9 @@ internal fun CloudAcceptedRequestCard(
     // Partner's real cloud ProfileStats when already fetched; null
     // omits the trust line — never invented.
     partnerStats: ProfileStats? = null,
+    /** Partner blocked: card stays reachable/cancellable, but
+     * message/meetup/start are off. */
+    blockedPartner: Boolean = false,
     // Screenshot sample only (labelled مثال/Example): shows
     // the match line without a Firestore read.
     matchLineOverride:
@@ -3469,6 +3906,17 @@ internal fun CloudAcceptedRequestCard(
             val metaDistrict = BuddyViewModel.acceptedMetaDistrict(
                 request, myUid, matchLine
             )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FitText(
+                    text = stringResource(
+                        R.string.buddy_completed_dismiss
+                    )
+                )
+            }
             FitText(
                 text = if (request.kind == RequestKind.PLANNED.name) {
                     requestDateLine(
@@ -3496,6 +3944,45 @@ internal fun CloudAcceptedRequestCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            if (blockedPartner) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.buddy_blocked_walk_note
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            // Planned walks cannot start before their window.
+            val startGate = StartTogetherPolicy.gate(
+                kind = request.kind,
+                plannedAtMs = request.plannedAt,
+                durationMin = request.durationMin,
+                nowMs = System.currentTimeMillis()
+            )
+            if (startGate != StartTogetherPolicy.Gate.OK &&
+                !blockedPartner
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (startGate ==
+                        StartTogetherPolicy.Gate.TOO_LATE
+                    ) {
+                        stringResource(R.string.start_together_too_late)
+                    } else {
+                        stringResource(
+                            R.string.start_together_too_early_fmt,
+                            formatDisplayDate(request.date, arabic) +
+                                " " + formatDisplayTime(
+                                    request.time, arabic
+                                )
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
             // D50-A2-1: this Row must stay single-line at 2x font scale.
             // Width math (M3 ButtonDefaults.ContentPadding = 24dp/side,
@@ -3520,7 +4007,9 @@ internal fun CloudAcceptedRequestCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(onClick = {
+                OutlinedButton(
+                    enabled = !blockedPartner,
+                    onClick = {
                     // The chat id is the Firestore request doc id — the
                     // chat opens on that request's real messages, never
                     // on a walker id.
@@ -3542,6 +4031,7 @@ internal fun CloudAcceptedRequestCard(
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onMeetup,
+                enabled = !blockedPartner,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FitText(
@@ -3550,6 +4040,8 @@ internal fun CloudAcceptedRequestCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Button(
+                enabled = !blockedPartner &&
+                    startGate == StartTogetherPolicy.Gate.OK,
                 onClick = {
                     val id = partnerUid
                     if (id != null) onStartWalk(id) else {
@@ -3582,7 +4074,8 @@ private fun CloudCompletedRequestCard(
     request: CloudWalkRequest,
     myUid: String,
     myName: String = "",
-    arabic: Boolean
+    arabic: Boolean,
+    onDismiss: () -> Unit = {}
 ) {
     val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
@@ -3674,7 +4167,8 @@ private fun WalkerProfileDialog(
     isFriend: Boolean,
     onDismiss: () -> Unit,
     onChat: () -> Unit,
-    onToggleFriend: () -> Unit
+    onToggleFriend: () -> Unit,
+    onBlock: () -> Unit = {}
 ) {
     val firestore = AppContainer.firestoreRepository
     val scope = rememberCoroutineScope()
@@ -3685,17 +4179,33 @@ private fun WalkerProfileDialog(
     var ratingBusy by remember { mutableStateOf(false) }
     var ratingNotice by remember { mutableStateOf("") }
     var ratingError by remember { mutableStateOf(false) }
+    LaunchedEffect(walker.uid) {
+        if (shownRatings.isEmpty()) {
+            val loaded = try {
+                firestore.getWalkerRatings(walker.uid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (loaded.isNotEmpty()) shownRatings = loaded
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(walker.name.ifBlank { stringResource(R.string.chat_walker_fallback) }) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier.verticalScroll(
+                    rememberScrollState()
+                )
+            ) {
                 if (walker.city.isNotBlank()) Text(walker.city)
                 Text(
-                    if (ratings.isEmpty()) stringResource(R.string.buddy_no_rating)
+                    if (shownRatings.isEmpty()) stringResource(R.string.buddy_no_rating)
                     else stringResource(R.string.buddy_rating_fmt,
-                        formatKm(ratings.map { it.stars }.average(), arabic),
-                        formatNum(ratings.size, arabic))
+                        formatKm(shownRatings.map { it.stars }.average(), arabic),
+                        formatNum(shownRatings.size, arabic))
                 )
                 walker.stats?.let { stats ->
                     Text(stringResource(R.string.buddy_trust_fmt,
@@ -3749,6 +4259,13 @@ private fun WalkerProfileDialog(
                     Button(onClick = onChat, modifier = Modifier.weight(1f)) {
                         FitText(stringResource(R.string.buddy_chat))
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onBlock,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FitText(stringResource(R.string.buddy_block))
                 }
             }
         },
@@ -3939,6 +4456,10 @@ private fun ScheduledTab(
     incomingError: Boolean = false,
     acceptingId: String? = null,
     onAcceptIncoming: (CloudWalkRequest) -> Unit = {},
+    onIncomingProfile: (CloudWalkRequest) -> Unit = {},
+    onIncomingDecline: (CloudWalkRequest) -> Unit = {},
+    onIncomingBlock: (CloudWalkRequest) -> Unit = {},
+    onIncomingReport: (CloudWalkRequest) -> Unit = {},
     onRetryCloud: () -> Unit = {},
     viewerLocationUnavailable: Boolean = false,
     onRetryViewerLocation: () -> Unit = {},
@@ -4019,10 +4540,7 @@ private fun ScheduledTab(
     // Saveable id (not the entity): rotation must not silently dismiss an
     // open confirm sheet. Resolved against the live list below.
     var cancelTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    val cancelTarget = requests.firstOrNull {
-        it.id == cancelTargetId &&
-            it.otherUid(myUid)?.let { uid -> uid in blockedIds } != true
-    }
+    val cancelTarget = requests.firstOrNull { it.id == cancelTargetId }
     // Saveable: a cancel error set before a rotation must survive it —
     // a plain remember used to drop the banner on rotation.
     var cancelError by rememberSaveable { mutableStateOf(false) }
@@ -4119,9 +4637,17 @@ private fun ScheduledTab(
     val acceptedPlanned = BuddyViewModel.visibleRequests(
         requests, myUid, blockedIds, RequestStatus.ACCEPTED
     )
-    val completedPlanned = BuddyViewModel.visibleRequests(
+    var dismissedCompleted by remember(myUid) {
+        mutableStateOf(
+            loadDismissedIds(context, "dismissed_completed_$myUid")
+        )
+    }
+    val completedPlannedAll = BuddyViewModel.visibleRequests(
         requests, myUid, blockedIds, RequestStatus.COMPLETED
     )
+    val completedPlanned = completedPlannedAll.filter {
+        it.id !in dismissedCompleted
+    }
     // Past-requests archive, same as the Quick tab: user cancellations
     // plus auto-expired requests, with an "Expired" label on expired ones.
     // Both sources: the legacy local rows (the only place they remain
@@ -4431,7 +4957,9 @@ private fun ScheduledTab(
                 onMeetup = { onOpenMeetup(req.id) },
                 onCancel = { cancelTargetId = req.id },
                 partnerStats = req.otherUid(myUid)
-                    ?.let { trustStatsByUid[it] }
+                    ?.let { trustStatsByUid[it] },
+                blockedPartner = req.otherUid(myUid)
+                    ?.let { it in blockedIds } == true
             )
         }
         if (completedPlanned.isNotEmpty()) {
@@ -4439,7 +4967,18 @@ private fun ScheduledTab(
                 SectionTitle(text = stringResource(R.string.buddy_done_list))
             }
             items(completedPlanned, key = { "completed-planned-" + it.id }) { req ->
-                CloudCompletedRequestCard(request = req, myUid = myUid, myName = myName, arabic = arabic)
+                CloudCompletedRequestCard(
+                    request = req, myUid = myUid, myName = myName,
+                    arabic = arabic,
+                    onDismiss = {
+                        dismissedCompleted = dismissedCompleted + req.id
+                        saveDismissedIds(
+                            context,
+                            "dismissed_completed_$myUid",
+                            dismissedCompleted
+                        )
+                    }
+                )
             }
         }
         items(openPlanned, key = { "open-planned-" + it.id }) { req ->
@@ -4473,6 +5012,16 @@ private fun ScheduledTab(
                         accepting = acceptingId == row.request.id,
                         acceptEnabled = acceptingId == null,
                         onAccept = { onAcceptIncoming(row.request) },
+                        onProfile = {
+                            onIncomingProfile(row.request)
+                        },
+                        onDecline = {
+                            onIncomingDecline(row.request)
+                        },
+                        onBlock = { onIncomingBlock(row.request) },
+                        onReport = {
+                            onIncomingReport(row.request)
+                        },
                         creatorStats =
                             trustStatsByUid[row.request.creatorUid]
                     )

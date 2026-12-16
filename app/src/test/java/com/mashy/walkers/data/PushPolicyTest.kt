@@ -54,15 +54,6 @@ class PushPolicyTest {
     }
 
     @Test
-    fun buddyPushCopyNeedsUrlAndOptIn() {
-        val url = "https://mashy-push.example.workers.dev"
-        assertTrue(PushPolicy.usePushBuddyCopy(url, optedIn = true))
-        assertFalse(PushPolicy.usePushBuddyCopy(url, optedIn = false))
-        assertFalse(PushPolicy.usePushBuddyCopy("", optedIn = true))
-        assertFalse(PushPolicy.usePushBuddyCopy("", optedIn = false))
-    }
-
-    @Test
     fun clockSkewThresholdIsFiveMinutes() {
         val server = 1_700_000_000_000L
         assertFalse(PushPolicy.isClockSkewed(server, server))

@@ -18,4 +18,7 @@
     <string name="lb_sign_in">سجّل دخول عشان تشوف الترتيب وتدخله.</string>
     <string name="lb_action_error">ما نفعش. جرّب تاني.</string>
     <string name="lb_my_steps">خطواتك: النهاردة %1$s · الأسبوع %2$s · الشهر %3$s</string>
+    <string name="lb_joined">إنت داخل الترتيب.</string>
+    <string name="lb_totals_error">مجموع خطواتك ما اتحمّلش، فالترتيب مش هيظهر دلوقتي.</string>
+    <string name="lb_joined_error">ما قدرناش نتأكد إنت داخل الترتيب ولا لأ.</string>
 </resources>

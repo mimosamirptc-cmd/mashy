@@ -1,5 +1,6 @@
 package com.mashy.walkers.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -348,6 +349,22 @@ fun WalkNowSearchScreen(
     // CANCELLED and the screen shows the cancelled state — no
     // navigation surprise, and the failure is a visible error.
     var showCancelConfirm by remember { mutableStateOf(false) }
+    // Back while searching must confirm before cancelling —
+    // the same sheet as the Cancel button, never a silent
+    // auto-cancel trap.
+    var cancelThenLeave by remember { mutableStateOf(false) }
+    val searchingOpen = request?.status == RequestStatus.OPEN.name &&
+        request?.id == requestId &&
+        (request?.expiresAt ?: 0L) > nowTickMs
+    fun requestLeave() {
+        if (searchingOpen) {
+            cancelThenLeave = true
+            showCancelConfirm = true
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(enabled = searchingOpen) { requestLeave() }
     var cancelling by remember { mutableStateOf(false) }
     var cancelError by remember { mutableStateOf(false) }
     var cancelBannerNonce by remember { mutableStateOf(0L) }
@@ -436,9 +453,12 @@ fun WalkNowSearchScreen(
                 req.creatorUid == myUid
         ),
         callbacks = WalkNowCallbacks(
-            onBack = onBack,
+            onBack = { requestLeave() },
             onOpenChat = { onOpenChat(effectiveRequestId) },
-            onCancelRequest = { showCancelConfirm = true },
+            onCancelRequest = {
+                cancelThenLeave = false
+                showCancelConfirm = true
+            },
             onTryAgain = {
                 if (phase == WalkNowPhase.EXPIRED) {
                     // Expired requests cannot revive: back to
@@ -532,6 +552,8 @@ fun WalkNowSearchScreen(
                         if (!firestore.cancelRequest(requestId, uid)) {
                             cancelError = true
                             touchCancelBanner()
+                        } else if (cancelThenLeave) {
+                            onBack()
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -543,7 +565,10 @@ fun WalkNowSearchScreen(
                     }
                 }
             },
-            onDismiss = { showCancelConfirm = false }
+            onDismiss = {
+                showCancelConfirm = false
+                cancelThenLeave = false
+            }
         )
     }
 }

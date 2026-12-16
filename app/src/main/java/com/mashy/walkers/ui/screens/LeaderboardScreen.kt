@@ -67,24 +67,51 @@ fun LeaderboardScreen(navController: NavController) {
 
     var period by remember { mutableStateOf(LeaderboardPeriod.DAY) }
     var totals by remember { mutableStateOf<LeaderboardTotals?>(null) }
-    var joined by remember(uid) {
-        mutableStateOf(AppPrefs.leaderboardOptIn(context, uid))
-    }
+    var totalsError by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
 
-    LaunchedEffect(uid, signedIn) {
+    // Joined-state from the server row existence, never the
+    // device-local pref (reinstall / other phone / deleted
+    // elsewhere would lie). null = still checking.
+    val ownRowFlow = remember(uid, signedIn, reloadKey) {
+        if (signedIn) firestore.observeOwnLeaderboardRow(uid)
+        else kotlinx.coroutines.flow.emptyFlow<Result<Boolean>>()
+    }
+    val ownRowResult by ownRowFlow.collectAsState(initial = null)
+    val joined: Boolean? = ownRowResult?.getOrNull()
+    val joinedError = ownRowResult?.isFailure == true
+    // Keep the local mirror (used by the background resync) in
+    // step with the server truth.
+    LaunchedEffect(joined, uid) {
+        if (joined != null && uid.isNotBlank()) {
+            AppPrefs.setLeaderboardOptIn(context, uid, joined)
+        }
+    }
+
+    LaunchedEffect(uid, signedIn, reloadKey) {
+        totalsError = false
         totals = try {
             repository.leaderboardTotals()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            totalsError = true
             null
         }
-        // Refresh my row on open so today's steps are current.
+    }
+
+    // Refresh my row on open so today's steps are current —
+    // only when the server says I actually joined.
+    var rowRefreshed by remember(uid) { mutableStateOf(false) }
+    LaunchedEffect(signedIn, joined, totals, profile) {
         val p = profile
-        if (signedIn && joined && p != null && totals != null) {
+        val t = totals
+        if (signedIn && joined == true && p != null && t != null &&
+            !rowRefreshed
+        ) {
+            rowRefreshed = true
             val level = try {
                 repository.cloudProfileStats().level
             } catch (e: CancellationException) {
@@ -92,7 +119,7 @@ fun LeaderboardScreen(navController: NavController) {
             } catch (_: Exception) {
                 1
             }
-            firestore.syncLeaderboard(p, totals!!, level)
+            firestore.syncLeaderboard(p, t, level)
         }
     }
 
@@ -159,7 +186,66 @@ fun LeaderboardScreen(navController: NavController) {
             MashyCard {
                 Text(stringResource(R.string.lb_sign_in))
             }
+        } else if (joinedError) {
+            MashyCard {
+                Text(
+                    text = stringResource(R.string.lb_joined_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { reloadKey++ }) {
+                    Text(stringResource(R.string.lb_retry))
+                }
+            }
+        } else if (joined == true) {
+            // Already joined: no join card, just status + leave.
+            MashyCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.lb_joined),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@OutlinedButton
+                            busy = true
+                            actionError = false
+                            scope.launch {
+                                val ok = firestore.deleteLeaderboard(uid)
+                                if (ok) {
+                                    AppPrefs.setLeaderboardOptIn(
+                                        context, uid, false
+                                    )
+                                } else {
+                                    actionError = true
+                                }
+                                busy = false
+                            }
+                        }
+                    ) { Text(stringResource(R.string.lb_leave)) }
+                }
+                if (busy) {
+                    Spacer(Modifier.height(8.dp))
+                    CircularProgressIndicator()
+                }
+                if (actionError) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.lb_action_error),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        } else if (joined == null) {
+            CircularProgressIndicator()
         } else {
+            // joined == false: offer joining.
             MashyCard {
                 Text(
                     text = stringResource(R.string.lb_join_title),
@@ -173,26 +259,7 @@ fun LeaderboardScreen(navController: NavController) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
-                if (joined) {
-                    OutlinedButton(
-                        enabled = !busy,
-                        onClick = {
-                            if (busy) return@OutlinedButton
-                            busy = true
-                            actionError = false
-                            scope.launch {
-                                val ok = firestore.deleteLeaderboard(uid)
-                                if (ok) {
-                                    AppPrefs.setLeaderboardOptIn(context, uid, false)
-                                    joined = false
-                                } else {
-                                    actionError = true
-                                }
-                                busy = false
-                            }
-                        }
-                    ) { Text(stringResource(R.string.lb_leave)) }
-                } else {
+                run {
                     Button(
                         enabled = !busy && profile != null && totals != null,
                         onClick = {
@@ -212,7 +279,8 @@ fun LeaderboardScreen(navController: NavController) {
                                 val ok = firestore.syncLeaderboard(p, t, level)
                                 if (ok) {
                                     AppPrefs.setLeaderboardOptIn(context, uid, true)
-                                    joined = true
+                                    // Server row now exists; the
+                                    // own-row listener flips joined.
                                 } else {
                                     actionError = true
                                 }
@@ -237,6 +305,17 @@ fun LeaderboardScreen(navController: NavController) {
 
         when {
             !signedIn -> Unit
+            totalsError -> MashyCard {
+                Text(
+                    text = stringResource(R.string.lb_totals_error),
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { reloadKey++ }) {
+                    Text(stringResource(R.string.lb_retry))
+                }
+            }
+            totals == null -> CircularProgressIndicator()
             entriesResult == null -> CircularProgressIndicator()
             entriesResult!!.isFailure -> MashyCard {
                 Text(

@@ -1505,6 +1505,7 @@ fun LiveWalkScreen(
                     LiveLocationControls(
                         session = liveLocationSession,
                         arabic = arabic,
+                        walking = true,
                         onPromptYes = {},
                         onPromptNo = {}
                     )

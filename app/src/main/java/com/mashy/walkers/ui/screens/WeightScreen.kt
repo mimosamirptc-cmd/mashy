@@ -490,6 +490,37 @@ fun WeightContent(
                                 R.string.wgt_chart_title
                             )
                         )
+                        // Date axis: oldest left, newest right in
+                        // both languages (chart never mirrors).
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalLayoutDirection provides
+                                LayoutDirection.Ltr
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween
+                            ) {
+                                FitText(
+                                    text = formatDisplayDate(
+                                        points.first().first.toString(),
+                                        arabic
+                                    ),
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                                FitText(
+                                    text = formatDisplayDate(
+                                        points.last().first.toString(),
+                                        arabic
+                                    ),
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 

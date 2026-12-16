@@ -165,7 +165,7 @@ fun BuddySampleContent(kind: BuddySampleKind, arabic: Boolean) {
         state = BuddyContentState(
             tab = tab,
             online = true,
-            pushNote = stringResource(R.string.buddy_open_app_note),
+            pushNote = stringResource(R.string.buddy_push_note),
             isSample = true
         )
     ) {

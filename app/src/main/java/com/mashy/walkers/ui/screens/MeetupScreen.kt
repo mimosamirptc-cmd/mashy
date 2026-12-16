@@ -36,7 +36,13 @@ import com.mashy.walkers.AppContainer
 import com.mashy.walkers.R
 import com.mashy.walkers.data.AccountSwitchPolicy
 import com.mashy.walkers.data.RequestStatus
+import com.mashy.walkers.data.StartTogetherPolicy
 import com.mashy.walkers.data.WalkKind
+import com.mashy.walkers.ui.formatDisplayDate
+import com.mashy.walkers.ui.formatDisplayTime
+import com.mashy.walkers.ui.formatKm
+import com.mashy.walkers.ui.formatNum
+import kotlin.math.roundToInt
 import com.mashy.walkers.service.TrackingService
 import com.mashy.walkers.ui.ConfirmSheet
 import com.mashy.walkers.ui.ErrorText
@@ -127,8 +133,23 @@ fun MeetupScreen(
             return@Column
         }
 
+        // Start-together gate: planned window + known distance.
+        val startGate = session.request?.let { req ->
+            StartTogetherPolicy.gate(
+                kind = req.kind,
+                plannedAtMs = req.plannedAt,
+                durationMin = req.durationMin,
+                nowMs = session.nowMs,
+                knownDistanceM = session.distanceM
+            )
+        } ?: StartTogetherPolicy.Gate.OK
+
         fun startWalkTogether(fromPrompt: Boolean) {
             if (starting) return
+            if (startGate != StartTogetherPolicy.Gate.OK) {
+                if (fromPrompt) session.onPromptStartFailed()
+                return
+            }
             val partnerUid = session.partnerUid
             if (partnerUid.isNullOrBlank() ||
                 session.request?.status != RequestStatus.ACCEPTED.name
@@ -252,9 +273,53 @@ fun MeetupScreen(
                 ErrorText(stringResource(R.string.dt2_buddy_cancel_error))
             }
             if (!session.terminal) {
+                if (startGate != StartTogetherPolicy.Gate.OK &&
+                    session.request?.status ==
+                    RequestStatus.ACCEPTED.name
+                ) {
+                    Text(
+                        text = when (startGate) {
+                            StartTogetherPolicy.Gate.TOO_EARLY ->
+                                stringResource(
+                                    R.string.start_together_too_early_fmt,
+                                    formatDisplayDate(
+                                        session.request?.date.orEmpty(),
+                                        arabic
+                                    ) + " " + formatDisplayTime(
+                                        session.request?.time.orEmpty(),
+                                        arabic
+                                    )
+                                )
+                            StartTogetherPolicy.Gate.TOO_LATE ->
+                                stringResource(
+                                    R.string.start_together_too_late
+                                )
+                            else -> stringResource(
+                                R.string.start_together_too_far_fmt,
+                                (session.distanceM ?: 0.0).let { d ->
+                                    if (d < 1000.0) {
+                                        formatNum(d.roundToInt(), arabic) +
+                                            " " + stringResource(
+                                                R.string.unit_m
+                                            )
+                                    } else {
+                                        formatKm(d / 1000.0, arabic) +
+                                            " " + stringResource(
+                                                R.string.unit_km
+                                            )
+                                    }
+                                }
+                            )
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant
+                    )
+                }
                 PrimaryButton(
                     text = stringResource(R.string.chat_start_together),
                     enabled = !starting && !session.blocked &&
+                        startGate == StartTogetherPolicy.Gate.OK &&
                         session.request?.status ==
                         RequestStatus.ACCEPTED.name,
                     loading = starting,

@@ -100,6 +100,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Stop action of the live-location sharing notification. -->
+        <receiver
+            android:name=".service.LiveSharingStopReceiver"
+            android:exported="false" />
+
         <!-- Home-screen widget: today's steps vs goal (Phase 1). -->
         <receiver
             android:name=".ui.widget.MashyWidgetProvider"

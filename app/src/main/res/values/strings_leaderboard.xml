@@ -18,4 +18,7 @@
     <string name="lb_sign_in">Sign in to see the ranking and join it.</string>
     <string name="lb_action_error">That did not work. Try again.</string>
     <string name="lb_my_steps">Your steps: today %1$s · week %2$s · month %3$s</string>
+    <string name="lb_joined">You are in the ranking.</string>
+    <string name="lb_totals_error">Your step totals could not load, so the ranking cannot show yet.</string>
+    <string name="lb_joined_error">Could not check whether you are in the ranking.</string>
 </resources>

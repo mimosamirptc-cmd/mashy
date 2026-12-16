@@ -30,7 +30,7 @@
     <string name="prof_push_nearby">نبّهني بطلبات المشي القريبة</string>
     <string name="prof_push_nearby_note">لما تفعّلها، «ماشي» هينبّهك بطلبات «امشِ الآن» القريبة منك حتى والأبلكيشن مقفول. عشان كده موبايلك بيشارك منطقة تقريبية حوالي ٥ كم بس مع خدمة الإشعارات — عمره ما بيشارك مكانك بالظبط، ومش بتتخزن في البروفايل بتاعك. التنبيهات مش هتوصل لو الأبلكيشن اتعمله إيقاف إجباري (force-stop).</string>
     <string name="prof_push_nearby_note_unavailable">تنبيهات الطلبات القريبة مش متاحة لسه — الطلبات والرسايل بتظهر طول ما الأبلكيشن مفتوح. السويتش ده هيشتغل أول ما التنبيهات تبقى جاهزة.</string>
-    <string name="buddy_push_note">طلبات «امشِ الآن» القريبة والقبول والرسايل هتنبّهك حتى و«ماشي» مقفول. التنبيهات مش هتوصل لو الأبلكيشن اتعمله إيقاف إجباري (force-stop).</string>
+    <string name="buddy_push_note">القبول والرسايل هتنبّهك حتى و«ماشي» مقفول. وتنبيهات «امشِ الآن» القريبة بتشتغل كمان لو فعّلتها من الإعدادات. التنبيهات مش هتوصل لو الأبلكيشن اتعمله إيقاف إجباري (force-stop).</string>
     <string name="buddy_clock_skew_error">ما قدرناش نبعت الطلب — وقت الموبايل شكله مش مظبوط. اتأكد إن وقت الموبايل مضبوط تلقائيًا وحاول تاني.</string>
     <string name="buddy_name_first_error">اكتب اسمك الأول — ضيفه في البروفايل بتاعك وبعدين ابعت الطلب.</string>
 
@@ -64,7 +64,7 @@
     <string name="login_error_wrong_code">الكود غلط. اتأكد منه وحاول تاني.</string>
     <string name="login_error_quota">محاولات كتير قوي. حاول بعدين.</string>
     <string name="login_error_no_network">مفيش نت. اتأكد من الاتصال وحاول تاني.</string>
-    <string name="login_error_account_disabled">الحساب ده اتوقف. كلّم الدعم لو شايف إن ده غلط.</string>
+    <string name="login_error_account_disabled">الحساب ده متعطّل ومش هيقدر يسجّل دخول.</string>
     <string name="login_error_method_disabled">طريقة تسجيل الدخول دي مش مفعّلة. جرّب طريقة تانية.</string>
     <string name="login_error_account_exists_other">فيه حساب بالإيميل ده بطريقة تسجيل دخول مختلفة. جرّب الطريقة دي.</string>
     <string name="login_error_invalid_credential">بيانات تسجيل الدخول ما بقتش صالحة. حاول تاني.</string>
@@ -89,7 +89,7 @@
     <string name="buddy_cloud_no_walkers">لسه مفيش مشّائين — خليك أول واحد يدعو صاحب ليه لماشي.</string>
     <string name="buddy_cloud_published">الطلب اتنشر. هتشوفه تحت وإنت مستني حد يقبله.</string>
     <string name="buddy_cloud_scheduled">الطلب اتبعت، وكمان اتنشرت مشية مجدولة يوم %1$s الساعة %2$s.</string>
-    <string name="buddy_cloud_block_message">لن ترى %1$s بعد الآن في قائمة المشاة. أي مشيات مشتركة بينكما ستبقى كما هي. يمكنك إلغاء الحظر لاحقًا.</string>
+    <string name="buddy_cloud_block_message">مش هتشوف %1$s ولا طلباته ولا محادثاته تاني، وأي مشية مقبولة معاه هتتلغي. وتقدر تفك الحظر بعدين من الملف الشخصي.</string>
     <string name="buddy_incoming_title">طلبات قريبة منك</string>
     <string name="buddy_accept">قبول</string>
     <string name="buddy_accepting">بنقبل الطلب…</string>
@@ -109,4 +109,7 @@
         <item quantity="many">الهدف اليومي: %1$s خطوة</item>
         <item quantity="other">الهدف اليومي: %1$s خطوة</item>
     </plurals>
+    <string name="login_forgot_password">نسيت كلمة السر؟</string>
+    <string name="login_reset_sent">لو فيه حساب بالإيميل ده، اتبعتلك لينك لإعادة تعيين كلمة السر. بص في البريد الوارد والسبام.</string>
+    <string name="login_reset_sending">بنبعت لينك إعادة التعيين…</string>
 </resources>

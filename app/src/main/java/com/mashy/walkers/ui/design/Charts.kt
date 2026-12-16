@@ -24,10 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -331,7 +329,6 @@ fun LineChart(
 ) {
     val colors = LocalMashyColors.current
     val accent = if (color == Color.Unspecified) colors.primary else color
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Canvas(
         modifier.fillMaxWidth().height(120.dp)
             .then(
@@ -350,9 +347,9 @@ fun LineChart(
             (size.width - padX * 2) / (points.size - 1)
         } else 0f
         fun pointAt(index: Int): Offset {
-            // Time axis mirrors in RTL: oldest on the right.
-            val order = if (rtl) points.size - 1 - index else index
-            val x = if (points.size > 1) padX + stepX * order
+            // Time axis never mirrors: oldest left, newest right
+            // in both languages, like every trend chart.
+            val x = if (points.size > 1) padX + stepX * index
             else size.width / 2f
             val y = padY + (1f - (points[index] - minV) / range) *
                 (size.height - padY * 2)

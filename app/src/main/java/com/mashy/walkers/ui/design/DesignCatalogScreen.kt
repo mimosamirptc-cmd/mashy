@@ -199,7 +199,7 @@ fun DesignCatalogScreen(modifier: Modifier = Modifier) {
             }
         )
 
-        InlineBanner(text = stringResource(R.string.design_catalog_banner))
+        InlineBanner(text = stringResource(R.string.buddy_push_note))
         InlineBanner(
             text = stringResource(R.string.design_catalog_error_body),
             tone = BannerTone.WARNING

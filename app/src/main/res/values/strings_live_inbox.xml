@@ -36,4 +36,16 @@
     <string name="meetup_found_yes">Yes, start walk</string>
     <string name="meetup_found_no">No, open chat</string>
     <string name="meetup_start_error">The walk could not start. Another walk may already be live.</string>
+    <string name="start_together_too_early_fmt">This walk is planned for %1$s. You can start together from 30 minutes before that time.</string>
+    <string name="start_together_too_late">This planned walk time has passed, so it cannot start now.</string>
+    <string name="start_together_too_far_fmt">You are still about %1$s apart. Start together once you have met.</string>
+    <string name="live_loc_trying">Trying to share your location…</string>
+    <string name="live_loc_waiting_gps">Waiting for a GPS fix — your location is not being shared yet. Go outdoors or check location is on.</string>
+    <string name="live_loc_gps_weak">GPS is too weak or stale to share yet — your location is not being shared. Move to an open area.</string>
+    <string name="live_loc_notif_title">Sharing your live location</string>
+    <string name="live_loc_notif_body_fmt">Only %1$s can see it. Tap Stop sharing to end it now.</string>
+    <string name="live_loc_notif_body">Your walking partner can see it. Tap Stop sharing to end it now.</string>
+    <string name="live_loc_notif_channel">Live location sharing</string>
+    <string name="unit_m">m</string>
+    <string name="unit_km">km</string>
 </resources>

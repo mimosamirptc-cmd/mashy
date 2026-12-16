@@ -479,6 +479,32 @@ class FirestoreRepository(context: Context) {
         awaitClose { registration.remove() }
     }
 
+    /**
+     * Joined-state from the server row itself: true iff
+     * `leaderboard/{uid}` exists. Device-local opt-in prefs can
+     * disagree after reinstall / another phone / a delete
+     * elsewhere, so they must never be the source of truth.
+     */
+    fun observeOwnLeaderboardRow(uid: String): Flow<Result<Boolean>> =
+        callbackFlow {
+            if (uid.isBlank()) {
+                trySend(Result.success(false))
+                awaitClose { }
+                return@callbackFlow
+            }
+            val registration = db.collection(COLLECTION_LEADERBOARD)
+                .document(uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "observeOwnLeaderboardRow failed", error)
+                        trySend(Result.failure(error))
+                        return@addSnapshotListener
+                    }
+                    trySend(Result.success(snapshot?.exists() == true))
+                }
+            awaitClose { registration.remove() }
+        }
+
     /** Publish my ranking row. Caller must have explicit opt-in. */
     suspend fun syncLeaderboard(
         profile: ProfileEntity,

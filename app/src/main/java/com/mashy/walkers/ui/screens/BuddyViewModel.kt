@@ -446,7 +446,12 @@ class BuddyViewModel(
             } else {
                 req.creatorUid.takeIf { it.isNotBlank() }
             }
-            otherUid == null || otherUid !in blockedIds
+            // An ACCEPTED walk stays visible even when the
+            // partner is blocked: it must remain reachable and
+            // cancellable, never a live walk with no UI. Other
+            // statuses hide blocked partners as before.
+            status == RequestStatus.ACCEPTED || otherUid == null ||
+                otherUid !in blockedIds
         }
 
         /** Honest list state: loading/error never read as empty. */

@@ -345,7 +345,7 @@
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
     <string name="prof_sync_failed">فشلت المزامنة. حاول تاني.</string>
     <string name="prof_disconnect">قطع الربط</string>
-    <string name="prof_sync_note">في النسخة دي، المزامنة استيراد يدوي لإجمالي النهاردة: بنضيف بس الخطوات اللي فوق اللي اتحسبت أصلًا، فمفيش حاجة بتتحسب مرتين.</string>
+    <string name="prof_sync_note">بعد ما توصّل، «ماشي» بيزامن لوحده في الخلفية كل ٦ ساعات تقريبًا، و«زامن دلوقتي» بيستورد على طول. بنضيف بس الخطوات اللي فوق اللي اتحسبت أصلًا، فمفيش حاجة بتتحسب مرتين.</string>
     <string name="prof_hc_denied">إذن Health Connect by Android ما اتمنحش، فماشي مش هيقدر يقرا خطواتك. دوس «ربط» بتاعة تطبيق الصحة مرة كمان عشان تسمح بكده.</string>
     <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل مش متثبّت على الموبايل ده — وده مش Samsung Health. ثبّته من متجر Play وبعدين دوس «ربط» مرة كمان.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>
@@ -704,13 +704,13 @@
     <string name="perm_location_title">مسار الـ GPS متوقف</string>
     <string name="perm_location_body">ماشي محتاج إذن الموقع عشان يسجّل مسار مشيتك والمسافة بالـ GPS. المشيات هتتحسب خطوات عادي، لكن من غير GPS مفيش خريطة للمسار. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
     <string name="perm_notifications_title">الإشعارات متوقفة</string>
-    <string name="perm_notifications_body">«ماشي» محتاج إذن الإشعارات للتذكيرات والطوارئ وعدّ الخطوات. طلبات المشي والرسائل بتظهر والتطبيق مفتوح. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
+    <string name="perm_notifications_body">«ماشي» محتاج إذن الإشعارات لطلبات المشي والرسايل والتذكيرات والطوارئ وعدّ الخطوات. فعّله من الإعدادات ← التطبيقات ← ماشي ← الأذونات.</string>
 
     <!-- شرح الأذونات في سياقها (B0): واحد واحد، بعد الإعداد الأولي، قبل حوار النظام. -->
     <string name="perm_activity_explain_title">عدّ خطواتك تلقائيًا</string>
     <string name="perm_activity_explain_body">تسمح لماشي يعدّ خطواتك في الخلفية طول اليوم؟ هيظهر إشعار ثابت، وهيكمّل العدّ بعد إعادة تشغيل الموبايل، وتقدر تقفله في أي وقت من الإعدادات ← مصدر الخطوات. ماشي محتاج إذن النشاط البدني لكده؛ من غيره عدّ الخطوات طول اليوم هيفضل متوقف.</string>
     <string name="perm_notifications_explain_title">التذكيرات والتنبيهات</string>
-    <string name="perm_notifications_explain_body">اسمح بالإشعارات للتذكيرات والطوارئ وعدّ الخطوات. طلبات المشي والرسائل بتظهر والتطبيق مفتوح.</string>
+    <string name="perm_notifications_explain_body">اسمح بالإشعارات عشان طلبات المشي والرسايل والتذكيرات والطوارئ وعدّ الخطوات تنبّهك — حتى و«ماشي» مقفول.</string>
     <string name="perm_allow_notifications">السماح بالإشعارات</string>
 
     <!-- Dead-tap fixes (Defect 2) -->

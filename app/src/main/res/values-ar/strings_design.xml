@@ -31,7 +31,6 @@
     <string name="design_catalog_permission_title">محتاجين إذن</string>
     <string name="design_catalog_permission_body">اسمح بالتعرف على النشاط عشان «ماشي» يعدّ خطواتك.</string>
     <string name="design_catalog_retry">حاول تاني</string>
-    <string name="design_catalog_banner">الطلبات والرسائل بتظهر والتطبيق مفتوح — خلي «ماشي» مفتوح عشان تشوفها أول ما توصل.</string>
     <string name="design_catalog_confirm_title">تمسح المشية دي؟</string>
     <string name="design_catalog_confirm_body">ده مش هينفع يترجع فيه.</string>
     <string name="design_catalog_delete">امسح</string>

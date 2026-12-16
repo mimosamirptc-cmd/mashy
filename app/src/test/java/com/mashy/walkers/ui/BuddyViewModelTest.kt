@@ -384,7 +384,7 @@ class BuddyViewModelTest {
     }
 
     @Test
-    fun visibleRequestsHideBlockedAccepted() {
+    fun visibleRequestsKeepBlockedAcceptedReachable() {
         val rows = BuddyViewModel.visibleRequests(
             listOf(
                 // Mine: I accepted someone else's request.
@@ -416,7 +416,8 @@ class BuddyViewModelTest {
             blockedIds = setOf("bad"),
             status = RequestStatus.ACCEPTED
         )
-        assertEquals(listOf("a"), rows.map { it.id })
+        // Blocked accepted walks stay reachable/cancellable.
+        assertEquals(listOf("a", "b", "c"), rows.map { it.id })
     }
 
     @Test

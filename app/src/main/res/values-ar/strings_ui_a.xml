@@ -153,7 +153,6 @@
     <string name="buddy_explainer_quick">رفيق المشي: ابعت طلب دلوقتي تتمشى مع حد.</string>
     <string name="buddy_explainer_scheduled">جدّول مشية: حدّد يوم ووقت يشاركك فيه حد.</string>
     <!-- B2: honest Buddy copy until push (batch BP) ships. -->
-    <string name="buddy_open_app_note">الطلبات والرسائل بتظهر والتطبيق مفتوح — خلي «ماشي» مفتوح عشان تشوفها أول ما توصل.</string>
     <!-- D7: Walk Now location gate dialog + acquiring state. -->
     <string name="buddy_location_title">الموقع مطلوب</string>
     <string name="buddy_location_off_message">«امشِ الآن» محتاج موقعك الحالي عشان يبعت الطلب. شغّل الموقع وبعدين حاول تاني.</string>
@@ -372,7 +371,7 @@
     <string name="buddy_accept_expired">الطلب ده انتهى خلاص، ومش ممكن يتقبل.</string>
     <string name="buddy_walker_stats">%1$s كم · مستوى %2$s · أطول سلسلة %3$s يوم · شارات %4$s</string>
     <string name="buddy_block_partial">اتحظر على الموبايل ده. الحظر على السيرفر لسه ما اتحفظش — هيتحاول تاني أول ما تفتح رفيق المشي.</string>
-    <string name="buddy_search_leave_cancels">لو خرجت من الشاشة دي الطلب هيتلغي.</string>
+    <string name="buddy_search_leave_cancels">طلبك يفضل مفتوح طول ما إنت بتدوّر. ولو دوست رجوع هنسألك قبل ما نلغيه.</string>
     <!-- R15 sweep: صيغ الجمع — عدد الدقائق يحدد الصيغة. -->
     <plurals name="buddy_duration_min">
         <item quantity="zero">%1$s دقيقة</item>
@@ -427,4 +426,21 @@
     <string name="buddy_rating_action_failed">ما نفعش. حاول تاني.</string>
     <string name="buddy_remove_friend_title">تشيله من أصحابك؟</string>
     <string name="buddy_remove_friend_message">تشيل %1$s من أصحابك؟ تقدر تضيفه تاني بعدين.</string>
+    <string name="buddy_accept_booked">إنت عندك مشية مقبولة أصلًا في الوقت ده، فمش هينفع تقبل واحدة تانية. خلّص المشية دي أو الغيها الأول.</string>
+    <string name="buddy_accept_cancel_own_title">تلغي طلبك إنت؟</string>
+    <string name="buddy_accept_cancel_own_body">قبول المشية دي هيلغي طلبك المفتوح، عشان ما تبقاش محجوز في مشيتين في نفس الوقت.</string>
+    <string name="buddy_accept_cancel_own_confirm">اقبل والغي طلبي</string>
+    <string name="buddy_profile">الملف</string>
+    <string name="buddy_decline">رفض</string>
+    <string name="buddy_report">إبلاغ</string>
+    <string name="buddy_declined_note">اترفض. الطلب ده مش هيظهرلك تاني.</string>
+    <string name="buddy_reported_note">شكرًا — بلاغك اتبعت.</string>
+    <string name="buddy_report_failed">البلاغ ما اتبعتش. حاول تاني.</string>
+    <string name="buddy_completed_dismiss">إخفاء</string>
+    <string name="buddy_blocked_walk_note">شخص محظور — الغي المشية دي عشان تنهيها.</string>
+    <string name="partner_ended_title">شريك المشي أنهى المشية</string>
+    <string name="partner_ended_body">المشية انتهت من ناحيتهم. افتح المشية عشان تشوف ملخصك وتخلّص.</string>
+    <string name="partner_ended_open">افتح المشية</string>
+    <string name="partner_ended_later">بعدين</string>
+    <string name="chat_not_accepted_yet">الرسايل هتفتح لما المشية دي تتقبل.</string>
 </resources>
