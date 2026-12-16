@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -464,6 +465,10 @@ internal fun MashyBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 80.dp)
+                        // Stable tag for the emulator UX tests; the
+                        // visible "Walk" label also appears in body
+                        // copy, so text lookup alone is ambiguous.
+                        .testTag("tab_walk")
                         // Labels on the clickable itself, so TalkBack
                         // exposes tap = start walk and the long-press
                         // action = Walk Now on the SAME node as the
@@ -555,6 +560,7 @@ internal fun MashyBottomBar(
                     unselectedTextColor = colors.onSurfaceVariant
                 ),
                 modifier = Modifier.weight(1f)
+                    .testTag("tab_${tab.route}")
             )
         }
     }
