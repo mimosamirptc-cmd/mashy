@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.limitedParallelism
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -91,6 +92,18 @@ import kotlinx.coroutines.sync.withLock
 class TrackingService : Service(), SensorEventListener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Sensor events MUST be processed in arrival (FIFO) order.
+     * Dispatchers.IO + a Mutex does not guarantee that: a later
+     * cumulative counter value could win the lock first, then an
+     * earlier queued value looked like a sensor reboot and moved
+     * the baseline backwards, so the next event credited the
+     * same steps again. A single-parallelism dispatcher keeps
+     * the queue ordered; sensorMutex remains as the write guard.
+     */
+    private val sensorScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+    )
     private var sensorManager: SensorManager? = null
     private var stepSensor: Sensor? = null
     private var gpsTracker: GpsTracker? = null
@@ -140,6 +153,9 @@ class TrackingService : Service(), SensorEventListener {
      * prompt — only a genuinely new walk (different startedAt) does. */
     @Volatile private var lastSeenSessionStartedAt: Long = 0L
     @Volatile private var lastSensorValue: Long = 0L
+    /** Highest cumulative value already queued, guarded by [sensorQueueLock]. */
+    private var highestQueuedSensorValue: Long = 0L
+    private val sensorQueueLock = Any()
     /** M3: last time the live walk's GPS distance grew, and the
      * distance/session it belongs to. A GPS-only walk (no step
      * source) auto-pauses on GPS stillness, never on missing
@@ -224,8 +240,9 @@ class TrackingService : Service(), SensorEventListener {
     private val pauseMutex = Mutex()
 
     /**
-     * Serialises step-sensor event processing (R8-6): sensor events are
-     * handled one at a time, in arrival order, so lastSensorValue is only
+     * Serialises step-sensor event processing (R8-6): sensorScope's
+     * single-parallelism queue handles events one at a time, in
+     * arrival order, so lastSensorValue is only
      * advanced after a successful DB write and a failed write leaves it
      * untouched for the next event to recompute (instead of two queued
      * events both computing a delta from the same stale value).
@@ -253,6 +270,7 @@ class TrackingService : Service(), SensorEventListener {
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         lastSensorValue = prefs.getLong(KEY_LAST_VALUE, 0L)
+        highestQueuedSensorValue = lastSensorValue
         lastStepAt = System.currentTimeMillis()
         lastDetectorResetAt = prefs.getLong(KEY_WDT_RESET_AT, 0L)
         restoreWorkoutDetectorState()
@@ -773,6 +791,7 @@ class TrackingService : Service(), SensorEventListener {
         listenerRegistered = false
         stopGpsTracker()
         scope.cancel()
+        sensorScope.cancel()
         super.onDestroy()
     }
 
@@ -1268,7 +1287,15 @@ class TrackingService : Service(), SensorEventListener {
         // the user is walking. (A peek only — the counting delta is
         // computed inside the serialised coroutine below.)
         if (value > lastSensorValue) lastStepAt = eventAtMs
-        scope.launch {
+        // Drop duplicate/stale cumulative values before queueing.
+        // Callbacks themselves arrive in counter order, so a lower
+        // value here is a reboot reset (queue it so processing
+        // re-baselines); an equal value carries no new steps.
+        synchronized(sensorQueueLock) {
+            if (value == highestQueuedSensorValue) return
+            highestQueuedSensorValue = value
+        }
+        sensorScope.launch {
             try {
                 // R8-6: one event at a time, in arrival order, so the
                 // delta is always computed from the last SUCCESSFULLY

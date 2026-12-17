@@ -1310,7 +1310,19 @@ class MashyRepository(
         val delta = pauseMutex.withLock {
             val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
             val before = row.toBuckets()
-            val after = DayStepMath.sync(before, reportedTotalToday)
+            // Defence in depth against a sync racing a live walk:
+            // HealthConnectManager skips mid-walk syncs, but if one
+            // lands here anyway, the session's unbanked steps are
+            // already inside the reported HC total and must not be
+            // imported now and banked again on Finish.
+            val session = sessionDao.get()
+            val unbankedLiveSteps = if (
+                session != null && date == Dates.today() &&
+                Dates.dateOf(session.startedAt) == date
+            ) session.steps.coerceAtLeast(0) else 0
+            val after = DayStepMath.sync(
+                before, reportedTotalToday, unbankedLiveSteps
+            )
             val delta = after.total - before.total
             // countedSteps is the net change THIS sync made to the
             // day total — not the cumulative health bucket, which is

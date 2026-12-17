@@ -59,8 +59,20 @@ object DayStepMath {
      * is treated as 0, which can only shrink health to 0 — it never
      * removes built-in or manual steps.
      */
-    fun sync(current: Buckets, hcTotal: Int): Buckets {
-        val health = maxOf(0, hcTotal.coerceAtLeast(0) - current.nonHealth)
+    fun sync(
+        current: Buckets,
+        hcTotal: Int,
+        unbankedLiveSteps: Int = 0
+    ): Buckets {
+        // A live walk's steps are not in the day row until Finish,
+        // but Health Connect already includes them in its total.
+        // They must therefore reduce the health remainder now;
+        // otherwise Finish banks the same walk a second time.
+        // The stored total still excludes the unbanked walk until
+        // Finish moves it into the live bucket (absorbing any
+        // health remainder first).
+        val accounted = current.nonHealth + unbankedLiveSteps.coerceAtLeast(0)
+        val health = maxOf(0, hcTotal.coerceAtLeast(0) - accounted)
         return current.copy(health = health)
     }
 

@@ -103,4 +103,35 @@ class DayStepMathTest {
         assertEquals(3_000, afterManual.health)
         assertEquals(9_000, afterManual.total)
     }
+
+    @Test
+    fun `HC sync during live walk does not bank walk twice on finish`() {
+        // Mahmoud's case: 1,526 steps before the walk, a 3,967-step
+        // live walk, Samsung/HC total 5,493. A sync landing while
+        // the walk is still unbanked must import no health steps.
+        val synced = DayStepMath.sync(
+            DayStepMath.Buckets(background = 1_526),
+            hcTotal = 5_493,
+            unbankedLiveSteps = 3_967
+        )
+        assertEquals(0, synced.health)
+        assertEquals(1_526, synced.total)
+
+        val finished = DayStepMath.addDelta(
+            synced, 3_967, DayStepMath.DeltaBucket.LIVE
+        )
+        assertEquals(5_493, finished.total)
+    }
+
+    @Test
+    fun `HC sync before walk then finish stays at HC total`() {
+        val synced = DayStepMath.sync(
+            DayStepMath.Buckets(background = 1_526),
+            hcTotal = 1_526
+        )
+        val finished = DayStepMath.addDelta(
+            synced, 3_967, DayStepMath.DeltaBucket.LIVE
+        )
+        assertEquals(5_493, finished.total)
+    }
 }
