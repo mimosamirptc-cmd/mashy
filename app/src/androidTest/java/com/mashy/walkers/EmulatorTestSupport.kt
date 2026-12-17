@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -282,6 +284,42 @@ fun ComposeTestRule.clickText(
         "Cannot click, text not found: $text"
     }
     clickFirstDisplayed(onAllNodesWithText(text, substring = substring), text)
+}
+
+/**
+ * Click the clickable row/button that owns [text].
+ *
+ * Health and Settings rows put the click action on the row, while
+ * the visible title is a child text node. Tapping that child can
+ * miss on a slow emulator when the row is partly under a bar or
+ * the title has been shrunk to fit, so select the clickable
+ * ancestor explicitly instead of relying on touch fall-through.
+ */
+fun ComposeTestRule.clickClickableText(text: String) {
+    check(scrollUntilText(text)) {
+        "Cannot click, text not found: $text"
+    }
+    runCatching { Espresso.closeSoftKeyboard() }
+    waitForIdle()
+
+    val direct = onAllNodes(hasText(text) and hasClickAction())
+    if (direct.fetchSemanticsNodes().isNotEmpty()) {
+        clickFirstDisplayed(direct, text)
+        return
+    }
+
+    val labels = onAllNodesWithText(text)
+    for (i in 0 until labels.fetchSemanticsNodes().size) {
+        val ancestors = labels[i].onAncestors().filter(hasClickAction())
+        if (ancestors.fetchSemanticsNodes().isNotEmpty()) {
+            clickFirstDisplayed(ancestors, text)
+            return
+        }
+    }
+
+    // Last resort for a plain text button with no separate
+    // clickable ancestor in the semantics tree.
+    clickText(text)
 }
 
 fun ComposeTestRule.hasContentDescription(

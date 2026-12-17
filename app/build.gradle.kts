@@ -186,8 +186,7 @@ ksp {
 }
 
 dependencies {
-    // 2025.04.01 = Compose 1.7.8 patch line (same 1.7 API/Kotlin 2.0
-    // generation as 2024.09.00's 1.7.2), picking up lifecycle/
+    // 2025.04.01 = Compose 1.8.0, picking up lifecycle/
     // saved-state crash fixes without a Kotlin/AGP migration.
     val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
