@@ -8,11 +8,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -303,7 +304,11 @@ fun ComposeTestRule.clickClickableText(text: String) {
     runCatching { Espresso.closeSoftKeyboard() }
     waitForIdle()
 
-    val direct = onAllNodes(hasText(text).and(hasClickAction()))
+    // Fully qualified: this file also defines ComposeTestRule.hasText,
+    // which would otherwise shadow the SemanticsMatcher factory.
+    val direct = onAllNodes(
+        androidx.compose.ui.test.hasText(text).and(hasClickAction())
+    )
     if (direct.fetchSemanticsNodes().isNotEmpty()) {
         clickFirstDisplayed(direct, text)
         return
