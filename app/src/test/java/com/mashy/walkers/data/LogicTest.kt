@@ -29,8 +29,10 @@ class StreakTest {
             d = d.plusDays(1)
         }
         val r = Streak.simulate(days, 1)
-        assertEquals(120, r.currentStreak)
-        assertEquals(120, r.longestStreak)
+        // 120 calendar days, 4 freeze-covered misses: only the 116
+        // goal-met days count towards the streak length.
+        assertEquals(116, r.currentStreak)
+        assertEquals(116, r.longestStreak)
         assertEquals(1, r.freezesLeft) // start 1 + 4 grants - 4 consumed
     }
 
@@ -41,10 +43,36 @@ class StreakTest {
         // finds no freeze left and breaks the streak.
         val days = (1..10).map { day("2026-11-%02d".format(it), it != 5 && it != 8) }
         val r = Streak.simulate(days, 0)
-        // Days 1-5 streak 5 (day 5 freeze-covered), days 6-7 streak 7,
-        // day 8 missed with no freeze -> break, days 9-10 streak 2.
+        // Days 1-4 met (streak 4), day 5 freeze-covered (survives,
+        // still 4), days 6-7 met (streak 6), day 8 missed with no
+        // freeze -> break, days 9-10 streak 2.
         assertEquals(2, r.currentStreak)
-        assertEquals(7, r.longestStreak)
+        assertEquals(6, r.longestStreak)
+    }
+
+    @Test
+    fun `freeze-covered missed days do not add to streak length`() {
+        // Mahmoud 2026-12-17: Mon goal met, Tue/Wed missed (both
+        // freeze-covered), Thu still in progress -> 1-day streak,
+        // not 3. Starting 1 + December grant = 2 freezes, both spent.
+        val rows = listOf(
+            DailyStepEntity(date = "2026-12-14", steps = 9000, goal = 8000),
+            DailyStepEntity(date = "2026-12-15", steps = 1000, goal = 8000),
+            DailyStepEntity(date = "2026-12-16", steps = 1000, goal = 8000),
+            DailyStepEntity(date = "2026-12-17", steps = 500, goal = 8000)
+        )
+        val r = Streak.fromDailySteps(
+            rows, startingFreezes = 1, today = LocalDate.of(2026, 12, 17)
+        )
+        assertEquals(1, r.currentStreak)
+        assertEquals(1, r.longestStreak)
+        assertEquals(0, r.freezesLeft)
+        // Meeting Thu then adds exactly one day.
+        val met = Streak.fromDailySteps(
+            rows.dropLast(1) + rows.last().copy(steps = 9000),
+            startingFreezes = 1, today = LocalDate.of(2026, 12, 17)
+        )
+        assertEquals(2, met.currentStreak)
     }
 
     @Test

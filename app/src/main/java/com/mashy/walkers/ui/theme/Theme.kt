@@ -113,7 +113,10 @@ fun MashyTheme(
 ) {
     val colors = if (darkTheme) MashyDarkColors else MashyLightColors
     val arabic = LocalConfiguration.current.locales[0].language == "ar"
-    CompositionLocalProvider(LocalMashyColors provides colors) {
+    CompositionLocalProvider(
+        LocalMashyColors provides colors,
+        LocalMashyDarkTheme provides darkTheme
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) darkScheme(colors) else lightScheme(colors),
             typography = mashyTypography(arabic),

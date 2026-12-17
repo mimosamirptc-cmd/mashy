@@ -86,6 +86,11 @@ val MashyDarkColors = MashyColors(
 /** Provided by MashyTheme next to MaterialTheme.colorScheme. */
 val LocalMashyColors = staticCompositionLocalOf { MashyLightColors }
 
+/** The app's resolved dark/light choice (in-app setting, not just
+ * the system), provided by MashyTheme. Maps read this so their
+ * style follows the app theme everywhere. */
+val LocalMashyDarkTheme = staticCompositionLocalOf { false }
+
 /** 4-pt spacing grid (section 4): screen margins 16, card gaps 12. */
 object MashySpacing {
     val xs = 4.dp

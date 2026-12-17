@@ -36,7 +36,9 @@ class QaReviewTest {
         val rows = (1..11).map { d -> row(LocalDate.of(2026, 12, d), if (d == 2 || d == 4) 0 else 9000) } +
             row(today, 300)
         val r = Streak.fromDailySteps(rows, startingFreezes = 1, today = today)
-        assertEquals("current streak must still be 11 while today is in progress", 11, r.currentStreak)
+        // 9 goal-met days; Dec 2/4 are freeze-covered misses and do
+        // not add to the length (2026-12-17 streak fix).
+        assertEquals("current streak must still be 9 while today is in progress", 9, r.currentStreak)
     }
 
     @Test

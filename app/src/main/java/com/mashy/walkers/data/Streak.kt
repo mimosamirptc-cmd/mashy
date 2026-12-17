@@ -29,7 +29,8 @@ object Streak {
      * A missed day BEFORE any goal-met day consumes no freeze and breaks
      * nothing — there is no streak yet to protect. Only a missed day
      * AFTER a streak has started consumes a freeze (if one is held; the
-     * day still counts towards the streak length) or breaks the streak
+     * streak survives but the missed day does NOT count towards its
+     * length) or breaks the streak
      * (if none is held).
      *
      * @param days sorted ascending list of (date, goalMet)
@@ -56,13 +57,11 @@ object Streak {
                 longest = maxOf(longest, current)
             } else {
                 if (inStreak && balance > 0) {
-                    // Freeze covers the missed day: streak survives AND the
-                    // day still counts towards the streak length (web parity:
-                    // a 120-day run with one freeze-covered day per month is
-                    // still a 120-day streak).
+                    // Freeze covers the missed day: the streak survives,
+                    // but a day whose goal was not met never adds to its
+                    // length. Only goal-met days count (Mahmoud, 2026-12-17:
+                    // Mon met + Tue/Wed missed showed a 3-day streak).
                     balance -= 1
-                    current++
-                    longest = maxOf(longest, current)
                 } else if (inStreak) {
                     current = 0
                     inStreak = false

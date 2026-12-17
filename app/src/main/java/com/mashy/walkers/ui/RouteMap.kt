@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mashy.walkers.R
+import com.mashy.walkers.ui.theme.LocalMashyDarkTheme
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -47,7 +48,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 
 /**
- * Mashy maps: MapLibre + OpenFreeMap Liberty vector tiles.
+ * Mashy maps: MapLibre + OpenFreeMap vector tiles (Liberty in
+ * light mode, Dark in dark mode, following the app theme).
  * No API key, no billing account, no paid APIs. The old static
  * raster-tile implementation (Esri dark / OSM light) was removed
  * before Play release; only the MapLibre path ships.
@@ -106,8 +108,14 @@ fun SearchAreaMap(
     MapLibreSearchAreaMap(centerLat, centerLng, radiusKm, modifier)
 }
 
-private const val OPENFREEMAP_STYLE =
+private const val OPENFREEMAP_LIGHT_STYLE =
     "https://tiles.openfreemap.org/styles/liberty"
+private const val OPENFREEMAP_DARK_STYLE =
+    "https://tiles.openfreemap.org/styles/dark"
+
+/** Map style follows the app's dark/light choice everywhere. */
+internal fun openFreeMapStyleUrl(darkTheme: Boolean): String =
+    if (darkTheme) OPENFREEMAP_DARK_STYLE else OPENFREEMAP_LIGHT_STYLE
 
 @Composable
 private fun MapLibreMapView(
@@ -125,6 +133,9 @@ private fun MapLibreMapView(
         mutableStateOf<org.maplibre.android.maps.Style?>(null)
     }
     val latestConfigure by androidx.compose.runtime.rememberUpdatedState(configure)
+    val styleUrl = openFreeMapStyleUrl(LocalMashyDarkTheme.current)
+    val latestStyleUrl by androidx.compose.runtime.rememberUpdatedState(styleUrl)
+    var appliedStyleUrl by remember { mutableStateOf<String?>(null) }
     val mapView = remember {
         MapLibre.getInstance(context)
         MapView(context)
@@ -158,6 +169,24 @@ private fun MapLibreMapView(
             destroyOnce()
         }
     }
+    // Theme changed while this map is open: reload the matching
+    // style; configure re-runs on the new style (sources/layers are
+    // re-added by the upsert helpers), camera is left where it is.
+    LaunchedEffect(styleUrl, readyMap) {
+        val map = readyMap ?: return@LaunchedEffect
+        val applied = appliedStyleUrl ?: return@LaunchedEffect
+        if (applied == styleUrl || mapDestroyed) return@LaunchedEffect
+        appliedStyleUrl = styleUrl
+        loaded = false
+        failed = false
+        readyStyle = null
+        map.setStyle(styleUrl) { style ->
+            if (mapDestroyed || latestStyleUrl != styleUrl) return@setStyle
+            loaded = true
+            readyStyle = style
+            runCatching { latestConfigure(map, style) }
+        }
+    }
     LaunchedEffect(readyMap, readyStyle, updateKey) {
         val map = readyMap
         val style = readyStyle
@@ -187,10 +216,14 @@ private fun MapLibreMapView(
                     map.uiSettings.isCompassEnabled = false
                     map.uiSettings.isLogoEnabled = false
                     map.uiSettings.setAttributionMargins(8, 8, 8, 8)
-                    map.setStyle(OPENFREEMAP_STYLE) { style ->
-                        if (mapDestroyed) return@setStyle
+                    readyMap = map
+                    val requestedStyle = latestStyleUrl
+                    appliedStyleUrl = requestedStyle
+                    map.setStyle(requestedStyle) { style ->
+                        if (mapDestroyed ||
+                            latestStyleUrl != requestedStyle
+                        ) return@setStyle
                         loaded = true
-                        readyMap = map
                         readyStyle = style
                         runCatching { latestConfigure(map, style) }
                     }
