@@ -33,7 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.limitedParallelism
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -101,8 +102,9 @@ class TrackingService : Service(), SensorEventListener {
      * same steps again. A single-parallelism dispatcher keeps
      * the queue ordered; sensorMutex remains as the write guard.
      */
+    private val sensorExecutor = Executors.newSingleThreadExecutor()
     private val sensorScope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+        SupervisorJob() + sensorExecutor.asCoroutineDispatcher()
     )
     private var sensorManager: SensorManager? = null
     private var stepSensor: Sensor? = null
@@ -792,6 +794,7 @@ class TrackingService : Service(), SensorEventListener {
         stopGpsTracker()
         scope.cancel()
         sensorScope.cancel()
+        sensorExecutor.shutdown()
         super.onDestroy()
     }
 
