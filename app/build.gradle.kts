@@ -186,7 +186,10 @@ ksp {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
+    // 2025.04.01 = Compose 1.7.8 patch line (same 1.7 API/Kotlin 2.0
+    // generation as 2024.09.00's 1.7.2), picking up lifecycle/
+    // saved-state crash fixes without a Kotlin/AGP migration.
+    val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -198,8 +201,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3:1.3.0")
-    implementation("androidx.compose.material:material-icons-extended:1.7.0")
+    // BOM-managed so Material3/icons stay aligned with Compose UI.
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
 
     // Material (Views) — provides the Theme.Material3.DayNight.NoActionBar
     // parent used by Theme.Mashy in res/values/themes.xml. The Compose

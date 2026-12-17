@@ -149,8 +149,10 @@ class EmulatorUxTest {
             back()
 
             composeRule.clickText("Water intake")
-            composeRule.waitText("+250 ml (glass)")
-            composeRule.clickText("+250 ml (glass)")
+            // Quick-add row is +150/+250/+500 ml (no "(glass)" suffix).
+            composeRule.waitText("+250 ml")
+            composeRule.clickText("+250 ml")
+            composeRule.waitText("Added 250 ml")
             shot("22-water")
             back()
 
