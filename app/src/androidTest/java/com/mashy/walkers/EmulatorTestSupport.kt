@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -302,7 +303,7 @@ fun ComposeTestRule.clickClickableText(text: String) {
     runCatching { Espresso.closeSoftKeyboard() }
     waitForIdle()
 
-    val direct = onAllNodes(hasText(text) and hasClickAction())
+    val direct = onAllNodes(hasText(text).and(hasClickAction()))
     if (direct.fetchSemanticsNodes().isNotEmpty()) {
         clickFirstDisplayed(direct, text)
         return
@@ -310,10 +311,23 @@ fun ComposeTestRule.clickClickableText(text: String) {
 
     val labels = onAllNodesWithText(text)
     for (i in 0 until labels.fetchSemanticsNodes().size) {
-        val ancestors = labels[i].onAncestors().filter(hasClickAction())
-        if (ancestors.fetchSemanticsNodes().isNotEmpty()) {
-            clickFirstDisplayed(ancestors, text)
-            return
+        var node = labels[i]
+        repeat(8) {
+            val parent = runCatching { node.onParent() }.getOrNull()
+                ?: return@repeat
+            val clickable = runCatching {
+                SemanticsActions.OnClick in
+                    parent.fetchSemanticsNode().config
+            }.getOrDefault(false)
+            if (clickable) {
+                runCatching { parent.performScrollTo() }
+                waitForIdle()
+                parent.performClick()
+                waitForIdle()
+                Thread.sleep(300)
+                return
+            }
+            node = parent
         }
     }
 
