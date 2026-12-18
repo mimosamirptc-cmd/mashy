@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +62,7 @@ import com.mashy.walkers.data.Levels
 import com.mashy.walkers.service.HealthConnectManager
 import com.mashy.walkers.ui.design.AppBottomSheet
 import com.mashy.walkers.ui.design.BannerTone
+import com.mashy.walkers.ui.design.bringIntoViewOnFocus
 import com.mashy.walkers.ui.design.ConfirmSheet
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.DesignProgressBar
@@ -333,6 +335,7 @@ fun TodayContent(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(
                 horizontal = MashySpacing.screenMargin,
@@ -1182,10 +1185,12 @@ private fun QuickSetupCard(
             label = {
                 FitText(text = stringResource(R.string.setup_contact_name))
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .bringIntoViewOnFocus(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Next
             )
         )
         Spacer(Modifier.height(MashySpacing.s))
@@ -1195,10 +1200,12 @@ private fun QuickSetupCard(
             label = {
                 FitText(text = stringResource(R.string.setup_contact_phone))
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .bringIntoViewOnFocus(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Phone
+                keyboardType = KeyboardType.Phone,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done
             )
         )
         Spacer(Modifier.height(MashySpacing.s))

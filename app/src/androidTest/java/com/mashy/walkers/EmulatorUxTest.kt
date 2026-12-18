@@ -272,6 +272,35 @@ class EmulatorUxTest {
         }
     }
 
+
+    @Test
+    fun quickSetupContactFieldStaysAboveKeyboard() {
+        val scenario = EmulatorTestSupport.seedAndLaunch()
+        try {
+            composeRule.waitToday()
+            composeRule.assertText("Quick setup")
+            composeRule.clickContentDescription("Expand quick setup")
+            composeRule.assertText("Phone number")
+            val fields = composeRule.onAllNodes(hasSetTextAction())
+            check(fields.fetchSemanticsNodes().size >= 2) {
+                "Quick setup contact fields not found"
+            }
+            fields[0].performClick()
+            fields[0].performTextInput("Keyboard Tester")
+            Thread.sleep(700)
+            composeRule.waitForIdle()
+            composeRule.assertText("Keyboard Tester")
+            fields[1].performClick()
+            fields[1].performTextInput("01001234567")
+            Thread.sleep(700)
+            composeRule.waitForIdle()
+            composeRule.assertText("01001234567")
+            shot("29-quick-setup-keyboard")
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test
     fun foodAddFlowManualEntryAndSearch() {
         val scenario = EmulatorTestSupport.seedAndLaunch()

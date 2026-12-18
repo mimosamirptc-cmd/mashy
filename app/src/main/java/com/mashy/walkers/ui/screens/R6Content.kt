@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusDirection
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.mashy.walkers.R
 import com.mashy.walkers.service.SosChannel
 import com.mashy.walkers.ui.design.AppBottomSheet
+import com.mashy.walkers.ui.design.bringIntoViewOnFocus
 import com.mashy.walkers.ui.design.DesignCard
 import com.mashy.walkers.ui.design.FitText
 import com.mashy.walkers.ui.design.LabelChip
@@ -838,6 +838,7 @@ fun SosContactsContent(
                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
             ),
             modifier = Modifier.fillMaxWidth()
+                .bringIntoViewOnFocus()
         )
         OutlinedTextField(
             value = state.draftPhone,
@@ -851,8 +852,8 @@ fun SosContactsContent(
             keyboardActions = KeyboardActions(
                 onDone = { callbacks.onAdd() }
             ),
-            // F6: keep the phone field above the keyboard.
-            modifier = Modifier.fillMaxWidth().imePadding()
+            modifier = Modifier.fillMaxWidth()
+                .bringIntoViewOnFocus()
         )
         PrimaryButton(
             text = stringResource(
