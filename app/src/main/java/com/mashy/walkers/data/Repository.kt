@@ -345,13 +345,11 @@ class MashyRepository(
         date: String
     ): ActiveMinutesMath.Result {
         val row = dayDao.get(date)
-        val walks = walkDao.finishedInRange(date, date)
+        val parts = walkPartsByDate(date, date)[date].orEmpty()
         return ActiveMinutesMath.forDay(
-            totalSteps = row?.steps ?: walks.sumOf { it.steps },
+            totalSteps = row?.steps ?: parts.sumOf { it.steps },
             manualSteps = row?.manualSteps ?: 0,
-            walks = walks.map {
-                ActiveMinutesMath.WalkPart(it.steps, it.durationSec)
-            }
+            walks = parts
         )
     }
 
@@ -361,19 +359,75 @@ class MashyRepository(
     /** Same as [activeMinutesForDate] over an inclusive date range. */
     suspend fun activeMinutesInRange(from: String, to: String): Int {
         val rows = dayDao.range(from, to).associateBy { it.date }
-        val walksByDate = walkDao.finishedInRange(from, to)
-            .groupBy { it.date }
-        return (rows.keys + walksByDate.keys).sumOf { date ->
+        val partsByDate = walkPartsByDate(from, to)
+        return (rows.keys + partsByDate.keys).sumOf { date ->
             val row = rows[date]
-            val walks = walksByDate[date].orEmpty()
+            val parts = partsByDate[date].orEmpty()
             ActiveMinutesMath.forDay(
-                totalSteps = row?.steps ?: walks.sumOf { it.steps },
+                totalSteps = row?.steps ?: parts.sumOf { it.steps },
                 manualSteps = row?.manualSteps ?: 0,
-                walks = walks.map {
-                    ActiveMinutesMath.WalkPart(it.steps, it.durationSec)
-                }
+                walks = parts
             ).minutes
         }
+    }
+
+    /**
+     * Finished-walk step/duration shares by Cairo date. A walk
+     * crossing midnight contributes only its share to each date;
+     * grouping the whole walk under its start date made the next
+     * day estimate its live steps again while the start day was
+     * over-covered. Duration follows the same elapsed-time split
+     * as steps, with cumulative rounding so shares sum to the
+     * recorded duration.
+     */
+    private suspend fun walkPartsByDate(
+        from: String,
+        to: String
+    ): Map<String, List<ActiveMinutesMath.WalkPart>> {
+        val rangeStartMs = Dates.parse(from).atStartOfDay(Dates.CAIRO)
+            .toInstant().toEpochMilli()
+        val rangeEndMs = Dates.parse(to).plusDays(1)
+            .atStartOfDay(Dates.CAIRO).toInstant().toEpochMilli()
+        val result = mutableMapOf<String, MutableList<ActiveMinutesMath.WalkPart>>()
+        for (walk in walkDao.allFinished()) {
+            val endedAt = walk.endedAt ?: walk.startedAt
+            if (endedAt < rangeStartMs || walk.startedAt >= rangeEndMs) {
+                continue
+            }
+            val shares = StepAttribution.splitInterval(
+                steps = walk.steps,
+                startedAtMs = walk.startedAt,
+                endedAtMs = endedAt
+            )
+            val totalMs = shares.sumOf { it.segmentMs }
+            var cumulativeMs = 0L
+            var allocatedSec = 0
+            for (share in shares) {
+                cumulativeMs += share.segmentMs
+                val cumulativeSec = if (totalMs <= 0L) {
+                    walk.durationSec.coerceAtLeast(0)
+                } else if (cumulativeMs >= totalMs) {
+                    walk.durationSec.coerceAtLeast(0)
+                } else {
+                    ((walk.durationSec.coerceAtLeast(0).toLong() *
+                        cumulativeMs + totalMs / 2L) / totalMs).toInt()
+                        .coerceIn(
+                            allocatedSec,
+                            walk.durationSec.coerceAtLeast(0)
+                        )
+                }
+                val durationSec = cumulativeSec - allocatedSec
+                allocatedSec = cumulativeSec
+                if (share.date in from..to) {
+                    result.getOrPut(share.date) { mutableListOf() } +=
+                        ActiveMinutesMath.WalkPart(
+                            steps = share.steps,
+                            durationSec = durationSec
+                        )
+                }
+            }
+        }
+        return result
     }
 
     /** Finished walks in an inclusive date range, newest first. */
@@ -768,18 +822,43 @@ class MashyRepository(
      * into liveWalkSteps, so live-walk totals stay honest. */
     suspend fun recordBackgroundSteps(steps: Int) {
         if (steps <= 0) return
-        // Same read-modify-write race as addLiveSteps (two rapid sensor
-        // deltas can both read the same row): serialise under pauseMutex.
+        recordBackgroundStepAllocations(
+            listOf(StepAttribution.Allocation(Dates.today(), steps))
+        )
+    }
+
+    /**
+     * Bank one hardware-counter delta by its attributed Cairo
+     * dates (see [StepAttribution]). A delta delivered after
+     * midnight may belong wholly or partly to yesterday; writing
+     * it all to Dates.today() at delivery time was the
+     * 2026-12-18 inflated-Friday defect. All dated shares are
+     * written under one [pauseMutex] hold so a concurrent HC sync
+     * or manual add cannot interleave between the shares.
+     */
+    suspend fun recordBackgroundStepAllocations(
+        allocations: List<StepAttribution.Allocation>
+    ) {
+        val dated = allocations.filter { it.steps > 0 }
+        if (dated.isEmpty()) return
         pauseMutex.withLock {
-            val date = Dates.today()
-            val row = dayDao.get(date) ?: DailyStepEntity(date = date, goal = profileGoal())
-            // B1 / QA #1: sensor catch-up absorbs into healthSteps
-            // first — steps HC already imported must not count again
-            // when the built-in counter delivers them late.
-            val updated = DayStepMath.addDelta(
-                row.toBuckets(), steps, DayStepMath.DeltaBucket.BACKGROUND
-            )
-            dayDao.upsert(row.withBuckets(updated))
+            for (allocation in dated) {
+                val row = dayDao.get(allocation.date)
+                    ?: DailyStepEntity(
+                        date = allocation.date,
+                        goal = profileGoal()
+                    )
+                // B1 / QA #1: sensor catch-up absorbs into
+                // healthSteps first — steps HC already imported
+                // for that date must not count again when the
+                // built-in counter delivers them late.
+                val updated = DayStepMath.addDelta(
+                    row.toBuckets(),
+                    allocation.steps,
+                    DayStepMath.DeltaBucket.BACKGROUND
+                )
+                dayDao.upsert(row.withBuckets(updated))
+            }
         }
     }
 
@@ -1073,26 +1152,25 @@ class MashyRepository(
         val totalPausedMs = s.totalPausedMs + openPausedMs
         val durationSec = ((now - s.startedAt - totalPausedMs) / 1000)
             .toInt().coerceIn(0, 86_400)
-        // Split steps across the midnight boundary proportionally by time.
-        // Accepted residual: the split is proportional to wall-clock
-        // elapsed time, so a walk paused across midnight misattributes
-        // steps (steps only accrue while unpaused, but paused time
-        // still counts in the split). Walk totals, duration and km are
-        // unaffected, and finish and delete use the identical formula,
-        // so they stay self-consistent. A correct split would need
-        // pause-interval data, which is not stored — a data-model
-        // change, not worth it for this edge.
+        // Split steps across every Cairo date the walk touches,
+        // proportionally by elapsed time in each date. Accepted
+        // residual: the split is proportional to wall-clock
+        // elapsed time, so a walk paused across midnight
+        // misattributes steps (steps only accrue while unpaused,
+        // but paused time still counts in the split). Walk totals,
+        // duration and km are unaffected, and finish and delete
+        // use the identical formula, so they stay self-consistent.
+        // A correct split would need pause-interval data, which is
+        // not stored — a data-model change, not worth it for this
+        // edge. A walk spanning two midnights gives the middle
+        // day its share; it is not dumped on the end date.
         val startDate = Dates.dateOf(s.startedAt)
-        val endDate = Dates.dateOf(now)
-        if (startDate == endDate) {
-            addSteps(startDate, s.steps, StepSource.BUILTIN)
-        } else {
-            val midnight = startDate.let { Dates.parse(it).plusDays(1).atStartOfDay(Dates.CAIRO).toInstant().toEpochMilli() }
-            val totalMs = (now - s.startedAt).coerceAtLeast(1)
-            val beforeMs = (midnight - s.startedAt).coerceIn(0, totalMs)
-            val beforeSteps = (s.steps.toLong() * beforeMs / totalMs).toInt()
-            addSteps(startDate, beforeSteps, StepSource.BUILTIN)
-            addSteps(endDate, s.steps - beforeSteps, StepSource.BUILTIN)
+        for (share in StepAttribution.splitInterval(
+            steps = s.steps,
+            startedAtMs = s.startedAt,
+            endedAtMs = now
+        )) {
+            addSteps(share.date, share.steps, StepSource.BUILTIN)
         }
         val walk = WalkEntity(
             startedAt = s.startedAt,
@@ -1217,24 +1295,20 @@ class MashyRepository(
     }
 
     /** Per-day step shares for a walk, using the same proportional
-     * midnight split as [finishLiveWalk]: steps before Cairo midnight go
-     * to the start date, the rest to the end date. Single-day walks
-     * return one share. Accepted residual: the split is proportional
-     * to wall-clock elapsed time, so a walk paused across midnight
-     * misattributes steps across the boundary; walk totals, duration
-     * and km are unaffected, and finish and delete use this same
-     * formula, so they stay self-consistent. */
+     * split as [finishLiveWalk] across every Cairo date touched.
+     * Accepted residual: the split is proportional to wall-clock
+     * elapsed time, so a walk paused across midnight misattributes
+     * steps across the boundary; walk totals, duration and km are
+     * unaffected, and finish and delete use this same formula, so
+     * they stay self-consistent. */
     private fun splitWalkStepsByDay(walk: WalkEntity): List<Pair<String, Int>> {
-        val startDate = Dates.dateOf(walk.startedAt)
-        val endAt = walk.endedAt ?: return listOf(startDate to walk.steps)
-        val endDate = Dates.dateOf(endAt)
-        if (startDate == endDate) return listOf(startDate to walk.steps)
-        val midnight = Dates.parse(startDate).plusDays(1)
-            .atStartOfDay(Dates.CAIRO).toInstant().toEpochMilli()
-        val totalMs = (endAt - walk.startedAt).coerceAtLeast(1)
-        val beforeMs = (midnight - walk.startedAt).coerceIn(0, totalMs)
-        val beforeSteps = (walk.steps.toLong() * beforeMs / totalMs).toInt()
-        return listOf(startDate to beforeSteps, endDate to (walk.steps - beforeSteps))
+        val endAt = walk.endedAt
+            ?: return listOf(Dates.dateOf(walk.startedAt) to walk.steps)
+        return StepAttribution.splitInterval(
+            steps = walk.steps,
+            startedAtMs = walk.startedAt,
+            endedAtMs = endAt
+        ).map { it.date to it.steps }
     }
 
     suspend fun walksPage(limit: Int, offset: Int): List<WalkEntity> = walkDao.page(limit, offset)
@@ -1318,14 +1392,18 @@ class MashyRepository(
     /**
      * Import the day total the Health app reports. B1 / QA #1: the
      * built-in counter and Health Connect count the same steps, so
-     * the day total becomes max(builtIn + manual, reportedTotal) —
-     * never their sum. healthSteps is recomputed from scratch as
+     * the day total normally becomes
+     * max(builtIn + manual, reportedTotal) — never their sum.
+     * healthSteps is recomputed from scratch as
      * max(0, reported − (live + background + manual)) on every sync
      * (it may shrink), and later sensor/live deltas absorb into it
      * first (DayStepMath), so a late sensor catch-up cannot count
-     * imported steps a second time. Returns the net change to the
-     * day total (negative when a re-sync shrinks the health bucket,
-     * 0 when the built-in counter is already ahead).
+     * imported steps a second time. The bounded exception is
+     * DayStepMath's large-background-excess repair, which pulls an
+     * already-inflated background bucket back to the HC figure.
+     * Returns the net change to the day total (negative when a
+     * re-sync shrinks the health bucket or repairs background
+     * excess, 0 when the built-in counter is already ahead).
      */
     suspend fun healthSync(app: String, reportedTotalToday: Int, date: String = Dates.today()): Int {
         // The day-row read-modify-write runs under pauseMutex: two
@@ -1367,12 +1445,13 @@ class MashyRepository(
         // The link itself is verified by the caller (HealthConnectManager
         // checked the Steps permission and read a real total before calling
         // here), so the link may be recorded — but "last sync = now" is only
-        // stamped when steps were actually imported. A 0-step sync must not
-        // present as a fresh import. D17: no step source is switched here
-        // (or anywhere) — Built-in is always on and this import only ever
-        // tops the total up to the HC figure, so there is no "active
+        // stamped when the sync actually changed the day total, whether by
+        // importing steps or repairing inflated background excess. A 0-step
+        // sync must not present as a fresh import. D17: no step source is
+        // switched here (or anywhere) — Built-in is always on and this
+        // import reconciles against the HC figure, so there is no "active
         // source" to set.
-        if (delta > 0) {
+        if (delta != 0) {
             updateProfileAtomically { it.copy(healthLastSync = System.currentTimeMillis(), healthApp = app, healthConnected = true) }
         } else {
             updateProfileAtomically { it.copy(healthApp = app, healthConnected = true) }

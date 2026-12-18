@@ -58,6 +58,20 @@ class StepPoliciesTest {
     }
 
     @Test
+    fun missingBaselineTimestampRebaselinesEvenWhenOptedIn() {
+        // A pre-timestamp install's first delta could span any
+        // number of midnights; trusting it once dumped unknown
+        // prior-day steps into today.
+        assertTrue(
+            StepBaselinePolicy.shouldRebaseline(
+                baselineAtMs = 0L,
+                sessionStartedAtMs = null,
+                optedIn = true
+            )
+        )
+    }
+
+    @Test
     fun optedInBackgroundCountingUntouched() {
         assertFalse(
             StepBaselinePolicy.shouldRebaseline(

@@ -285,10 +285,14 @@
         <item quantity="one">Sync added %1$s step.</item>
         <item quantity="other">Sync added %1$s steps.</item>
     </plurals>
+    <plurals name="prof_sync_corrected_fmt">
+        <item quantity="one">Sync corrected today\'s total — removed %1$s excess step.</item>
+        <item quantity="other">Sync corrected today\'s total — removed %1$s excess steps.</item>
+    </plurals>
     <string name="prof_sync_no_new">Sync finished — no new steps to add.</string>
     <string name="prof_sync_failed">Sync failed. Please try again.</string>
     <string name="prof_disconnect">Disconnect</string>
-    <string name="prof_sync_note">Once connected, Mashy syncs automatically in the background about every 6 hours, and Sync now imports right away. Only steps above what is already counted are added, so nothing is counted twice.</string>
+    <string name="prof_sync_note">Once connected, Mashy syncs automatically in the background about every 6 hours, and Sync now reconciles right away. Steps are never counted twice, and a large excess over Samsung Health is corrected.</string>
     <string name="prof_hc_denied">Health Connect by Android permission was not granted, so Mashy cannot read your steps. Tap the Connect button for your health app again to allow it.</string>
     <string name="prof_hc_unavailable">The separate "Health Connect by Android" app is not installed on this phone — this is not Samsung Health. Install it from the Play Store, then tap Connect again.</string>
     <string name="prof_hc_install">Install Health Connect</string>

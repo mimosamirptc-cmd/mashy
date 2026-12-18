@@ -13,12 +13,14 @@ import android.hardware.SensorManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mashy.walkers.AppContainer
 import com.mashy.walkers.data.AutoRoutePolicy
 import com.mashy.walkers.data.Constants
 import com.mashy.walkers.data.Dates
+import com.mashy.walkers.data.StepAttribution
 import com.mashy.walkers.data.WorkoutDetector
 import com.mashy.walkers.ui.widget.MashyWidgetProvider
 import kotlinx.coroutines.CancellationException
@@ -1281,15 +1283,31 @@ class TrackingService : Service(), SensorEventListener {
         if (event.sensor.type != Sensor.TYPE_STEP_COUNTER) return
         if (event.values.isEmpty()) return
         val value = event.values[0].toLong()
-        // Arrival time of this step event, captured once: the detector
-        // is fed this timestamp (not a later coroutine time), so a
-        // slow DB write cannot stretch a bout's gap past 60 s.
-        val eventAtMs = System.currentTimeMillis()
+        // SensorEvent.timestamp is when the step event happened
+        // (elapsed-realtime nanoseconds), which can be well before
+        // Android delivers it from a batch/doze. Convert it to wall
+        // time for day attribution and the detector; using delivery
+        // time credited yesterday's batched steps to today. A
+        // missing/implausible sensor timestamp falls back to
+        // delivery time, and StepAttribution still refuses to dump
+        // a long cross-midnight catch-up into the new day.
+        val deliveredAtMs = System.currentTimeMillis()
+        val sensorAgeMs = if (event.timestamp > 0L) {
+            (SystemClock.elapsedRealtimeNanos() - event.timestamp) /
+                1_000_000L
+        } else {
+            -1L
+        }
+        val eventAtMs = if (sensorAgeMs in 0L..MAX_SENSOR_EVENT_AGE_MS) {
+            deliveredAtMs - sensorAgeMs
+        } else {
+            deliveredAtMs
+        }
         // The idle clock is "steps were seen", not "steps were written":
         // a slow DB write must not let the auto-pause checker fire while
         // the user is walking. (A peek only — the counting delta is
         // computed inside the serialised coroutine below.)
-        if (value > lastSensorValue) lastStepAt = eventAtMs
+        if (value > lastSensorValue) lastStepAt = deliveredAtMs
         // Drop duplicate/stale cumulative values before queueing.
         // Callbacks themselves arrive in counter order, so a lower
         // value here is a reboot reset (queue it so processing
@@ -1341,16 +1359,21 @@ class TrackingService : Service(), SensorEventListener {
                             .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
                         return@withLock
                     }
-                    // Final audit: a baseline older than 12h cannot be
-                    // attributed to today or to a just-started walk
-                    // (counting was off / service dead / permission
-                    // revoked meanwhile). Re-baseline, credit nothing;
-                    // Health Connect reconciliation can still recover
-                    // real totals. A missing timestamp (pre-audit
-                    // install) is stamped now and trusted once.
-                    val baselineAt = prefs.getLong(KEY_LAST_VALUE_AT, 0L)
-                    if (baselineAt > 0L &&
-                        eventAtMs - baselineAt > STALE_BASELINE_MS
+                    // A baseline from the future (clock moved) is
+                    // unattributable. A baseline older than 12h is
+                    // also not dumped into a live walk: it may hold
+                    // steps from before the walk/service death.
+                    // Background deltas are handled by date
+                    // attribution below instead of the old blanket
+                    // 12h discard: same-day catch-up keeps its known
+                    // date, a long cross-midnight catch-up stays on
+                    // the baseline day, and a multi-midnight span
+                    // credits nothing. See StepAttribution.
+                    val manualPause = session != null && session.paused &&
+                        !session.pausedByAuto
+                    if (eventAtMs < baselineAtMs ||
+                        (session != null && !manualPause &&
+                            eventAtMs - baselineAtMs > STALE_BASELINE_MS)
                     ) {
                         lastSensorValue = value
                         prefs.edit().putLong(KEY_LAST_VALUE, value)
@@ -1366,6 +1389,29 @@ class TrackingService : Service(), SensorEventListener {
                     }
                     val delta = (value - lastSensorValue).toInt()
                     if (delta <= 0) return@withLock
+                    // Date shares for every background routing of
+                    // this delta (no session, manual pause, failed
+                    // auto-resume, lost-session fallback). An empty
+                    // allocation means the interval spans more than
+                    // one midnight: background credit is refused
+                    // and the counter re-baselines rather than
+                    // guessing a day.
+                    val allocations = StepAttribution.allocate(
+                        delta = delta,
+                        baselineAtMs = baselineAtMs,
+                        eventAtMs = eventAtMs
+                    )
+                    if ((session == null || manualPause) &&
+                        allocations.isEmpty()
+                    ) {
+                        lastSensorValue = value
+                        prefs.edit().putLong(KEY_LAST_VALUE, value)
+                            .putLong(KEY_LAST_VALUE_AT, eventAtMs).apply()
+                        return@withLock
+                    }
+                    val detectorSteps = allocations
+                        .firstOrNull { it.date == Dates.dateOf(eventAtMs) }
+                        ?.steps ?: 0
                     // R7-4: do NOT snapshot the in-memory `paused` flag
                     // here. The auto-pause checker can pause between
                     // this event and the DB read below, and a decision
@@ -1420,15 +1466,17 @@ class TrackingService : Service(), SensorEventListener {
                             synchronized(gpsLock) { gpsTracker?.resetLastLocation() }
                         }
                     }
-                    // Phase 2, workout detection: whether this delta
-                    // was banked to the BACKGROUND bucket. Only
-                    // background deltas ever feed the detector (set in
-                    // the branches below); a live walk's own deltas
-                    // never do — the walk itself is the record, and
-                    // feeding it would emit a suggestion for the live
-                    // walk's first 10 minutes whose Save would insert
-                    // a second overlapping walk.
-                    var bankedToBackground = false
+                    // Phase 2, workout detection: how many of this
+                    // delta's steps were banked to the BACKGROUND
+                    // bucket on the event's own date. Only those
+                    // feed the detector: a catch-up share attributed
+                    // to yesterday must not create a bout today, and
+                    // a live walk's own deltas never feed it — the
+                    // walk itself is the record, and feeding it would
+                    // emit a suggestion for the live walk's first 10
+                    // minutes whose Save would insert a second
+                    // overlapping walk.
+                    var detectorStepsToFeed = 0
                     // H1: whether a live session still exists after
                     // this delta is banked — the GPS retry below is
                     // gated on it. A manually paused walk still has
@@ -1448,8 +1496,9 @@ class TrackingService : Service(), SensorEventListener {
                         // feed the detector: they are not in the paused
                         // walk, so they are background walking.
                         walking = false
-                        AppContainer.repository.recordBackgroundSteps(delta)
-                        bankedToBackground = true
+                        AppContainer.repository
+                            .recordBackgroundStepAllocations(allocations)
+                        detectorStepsToFeed = detectorSteps
                     } else if (session != null) {
                         walking = true
                         AppContainer.repository.addLiveSteps(delta)
@@ -1477,16 +1526,18 @@ class TrackingService : Service(), SensorEventListener {
                         // finished walk, it does not.
                         if (sessionGone) {
                             hasLiveSession = false
-                            when (routeDeltaIfLost(session, delta)) {
+                            when (routeDeltaIfLost(session, delta, allocations)) {
                                 LostDeltaRoute.FAILED -> return@withLock
-                                LostDeltaRoute.BACKGROUND -> bankedToBackground = true
+                                LostDeltaRoute.BACKGROUND ->
+                                    detectorStepsToFeed = detectorSteps
                                 LostDeltaRoute.SAVED_WALK -> { /* in the finished walk */ }
                             }
                         }
                     } else {
                         walking = false
-                        AppContainer.repository.recordBackgroundSteps(delta)
-                        bankedToBackground = true
+                        AppContainer.repository
+                            .recordBackgroundStepAllocations(allocations)
+                        detectorStepsToFeed = detectorSteps
                     }
                     // R8-6: advance ONLY after the write succeeded. On
                     // any throw above, lastSensorValue is untouched, so
@@ -1504,7 +1555,9 @@ class TrackingService : Service(), SensorEventListener {
                     // recomputes it, and it is fed once, then. A live
                     // walk's deltas are never fed — detection is for
                     // walking done WITHOUT starting a live walk.
-                    if (bankedToBackground) feedWorkoutDetector(delta, eventAtMs)
+                    if (detectorStepsToFeed > 0) {
+                        feedWorkoutDetector(detectorStepsToFeed, eventAtMs)
+                    }
                     // Home-screen widget (Phase 1): refresh after a
                     // successful step commit. Throttled to once per 60 s
                     // inside the provider, so step events cannot storm it.
@@ -1564,7 +1617,8 @@ class TrackingService : Service(), SensorEventListener {
      */
     private suspend fun routeDeltaIfLost(
         before: com.mashy.walkers.data.LiveWalkSessionEntity,
-        delta: Int
+        delta: Int,
+        allocations: List<StepAttribution.Allocation>
     ): LostDeltaRoute {
         try {
             // R10-7: match by startedAt, not "most recent row" — a newer
@@ -1585,7 +1639,8 @@ class TrackingService : Service(), SensorEventListener {
             // background bucket rather than risk losing them.
         }
         return try {
-            AppContainer.repository.recordBackgroundSteps(delta)
+            AppContainer.repository
+                .recordBackgroundStepAllocations(allocations)
             LostDeltaRoute.BACKGROUND
         } catch (_: Exception) {
             // R9-1: report the failure instead of swallowing it — the
@@ -2401,6 +2456,8 @@ class TrackingService : Service(), SensorEventListener {
         private const val KEY_LAST_VALUE = "step_last_value"
         private const val KEY_LAST_VALUE_AT = "step_last_value_at"
         private const val STALE_BASELINE_MS = 12L * 60L * 60L * 1000L
+        private const val MAX_SENSOR_EVENT_AGE_MS =
+            7L * 24L * 60L * 60L * 1000L
         private const val KEY_CACHED_STEPS = "cached_steps"
         private const val KEY_CACHED_STEPS_DATE = "cached_steps_date"
         private const val KEY_CACHED_KM = "cached_km"

@@ -23,17 +23,20 @@ object StepBaselinePolicy {
      * the walk. A missing timestamp cannot be attributed, so it
      * re-baselines instead of being trusted once.
      *
-     * Opted-in background counting is untouched: its deltas are
-     * the day total by design.
+     * Opted-in background counting credits its deltas by day
+     * attribution (StepAttribution), but a missing baseline
+     * timestamp is still unattributable for everyone: the delta
+     * could span any number of midnights, so it re-baselines
+     * instead of being trusted once and dumped into today.
      */
     fun shouldRebaseline(
         baselineAtMs: Long,
         sessionStartedAtMs: Long?,
         optedIn: Boolean
     ): Boolean {
+        if (baselineAtMs <= 0L) return true
         if (optedIn) return false
         if (sessionStartedAtMs == null) return true
-        if (baselineAtMs <= 0L) return true
         return baselineAtMs < sessionStartedAtMs
     }
 }

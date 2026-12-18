@@ -167,6 +167,14 @@ object HealthConnectManager {
     sealed interface SyncResult {
         /** Steps were imported; [steps] is how many were actually added. */
         data class Added(val steps: Int) : SyncResult
+        /**
+         * The day total was pulled down to the Health Connect
+         * figure because the background bucket held a large
+         * excess HC could not account for (already-inflated row
+         * repair in DayStepMath). [steps] is how many excess
+         * steps were removed.
+         */
+        data class Corrected(val steps: Int) : SyncResult
         /** Linked and synced, but there was nothing new to add. */
         object NoNewSteps : SyncResult
         /** Health Connect is not present on this device at all. */
@@ -325,8 +333,12 @@ object HealthConnectManager {
             }
             val today = LocalDate.now(CAIRO)
             val total = readDayTotal(context, today)
-            val added = AppContainer.repository.healthSync(app, total.toInt(), today.toString())
-            if (added > 0) SyncResult.Added(added) else SyncResult.NoNewSteps
+            val delta = AppContainer.repository.healthSync(app, total.toInt(), today.toString())
+            when {
+                delta > 0 -> SyncResult.Added(delta)
+                delta < 0 -> SyncResult.Corrected(-delta)
+                else -> SyncResult.NoNewSteps
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -342,10 +342,18 @@
         <item quantity="many">أضافت المزامنة %1$s خطوة.</item>
         <item quantity="other">أضافت المزامنة %1$s خطوة.</item>
     </plurals>
+    <plurals name="prof_sync_corrected_fmt">
+        <item quantity="zero">صحّحت المزامنة إجمالي النهاردة — شالت %1$s خطوة زيادة.</item>
+        <item quantity="one">صحّحت المزامنة إجمالي النهاردة — شالت %1$s خطوة زيادة.</item>
+        <item quantity="two">صحّحت المزامنة إجمالي النهاردة — شالت خطوتين زيادة.</item>
+        <item quantity="few">صحّحت المزامنة إجمالي النهاردة — شالت %1$s خطوات زيادة.</item>
+        <item quantity="many">صحّحت المزامنة إجمالي النهاردة — شالت %1$s خطوة زيادة.</item>
+        <item quantity="other">صحّحت المزامنة إجمالي النهاردة — شالت %1$s خطوة زيادة.</item>
+    </plurals>
     <string name="prof_sync_no_new">اكتملت المزامنة — لا خطوات جديدة لإضافتها.</string>
     <string name="prof_sync_failed">فشلت المزامنة. حاول تاني.</string>
     <string name="prof_disconnect">قطع الربط</string>
-    <string name="prof_sync_note">بعد ما توصّل، «ماشي» بيزامن لوحده في الخلفية كل ٦ ساعات تقريبًا، و«زامن دلوقتي» بيستورد على طول. بنضيف بس الخطوات اللي فوق اللي اتحسبت أصلًا، فمفيش حاجة بتتحسب مرتين.</string>
+    <string name="prof_sync_note">بعد ما توصّل، «ماشي» بيزامن لوحده في الخلفية كل ٦ ساعات تقريبًا، و«زامن دلوقتي» بيطابق على طول. مفيش خطوات بتتحسب مرتين، ولو فيه زيادة كبيرة عن Samsung Health بتتصحّح.</string>
     <string name="prof_hc_denied">إذن Health Connect by Android ما اتمنحش، فماشي مش هيقدر يقرا خطواتك. دوس «ربط» بتاعة تطبيق الصحة مرة كمان عشان تسمح بكده.</string>
     <string name="prof_hc_unavailable">تطبيق Health Connect by Android المنفصل مش متثبّت على الموبايل ده — وده مش Samsung Health. ثبّته من متجر Play وبعدين دوس «ربط» مرة كمان.</string>
     <string name="prof_hc_install">تثبيت Health Connect</string>

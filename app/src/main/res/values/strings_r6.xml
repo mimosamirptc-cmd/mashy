@@ -38,7 +38,7 @@
     <string name="r6_hc_status_unavailable">Not on this phone</string>
     <string name="r6_hc_last_sync_fmt">Last sync: %1$s</string>
     <string name="r6_hc_never_synced">No sync has happened yet</string>
-    <string name="r6_hc_max_line">Mashy takes the larger of the phone counter and Samsung Health, and never adds them together.</string>
+    <string name="r6_hc_max_line">Mashy reconciles the phone counter with Samsung Health and never adds them together. If the phone total is far above Samsung Health, sync corrects the excess.</string>
     <string name="r6_hc_sleep_title">Sleep</string>
     <string name="r6_hc_sleep_sub">Read your sleep from Health Connect</string>
     <string name="r6_hc_sleep_revoke_note">To stop sleep reading, open Health Connect and remove Mashy\'s sleep permission there.</string>

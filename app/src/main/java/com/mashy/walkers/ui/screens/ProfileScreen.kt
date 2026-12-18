@@ -1115,6 +1115,7 @@ private fun ProfileHost(
             // the connect tap sent it to "hc_unsupported" + no button.
             val outcome = when (result) {
                 is SyncResult.Added -> "added:${result.steps}"
+                is SyncResult.Corrected -> "corrected:${result.steps}"
                 SyncResult.NoNewSteps -> "none"
                 SyncResult.Unavailable -> "hc_unsupported"
                 SyncResult.NotInstalled -> "hc_not_installed"
@@ -1262,6 +1263,7 @@ private fun ProfileHost(
                 // on "denied" below.
                 val outcome = when (val result = HealthConnectManager.syncTodayDetailed(context, HEALTH_APP_KEY)) {
                     is SyncResult.Added -> "added:${result.steps}"
+                    is SyncResult.Corrected -> "corrected:${result.steps}"
                     SyncResult.NoNewSteps -> "none"
                     SyncResult.Unavailable -> "hc_unsupported"
                     SyncResult.NotInstalled -> "hc_not_installed"
@@ -2672,6 +2674,16 @@ private fun ProfileHost(
                                 R.plurals.prof_synced_fmt,
                                 addedSteps.toInt(),
                                 formatNum(addedSteps, arabic)
+                            )
+                        }
+                        status.startsWith("corrected:") -> {
+                            val correctedSteps =
+                                status.removePrefix("corrected:")
+                                    .toLongOrNull() ?: 0L
+                            pluralStringResource(
+                                R.plurals.prof_sync_corrected_fmt,
+                                correctedSteps.toInt(),
+                                formatNum(correctedSteps, arabic)
                             )
                         }
                         status == "none" -> stringResource(R.string.prof_sync_no_new)

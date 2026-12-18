@@ -38,7 +38,7 @@
     <string name="r6_hc_status_unavailable">مش موجود على الموبايل ده</string>
     <string name="r6_hc_last_sync_fmt">آخر مزامنة: %1$s</string>
     <string name="r6_hc_never_synced">لسه ما حصلتش مزامنة</string>
-    <string name="r6_hc_max_line">ماشي بياخد الأكبر بين عدّاد الموبايل وSamsung Health، وعمره ما بيجمعهم مع بعض.</string>
+    <string name="r6_hc_max_line">ماشي بيطابق عدّاد الموبايل مع Samsung Health وعمره ما بيجمعهم مع بعض. ولو إجمالي الموبايل أعلى بكتير من Samsung Health، المزامنة بتصحّح الزيادة.</string>
     <string name="r6_hc_sleep_title">النوم</string>
     <string name="r6_hc_sleep_sub">اقرا نومك من Health Connect</string>
     <string name="r6_hc_sleep_revoke_note">عشان توقف قراءة النوم، افتح Health Connect وشيل صلاحية النوم من ماشي من هناك.</string>

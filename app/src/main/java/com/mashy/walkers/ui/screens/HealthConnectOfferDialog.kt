@@ -160,6 +160,7 @@ fun HealthConnectOfferDialog(
             val result = HealthConnectManager.syncTodayDetailed(context, HEALTH_APP_KEY)
             val outcome = when (result) {
                 is SyncResult.Added -> "added:${result.steps}"
+                is SyncResult.Corrected -> "corrected:${result.steps}"
                 SyncResult.NoNewSteps -> "none"
                 SyncResult.Unavailable -> "hc_unsupported"
                 SyncResult.NotInstalled -> "hc_not_installed"
@@ -418,7 +419,8 @@ fun HealthConnectOfferDialog(
     // "none" line itself is unchanged and shared with Profile: it
     // claims only "no new steps", never a link.
     val linked = profile?.healthConnected == true
-    val connected = syncStatus?.startsWith("added:") == true || linked
+    val connected = syncStatus?.startsWith("added:") == true ||
+        syncStatus?.startsWith("corrected:") == true || linked
     // D11 silent fix: "denied" is NOT an error display — it renders
     // no status text and no error colour (see the syncText when
     // below); the Connect / Retry button is the only affordance.
@@ -541,6 +543,16 @@ fun HealthConnectOfferDialog(
                                 R.plurals.prof_synced_fmt,
                                 addedSteps.toInt(),
                                 formatNum(addedSteps, arabic)
+                            )
+                        }
+                        status.startsWith("corrected:") -> {
+                            val correctedSteps =
+                                status.removePrefix("corrected:")
+                                    .toLongOrNull() ?: 0L
+                            pluralStringResource(
+                                R.plurals.prof_sync_corrected_fmt,
+                                correctedSteps.toInt(),
+                                formatNum(correctedSteps, arabic)
                             )
                         }
                         status == "none" -> stringResource(R.string.prof_sync_no_new)

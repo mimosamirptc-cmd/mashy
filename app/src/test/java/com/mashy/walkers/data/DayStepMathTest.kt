@@ -40,6 +40,63 @@ class DayStepMathTest {
     }
 
     @Test
+    fun `large background excess is repaired to the HC total`() {
+        // Mahmoud 2026-12-18: Mashy showed over 4,000 steps while
+        // Samsung Health showed about 1,400 real steps, after an
+        // overnight catch-up delta had been credited to Friday.
+        // The next HC sync must pull the inflated background
+        // bucket back instead of hiding behind max().
+        val repaired = DayStepMath.sync(
+            DayStepMath.Buckets(background = 4_000),
+            hcTotal = 1_400
+        )
+        assertEquals(1_400, repaired.background)
+        assertEquals(0, repaired.health)
+        assertEquals(1_400, repaired.total)
+
+        // Real steps after the repair count normally, and a later
+        // HC total tops the day up again if HC had merely lagged.
+        val walked = DayStepMath.addDelta(
+            repaired, 100, DayStepMath.DeltaBucket.BACKGROUND
+        )
+        assertEquals(1_500, walked.total)
+        val caughtUp = DayStepMath.sync(walked, hcTotal = 4_100)
+        assertEquals(2_600, caughtUp.health)
+        assertEquals(4_100, caughtUp.total)
+    }
+
+    @Test
+    fun `repair never removes live or manual steps`() {
+        val repaired = DayStepMath.sync(
+            DayStepMath.Buckets(
+                live = 3_000,
+                background = 4_000,
+                manual = 500
+            ),
+            hcTotal = 1_400
+        )
+        assertEquals(3_000, repaired.live)
+        assertEquals(0, repaired.background)
+        assertEquals(500, repaired.manual)
+        assertEquals(3_500, repaired.total)
+    }
+
+    @Test
+    fun `small background excess is HC lag and is left alone`() {
+        val current = DayStepMath.Buckets(background = 2_400)
+        val synced = DayStepMath.sync(current, hcTotal = 1_400)
+        assertEquals(current, synced)
+        assertEquals(2_400, synced.total)
+    }
+
+    @Test
+    fun `zero HC total never repairs background steps away`() {
+        val current = DayStepMath.Buckets(background = 4_000)
+        val synced = DayStepMath.sync(current, hcTotal = 0)
+        assertEquals(current, synced)
+    }
+
+    @Test
     fun `manual steps are counted once, not once plus HC`() {
         // 4,000 built-in + 1,000 manual already counted; HC says 9,000.
         val synced = DayStepMath.sync(
