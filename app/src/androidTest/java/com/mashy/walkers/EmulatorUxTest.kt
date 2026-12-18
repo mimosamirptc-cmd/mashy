@@ -144,7 +144,10 @@ class EmulatorUxTest {
             back()
 
             composeRule.clickClickableText("Sleep")
-            composeRule.waitText("Last 7 nights")
+            // No sleep is seeded, so the "Last 7 nights" chart is
+            // intentionally absent (B12: no orphan chart title);
+            // the log button is always visible on the screen.
+            composeRule.waitText("Log sleep")
             shot("21-sleep")
             back()
 
@@ -496,7 +499,12 @@ class EmulatorOnboardingTest {
         // onboardingDone = false also seeds a blank name/city, so
         // the form is not pre-filled from the profile and the
         // blank-field validation below can actually fire.
-        EmulatorTestSupport.seedAndLaunch(onboardingDone = false).close()
+        // Seed only, never launch MainActivity here: this class's
+        // compose rule already owns a ComponentActivity, and
+        // launching + closing MainActivity destroyed the rule's
+        // activity before setContent could run (onActivity NPE
+        // on the GitHub emulator, run 50207583626).
+        EmulatorTestSupport.seedOnly(onboardingDone = false)
         composeRule.setContent {
             MashyTheme(darkTheme = false) {
                 OnboardingScreen(rememberNavController())

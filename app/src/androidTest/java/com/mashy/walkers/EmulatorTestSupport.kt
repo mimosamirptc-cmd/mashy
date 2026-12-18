@@ -76,6 +76,7 @@ object EmulatorTestSupport {
             }
             db.foodEntryDao().clearAll()
             db.waterEntryDao().clearAll()
+            db.sleepEntryDao().clearAll()
             db.detectedWorkoutDao().clearAll()
         }
     }
@@ -94,6 +95,23 @@ object EmulatorTestSupport {
         fontScale: Float = 1.0f,
         preserveWalks: Boolean = false
     ): ActivityScenario<MainActivity> {
+        seedOnly(onboardingDone, language, theme, fontScale, preserveWalks)
+        return ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    /**
+     * Seed exactly like [seedAndLaunch] but launch nothing.
+     * For tests that compose a screen directly under their own
+     * compose-rule activity: launching MainActivity on top of
+     * that activity and closing it destroys the rule activity.
+     */
+    fun seedOnly(
+        onboardingDone: Boolean = true,
+        language: String = "en",
+        theme: AppPrefs.ThemeMode = AppPrefs.ThemeMode.LIGHT,
+        fontScale: Float = 1.0f,
+        preserveWalks: Boolean = false
+    ) {
         val ctx = context
         AppContainer.init(ctx)
         runBlocking {
@@ -134,7 +152,6 @@ object EmulatorTestSupport {
         // instead of stopping the service outright.
         clearTestState(preserveWalks)
         setFontScale(fontScale)
-        return ActivityScenario.launch(MainActivity::class.java)
     }
 
     private fun grantPermissions() {
