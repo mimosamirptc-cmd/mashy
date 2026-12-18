@@ -54,6 +54,7 @@ import com.mashy.walkers.ui.design.SegmentedTabs
 import com.mashy.walkers.ui.design.StateKind
 import com.mashy.walkers.ui.design.StateView
 import com.mashy.walkers.ui.design.TextButton
+import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.formatKcal
 import com.mashy.walkers.ui.formatKm
 import com.mashy.walkers.ui.formatNum
@@ -307,7 +308,9 @@ private fun buildReportState(
             label = label, narrowLabel = narrowLabel,
             value = if (dateStr in rowDates) steps else null,
             goalMet = goal > 0 && steps >= goal,
-            isToday = dateStr == todayStr
+            isToday = dateStr == todayStr,
+            detailDate = dateStr,
+            detailGoal = goal.takeIf { it > 0 }
         )
     }
     return when (period) {
@@ -359,7 +362,15 @@ private fun buildReportState(
                                 month.totalSteps
                             },
                             goalMet = false,
-                            isToday = year == today.year && month.month == today.monthValue
+                            isToday = year == today.year && month.month == today.monthValue,
+                            detailGoalDays = elapsedRows.count {
+                                it.date.take(7) ==
+                                    "%04d-%02d".format(year, month.month) &&
+                                    it.goal > 0 && it.steps >= it.goal
+                            },
+                            detailMonthLabel = Month.of(month.month)
+                                .getDisplayName(TextStyle.FULL, locale) +
+                                " " + formatPlainInt(year, arabic)
                         )
                     } ?: emptyList(),
                 totalSteps = elapsedTotalSteps,
@@ -541,7 +552,57 @@ fun ReportContent(
                 )
                 DesignCard {
                     PeriodBarChart(
-                        bars = state.bars,
+                        bars = state.bars.map { bar ->
+                            bar.copy(
+                                detailLabel = when {
+                                    bar.detailMonthLabel != null ->
+                                        if (bar.value == null) {
+                                            stringResource(
+                                                R.string.steps_month_no_data_fmt,
+                                                bar.detailMonthLabel
+                                            )
+                                        } else {
+                                            stringResource(
+                                                R.string.steps_month_detail_fmt,
+                                                bar.detailMonthLabel,
+                                                formatNum(bar.value, arabic),
+                                                formatNum(
+                                                    bar.detailGoalDays ?: 0,
+                                                    arabic
+                                                )
+                                            )
+                                        }
+                                    bar.detailDate != null ->
+                                        if (bar.value == null) {
+                                            stringResource(
+                                                R.string.steps_day_no_data_fmt,
+                                                formatDisplayDate(
+                                                    bar.detailDate, arabic
+                                                ),
+                                                formatNum(
+                                                    bar.detailGoal
+                                                        ?: state.goal ?: 0,
+                                                    arabic
+                                                )
+                                            )
+                                        } else {
+                                            stringResource(
+                                                R.string.steps_day_detail_fmt,
+                                                formatDisplayDate(
+                                                    bar.detailDate, arabic
+                                                ),
+                                                formatNum(bar.value, arabic),
+                                                formatNum(
+                                                    bar.detailGoal
+                                                        ?: state.goal ?: 0,
+                                                    arabic
+                                                )
+                                            )
+                                        }
+                                    else -> bar.detailLabel
+                                }
+                            )
+                        },
                         goal = state.goal,
                         goalLabel = state.goal?.let {
                             stringResource(R.string.steps_goal_fmt, formatNum(it, arabic))

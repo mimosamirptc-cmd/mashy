@@ -1,6 +1,7 @@
 package com.mashy.walkers.ui.design
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +24,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -106,8 +115,36 @@ data class WeeklyDay(
     val isToday: Boolean = false,
     /** Narrow weekday name, used when the slot is too tight
      * for [label] (R4b.1: labels must never touch). */
-    val narrowLabel: String? = null
+    val narrowLabel: String? = null,
+    /** Tappable detail shown below chart: date, steps, goal. */
+    val detailLabel: String? = null
 )
+
+@Composable
+private fun ChartDetail(detail: String?) {
+    if (detail == null) return
+    val colors = LocalMashyColors.current
+    Spacer(Modifier.height(MashySpacing.s))
+    Surface(
+        shape = RoundedCornerShape(MashyRadius.button),
+        color = colors.primaryContainer,
+        modifier = Modifier.fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        FitText(
+            text = detail,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = colors.onPrimaryContainer,
+            textAlign = TextAlign.Center,
+            minScale = 0.65f,
+            modifier = Modifier.padding(
+                horizontal = MashySpacing.m, vertical = MashySpacing.s
+            )
+        )
+    }
+}
 
 /**
  * Weekly goal chart (plan update section 2): 7 pill bars, goal-met
@@ -146,12 +183,20 @@ private fun WeeklyGoalChartLtr(
     val average = if (present.isEmpty()) null
     else present.sum().toFloat() / present.size
     val chartHeight = 140.dp
+    var selectedIndex by remember(days) {
+        mutableStateOf(
+            days.indexOfFirst { it.isToday && it.detailLabel != null }
+                .takeIf { it >= 0 }
+                ?: days.indexOfLast { it.detailLabel != null }
+        )
+    }
     // R2 (R1 note b): the average pill lives in a reserved end
     // gutter OUTSIDE the bar area, so it can never cover a bar
     // head at either end (in RTL the gutter mirrors to the left).
     // The dotted line spans the plot area only and ends at the
     // gutter edge, level with the pill. (Always LTR now.)
-    Row(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(chartHeight)) {
                 // Dotted average line across the plot area.
@@ -176,11 +221,15 @@ private fun WeeklyGoalChartLtr(
                     Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    days.forEach { day ->
+                    days.forEachIndexed { index, day ->
                         WeeklyBar(
                             day = day,
                             goal = goal,
                             maxSteps = maxSteps,
+                            selected = index == selectedIndex,
+                            onClick = if (day.detailLabel != null) {
+                                { selectedIndex = index }
+                            } else null,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -258,18 +307,37 @@ private fun WeeklyGoalChartLtr(
             }
         }
     }
+    ChartDetail(days.getOrNull(selectedIndex)?.detailLabel)
+    }
 }
 @Composable
 private fun WeeklyBar(
     day: WeeklyDay,
     goal: Int,
     maxSteps: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val colors = LocalMashyColors.current
     val plotHeight = 140.dp
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(MashyRadius.button))
+            .background(
+                if (selected) colors.primaryContainer.copy(alpha = 0.55f)
+                else Color.Transparent
+            )
+            .then(
+                if (onClick != null && day.detailLabel != null) {
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onClick)
+                        .semantics {
+                            contentDescription = day.detailLabel
+                            this.selected = selected
+                        }
+                } else Modifier
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val met = day.steps != null && goal > 0 && day.steps >= goal
@@ -303,9 +371,13 @@ private fun WeeklyBar(
             if (steps == null) {
                 // Missing data: outline only, never a zero bar.
                 drawRoundRect(
-                    color = colors.outlineVariant,
+                    color = if (selected) colors.primary
+                    else colors.outlineVariant,
                     cornerRadius = radius,
-                    style = Stroke(width = 1.5.dp.toPx())
+                    style = Stroke(
+                        width = if (selected) 2.5.dp.toPx()
+                        else 1.5.dp.toPx()
+                    )
                 )
             } else {
                 val fraction = (steps.toFloat() / maxSteps).coerceIn(0f, 1f)
@@ -318,15 +390,17 @@ private fun WeeklyBar(
                     size = Size(size.width, barHeight),
                     cornerRadius = radius
                 )
-                if (day.isToday) {
+                if (day.isToday || selected) {
                     drawRoundRect(
                         color = colors.primary,
                         topLeft = Offset(0f, top),
                         size = Size(size.width, barHeight),
                         cornerRadius = radius,
                         style = Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(
+                            width = if (selected) 2.5.dp.toPx()
+                            else 1.5.dp.toPx(),
+                            pathEffect = if (selected) null
+                            else PathEffect.dashPathEffect(
                                 floatArrayOf(6f, 6f)
                             )
                         )
@@ -439,7 +513,13 @@ data class PeriodBar(
     val goalMet: Boolean = false,
     val isToday: Boolean = false,
     /** Narrow weekday name for tight slots (R4b.1). */
-    val narrowLabel: String? = null
+    val narrowLabel: String? = null,
+    /** Tappable detail shown below chart: date, value, goal. */
+    val detailLabel: String? = null,
+    val detailDate: String? = null,
+    val detailGoal: Int? = null,
+    val detailGoalDays: Int? = null,
+    val detailMonthLabel: String? = null
 )
 
 /**
@@ -482,7 +562,15 @@ private fun PeriodBarChartLtr(
         bars.mapNotNull { it.value }.maxOrNull() ?: 0
     ).coerceAtLeast(1)
     val chartHeight = 150.dp
-    Row(modifier.fillMaxWidth()) {
+    var selectedIndex by remember(bars) {
+        mutableStateOf(
+            bars.indexOfFirst { it.isToday && it.detailLabel != null }
+                .takeIf { it >= 0 }
+                ?: bars.indexOfLast { it.detailLabel != null }
+        )
+    }
+    Column(modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(chartHeight)) {
                 if (goal != null && goal > 0) {
@@ -513,12 +601,16 @@ private fun PeriodBarChartLtr(
                         Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        bars.forEach { bar ->
+                        bars.forEachIndexed { index, bar ->
                             PeriodBarColumn(
                                 bar = bar,
                                 maxValue = maxValue,
                                 barWidth = barWidth,
                                 accent = accent,
+                                selected = index == selectedIndex,
+                                onClick = if (bar.detailLabel != null) {
+                                    { selectedIndex = index }
+                                } else null,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -598,6 +690,8 @@ private fun PeriodBarChartLtr(
             }
         }
     }
+    ChartDetail(bars.getOrNull(selectedIndex)?.detailLabel)
+    }
 }
 
 @Composable
@@ -606,11 +700,28 @@ private fun PeriodBarColumn(
     maxValue: Int,
     barWidth: Dp,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val colors = LocalMashyColors.current
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(MashyRadius.button))
+            .background(
+                if (selected) colors.primaryContainer.copy(alpha = 0.55f)
+                else Color.Transparent
+            )
+            .then(
+                if (onClick != null && bar.detailLabel != null) {
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onClick)
+                        .semantics {
+                            contentDescription = bar.detailLabel
+                            this.selected = selected
+                        }
+                } else Modifier
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -623,9 +734,13 @@ private fun PeriodBarColumn(
                 val value = bar.value
                 if (value == null) {
                     drawRoundRect(
-                        color = colors.outlineVariant,
+                        color = if (selected) accent
+                        else colors.outlineVariant,
                         cornerRadius = radius,
-                        style = Stroke(width = 1.5.dp.toPx())
+                        style = Stroke(
+                            width = if (selected) 2.5.dp.toPx()
+                            else 1.5.dp.toPx()
+                        )
                     )
                 } else {
                     val fraction = (value.toFloat() / maxValue)
@@ -639,15 +754,17 @@ private fun PeriodBarColumn(
                         size = Size(size.width, barHeight),
                         cornerRadius = radius
                     )
-                    if (bar.isToday) {
+                    if (bar.isToday || selected) {
                         drawRoundRect(
                             color = accent,
                             topLeft = Offset(0f, top),
                             size = Size(size.width, barHeight),
                             cornerRadius = radius,
                             style = Stroke(
-                                width = 1.5.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(
+                                width = if (selected) 2.5.dp.toPx()
+                                else 1.5.dp.toPx(),
+                                pathEffect = if (selected) null
+                                else PathEffect.dashPathEffect(
                                     floatArrayOf(6f, 6f)
                                 )
                             )

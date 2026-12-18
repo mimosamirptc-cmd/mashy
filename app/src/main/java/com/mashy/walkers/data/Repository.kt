@@ -336,16 +336,45 @@ class MashyRepository(
     }
 
     /**
-     * Active minutes for one day: finished walks' duration, TRUNCATING
-     * seconds / 60 — the same formula HomeScreen already uses, so the
-     * report and the home ring never disagree by a rounding rule.
+     * Active minutes for one day: recorded finished-walk duration
+     * plus an approximate duration for real non-manual steps taken
+     * outside a saved walk. Walk steps are covered by the walk, so
+     * they are never estimated a second time.
      */
+    suspend fun activeMinutesResultForDate(
+        date: String
+    ): ActiveMinutesMath.Result {
+        val row = dayDao.get(date)
+        val walks = walkDao.finishedInRange(date, date)
+        return ActiveMinutesMath.forDay(
+            totalSteps = row?.steps ?: walks.sumOf { it.steps },
+            manualSteps = row?.manualSteps ?: 0,
+            walks = walks.map {
+                ActiveMinutesMath.WalkPart(it.steps, it.durationSec)
+            }
+        )
+    }
+
     suspend fun activeMinutesForDate(date: String): Int =
-        (walkDao.activeSecondsForDate(date) / 60).toInt()
+        activeMinutesResultForDate(date).minutes
 
     /** Same as [activeMinutesForDate] over an inclusive date range. */
-    suspend fun activeMinutesInRange(from: String, to: String): Int =
-        (walkDao.activeSecondsInRange(from, to) / 60).toInt()
+    suspend fun activeMinutesInRange(from: String, to: String): Int {
+        val rows = dayDao.range(from, to).associateBy { it.date }
+        val walksByDate = walkDao.finishedInRange(from, to)
+            .groupBy { it.date }
+        return (rows.keys + walksByDate.keys).sumOf { date ->
+            val row = rows[date]
+            val walks = walksByDate[date].orEmpty()
+            ActiveMinutesMath.forDay(
+                totalSteps = row?.steps ?: walks.sumOf { it.steps },
+                manualSteps = row?.manualSteps ?: 0,
+                walks = walks.map {
+                    ActiveMinutesMath.WalkPart(it.steps, it.durationSec)
+                }
+            ).minutes
+        }
+    }
 
     /** Finished walks in an inclusive date range, newest first. */
     suspend fun walksFinishedInRange(from: String, to: String): List<WalkEntity> =

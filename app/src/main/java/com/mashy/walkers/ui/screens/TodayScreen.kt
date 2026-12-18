@@ -194,6 +194,7 @@ data class TodayState(
     val kcal: Double = 0.0,
     /** null = not loaded yet (tile shows a dash, never a fake 0). */
     val activeMin: Int? = null,
+    val activeEstimated: Boolean = false,
     val weekDays: List<TodayWeekDay> = emptyList(),
     val sleepMinutes: Int? = null,
     val sleepNightDate: String? = null,
@@ -631,11 +632,12 @@ fun TodayContent(
             MetricTile(
                 icon = Icons.Outlined.Timer,
                 value = state.activeMin?.let { active ->
-                    pluralStringResource(
-                        R.plurals.home_active_min,
-                        active,
-                        formatNum(active, arabic)
-                    )
+                    (if (state.activeEstimated) "≈ " else "") +
+                        pluralStringResource(
+                            R.plurals.home_active_min,
+                            active,
+                            formatNum(active, arabic)
+                        )
                 } ?: "—",
                 label = stringResource(R.string.home_active_time),
                 color = colors.metricActive,
@@ -668,7 +670,25 @@ fun TodayContent(
                             steps = day.steps,
                             isToday = day.date == state.date,
                             narrowLabel = day.date.dayOfWeek
-                                .getDisplayName(TextStyle.NARROW, locale)
+                                .getDisplayName(TextStyle.NARROW, locale),
+                            detailLabel = if (day.steps == null) {
+                                stringResource(
+                                    R.string.steps_day_no_data_fmt,
+                                    formatDisplayDate(
+                                        Dates.format(day.date), arabic
+                                    ),
+                                    formatNum(state.goal, arabic)
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.steps_day_detail_fmt,
+                                    formatDisplayDate(
+                                        Dates.format(day.date), arabic
+                                    ),
+                                    formatNum(day.steps, arabic),
+                                    formatNum(state.goal, arabic)
+                                )
+                            }
                         )
                     },
                     goal = state.goal,
@@ -1361,7 +1381,9 @@ fun TodayScreen(
     // Null until loaded: the chart hides instead of showing seven
     // fake "missing day" gaps.
     var weekRows by remember { mutableStateOf<Map<String, Int>?>(null) }
-    var activeTimeSecToday by remember { mutableStateOf<Long?>(null) }
+    var activeToday by remember {
+        mutableStateOf<com.mashy.walkers.data.ActiveMinutesMath.Result?>(null)
+    }
     // F5: today's GPS distance the step counter missed.
     var gpsExcessKmToday by remember { mutableStateOf(0.0) }
     var liveSession by remember {
@@ -1515,8 +1537,8 @@ fun TodayScreen(
                         com.mashy.walkers.data.WalkStatus.FINISHED.name &&
                         it.date == todayStr
                 }
-                activeTimeSecToday = finishedToday
-                    .sumOf { it.durationSec.toLong() }
+                activeToday = repository
+                    .activeMinutesResultForDate(todayStr)
                 gpsExcessKmToday = finishedToday.sumOf {
                     Constants.gpsExcessKm(it.steps, it.gpsKm)
                 }
@@ -1695,8 +1717,8 @@ fun TodayScreen(
         ((nowMs - session.startedAt - session.totalPausedMs - openPausedMs) /
             1000).coerceAtLeast(0)
     } ?: 0L
-    val activeMinToday = activeTimeSecToday?.let {
-        ((it + liveElapsedSec) / 60).toInt()
+    val activeMinToday = activeToday?.let {
+        it.minutes + (liveElapsedSec / 60).toInt()
     }
     val hour = LocalDateTime.now(Dates.CAIRO).hour
     // D19: only a JOINED, currently-running weekly challenge is
@@ -1761,6 +1783,7 @@ fun TodayScreen(
             steps, profile?.weightKg ?: Constants.DEFAULT_WEIGHT_KG
         ) + Constants.kcalForGpsExcessKm(gpsExcessKmToday),
         activeMin = activeMinToday,
+        activeEstimated = activeToday?.estimated == true,
         weekDays = weekRows?.let {
             TodayMapping.weekDays(Dates.parse(todayDate), it)
         } ?: emptyList(),

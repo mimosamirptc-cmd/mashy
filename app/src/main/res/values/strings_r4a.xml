@@ -20,6 +20,13 @@
     <string name="steps_goal_days_fmt">Goal days %1$s of %2$s</string>
     <string name="steps_period_total">Total steps</string>
     <string name="steps_source_mixed_day_fmt">%1$s: mixed sources</string>
+    <string name="steps_day_detail_fmt">%1$s · %2$s steps · Goal %3$s</string>
+    <string name="steps_day_no_data_fmt">%1$s · No steps recorded · Goal %2$s</string>
+    <string name="steps_month_detail_fmt">%1$s · %2$s steps · %3$s goal days</string>
+    <string name="steps_month_no_data_fmt">%1$s · No steps recorded</string>
+    <string name="act_estimate_note">Includes saved walks and an approximate time for steps outside a saved walk.</string>
+    <string name="sleep_day_detail_fmt">%1$s · %2$s · Goal %3$s</string>
+    <string name="sleep_day_no_data_fmt">%1$s · No sleep recorded · Goal %2$s</string>
     <string name="steps_empty_title">No steps in this period</string>
     <string name="steps_empty_body">Walk a little and your steps will show here.</string>
     <string name="rep_best_streak_fmt">Best streak in this period: %1$s</string>

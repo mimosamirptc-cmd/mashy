@@ -21,7 +21,7 @@
     <string name="act_today">النهاردة</string>
     <string name="act_last_7">آخر ٧ أيام</string>
     <string name="act_empty_title">لسه مفيش دقائق نشاط</string>
-    <string name="act_empty_body">خلّص مشية ودقائق نشاطك هتظهر هنا.</string>
+    <string name="act_empty_body">امشِ شوية ودقائق نشاطك هتظهر هنا.</string>
     <string name="act_ring_desc">دقائق النشاط في آخر ٧ أيام: %1$s</string>
     <string name="act_min_unit">دقيقة</string>
     <string name="act_ring_ref_fmt">من %1$s دقيقة في آخر ٧ أيام</string>

@@ -54,8 +54,8 @@ import java.util.Locale
 /**
  * R4b Active minutes (design 5.13): weekly ring (Google Fit
  * style) + day bars + list of days. Minutes come from finished
- * walks only (Repository.activeMinutesForDate, truncating
- * seconds/60 like Today/Reports). Honest empty values.
+ * saved walks plus approximate time for real steps outside a
+ * saved walk (Repository.activeMinutesForDate).
  * Stateless [ActiveContent] + thin wrapper.
  */
 data class ActiveState(
@@ -255,13 +255,25 @@ fun ActiveContent(
                                 narrowLabel = day.date.dayOfWeek
                                     .getDisplayName(
                                         TextStyle.NARROW, locale
-                                    )
+                                    ),
+                                detailLabel = formatDisplayDate(
+                                    Dates.format(day.date), arabic
+                                ) + " · ≈ " + pluralStringResource(
+                                    R.plurals.act_min_fmt,
+                                    day.minutes ?: 0,
+                                    formatNum(day.minutes ?: 0, arabic)
+                                )
                             )
                         },
                         goal = null,
                         color = colors.metricActive
                     )
                 }
+                FitText(
+                    text = stringResource(R.string.act_estimate_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
                 ActiveDaysCard(state, locale)
             }
         }

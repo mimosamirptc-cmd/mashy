@@ -618,7 +618,33 @@ fun SleepContent(
                                     narrowLabel = date?.dayOfWeek
                                         ?.getDisplayName(
                                             TextStyle.NARROW, locale
+                                        ),
+                                    detailLabel = if (
+                                        night.durationMin == null
+                                    ) {
+                                        stringResource(
+                                            R.string.sleep_day_no_data_fmt,
+                                            formatDisplayDate(
+                                                night.nightDate, arabic
+                                            ),
+                                            formatSleepMinutes(
+                                                state.goalMin, arabic
+                                            )
                                         )
+                                    } else {
+                                        stringResource(
+                                            R.string.sleep_day_detail_fmt,
+                                            formatDisplayDate(
+                                                night.nightDate, arabic
+                                            ),
+                                            formatSleepMinutes(
+                                                night.durationMin, arabic
+                                            ),
+                                            formatSleepMinutes(
+                                                state.goalMin, arabic
+                                            )
+                                        )
+                                    }
                                 )
                             },
                             goal = state.goalMin,

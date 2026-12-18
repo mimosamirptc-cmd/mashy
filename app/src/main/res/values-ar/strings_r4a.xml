@@ -20,6 +20,13 @@
     <string name="steps_goal_days_fmt">أيام الهدف %1$s من %2$s</string>
     <string name="steps_period_total">مجموع الخطوات</string>
     <string name="steps_source_mixed_day_fmt">%1$s: مصادر مختلطة</string>
+    <string name="steps_day_detail_fmt">%1$s · %2$s خطوة · الهدف %3$s</string>
+    <string name="steps_day_no_data_fmt">%1$s · مفيش خطوات متسجلة · الهدف %2$s</string>
+    <string name="steps_month_detail_fmt">%1$s · %2$s خطوة · %3$s يوم هدف</string>
+    <string name="steps_month_no_data_fmt">%1$s · مفيش خطوات متسجلة</string>
+    <string name="act_estimate_note">بيشمل المشيات المحفوظة ووقت تقريبي للخطوات اللي برّه مشية محفوظة.</string>
+    <string name="sleep_day_detail_fmt">%1$s · %2$s · الهدف %3$s</string>
+    <string name="sleep_day_no_data_fmt">%1$s · مفيش نوم متسجل · الهدف %2$s</string>
     <string name="steps_empty_title">مفيش خطوات في الفترة دي</string>
     <string name="steps_empty_body">امشِ شوية وخطواتك هتظهر هنا.</string>
     <string name="rep_best_streak_fmt">أحسن سلسلة في الفترة دي: %1$s</string>

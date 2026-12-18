@@ -339,7 +339,12 @@ fun StepsContent(
                                     narrowLabel = date.dayOfWeek
                                         .getDisplayName(
                                             TextStyle.NARROW, locale
-                                        )
+                                        ),
+                                    detailLabel = stepDayDetail(
+                                        date, bar?.steps,
+                                        bar?.goal?.takeIf { it > 0 }
+                                            ?: state.goal, arabic
+                                    )
                                 )
                             }
                             // Average over elapsed days (gaps
@@ -367,7 +372,12 @@ fun StepsContent(
                                         ),
                                         value = bar.steps,
                                         goalMet = bar.goalMet,
-                                        isToday = bar.date == state.today
+                                        isToday = bar.date == state.today,
+                                        detailLabel = stepDayDetail(
+                                            bar.date, bar.steps,
+                                            bar.goal.takeIf { it > 0 }
+                                                ?: state.goal, arabic
+                                        )
                                     )
                                 },
                                 goal = bars.lastOrNull { it.goal > 0 }?.goal
@@ -402,7 +412,11 @@ fun StepsContent(
                                         // at month scale.
                                         goalMet = false,
                                         isToday = bar.month ==
-                                            state.today.withDayOfMonth(1)
+                                            state.today.withDayOfMonth(1),
+                                        detailLabel = stepMonthDetail(
+                                            bar.month, bar.steps,
+                                            bar.goalDays, arabic, locale
+                                        )
                                     )
                                 },
                                 goal = null
@@ -708,3 +722,39 @@ internal fun stepsEmptySampleState(arabic: Boolean) = StepsState(
     currentStreak = 0,
     isSample = true
 )
+
+
+@Composable
+private fun stepDayDetail(
+    date: LocalDate, steps: Int?, goal: Int, arabic: Boolean
+): String = if (steps == null) {
+    stringResource(
+        R.string.steps_day_no_data_fmt,
+        formatDisplayDate(Dates.format(date), arabic),
+        formatNum(goal, arabic)
+    )
+} else {
+    stringResource(
+        R.string.steps_day_detail_fmt,
+        formatDisplayDate(Dates.format(date), arabic),
+        formatNum(steps, arabic),
+        formatNum(goal, arabic)
+    )
+}
+
+@Composable
+private fun stepMonthDetail(
+    month: LocalDate, steps: Int?, goalDays: Int,
+    arabic: Boolean, locale: Locale
+): String {
+    val label = month.month.getDisplayName(TextStyle.FULL, locale) +
+        " " + formatPlainInt(month.year, arabic)
+    return if (steps == null) {
+        stringResource(R.string.steps_month_no_data_fmt, label)
+    } else {
+        stringResource(
+            R.string.steps_month_detail_fmt, label,
+            formatNum(steps, arabic), formatNum(goalDays, arabic)
+        )
+    }
+}

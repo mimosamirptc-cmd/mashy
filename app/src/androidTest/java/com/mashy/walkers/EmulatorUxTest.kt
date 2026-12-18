@@ -6,10 +6,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import com.mashy.walkers.data.AppPrefs
+import com.mashy.walkers.data.DailyStepEntity
 import com.mashy.walkers.data.Dates
 import com.mashy.walkers.data.WalkEntity
 import com.mashy.walkers.data.WalkKind
 import com.mashy.walkers.data.WalkStatus
+import com.mashy.walkers.ui.formatDisplayDate
 import com.mashy.walkers.ui.screens.OnboardingScreen
 import com.mashy.walkers.ui.theme.MashyTheme
 import kotlinx.coroutines.runBlocking
@@ -183,6 +185,88 @@ class EmulatorUxTest {
             shot("26-history")
             back()
             composeRule.assertText("My food")
+        } finally {
+            scenario.close()
+        }
+    }
+
+
+    @Test
+    fun chartBarsShowDayMonthYearDetailsAndActiveTime() {
+        EmulatorTestSupport.seedAndLaunch().close()
+        val today = Dates.todayLocalDate()
+        val yesterday = maxOf(
+            Dates.weekStart(today), today.withDayOfMonth(1)
+        )
+        val yesterdaySteps = if (yesterday == today) 2979 else 4321
+        runBlocking {
+            val dao = AppContainer.db.dailyStepDao()
+            dao.upsert(
+                DailyStepEntity(
+                    date = Dates.format(yesterday),
+                    steps = yesterdaySteps,
+                    goal = 8000, backgroundSteps = yesterdaySteps
+                )
+            )
+            dao.upsert(
+                DailyStepEntity(
+                    date = Dates.format(today), steps = 2979,
+                    goal = 8000, backgroundSteps = 2979
+                )
+            )
+        }
+        val scenario = EmulatorTestSupport.seedAndLaunch(
+            preserveWalks = true
+        )
+        try {
+            composeRule.waitToday()
+            // 2,979 real steps outside a saved walk are about
+            // 30 active minutes, never 0.
+            composeRule.assertText("≈ 30 min")
+            composeRule.clickTab("tab_health")
+            composeRule.clickClickableText("Steps")
+            composeRule.waitText("Total steps")
+            val yesterdayDetail = formatDisplayDate(
+                Dates.format(yesterday), false
+            ) + " · " + "%,d".format(
+                java.util.Locale.US, yesterdaySteps
+            ) + " steps · Goal 8,000"
+            composeRule.clickContentDescription(yesterdayDetail)
+            composeRule.assertText(yesterdayDetail)
+            composeRule.clickText("Month")
+            composeRule.clickContentDescription(yesterdayDetail)
+            composeRule.assertText(yesterdayDetail)
+            composeRule.clickText("Year")
+            val monthRows = listOf(
+                yesterday to yesterdaySteps, today to 2979
+            ).distinctBy { it.first }
+                .filter { it.first.month == today.month &&
+                    it.first.year == today.year }
+            val monthTotal = monthRows.sumOf { it.second }
+            val goalDays = monthRows.count { it.second >= 8000 }
+            val monthLabel = today.month.getDisplayName(
+                java.time.format.TextStyle.FULL, java.util.Locale.US
+            ) + " " + today.year
+            val monthDetail = monthLabel + " · " +
+                "%,d".format(java.util.Locale.US, monthTotal) +
+                " steps · " + goalDays + " goal days"
+            composeRule.clickContentDescription(monthDetail)
+            composeRule.assertText(monthDetail)
+            shot("27-steps-chart-details")
+            back()
+            composeRule.clickClickableText("Reports")
+            composeRule.waitText("Weekly report")
+            composeRule.clickContentDescription(yesterdayDetail)
+            composeRule.assertText(yesterdayDetail)
+            composeRule.clickText("Month")
+            composeRule.waitText("Monthly report")
+            composeRule.clickContentDescription(yesterdayDetail)
+            composeRule.assertText(yesterdayDetail)
+            composeRule.clickText("Year")
+            composeRule.waitText("Yearly report")
+            composeRule.clickContentDescription(monthDetail)
+            composeRule.assertText(monthDetail)
+            shot("28-report-chart-details")
         } finally {
             scenario.close()
         }
